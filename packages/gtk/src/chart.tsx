@@ -1,7 +1,6 @@
 // A chart on GTK: the scene table-ui's shared `chart` module lays out, drawn
 // with Cairo. Pointing at it says the values there in a line above it.
 
-import type * as cairo from "@gtkx/cairo";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwStatusPage, AdwWrapBox } from "@gtkx/jsx/adw";
@@ -16,7 +15,9 @@ const EMBEDDED_HEIGHT = 300;
 
 const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 
-function draw(cr: cairo.Context, scene: ChartScene, dark: boolean) {
+type Cairo = Parameters<Gtk.DrawingAreaDrawFunc>[1];
+
+function draw(cr: Cairo, scene: ChartScene, dark: boolean) {
   const ink = dark ? 1 : 0;
   const color = (name: string, alpha = 1) => {
     const pair = pillColors(name);
@@ -105,9 +106,9 @@ export function ChartView({ view, rows, schema, relatedTables }: ViewProps) {
   const scene = useRef<ChartScene | null>(null);
   const [at, setAt] = useState<number | null>(null);
   const drawFunc = useCallback(
-    (_area: Gtk.DrawingArea, cr: Parameters<Gtk.DrawingAreaDrawFunc>[1], width: number, height: number) => {
+    (_area: Gtk.DrawingArea, cr: Cairo, width: number, height: number) => {
       scene.current = chartScene(data, width, height);
-      draw(cr as unknown as cairo.Context, scene.current, dark);
+      draw(cr, scene.current, dark);
     },
     [data, dark],
   );

@@ -393,6 +393,8 @@ export function chartScene(data: ChartData, width: number, height: number): Char
     });
   } else {
     const base = columns.map(() => 0);
+    // Every fill is under every line, so a later series' fill doesn't dim an earlier one's line.
+    const over: ChartShape[] = [];
     data.values.forEach((of, s) => {
       const color = data.series[s]!.color;
       // A run breaks where there's nothing to total.
@@ -404,8 +406,8 @@ export function chartScene(data: ChartData, width: number, height: number): Char
           const back = [...run].reverse().map((p): [number, number] => [p.x, p.under]);
           scene.shapes.push({ kind: "polygon", points: [...line, ...back], color, opacity: data.stacked && data.series.length > 1 ? 0.45 : 0.22 });
         }
-        if (run.length > 1) scene.shapes.push({ kind: "line", points: line, color });
-        if (run.length === 1 || slot >= 18) for (const p of run) scene.shapes.push({ kind: "dot", x: p.x, y: p.y, r: 4, color });
+        if (run.length > 1) over.push({ kind: "line", points: line, color });
+        if (run.length === 1 || slot >= 18) for (const p of run) over.push({ kind: "dot", x: p.x, y: p.y, r: 4, color });
         run = [];
       };
       of.forEach((v, c) => {
@@ -416,6 +418,7 @@ export function chartScene(data: ChartData, width: number, height: number): Char
       });
       draw();
     });
+    scene.shapes.push(...over);
   }
 
   // Category names: as many as fit, evenly, the first always.
