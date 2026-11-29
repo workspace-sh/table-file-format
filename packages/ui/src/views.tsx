@@ -23,6 +23,11 @@ import {
   linesFor,
   columnWidths,
   COLUMN_HAPTIC_POINTS,
+  FIT_READ_ROWS,
+  fittedColumnWidth,
+  longestOf,
+  shownLength,
+  spreadPlaces,
   resizedColumnWidth,
   rowHeightOf,
   snappedRowHeight,
@@ -161,6 +166,7 @@ import { animateNextLayout } from "./internal/animateNextLayout";
 import { HOVERS, RESIZE_BY_LINES } from "./internal/hovers";
 import { GridKeys, type GridKeysHandle } from "./internal/GridKeys";
 import { Bleed, GutterSpacer } from "./internal/Bleed";
+import { PageGutter } from "./pageGutter";
 import { onWindowResize } from "./internal/onWindowResize";
 import { useCompactSide, useCompactViewport, useViewportWidth } from "./internal/useViewportWidth";
 import { PLATFORM_OS } from "./internal/platformOS";
@@ -282,6 +288,11 @@ const styles = css.create({
   cellSelected: {
     boxShadow: "inset 0 0 0 2px #0a84ff",
   },
+  // A cell a fix just changed: the system's green, bright, fading out in steps (FLASH_STEPS).
+  cellFlash0: { backgroundColor: "rgba(48, 209, 88, 0.62)" },
+  cellFlash1: { backgroundColor: "rgba(48, 209, 88, 0.46)" },
+  cellFlash2: { backgroundColor: "rgba(48, 209, 88, 0.3)" },
+  cellFlash3: { backgroundColor: "rgba(48, 209, 88, 0.16)" },
   tableGrow: {
     flex: 1,
     minWidth: 0,
@@ -311,6 +322,27 @@ const styles = css.create({
   measureRow: {
     height: 0,
     overflow: "hidden",
+  },
+  // Where a column's fit is measured: laid out, never seen or touched.
+  fitClip: {
+    position: "absolute",
+    width: 0,
+    height: 0,
+    overflow: "hidden",
+    opacity: 0,
+    pointerEvents: "none",
+  },
+  fitRoom: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    flexShrink: 0,
+    width: 4000,
+  },
+  fitColumn: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
   },
   /** "+ Field" under an edge-to-edge grid. */
   addFieldBelow: {
@@ -2132,6 +2164,72 @@ function CellValue({ field, value, relatedTables, onOpenRelation, lines, inColum
   }
 }
 
+/**
+ * A column's header and longest values, drawn out of sight on one line
+ * each as the table draws them: the widest is what the column needs. Says
+ * so once, or null if it could not be measured.
+ */
+function ColumnFitMeasure({
+  title,
+  letter,
+  field,
+  values,
+  relatedTables,
+  onMeasured,
+}: {
+  title: string;
+  letter?: string;
+  field: Field | undefined;
+  values: unknown[];
+  relatedTables?: Record<string, ParsedTable>;
+  onMeasured: (width: number | null) => void;
+}) {
+  const said = useRef(onMeasured);
+  said.current = onMeasured;
+  const node = useRef<unknown>(null);
+  useEffect(() => {
+    let stopped = false;
+    let tries = 0;
+    const read = () => {
+      if (stopped) return;
+      void measureAnchor(node.current).then((rect) => {
+        if (stopped) return;
+        if (rect && rect.width > 0) said.current(rect.width);
+        else if (++tries < 8) setTimeout(read, 16);
+        else said.current(null);
+      });
+    };
+    const first = setTimeout(read, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(first);
+    };
+  }, []);
+  return (
+    <html.div aria-hidden={true} style={styles.fitClip}>
+      <html.div style={styles.fitRoom}>
+        <html.div
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          ref={(el: any) => {
+            node.current = el;
+          }}
+          style={styles.fitColumn}
+        >
+          <html.div style={[styles.tableCell, styles.tableHeaderCell]}>
+            {letter !== undefined && <html.span style={[styles.columnLetter, PLATFORM_OS !== "web" && styles.columnLetterStacked]}>{letter}</html.span>}
+            <html.span>{title}</html.span>
+          </html.div>
+          {values.map((value, i) => (
+            <html.div key={i} style={styles.tableCell}>
+              <CellValue field={field} value={value} relatedTables={relatedTables} />
+            </html.div>
+          ))}
+        </html.div>
+      </html.div>
+    </html.div>
+  );
+}
+
 const PILL_COLORS = {
   gray: styles.pillGray,
   brown: styles.pillBrown,
@@ -3197,11 +3295,42 @@ function BodyBadge({ onClick, besideTitle }: { onClick?: () => void; besideTitle
  * margins to the screen's edges, starting and ending in line with the
  * page. Off: as it is.
  */
-function EdgeToEdge({ on, fill, children, snapTo }: { on: boolean; fill?: boolean; children: ReactNode; snapTo?: readonly number[] }) {
+/** The flash of a changed cell, brightest first (styles.cellFlash0…3). */
+const FLASH_STEPS = [0, 1, 2, 3].map((n) => (styles as unknown as Record<string, unknown>)[`cellFlash${n}`]) as unknown as (typeof styles)["cellFlash0"][];
+
+function EdgeToEdge({
+  on,
+  fill,
+  children,
+  snapTo,
+  scroll,
+}: {
+  on: boolean;
+  fill?: boolean;
+  children: ReactNode;
+  snapTo?: readonly number[];
+  /** Where it's scrolled to, and its scroller, for a selection to be brought into view (as PaneScroll's). */
+  scroll?: { ref: { current: unknown }; x: { current: number } };
+}) {
   if (!on) return <>{children}</>;
   return (
     <Bleed>
-      <HScroll snapTo={snapTo} scrollProps={fill ? { contentContainerStyle: PANE_CONTENT } : undefined}>
+      <HScroll
+        snapTo={snapTo}
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        scrollProps={
+          {
+            ...(fill ? { contentContainerStyle: PANE_CONTENT } : {}),
+            ...(scroll
+              ? {
+                  ref: scroll.ref,
+                  onScroll: (e: { nativeEvent: { contentOffset: { x: number } } }) => void (scroll.x.current = e.nativeEvent.contentOffset.x),
+                  scrollEventThrottle: 16,
+                }
+              : {}),
+          } as any
+        }
+      >
         <html.div style={[styles.bleedRow, fill && styles.fitGrow]}>
           <GutterSpacer />
           {children}
@@ -3358,6 +3487,9 @@ export function TableView({
   // Resizing: live values while a handle is dragged, committed to the
   // view (columnWidths / rowHeights, SPEC section 4) when it's let go.
   const [liveWidths, setLiveWidths] = useState<Record<string, number>>({});
+  // The column being fitted, and the values read to measure it.
+  const [fitting, setFitting] = useState<{ name: string; values: unknown[] } | null>(null);
+  const fitAsked = useRef(false);
   const [liveRow, setLiveRow] = useState<{ rowId: string; h: number; by: "grip" | "line" } | null>(null);
   const resizeStart = useRef<{ at: number; size: number } | null>(null);
   // Each row's own height, else the view's default; the row being
@@ -3747,6 +3879,9 @@ export function TableView({
   // The columns beside the frozen one, when they scroll sideways in their own pane, and how far.
   const paneScroll = { ref: useRef<unknown>(null), x: useRef(0) };
   const pageReveal = useContext(PageReveal);
+  // A cell just changed from outside it (a fix), washed green for a moment.
+  const [flashed, setFlashed] = useState<{ key: string; step: number } | null>(null);
+  const gutter = useContext(PageGutter);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
   // Typed and shown against the grid as saved, so =C3 means the same row
   // whatever this reader's sort or search (D41).
@@ -3959,11 +4094,51 @@ export function TableView({
   // layout that's the left, so dragging leftwards widens it.
   const widen = (start: { at: number }, pageX: number) => (rtl ? start.at - pageX : pageX - start.at);
   // Back to an even share of the width: what a dragged column had before.
-  const resetWidth = (name: string) => {
-    if (!onUpdateView || view.columnWidths?.[name] === undefined) return;
+  const dropWidth = (name: string) => {
+    if (!onUpdateView || view.columnWidths?.[name] === undefined) return false;
     const { [name]: _gone, ...rest } = view.columnWidths;
     onUpdateView({ columnWidths: Object.keys(rest).length > 0 ? rest : undefined });
+    return true;
+  };
+  const resetWidth = (name: string) => {
+    if (dropWidth(name)) haptics.step?.();
+  };
+  // The rows a fit looks through: spread across the table, so a long value
+  // anywhere in it is likely seen, without reading all of a large one.
+  const rowsToFit = async (): Promise<Row[]> => {
+    if (!indexed) return spreadPlaces(total).flatMap((at) => (inMemory[at] ? [inMemory[at]!.row] : []));
+    const slices = 5;
+    const size = Math.floor(FIT_READ_ROWS / slices);
+    const starts = spreadPlaces(Math.max(1, total - size + 1), slices);
+    const read = await Promise.all(starts.map((at) => given.rows(at, Math.min(total, at + size))));
+    return [...new Map(read.flat().map((row) => [row.id, row])).values()];
+  };
+  // A double tap on a column's edge: fits it to what it holds, and on a
+  // column already fitted, puts it back to its share.
+  const fitOrResetWidth = (name: string) => {
+    if (!onUpdateView || fitAsked.current) return;
+    fitAsked.current = true;
     haptics.step?.();
+    const field = fieldMap.get(name);
+    void rowsToFit().then(
+      (found) => {
+        const values = longestOf(found, (row) => shownLength(describeCell(field, row[name], display, relatedTables))).map((row) => row[name]);
+        setFitting({ name, values });
+      },
+      () => {
+        fitAsked.current = false;
+      },
+    );
+  };
+  const finishFit = (name: string, measured: number | null) => {
+    setFitting(null);
+    fitAsked.current = false;
+    if (measured === null || !onUpdateView) return;
+    // The column's line is inside its width.
+    const fitted = fittedColumnWidth(measured + 1, containerWidth, byLines);
+    const set = view.columnWidths?.[name];
+    if (set === fitted) dropWidth(name);
+    else if (set !== undefined || fitted !== colWidth(name)) onUpdateView({ columnWidths: { ...(view.columnWidths ?? {}), [name]: fitted } });
   };
   // A column has no lines to pass, so a drag is felt every so many points of width.
   const feelColumnWidth = (width: number) => {
@@ -3976,7 +4151,7 @@ export function TableView({
   const byLines = RESIZE_BY_LINES && !!onUpdateView;
   // The lines of `names`' columns, as strips over a pane, each at the end of
   // its column: it shows a line on hover, drags to resize, and a double
-  // click puts the column back to its share. In a row laid out as the
+  // click fits the column, a second putting it back to its share. In a row laid out as the
   // pane's rows are (`from` before the columns, `end` after them), whose
   // clicks pass through, so only the strips take the pointer.
   const columnLines = (names: string[], from: number, end: number) => {
@@ -3998,8 +4173,8 @@ export function TableView({
       <DragHandle
         edge="end"
         straddle={straddle}
-        // A double click on the edge puts the column back to its share.
-        onDoubleTap={() => resetWidth(name)}
+        // A double click on the edge fits the column, and a second puts it back.
+        onDoubleTap={() => fitOrResetWidth(name)}
         onDragStart={(e) => {
           resizeStart.current = { at: e.pageX, size: colWidth(name) };
           lastStep.current = Math.floor(colWidth(name) / COLUMN_HAPTIC_POINTS);
@@ -4128,8 +4303,8 @@ export function TableView({
   // A selected cell's column grip, on touch: the row's grip turned on its
   // side, on the cell's end edge at the middle of the row. Dragging resizes
   // the column, as dragging a header's edge does with a pointer (where a
-  // column's lines do it, there's no grip: columnLines); a double tap puts
-  // the column back to its share.
+  // column's lines do it, there's no grip: columnLines); a double tap fits
+  // it to what it holds, and a second puts it back to its share.
   const columnGrip = (name: string, cellEnd: number, rowHeight: number) => {
     if (byLines || !onUpdateView) return null;
     return (
@@ -4154,7 +4329,7 @@ export function TableView({
             onUpdateView({ columnWidths: { ...(view.columnWidths ?? {}), [name]: resizedColumnWidth(start.size, widen(start, e.pageX)) } });
             setLiveWidths({});
           }}
-          onDoubleTap={() => resetWidth(name)}
+          onDoubleTap={() => fitOrResetWidth(name)}
         >
           <html.div role="button" aria-label="Resize column" style={styles.columnGripHit}>
             {grabbers ? (
@@ -4571,6 +4746,7 @@ export function TableView({
           tintOf(colorsOf(row).cells[name]),
           note !== undefined && styles.noted,
           isSelected && styles.cellSelected,
+          flashed?.key === cellKey && FLASH_STEPS[flashed.step],
         ]}
         {...(note !== undefined ? { title: note } : {})}
       >
@@ -4646,8 +4822,17 @@ export function TableView({
   useEffect(() => {
     const p = restorePlace?.place;
     if (!p) return;
-    if (p.rowId && p.field && (indexed || placeOfId(p.rowId) >= 0) && fields.includes(p.field)) setSel({ rowId: p.rowId, name: p.field });
-    else setSel(null);
+    if (p.rowId && p.field && (indexed || placeOfId(p.rowId) >= 0) && fields.includes(p.field)) {
+      setSel({ rowId: p.rowId, name: p.field });
+      if (restorePlace?.flash) {
+        const key = `${p.rowId}\u0000${p.field}`;
+        // Bright as the table settles on it (0.7 s), then fading out in steps (0.9 s); a new flash takes its place.
+        setFlashed({ key, step: 0 });
+        FLASH_STEPS.forEach((_, i) =>
+          setTimeout(() => setFlashed((was) => (was?.key === key ? (i + 1 < FLASH_STEPS.length ? { key, step: i + 1 } : null) : was)), 700 + i * 220),
+        );
+      }
+    } else setSel(null);
     // Each place once, as it arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restorePlace?.n]);
@@ -5069,6 +5254,29 @@ export function TableView({
       cell.scrollIntoView({ block: "nearest", inline: "nearest" });
       return;
     }
+    // Native, a column off to the side may not be drawn, so has no cell to measure: the pane
+    // scrolls to where it starts (its width summed from the columns before it), seen as it moves,
+    // then the cell, drawn by then, is brought into the page's view.
+    const column = frozenNames.includes(sel.name) ? -1 : restNames.indexOf(sel.name);
+    if (!cell && column >= 0 && placeOfId(sel.rowId) >= 0) {
+      void measureAnchor(paneScroll.ref.current).then((pane) => {
+        if (!pane) return;
+        const widths = widthsKey.split(",").map(Number);
+        // Edge to edge, the scroller starts at the screen's edge, the page's margin before the first column.
+        const left = (columnStarts[column] ?? 0) + (edgeToEdge ? gutter : 0);
+        const right = left + (widths[column] ?? 0);
+        const x = paneScroll.x.current;
+        const to = left < x ? left - 8 : right > x + pane.width ? right - pane.width + 8 : x;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if (to !== x) (paneScroll.ref.current as any)?.scrollTo?.({ x: Math.max(0, to), animated: true });
+        setTimeout(() => {
+          const drawn = cellRefs.current[`${sel.rowId}\u0000${sel.name}`];
+          if (drawn) void measureAnchor(drawn).then((rect) => rect && pageReveal?.(rect));
+          else paneRows.current?.scrollIndexIntoView(placeOfId(sel.rowId));
+        }, 320);
+      });
+      return;
+    }
     if (cell) {
       // Native has no scrollIntoView: the columns' own pane scrolls sideways
       // here, and the page, which the app scrolls, is asked for the rest.
@@ -5187,7 +5395,9 @@ export function TableView({
     const entry = entryAt(place);
     const selected = entry && sel?.rowId === entry.row.id ? sel.name : null;
     const dragged = entry && liveRow?.rowId === entry.row.id ? liveRow : null;
-    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged];
+    // A cell of it flashing after a fix, and how far it has faded: each step draws the row again.
+    const flashing = entry && flashed?.key.startsWith(`${entry.row.id}\u0000`) ? flashed.step : null;
+    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged, flashing];
   };
 
   // The header and the view's frozen rows (D58), over the top of whatever scrolls the page once the
@@ -5393,7 +5603,18 @@ export function TableView({
         <html.div {...measureProps} style={styles.tableGrow} />
       </html.div>
     )}
-    <EdgeToEdge on={edgeToEdge} fill={fills} snapTo={columnStarts}>
+    {fitting && (
+      <ColumnFitMeasure
+        key={fitting.name}
+        title={fieldMap.get(fitting.name)?.title ?? fitting.name}
+        letter={coords ? columnLetter(fields.indexOf(fitting.name)) : undefined}
+        field={fieldMap.get(fitting.name)}
+        values={fitting.values}
+        relatedTables={relatedTables}
+        onMeasured={(width) => finishFit(fitting.name, width)}
+      />
+    )}
+    <EdgeToEdge on={edgeToEdge} fill={fills} snapTo={columnStarts} scroll={paneScroll}>
     <GridKeys ref={keysRef} onKeyDown={onGridKey} grow={fills} most={wide && !fillWidth ? frameMostWidth : undefined}>
     <html.div
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

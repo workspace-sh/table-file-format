@@ -72,3 +72,55 @@ fn a_workbook_is_computed_as_the_core_computes_it() {
     unsafe { edn_bytes_free(err) };
     assert!(s.starts_with("{\"message\":"), "{s}");
 }
+
+#[test]
+fn the_table_engine_answers_through_one_call() {
+    use std::ffi::{CStr, CString};
+    let ask = |op: &str, input: &str| {
+        let (op, input) = (CString::new(op).unwrap(), CString::new(input).unwrap());
+        let out = unsafe { edn_call(op.as_ptr(), input.as_ptr()) };
+        let s = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_string();
+        unsafe { edn_call_free(out) };
+        s
+    };
+    assert_eq!(ask("encoding.isDate", r#"{"value":"2026-02-30"}"#), r#"{"value":false}"#);
+    assert!(ask("encoding.nothing", "{}").starts_with(r#"{"error":"#));
+    let date = "2026-02-28";
+    let (check, instant, nothing) = (CString::new("encoding.isDate").unwrap(), CString::new("encoding.instantOf").unwrap(), CString::new("x").unwrap());
+    assert_eq!(unsafe { edn_call_check(check.as_ptr(), date.as_ptr(), date.len()) }, 1);
+    assert_eq!(unsafe { edn_call_check(nothing.as_ptr(), date.as_ptr(), date.len()) }, -1);
+    let at = "2026-04-01T09:30:00Z";
+    let mut n = 0.0;
+    assert_eq!(unsafe { edn_call_number(instant.as_ptr(), at.as_ptr(), at.len(), &mut n) }, 0);
+    assert_eq!(n, 1_775_035_800_000.0);
+}
+
+#[test]
+fn a_held_table_reads_bytes_and_gives_rows_back() {
+    use std::ffi::{CStr, CString};
+    let call = |op: &str, input: &str| {
+        let (op, input) = (CString::new(op).unwrap(), CString::new(input).unwrap());
+        let out = unsafe { edn_call(op.as_ptr(), input.as_ptr()) };
+        let s = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_string();
+        unsafe { edn_call_free(out) };
+        s
+    };
+    let h: u32 = call("rows.new", r#"{"fields":["t"]}"#).trim_start_matches("{\"value\":").trim_end_matches('}').parse().unwrap();
+    let (op, input) = (CString::new("rows.read").unwrap(), CString::new(format!(r#"{{"handle":{h}}}"#)).unwrap());
+    let rows = b"{\"id\":\"a\",\"t\":\"x\"}\n";
+    let out = unsafe { edn_call_bytes(op.as_ptr(), input.as_ptr(), rows.as_ptr(), rows.len()) };
+    assert_eq!(unsafe { CStr::from_ptr(out) }.to_str().unwrap(), r#"{"value":1}"#);
+    unsafe { edn_call_free(out) };
+    let (op, input) = (CString::new("rows.window").unwrap(), CString::new(format!(r#"{{"handle":{h},"from":0,"to":1}}"#)).unwrap());
+    let mut w = std::mem::MaybeUninit::<EdnWindow>::uninit();
+    let mut error: *mut std::ffi::c_char = std::ptr::null_mut();
+    assert_eq!(unsafe { edn_call_window(op.as_ptr(), input.as_ptr(), w.as_mut_ptr(), &mut error) }, 0);
+    let w = unsafe { w.assume_init() };
+    assert_eq!(unsafe { std::slice::from_raw_parts(w.texts.ptr, w.texts.len) }, b"ax");
+    assert_eq!(unsafe { std::slice::from_raw_parts(w.entries, w.entries_len) }, &[2, 0xfffe, 0]);
+    unsafe { edn_window_free(w) };
+    let bad = CString::new("{").unwrap();
+    assert_eq!(unsafe { edn_call_window(op.as_ptr(), bad.as_ptr(), std::ptr::null_mut(), &mut error) }, 1);
+    assert!(unsafe { CStr::from_ptr(error) }.to_str().unwrap().starts_with("{\"error\":"));
+    unsafe { edn_call_free(error) };
+}

@@ -11,7 +11,7 @@
 // View Settings and undo. A single-file .table has nowhere to be written, and is to
 // look at.
 
-import type { BundleChange } from "@workspace.sh/table-core";
+import type { BundleChange, Fix, Problem } from "@workspace.sh/table-core";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "react-native";
 import { css, html } from "react-strict-dom";
@@ -34,6 +34,7 @@ import type { IndexDatabase } from "./indexHost.ts";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
 import { askName } from "./askName";
+import { problemItems, type ProblemItem } from "./problemWords";
 
 /** What the host draws around the view: the file's tables and views, and what can be done to them. */
 export interface TableFileChrome {
@@ -77,6 +78,18 @@ export interface TableFileChrome {
   breadcrumb: string;
   /** Whether its rows meet its schema, said ("schema valid"), and what that means. */
   valid: boolean;
+  /** Whether that's known: "unchecked" for a large table not checked (or being checked), drawn as the row count is, not green (viewSummary's `standing`). */
+  standing: "valid" | "invalid" | "unchecked";
+  /** Every problem the table on screen has, with its place and fixes (table-core's problemsOf). */
+  problems: Problem[];
+  /** The same in a person's words, a merge conflict as one decision, in the order they're listed (problemWords). */
+  problemItems: ProblemItem[];
+  /** Whether fixes can be made here: not to look at only, nor in a table held in its index. */
+  canFix: boolean;
+  /** Makes `fixes` as one edit called `name` ("Make It 0"), undone as any other. */
+  fix: (fixes: Fix[], name: string) => void;
+  /** Selects a cell, bringing it into view, washed green for a moment as one just changed. */
+  reveal: (rowId: string, field: string) => void;
   validity: string;
   validityHint: string;
   /** Back and Forward through the places gone to in the file (its tables, views and rows). */
@@ -323,7 +336,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   }, [memoryKey, state.active, view.id]);
 
   // Going to a row: its table and view shown, the row selected, its page open when it has one.
-  const [select, setSelect] = useState<{ place: { rowId: string }; n: number } | null>(null);
+  const [select, setSelect] = useState<{ place: { rowId: string; field?: string }; n: number; flash?: boolean } | null>(null);
   // New Field, asked of the table's header by count.
   const [newFieldAsk, setNewFieldAsk] = useState(0);
   const goTo = (address: string, start = false) => {
@@ -399,6 +412,14 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     redo: () => dispatch({ type: "redo" }),
     breadcrumb: derived.breadcrumb.text,
     valid: derived.summary.valid,
+    standing: derived.summary.standing,
+    problems: derived.summary.problems,
+    problemItems: itemsOf(table, derived.summary.problems),
+    canFix: !lookOnly && !table.indexed,
+    fix: (fixes, name) => {
+      if (!lookOnly) dispatch({ type: "applyFixes", fixes, name });
+    },
+    reveal: (rowId, field) => setSelect((was) => ({ place: { rowId, field }, n: (was?.n ?? 0) + 1, flash: true })),
     validity: derived.summary.validity,
     validityHint: derived.summary.validityHint,
     canGoBack: derived.canGoBack,
@@ -494,3 +515,13 @@ function ProblemText({ text }: { text: string }) {
 const styles = css.create({
   problem: { paddingBlock: 16, fontSize: 15, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8a8a93" } },
 });
+
+/** A table's problems in words, once for each table object (an edit makes a new one). */
+const worded = new WeakMap<ParsedTable, { problems: Problem[]; items: ProblemItem[] }>();
+function itemsOf(table: ParsedTable, problems: Problem[]): ProblemItem[] {
+  const had = worded.get(table);
+  if (had && had.problems === problems) return had.items;
+  const items = problemItems(table, problems);
+  worded.set(table, { problems, items });
+  return items;
+}

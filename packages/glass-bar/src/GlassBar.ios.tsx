@@ -51,6 +51,7 @@ import {
   autocorrectionDisabled,
   background,
   buttonStyle,
+  controlSize,
   datePickerStyle,
   contentShape,
   contentTransition,
@@ -321,12 +322,15 @@ function Lead(props: Part) {
   const tucked = !!expansion?.on;
   const rest = state.kind === "rest";
   const action = rest ? onFilter : state.kind === "selected" ? onDeselect : onCancel;
+  const off = rest && !!props.restDisabled;
   return (
     <Image
       systemName={rest ? ((restLead?.symbol as Symbol | undefined) ?? "line.3.horizontal.decrease") : "xmark"}
       size={rest ? 19 : 17}
+      {...(off ? { color: systemColor("tertiaryLabel") } : {})}
       onPress={action}
       modifiers={[
+        ...(off ? [disabled(true)] : []),
         frame({ width: tucked ? 0 : SIZE, height: tucked ? 0 : SIZE }),
         opacity(tucked ? 0 : 1),
         glass("circle"),
@@ -685,8 +689,9 @@ function Capsule(props: Part) {
             <Image
               systemName="magnifyingglass"
               size={18}
+              {...(props.restDisabled ? { color: systemColor("tertiaryLabel") } : {})}
               onPress={props.onSearch}
-              modifiers={[frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("capsule", ns), contentShape(shapes.circle()), accessibilityLabel(props.searchLabel ?? "Search")]}
+              modifiers={[...(props.restDisabled ? [disabled(true)] : []), frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("capsule", ns), contentShape(shapes.circle()), accessibilityLabel(props.searchLabel ?? "Search")]}
             />
           </HStack>
         );
@@ -728,10 +733,21 @@ function Capsule(props: Part) {
               {state.prefix ? <PrefixBadge text={state.prefix} size={14} /> : null}
               <Text modifiers={[font({ size: state.monospaced || state.prefix ? 14 : 16, design: state.monospaced || state.prefix ? "monospaced" : "default" }), lineLimit(1)]}>{state.value || " "}</Text>
             </HStack>
-            {/* The field's own help, as the web shows it on hover. */}
-            {state.about ? <Text modifiers={[font({ size: 11 }), secondary, lineLimit(1)]}>{state.about}</Text> : null}
+            {/* What's wrong with it, when it breaks the table's rules; otherwise the field's own help, as the web shows it on hover. */}
+            {state.fix ? (
+              <Text modifiers={[font({ size: 11 }), foregroundStyle({ type: "color", color: systemColor("systemRed") }), lineLimit(1)]}>{state.fix.problem}</Text>
+            ) : state.about ? (
+              <Text modifiers={[font({ size: 11 }), secondary, lineLimit(1)]}>{state.about}</Text>
+            ) : null}
           </VStack>
           <Spacer />
+          {state.fix ? (
+            <Button
+              label={state.fix.label}
+              onPress={state.fix.onPress}
+              modifiers={[buttonStyle("bordered"), controlSize("small"), lineLimit(1), fixedSize({ horizontal: true, vertical: false }), accessibilityLabel(`${state.fix.problem}. ${state.fix.label}`)]}
+            />
+          ) : null}
           {state.facts ? (
             <Info title={state.factsTitle ?? state.label} facts={state.facts} onSettings={props.onInfoSettings} />
           ) : state.info ? (
