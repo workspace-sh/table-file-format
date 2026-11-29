@@ -114,6 +114,7 @@ private func layoutSymbol(_ layout: String) -> String {
   case "gallery": return "square.grid.2x2"
   case "list": return "list.bullet"
   case "calendar": return "calendar"
+  case "chart": return "chart.bar"
   default: return "tablecells"
   }
 }

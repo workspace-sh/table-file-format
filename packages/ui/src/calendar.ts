@@ -102,7 +102,8 @@ function moment(value: unknown): { day: string; time: string | null } | null {
   return { day: written, time: m?.[4] !== undefined ? `${m[4]}:${m[5]}` : null };
 }
 
-function realDay(value: unknown): string | null {
+/** The day a stored date or datetime falls on for its reader; null when it isn't a real one. */
+export function readerDay(value: unknown): string | null {
   return moment(value)?.day ?? null;
 }
 
@@ -127,7 +128,7 @@ export function calendarEntries(view: View, rows: Row[]): { entries: CalendarEnt
   const undated: Row[] = [];
   for (const row of rows) {
     const value = field ? row[field] : undefined;
-    const start = realDay(value);
+    const start = readerDay(value);
     if (start === null) {
       undated.push(row);
       continue;

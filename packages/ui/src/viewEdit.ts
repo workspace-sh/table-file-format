@@ -4,7 +4,8 @@
 // layout starts from. Views are SPEC section 4.
 
 import { hasChoices } from "@workspace.sh/table-core";
-import { enumOptions, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewLayout, type ViewSort } from "@workspace.sh/table-core";
+import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { totalKindsFor } from "./display";
 
 export const OPERATOR_LABELS: Record<FilterOperator, string> = {
   eq: "is",
@@ -93,14 +94,35 @@ export function layoutFieldFor(layout: ViewLayout, schema: TableSchema): string 
     return (live.find((f) => hasChoices(f)) ?? live.find((f) => f.type === "string"))?.name ?? null;
   }
   if (layout === "calendar") return live.find((f) => f.type === "date" || f.type === "datetime")?.name ?? null;
+  if (layout === "chart") return (live.find((f) => hasChoices(f) && f.type !== "array") ?? chartFields(live).x[0])?.name ?? null;
   return null;
 }
 
-export const LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar"];
+/** The fields a chart can be made from: its categories, its series (no dates or amounts, whose values are rarely the same twice), and what it measures. */
+export function chartFields(live: Field[]): { x: Field[]; series: Field[]; y: Field[] } {
+  const x = live.filter((f) => f.type !== "array" && f.type !== "object" && f.type !== "geojson" && !f.attachment && !(f.computed && f.type === "any"));
+  return {
+    x,
+    series: x.filter((f) => f.type === "string" || f.type === "boolean"),
+    y: live.filter((f) => totalKindsFor(f).includes("sum")),
+  };
+}
+
+export const CHART_TYPE_LABELS: Record<ChartType, string> = { bar: "Bar", line: "Line", area: "Area", pie: "Pie" };
+export const CHART_BUCKET_LABELS: Record<ChartBucket, string> = { day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
+/** What a chart can make of its numbers. */
+export const CHART_TOTALS: ViewTotal[] = ["sum", "average", "min", "max"];
+
+/** What a chart measures: a field's total, or, with no field, how many rows there are. */
+export function chartYPatch(view: View, field: string | undefined, total?: ViewTotal): Partial<View> {
+  return { chart_y: field ? { field, total: total ?? view.chart_y?.total ?? "sum" } : undefined };
+}
+
+export const LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar", "chart"];
 
 /** Whether the table has what this layout needs. */
 export function canUseLayout(layout: ViewLayout, schema: TableSchema): boolean {
-  if (layout === "board" || layout === "calendar") return layoutFieldFor(layout, schema) !== null;
+  if (layout === "board" || layout === "calendar" || layout === "chart") return layoutFieldFor(layout, schema) !== null;
   return true;
 }
 
@@ -110,6 +132,7 @@ export const LAYOUT_LABELS: Record<ViewLayout, string> = {
   list: "List",
   gallery: "Gallery",
   calendar: "Calendar",
+  chart: "Chart",
 };
 
 /** Every layout, each marked when the table can't use it and why. */
@@ -126,6 +149,7 @@ export function layoutPatch(view: View, schema: TableSchema, layout: ViewLayout)
   const patch: Partial<View> = { layout };
   if (layout === "board" && !view.board_field) patch.board_field = layoutFieldFor("board", schema) ?? undefined;
   if (layout === "calendar" && !view.calendar_field) patch.calendar_field = layoutFieldFor("calendar", schema) ?? undefined;
+  if (layout === "chart" && !view.chart_x) patch.chart_x = layoutFieldFor("chart", schema) ?? undefined;
   return patch;
 }
 

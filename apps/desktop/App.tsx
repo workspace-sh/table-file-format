@@ -12,6 +12,7 @@ import { bundles as fixtureBundles } from "@workspace.sh/table-fixtures";
 import {
   BoardView,
   CalendarView,
+  ChartView,
   GalleryView,
   ListView,
   AttachmentsProvider,
@@ -402,6 +403,8 @@ function renderView(
       return <ListView {...common} onOpenBody={cb.onOpenBody} onUpdateView={cb.onUpdateView} />;
     case "calendar":
       return <CalendarView {...common} onOpenBody={cb.onOpenBody} />;
+    case "chart":
+      return <ChartView {...common} />;
     default:
       return (
         <TableView

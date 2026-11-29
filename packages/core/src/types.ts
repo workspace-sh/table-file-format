@@ -218,7 +218,12 @@ export type Row = Record<string, unknown> & { id: string };
 
 // ---- Views ----
 
-export type ViewLayout = "table" | "board" | "gallery" | "calendar" | "list";
+export type ViewLayout = "table" | "board" | "gallery" | "calendar" | "list" | "chart";
+
+/** How a chart is drawn (SPEC section 4, "Charts"). */
+export type ChartType = "bar" | "line" | "area" | "pie";
+/** The periods a chart puts dates in. */
+export type ChartBucket = "day" | "week" | "month" | "quarter" | "year";
 
 export type FilterOperator =
   | "eq" | "neq"
@@ -339,6 +344,16 @@ export interface View {
    * days. Without it, or with an end before the start, an entry is one day.
    */
   calendar_end_field?: string;
+  /** How a chart is drawn; `bar` when absent. */
+  chart_type?: ChartType;
+  /** The field whose values are a chart's categories. */
+  chart_x?: string;
+  /** The periods a chart puts the dates of `chart_x` in; `month` when absent. */
+  chart_bucket?: ChartBucket;
+  /** What a chart measures; how many rows there are, when absent. Only the choice is stored. */
+  chart_y?: { field: string; total: ViewTotal };
+  /** The field a chart's bars or areas are stacked by, or that gives a line each. */
+  chart_series?: string;
   [key: string]: unknown;
 }
 

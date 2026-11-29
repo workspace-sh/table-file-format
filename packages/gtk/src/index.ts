@@ -5,6 +5,7 @@
 
 export { TableView } from "./TableView.js";
 export { BoardView, GalleryView, ListView } from "./cards.js";
+export { ChartView } from "./chart.js";
 export { CalendarView } from "./calendar.js";
 export { CellValue, type CellValueProps } from "./CellValue.js";
 export { EditableCell, type EditableCellProps } from "./EditableCell.js";

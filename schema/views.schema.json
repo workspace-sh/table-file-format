@@ -141,7 +141,8 @@
             "board",
             "gallery",
             "list",
-            "calendar"
+            "calendar",
+            "chart"
           ]
         },
         "fields": {
@@ -292,6 +293,47 @@
           "$ref": "#/$defs/fieldName"
         },
         "calendar_end_field": {
+          "$ref": "#/$defs/fieldName"
+        },
+        "chart_type": {
+          "type": "string",
+          "description": "bar, line, area or pie. A reader draws any other word as bar (SPEC section 4, Charts)."
+        },
+        "chart_x": {
+          "$ref": "#/$defs/fieldName"
+        },
+        "chart_bucket": {
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "quarter",
+            "year"
+          ]
+        },
+        "chart_y": {
+          "type": "object",
+          "required": [
+            "field",
+            "total"
+          ],
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/fieldName"
+            },
+            "total": {
+              "enum": [
+                "sum",
+                "average",
+                "min",
+                "max",
+                "count",
+                "count_empty"
+              ]
+            }
+          }
+        },
+        "chart_series": {
           "$ref": "#/$defs/fieldName"
         },
         "calendar_range": {
