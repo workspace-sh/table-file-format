@@ -7,6 +7,7 @@ import { chartData, chartLegend, chartScene, chartSummary, chartSvg } from "./ch
 import { pillColors } from "./display";
 import { useDisplaySettings } from "./DisplaySettings";
 import { ChartImage } from "./internal/ChartImage";
+import { PLATFORM_OS } from "./internal/platformOS";
 import { useContainerWidth } from "./internal/useContainerWidth";
 import { useDark } from "./internal/useDark";
 import type { ViewProps } from "./viewProps";
@@ -18,6 +19,8 @@ const styles = css.create({
   chart: { display: "flex", flexDirection: "column", width: "100%", gap: 8, paddingBlock: 8 },
   plot: (height: number) => ({ position: "relative", width: "100%", height }),
   readout: { fontSize: 13, lineHeight: 1.4, color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" } },
+  // Two lines kept for it, so what is said of a column never moves the chart.
+  said: { minHeight: 37, lineClamp: 2, overflow: "hidden" },
   quiet: { color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
   text: (left: number, top: number, textAlign: "start" | "center" | "end") => ({
     position: "absolute",
@@ -67,11 +70,11 @@ export function ChartView({ view, rows, schema, relatedTables }: ViewProps) {
   const legend = chartLegend(data);
   return (
     <html.div style={styles.chart}>
-      <html.span style={[styles.readout, !pointed && styles.quiet]}>{pointed ? said(pointed) : `${data.measure} by ${data.xTitle}`}</html.span>
+      <html.span style={[styles.readout, styles.said, !pointed && styles.quiet]}>{pointed ? said(pointed) : `${data.measure} by ${data.xTitle}`}</html.span>
       <html.div {...measureProps} style={styles.plot(height)}>
         {width > 0 ? (
           <ChartImage
-            svg={chartSvg(scene, colorOf, dark ? "#38383d" : "#e5e5ea", dark ? "#1c1c1e" : "#ffffff")}
+            svg={chartSvg(scene, colorOf, dark ? "#38383d" : "#e5e5ea", dark ? (PLATFORM_OS === "ios" ? "#000000" : "#1c1c1e") : "#ffffff")}
             width={width}
             height={height}
             label={chartSummary(data)}

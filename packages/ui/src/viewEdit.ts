@@ -98,10 +98,12 @@ export function layoutFieldFor(layout: ViewLayout, schema: TableSchema): string 
   return null;
 }
 
-/** The fields a chart can be made from: its categories and series, and what it measures. */
-export function chartFields(live: Field[]): { x: Field[]; y: Field[] } {
+/** The fields a chart can be made from: its categories, its series (no dates or amounts, whose values are rarely the same twice), and what it measures. */
+export function chartFields(live: Field[]): { x: Field[]; series: Field[]; y: Field[] } {
+  const x = live.filter((f) => f.type !== "array" && f.type !== "object" && f.type !== "geojson" && !f.attachment && !(f.computed && f.type === "any"));
   return {
-    x: live.filter((f) => f.type !== "array" && f.type !== "object" && f.type !== "geojson" && !f.attachment && !(f.computed && f.type === "any")),
+    x,
+    series: x.filter((f) => f.type === "string" || f.type === "boolean"),
     y: live.filter((f) => totalKindsFor(f).includes("sum")),
   };
 }

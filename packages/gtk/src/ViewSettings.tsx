@@ -283,7 +283,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                   <Choice title="Total" options={CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] }))} value={view.chart_y.total} onChange={(t) => t && onChange(chartYPatch(view, view.chart_y?.field, t as ViewTotal))} />
                 ) : null}
                 {chartType(view) !== "pie" ? (
-                  <Choice title="Series From" options={fieldOptions(chartable.x)} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f })} />
+                  <Choice title="Series From" options={fieldOptions(chartable.series)} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f })} />
                 ) : null}
               </>
             ) : null}

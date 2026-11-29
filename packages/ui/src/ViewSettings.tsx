@@ -162,7 +162,7 @@ export function ViewSettings({
             )}
             {chartType(view) !== "pie" && (
               <FieldRow label="Series from">
-                <FieldSelect fields={chartable.x} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f || undefined })} />
+                <FieldSelect fields={chartable.series} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f || undefined })} />
               </FieldRow>
             )}
           </>
@@ -552,7 +552,7 @@ function viewSettingsSections({
       viewRows.push(choice("chart-total", "Total", view.chart_y.total, CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] })), (t) => onChange(chartYPatch(view, view.chart_y!.field, t as ViewTotal))));
     }
     if (chartType(view) !== "pie") {
-      viewRows.push(choice("chart-series", "Series from", view.chart_series, fieldOptions(chartable.x, "Nothing"), (f) => onChange({ chart_series: f || undefined })));
+      viewRows.push(choice("chart-series", "Series from", view.chart_series, fieldOptions(chartable.series, "Nothing"), (f) => onChange({ chart_series: f || undefined })));
     }
   }
   if (view.layout === "gallery") {
