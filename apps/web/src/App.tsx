@@ -13,6 +13,7 @@ import {
   Hinted,
   ViewSettings,
   CalendarView,
+  ChartView,
   GalleryView,
   ListView,
   TableView,
@@ -1390,6 +1391,8 @@ function renderView(
           {...common}
         />
       );
+    case "chart":
+      return <ChartView view={view} rows={rows} schema={schema} bodies={bodies} {...common} />;
     case "table":
     default:
       return (

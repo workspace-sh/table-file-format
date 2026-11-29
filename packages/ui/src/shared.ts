@@ -13,6 +13,7 @@ export type { DisplayChoiceRow, DisplaySettingKind, DisplaySettings } from "./Di
 export * from "./viewEdit";
 export type { PlaceMeasure, ViewProps } from "./viewProps";
 export * from "./cards";
+export * from "./chart";
 export { firstDayOfWeek, monthNameLong, rotateWeekdays, weekdayNamesShort } from "./internal/calendarLocale";
 export { cellFormulaDraft, cellFormulaText, FORMULA_PREFIX, commitDraft, currencySymbolOf, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled, type Commit, type EditorKind, type InputKind } from "./cellEdit";
 export { expectsReference, explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaPlaceholder, formulaInputCells, formulaStatus, typeFamily, viewGrid, type FormulaExplained, type FormulaInput, type FormulaStatus } from "./formulaCell";

@@ -846,6 +846,159 @@
           }
         }
       ]
+    },
+    {
+      "description": "a chart of one field",
+      "rule": "SPEC 4, Charts",
+      "valid": true,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_x": "stage"
+        }
+      ]
+    },
+    {
+      "description": "a chart with every key",
+      "rule": "SPEC 4, Charts",
+      "valid": true,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_type": "area",
+          "chart_x": "due",
+          "chart_bucket": "week",
+          "chart_y": {
+            "field": "value",
+            "total": "average"
+          },
+          "chart_series": "owner"
+        }
+      ]
+    },
+    {
+      "description": "a chart type a reader doesn't know is drawn as bars",
+      "rule": "SPEC 4, Charts",
+      "valid": true,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_type": "scatter",
+          "chart_x": "stage"
+        }
+      ]
+    },
+    {
+      "description": "a chart type that isn't a word",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_type": 3,
+          "chart_x": "stage"
+        }
+      ]
+    },
+    {
+      "description": "a bucket that isn't a period",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_x": "due",
+          "chart_bucket": "decade"
+        }
+      ]
+    },
+    {
+      "description": "a measure with no total",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_x": "stage",
+          "chart_y": {
+            "field": "value"
+          }
+        }
+      ]
+    },
+    {
+      "description": "a measure with no field",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_x": "stage",
+          "chart_y": {
+            "total": "sum"
+          }
+        }
+      ]
+    },
+    {
+      "description": "a total that isn't one",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_x": "stage",
+          "chart_y": {
+            "field": "value",
+            "total": "median"
+          }
+        }
+      ]
+    },
+    {
+      "description": "chart_x that isn't a name",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_x": [
+            "stage"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "an empty chart_series",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "chart_x": "stage",
+          "chart_series": ""
+        }
+      ]
     }
   ]
 }

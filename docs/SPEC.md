@@ -971,8 +971,9 @@ storage outside the `.table/` directory.
 
 ### Layouts
 
-`table`, `board`, `gallery`, `list`, `calendar`. The `layout` field is a
-fixed enum — apps render based on this value.
+`table`, `board`, `gallery`, `list`, `calendar`, `chart`. The `layout`
+field is a fixed enum — apps render based on this value. A reader shows a
+view with a layout it doesn't know as a table, and keeps its keys.
 
 The `name` field is **free-form** and user-facing — it's what shows up
 in view switchers and lists. Apps must not parse it; it can be in any
@@ -1116,6 +1117,48 @@ A view MAY colour rows or cells by their values (DECISIONS D53).
   value, and the value is always still shown, since colour is never
   the only carrier of meaning.
 
+### Charts
+
+A chart view shows what its rows come to, not the rows:
+
+```json
+{ "id": "v7", "name": "Value by stage", "layout": "chart",
+  "chart_type": "bar", "chart_x": "stage",
+  "chart_y": { "field": "value", "total": "sum" },
+  "chart_series": "owner" }
+```
+
+- `chart_type`: `bar`, `line`, `area` or `pie`. Absent, or a word a reader
+  doesn't know: `bar`.
+- `chart_x`: the field whose values are the categories.
+- `chart_bucket`: `day`, `week`, `month`, `quarter` or `year`: the periods
+  the dates of a `date` or `datetime` `chart_x` are put in. Absent:
+  `month`. A week starts on Monday. A `datetime` with an offset falls on
+  its reader's day, as in a calendar; any other, on the day written.
+- `chart_y` (optional): the `field` that is measured and its `total`, in
+  the words of `totals`. Absent: how many rows there are.
+- `chart_series` (optional): a field whose values each make a series. A
+  pie ignores it.
+
+What is drawn:
+
+- **The rows** are those the view shows, after its filters. Each category
+  holds what `totals` would give over its rows, so a chart and a footer
+  agree. Only the choices are stored, never a result.
+- **Categories** are the groups of "Group behaviour", `(empty)` last.
+  Numbers run in order. Dates run in order of time, and a period between
+  the first and the last with no rows is still shown: as nothing for a
+  sum or a count, and as a break for anything else.
+- **Series:** where totals add up (a sum, a count), bars and areas of
+  different series are stacked; otherwise bars stand side by side.
+- **Colours** are the choices' own where the field has choices with
+  colours, and the reader's otherwise.
+- A reader MAY draw only the largest of many categories or series, with
+  the rest together as one it names as such.
+- A pie can't show an amount below zero, and says so.
+- Every value a chart draws MUST also be reachable as text, and colour is
+  never the only thing that tells two series apart.
+
 ### Layout-specific fields
 
 - `board_field` — column field for board layouts.
@@ -1127,6 +1170,8 @@ A view MAY colour rows or cells by their values (DECISIONS D53).
   day before. Without it, with an empty value, or with an end before the
   start, an entry is one day. Apps that don't recognise it show each
   entry on its start day.
+- `chart_type`, `chart_x`, `chart_bucket`, `chart_y`, `chart_series` —
+  see "Charts" above.
 - `calendar_range` — optional `{start, end}` (YYYY-MM-DD) bound for
   `layout: "calendar"` views. When present, calendar navigation is
   locked to this window: prev / next disable at the bounds and the

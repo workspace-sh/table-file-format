@@ -6,6 +6,7 @@ import type { ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { BoardView, GalleryView, ListView } from "./cards.js";
 import { CalendarView } from "./calendar.js";
+import { ChartView } from "./chart.js";
 import { TableView } from "./TableView.js";
 
 export function LayoutView({ layout, ...props }: ViewProps & { layout: View["layout"] }) {
@@ -18,6 +19,8 @@ export function LayoutView({ layout, ...props }: ViewProps & { layout: View["lay
       return <ListView {...props} />;
     case "calendar":
       return <CalendarView {...props} />;
+    case "chart":
+      return <ChartView {...props} />;
     default:
       return <TableView {...props} />;
   }

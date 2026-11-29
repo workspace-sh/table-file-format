@@ -19,7 +19,7 @@ import {
   AdwToolbarView,
 } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEntry } from "@gtkx/jsx/gtk";
-import { enumOptions, type Field, type FilterOperator, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { enumOptions, type ChartBucket, type ChartType, type Field, type FilterOperator, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import {
   OPERATOR_LABELS,
   RULE_COLORS,
@@ -59,6 +59,15 @@ import {
   columnShownPatch,
   TOTAL_NAMES,
   totalKindsFor,
+  CHART_BUCKET_LABELS,
+  CHART_BUCKETS,
+  CHART_TOTALS,
+  CHART_TYPE_LABELS,
+  CHART_TYPES,
+  chartBucket,
+  chartFields,
+  chartType,
+  chartYPatch,
 } from "@workspace.sh/table-ui/shared";
 import { StringList } from "./StringList.js";
 import { useSelected } from "./useSelected.js";
@@ -227,6 +236,9 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
 export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, revision = 0 }: GtkViewSettingsProps) {
   const arrange = onArrange ?? onChange;
   const choices = viewFieldChoices(schema);
+  const chartable = chartFields(choices.live);
+  const chartX = schema.fields.find((f) => f.name === view.chart_x);
+  const chartDated = chartX?.type === "date" || chartX?.type === "datetime";
   const shown = shownColumns(view, schema);
   // A switch that was refused (the last column shown) is drawn again as it was.
   const [refused, setRefused] = useState(0);
@@ -258,6 +270,22 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
             ) : null}
             {view.layout === "calendar" ? (
               <Choice title="Ends On" options={fieldOptions(choices.date)} value={view.calendar_end_field} none="Nothing" onChange={(f) => onChange({ calendar_end_field: f })} />
+            ) : null}
+            {view.layout === "chart" ? (
+              <>
+                <Choice title="Chart" options={CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] }))} value={chartType(view)} onChange={(t) => t && onChange({ chart_type: t as ChartType })} />
+                <Choice title="Categories From" options={fieldOptions(chartable.x)} value={view.chart_x} onChange={(f) => onChange({ chart_x: f })} />
+                {chartDated ? (
+                  <Choice title="Dates By" options={CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] }))} value={chartBucket(view)} onChange={(b) => b && onChange({ chart_bucket: b as ChartBucket })} />
+                ) : null}
+                <Choice title="Measure" options={fieldOptions(chartable.y)} value={view.chart_y?.field} none="Number of Rows" onChange={(f) => onChange(chartYPatch(view, f))} />
+                {view.chart_y ? (
+                  <Choice title="Total" options={CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] }))} value={view.chart_y.total} onChange={(t) => t && onChange(chartYPatch(view, view.chart_y?.field, t as ViewTotal))} />
+                ) : null}
+                {chartType(view) !== "pie" ? (
+                  <Choice title="Series From" options={fieldOptions(chartable.x)} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f })} />
+                ) : null}
+              </>
             ) : null}
             {view.layout === "gallery" ? (
               <Choice title="Cards Lead With" options={fieldOptions(choices.live)} value={view.gallery_field} none="Nothing" onChange={(f) => onChange({ gallery_field: f })} />

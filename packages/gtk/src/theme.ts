@@ -212,6 +212,7 @@ export const styles = {
   calendarTimed: css({ borderRadius: "4px", padding: "2px 4px" }),
   /** Now, across today's hours. */
   calendarNow: css({ backgroundColor: "@error_color", minHeight: "2px" }),
+  chartReadout: css({ fontSize: "13px", fontFeatureSettings: '"tnum"' }),
   /** A row with no date, as a chip under the calendar. */
   calendarChip: css({ borderRadius: "6px", padding: "3px 8px" }),
 } as const;
@@ -227,6 +228,20 @@ export function pillClass(color: string | undefined, dark: boolean): string {
   if (name === undefined) {
     name = css({ backgroundColor: bg, color: fg });
     pillClasses.set(key, name);
+  }
+  return name;
+}
+
+const swatchClasses = new Map<string, string>();
+
+/** The class that fills a chart's key with its series' colour. */
+export function swatchClass(color: string, dark: boolean): string {
+  const palette = pillColors(color);
+  const fill = dark ? palette.dark.fg : palette.light.fg;
+  let name = swatchClasses.get(fill);
+  if (name === undefined) {
+    name = css({ backgroundColor: fill });
+    swatchClasses.set(fill, name);
   }
   return name;
 }
