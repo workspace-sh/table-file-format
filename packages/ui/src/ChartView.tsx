@@ -55,7 +55,11 @@ export function ChartView({ view, rows, schema, relatedTables }: ViewProps) {
   const data = useMemo(() => chartData(view, rows, schema, { relatedTables, display }), [view, rows, schema, relatedTables, display]);
   const height = data.type === "pie" ? Math.min(320, Math.max(200, width * 0.7)) : Math.min(420, Math.max(220, width * 0.5));
   const scene = useMemo(() => chartScene(data, width, height), [data, width, height]);
-  const [at, setAt] = useState<number | null>(null);
+  // What is pointed at holds for the data it was pointed at in: another view,
+  // a filter or an edit that changes what the chart shows lets it go.
+  const [pointedAt, setPointedAt] = useState<{ data: typeof data; i: number } | null>(null);
+  const at = pointedAt !== null && pointedAt.data === data ? pointedAt.i : null;
+  const setAt = (i: number | null) => setPointedAt(i === null ? null : { data, i });
   const colorOf = (name: string) => pillColors(name)[dark ? "dark" : "light"].fg;
   if (data.problem) return <html.div style={styles.problem}>{data.problem}</html.div>;
   const pointed = at === null ? undefined : scene.hits[at];
