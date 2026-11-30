@@ -77,14 +77,17 @@ export function readRowsThroughEngine(
 /**
  * readRowsThroughEngine, the rows kept by the engine as `handle` (let go with `rows.free`): a table
  * held from its files, which it can write back as they were read (`rowsFilesThroughEngine`).
+ * `place`: the folder the files were read from, named as the writer names it (its `rows/`): a save
+ * to any other folder, formatVersion 1's included, compares every file with what's there.
  */
 export function holdRowsFiles(
   fields: readonly string[],
   files: readonly RowsFileBytes[],
   diagnostics: ValidationError[],
   unread: UnreadLine[],
+  place?: string,
 ): { handle: number; rows: Row[]; rowFiles: { name: string; ids: string[] }[] } {
-  const handle = call<number>("rows.new", { fields });
+  const handle = call<number>("rows.new", { fields, ...(place === undefined ? {} : { place }) });
   try {
     const counts = files.map((f) => callBytes<number>("rows.read", { handle, file: f.label, stripBom: f.stripBom, ...(f.zip ?? {}) }, f.bytes));
     const total = call<number>("rows.count", { handle });
@@ -133,13 +136,20 @@ export interface RowsFileOut {
 
 /**
  * A held table's rows as its rows files, as layoutRows lays them out (#867, step 3c): `names` are
- * the rows files it was read from, in order; `computed`, the fields not stored. A row is written as
- * its line, so one nobody edited keeps its bytes; a file whose lines are those on disk (as read, or as
- * the last save wrote them) isn't given (no `text`), and needn't be read to be compared. `save` is
- * said back to `rowsSaved` once the files are written, or once writing them failed.
+ * the rows files it was read from, in order; `computed`, the fields not stored; `place`, the folder
+ * they're written to. A row is written as its line, so one nobody edited keeps its bytes; a file whose
+ * lines are those on disk (as read, or as the last save wrote them, in the same folder, with no save
+ * under way) isn't given (no `text`), and needn't be read to be compared. `save` is said back to
+ * `rowsSaved` once the files are written, or once writing them failed.
  */
-export function rowsFilesThroughEngine(held: { handle: number }, options: { names: readonly string[]; computed?: readonly string[]; limit?: number }): { files: RowsFileOut[]; save: number } {
-  const w = callWindow("rows.files", { handle: held.handle, names: options.names, computed: options.computed ?? [], ...(options.limit === undefined ? {} : { limit: options.limit }) });
+export function rowsFilesThroughEngine(held: { handle: number }, options: { names: readonly string[]; computed?: readonly string[]; limit?: number; place?: string }): { files: RowsFileOut[]; save: number } {
+  const w = callWindow("rows.files", {
+    handle: held.handle,
+    names: options.names,
+    computed: options.computed ?? [],
+    ...(options.limit === undefined ? {} : { limit: options.limit }),
+    ...(options.place === undefined ? {} : { place: options.place }),
+  });
   const out: RowsFileOut[] = [];
   let t = 0;
   let from = 0;
@@ -156,7 +166,11 @@ export function rowsFilesThroughEngine(held: { handle: number }, options: { name
   return { files: out, save: w.numbers[0]! };
 }
 
-/** The save `rowsFilesThroughEngine` gave landed, or didn't: what the rows files on disk now hold, as far as the engine knows. */
-export function rowsSaved(held: { handle: number }, save: number, landed: boolean): void {
-  call("rows.saved", { handle: held.handle, save, landed });
+/**
+ * The save `rowsFilesThroughEngine` gave landed, or didn't (it may be part done), or was given up
+ * before any file was put in place (`"untouched"`): what the rows files on disk now hold, as far as
+ * the engine knows. Until it's said, a save begun meanwhile compares every file.
+ */
+export function rowsSaved(held: { handle: number }, save: number, landed: boolean | "untouched"): void {
+  call("rows.saved", { handle: held.handle, save, landed: landed === true, ...(landed === "untouched" ? { untouched: true } : {}) });
 }

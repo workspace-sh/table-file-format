@@ -2,7 +2,7 @@
 // gives for the same rows, as read and after edits, with only the files an edit changed written.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,14 +13,18 @@ import { holdRowsFiles, rowsFilesThroughEngine as filesAndSave, rowsSaved, type 
 import { freeRows } from "./engineViews.js";
 import { layoutRows, rowsFileOrder } from "./rowFiles.js";
 import { rowLine } from "./serialize.js";
-import { readBundle, writeBundleTo, type TableFs } from "./io.js";
+import { joinPath, readBundle, writeBundleTo, type TableFs } from "./io.js";
 import { nodeFs } from "./node-fs.js";
 import { random } from "./viewCases.js";
 import { readZip } from "./zip.js";
 import type { Field, ParsedBundle, Row, UnreadLine, ValidationError } from "./types.js";
 
-/** The files alone: a save never said to land, so they're compared with the files as read. */
-const rowsFilesThroughEngine = (...a: Parameters<typeof filesAndSave>) => filesAndSave(...a).files;
+/** The files alone, from a save given up before it wrote anything: each is compared with what's known to be on disk, as if it hadn't been asked. */
+const rowsFilesThroughEngine = (...a: Parameters<typeof filesAndSave>) => {
+  const out = filesAndSave(...a);
+  rowsSaved(a[0], out.save, "untouched");
+  return out.files;
+};
 
 const skip = formulaEngineSet() ? false : "these tests need the engine (edn/js/src/node-engine.ts)";
 
@@ -297,7 +301,7 @@ test("every fixture folder edited and saved through the engine is what the write
           const files = names.map((f) => ({ name: f, text: readFileSync(join(engine, "tables", t, "rows", f), "utf8") }));
           const laid = layoutRows(table.rows, rowLine(table.schema), { files: table.rowFiles, unread: table.unread ?? [] });
           if (laid.some((l) => files.find((f) => f.name === l.name)?.text !== l.text)) rewritten.add(t);
-          const held = holdRowsFiles(table.schema.fields.map((f) => f.name), files.map((f) => ({ name: f.name, label: `rows/${f.name}`, bytes: encoder.encode(f.text), stripBom: false })), [], []);
+          const held = holdRowsFiles(table.schema.fields.map((f) => f.name), files.map((f) => ({ name: f.name, label: `rows/${f.name}`, bytes: encoder.encode(f.text), stripBom: false })), [], [], joinPath(engine, "tables", t, "rows"));
           helds.set(t, { handle: held.handle, names });
           after.tables[t]!.rows = edited(r, table.rows);
         }
@@ -375,5 +379,90 @@ test("a save compares with what the last save wrote: undone after it, the file i
     assert.ok(rowsFilesThroughEngine(held, { names }).every((f) => f.compare));
   } finally {
     freeRows(held);
+  }
+});
+
+test("a save begun while another is under way compares every file: the first may yet write what the second takes back", { skip }, () => {
+  const files = [{ name: "0001.ndjson", text: '{"id":"a","title":"A"}\n{"id":"b","title":"B"}\n' }];
+  const { held } = hold(files);
+  const names = ["0001.ndjson"];
+  try {
+    applyToHeld(held, { schema: SCHEMA }, [{ op: "delete", table: "t", row: "b", values: { id: "b", title: "B" } }]);
+    const first = filesAndSave(held, { names });
+    assert.deepEqual(first.files, [{ name: "0001.ndjson", text: '{"id":"a","title":"A"}\n' }]);
+    undoHeld(held, { schema: SCHEMA });
+    // As read again, but the first save is still to write the file without b.
+    const second = filesAndSave(held, { names });
+    assert.deepEqual(second.files, [{ name: "0001.ndjson", text: files[0]!.text, compare: true }]);
+    // The first reports after the second began: still not known, until the second lands.
+    rowsSaved(held, first.save, true);
+    assert.ok(rowsFilesThroughEngine(held, { names }).every((f) => f.compare));
+    const third = filesAndSave(held, { names });
+    rowsSaved(held, second.save, true);
+    rowsSaved(held, third.save, true);
+    assert.deepEqual(rowsFilesThroughEngine(held, { names }), [{ name: "0001.ndjson" }]);
+  } finally {
+    freeRows(held);
+  }
+});
+
+/** A fixture's first table with rows, copied to `to`: its folder, its rows files' names, and the table held from them as read from `place`. */
+async function heldFixture(to: string, place: (table: string) => string, legacy = false) {
+  cpSync(join(FIXTURES, "projects.table"), to, { recursive: true });
+  const t = "tasks";
+  const rowsDir = join(to, "tables", t, "rows");
+  const names = rowsFileOrder(readdirSync(rowsDir));
+  const texts = names.map((f) => readFileSync(join(rowsDir, f), "utf8"));
+  if (legacy) {
+    // formatVersion 1: the rows in the table's own rows.ndjson, no rows/.
+    rmSync(rowsDir, { recursive: true });
+    writeFileSync(join(to, "tables", t, "rows.ndjson"), texts.join(""));
+  }
+  const bundle = await readBundle(nodeFs, to);
+  const table = bundle.tables[t]!;
+  const read = legacy ? [{ name: table.rowFiles![0]!.name, label: "rows.ndjson", text: texts.join("") }] : names.map((name, i) => ({ name, label: `rows/${name}`, text: texts[i]! }));
+  const held = holdRowsFiles(table.schema.fields.map((f) => f.name), read.map((f) => ({ name: f.name, label: f.label, bytes: encoder.encode(f.text), stripBom: false })), [], [], place(t));
+  return { t, bundle, held: { handle: held.handle, names: table.rowFiles!.map((f) => f.name) }, rows: texts.join("") };
+}
+
+test("a held formatVersion 1 table saved unedited moves its rows into rows/, as today's writer does", { skip }, async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "engine-legacy-"));
+  try {
+    const at = join(tmp, "x.table");
+    const { t, bundle, held, rows } = await heldFixture(at, (t) => joinPath(at, "tables", t), true);
+    try {
+      await writeBundleTo(nodeFs, at, { ...bundle, tables: { ...bundle.tables, [t]: { ...bundle.tables[t]!, held } } });
+      assert.equal(existsSync(join(at, "tables", t, "rows.ndjson")), false);
+      assert.deepEqual(readdirSync(join(at, "tables", t, "rows")), ["0001.ndjson"]);
+      assert.equal(readFileSync(join(at, "tables", t, "rows", "0001.ndjson"), "utf8"), rows);
+    } finally {
+      freeRows({ handle: held.handle, fields: [] });
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a held table saved to another folder writes its rows there, and is known to be there from then on, not where it was read", { skip }, async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "engine-elsewhere-"));
+  try {
+    const from = join(tmp, "x.table");
+    const to = join(tmp, "copy.table");
+    const { t, bundle, held, rows } = await heldFixture(from, (t) => joinPath(from, "tables", t, "rows"));
+    try {
+      const through = { ...bundle, tables: { ...bundle.tables, [t]: { ...bundle.tables[t]!, held } } };
+      await writeBundleTo(nodeFs, to, through);
+      assert.equal(readdirSync(join(to, "tables", t, "rows")).map((f) => readFileSync(join(to, "tables", t, "rows", f), "utf8")).join(""), rows);
+      // Saved where it was read: nothing to write. Saved to the copy again, after it landed there: nothing either.
+      const out = (dir: string) => filesAndSave(held, { names: held.names, place: joinPath(dir, "tables", t, "rows") });
+      const again = out(to);
+      assert.ok(again.files.every((f) => f.text === undefined));
+      rowsSaved(held, again.save, true);
+      assert.ok(out(from).files.every((f) => f.compare));
+    } finally {
+      freeRows({ handle: held.handle, fields: [] });
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 });

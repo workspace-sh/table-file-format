@@ -364,7 +364,9 @@ export interface WriteTableInput {
    * The table's rows held by the engine (#867, step 3c), and the names of the rows files they were
    * read from, in order: the rows files are written by the engine, each row as its line as read or
    * as an edit wrote it, and a file whose lines are all as read isn't written (nor read to compare).
-   * `rows` are still the table's rows, for its cells and its pages.
+   * That holds only in the folder the engine knows: the handle was held with the `rows/` it was read
+   * from (holdRowsFiles's `place`, as `joinPath(dir, "rows")`), and a save anywhere else compares every
+   * file. `rows` are still the table's rows, for its cells and its pages.
    */
   held?: { handle: number; names: readonly string[] };
   /**
@@ -451,7 +453,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
       await fs.mkdir(rowsDir);
       if (held) {
         // The engine's: a file it gives no text for is the file on disk.
-        const out = rowsFilesThroughEngine(held, { names: held.names, computed: input.schema.fields.filter((f) => f.computed).map((f) => f.name) });
+        const out = rowsFilesThroughEngine(held, { names: held.names, computed: input.schema.fields.filter((f) => f.computed).map((f) => f.name), place: rowsDir });
         save = out.save;
         rowsWritten = out.files.map((f) => ({ name: f.name, text: f.text ?? "" }));
         for (const file of out.files) if (file.text !== undefined) await stage(joinPath(rowsDir, file.name), file.text, !file.compare);
@@ -496,6 +498,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
     // surface the original error. Cleanup failures are swallowed —
     // stray temps are inert by the reader contract.
     // Nothing on disk changed: what the engine knows is there still is.
+    if (held && save !== null) rowsSaved(held, save, "untouched");
     await Promise.allSettled(staged.map((s) => fs.remove(s.tmp)));
     throw err;
   }
