@@ -5,7 +5,7 @@
 import { css } from "@gtkx/css";
 import * as Adw from "@gtkx/gi/adw";
 import { useProperty } from "@gtkx/react";
-import { pillColors } from "@workspace.sh/table-ui/shared";
+import { chartColor, pillColors } from "@workspace.sh/table-ui/shared";
 
 /** Whether libadwaita is drawing dark, followed live as the system switches. */
 export function useDark(): boolean {
@@ -236,8 +236,7 @@ const swatchClasses = new Map<string, string>();
 
 /** The class that fills a chart's key with its series' colour. */
 export function swatchClass(color: string, dark: boolean): string {
-  const palette = pillColors(color);
-  const fill = dark ? palette.dark.fg : palette.light.fg;
+  const fill = chartColor(color, dark);
   let name = swatchClasses.get(fill);
   if (name === undefined) {
     name = css({ backgroundColor: fill });

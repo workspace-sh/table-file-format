@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import { html, css } from "react-strict-dom";
 import { chartData, chartLegend, chartScene, chartSummary, chartSvg } from "./chart";
-import { pillColors } from "./display";
+import { chartColor } from "./display";
 import { useDisplaySettings } from "./DisplaySettings";
 import { ChartImage } from "./internal/ChartImage";
 import { PLATFORM_OS } from "./internal/platformOS";
@@ -63,7 +63,7 @@ export function ChartView({ view, rows, schema, relatedTables }: ViewProps) {
   const [pointedAt, setPointedAt] = useState<{ data: typeof data; i: number } | null>(null);
   const at = pointedAt !== null && pointedAt.data === data ? pointedAt.i : null;
   const setAt = (i: number | null) => setPointedAt(i === null ? null : { data, i });
-  const colorOf = (name: string) => pillColors(name)[dark ? "dark" : "light"].fg;
+  const colorOf = (name: string) => chartColor(name, dark);
   if (data.problem) return <html.div style={styles.problem}>{data.problem}</html.div>;
   const pointed = at === null ? undefined : scene.hits[at];
   const said = (hit: (typeof scene.hits)[number]) => `${hit.title} · ${hit.lines.map((l) => (data.series.length === 1 ? l.value : `${l.label} ${l.value}`)).join(", ") || "Nothing"}`;

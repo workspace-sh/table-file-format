@@ -503,6 +503,18 @@ export function pillColors(color: string | undefined): (typeof PILL_PALETTE)[str
   return color !== undefined && Object.hasOwn(PILL_PALETTE, color) ? PILL_PALETTE[color]! : PILL_PALETTE["gray"]!;
 }
 
+/**
+ * What a chart's shapes are filled with, by the same names. A pill's `fg` is
+ * made for words, so it is dark on light and pale on dark; a shape is the
+ * other way round, bright on light and deep on dark. Gray's own pair all but
+ * disappears that way round, so it is a mid gray in both.
+ */
+export function chartColor(color: string | undefined, dark: boolean): string {
+  const pair = pillColors(color);
+  if (pair === PILL_PALETTE["gray"]) return "#8e8e93";
+  return dark ? pair.light.fg : pair.dark.fg;
+}
+
 /** Default column width, and the narrowest one fills to (web `MIN_CELL_WIDTH`). */
 export const MIN_CELL_WIDTH = 180;
 /** Narrowest a column can be dragged. */

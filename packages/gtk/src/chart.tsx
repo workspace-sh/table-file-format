@@ -5,7 +5,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwStatusPage, AdwWrapBox } from "@gtkx/jsx/adw";
 import { GtkBox, GtkDrawingArea, GtkEventControllerMotion, GtkLabel } from "@gtkx/jsx/gtk";
-import { chartData, chartLegend, chartScene, chartSummary, pillColors, sliceAt, useDisplaySettings, type ChartScene, type ViewProps } from "@workspace.sh/table-ui/shared";
+import { chartData, chartLegend, chartScene, chartColor, chartSummary, sliceAt, useDisplaySettings, type ChartScene, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEmbedded, viewMargins } from "./embedded.js";
 import { swatchClass, styles, useDark } from "./theme.js";
@@ -20,8 +20,7 @@ type Cairo = Parameters<Gtk.DrawingAreaDrawFunc>[1];
 function draw(cr: Cairo, scene: ChartScene, dark: boolean) {
   const ink = dark ? 1 : 0;
   const color = (name: string, alpha = 1) => {
-    const pair = pillColors(name);
-    const [r, g, b] = rgb(dark ? pair.dark.fg : pair.light.fg);
+    const [r, g, b] = rgb(chartColor(name, dark));
     cr.setSourceRgba(r, g, b, alpha);
   };
   const trace = (points: [number, number][]) => {
