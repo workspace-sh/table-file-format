@@ -115,7 +115,7 @@ function Shown({
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>) => Promise<boolean>) | null>(null);
   const writing = useMemo(
     () =>
-      index
+      index || files.written
         ? {
             ...files,
             write: async (...args: Parameters<EmbeddedTableFiles["write"]>) => {
