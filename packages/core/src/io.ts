@@ -49,6 +49,10 @@ export interface TableFs {
   size?(path: string): Promise<number | null>;
   /** A file's first `bytes` bytes (fewer when it's shorter), or null when there's no such file. */
   readHead?(path: string, bytes: number): Promise<Uint8Array | null>;
+  /** Up to `bytes` bytes of a file from byte `start` (none at or past its end), or null when there's no such file: for reading a large one a piece at a time. */
+  readRange?(path: string, start: number, bytes: number): Promise<Uint8Array | null>;
+  /** What a file is now, as text that's different once its content has been changed (its size and when it was last changed, say), or null when there's no such file. */
+  stamp?(path: string): Promise<string | null>;
 }
 
 /** `/`-joined path parts, without doubled separators. */
@@ -123,6 +127,8 @@ export function memoryFs(): TableFs & { files: Map<string, string>; bytes: Map<s
   };
   return fs;
 }
+
+export { readRowsInPieces, ROWS_PIECE_BYTES } from "./rowPieces.js";
 
 // ─── Reading ───────────────────────────────────────────────────────────
 
