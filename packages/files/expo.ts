@@ -72,6 +72,8 @@ export const expoFs: TableFs = {
   async readRange(path, start, bytes) {
     const file = new File(path);
     if (!file.exists) return null;
+    // At or past the end: nothing, without moving a handle there.
+    if (bytes <= 0 || start >= file.size) return new Uint8Array(0);
     const handle = file.open();
     try {
       handle.offset = start;
@@ -104,7 +106,8 @@ export const expoFs: TableFs = {
     const native = nativeStamp(pathOfUri(path));
     if (native !== undefined) return native;
     const file = new File(path);
-    if (!file.exists) return null;
+    // A file only: a folder has no stamp.
+    if (!file.exists || Paths.info(path).isDirectory) return null;
     return `${file.size}:${file.modificationTime ?? ""}:${writesTo.get(path) ?? 0}`;
   },
   async rename(from, to) {

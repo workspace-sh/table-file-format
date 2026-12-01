@@ -108,6 +108,8 @@ public class TableFilesModule: Module {
         if errno == ENOENT || errno == ENOTDIR { return nil }
         throw Exception(name: "ERR_TABLE_FILES_STAMP", description: String(cString: strerror(errno)))
       }
+      // A file only, as Node's: a folder or anything else has no stamp.
+      if (st.st_mode & S_IFMT) != S_IFREG { return nil }
       let m = st.st_mtimespec, c = st.st_ctimespec
       return "\(st.st_size):\(m.tv_sec).\(m.tv_nsec):\(c.tv_sec).\(c.tv_nsec):\(st.st_ino)"
     }
