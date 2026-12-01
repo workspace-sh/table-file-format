@@ -1,0 +1,211 @@
+// A preview draws what the whole table would, holds nothing the embed doesn't show, and isn't used once it's out of date.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { applyView, viewTotal, type Field, type Row, type View } from "@workspace.sh/table-core";
+import { readTable, type TableFs } from "@workspace.sh/table-core/io";
+import { nodeFs } from "@workspace.sh/table-core/node-fs";
+
+import { keptPreview, makePreview, type PreviewStore } from "./embedPreview.ts";
+
+const str = (name: string, more: Partial<Field> = {}): Field => ({ id: `f_${name}`, name, type: "string", ...more });
+const fields: Field[] = [
+  str("title"),
+  { id: "f_n", name: "n", type: "number" },
+  str("secret"),
+  { id: "f_cost", name: "cost", type: "number" },
+  { id: "f_twice", name: "twice", type: "number", computed: { dialect: "table-expr-v1", expr: "(* cost 2)" } },
+];
+const view: View = {
+  id: "v1",
+  name: "Public",
+  layout: "table",
+  fields: ["title", "n", "twice"],
+  filter: [{ field: "secret", operator: "neq", value: "MARK_FILTER_VALUE" }],
+  sort: [{ field: "cost", direction: "desc" }],
+  columnWidths: { title: 200, secret: 77 },
+  totals: { n: "sum", cost: "sum" },
+  hidden: ["MARK_HIDDEN_ROW"],
+};
+const rows: Row[] = Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, title: `T${i}`, n: i, secret: `MARK_SECRET_${i}`, cost: (i * 7) % 40 }));
+rows.push({ id: "MARK_HIDDEN_ROW", title: "hidden", n: 1, secret: "s", cost: 99 }, { id: "rf", title: "MARK_FILTERED_ROW", n: 1, secret: "MARK_FILTER_VALUE", cost: 98 });
+
+interface Written {
+  fields?: Field[];
+  views?: View[];
+  rows?: string;
+}
+
+function memoryStore(): PreviewStore & { held: Map<string, string> } {
+  const held = new Map<string, string>();
+  return { held, get: async (k) => held.get(k) ?? null, set: async (k, v) => void held.set(k, v), remove: async (k) => void held.delete(k) };
+}
+
+async function inTable(w: Written, run: (dir: string) => Promise<void>): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), "embed-preview-"));
+  const dir = join(root, "b.table", "tables", "t");
+  mkdirSync(join(dir, "rows"), { recursive: true });
+  mkdirSync(join(dir, "bodies"));
+  writeFileSync(join(dir, "schema.json"), JSON.stringify({ fields: w.fields ?? fields }));
+  writeFileSync(join(dir, "views.json"), JSON.stringify(w.views ?? [view]));
+  writeFileSync(join(dir, "rows", "0001.ndjson"), w.rows ?? rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  try {
+    await run(dir);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("it draws the rows, values, count and totals the whole table would", async () => {
+  await inTable({}, async (dir) => {
+    for (const n of [1, 5, 500]) {
+      const p = (await makePreview(nodeFs, memoryStore(), { dir, rows: n }))!;
+      const table = await readTable(nodeFs, dir);
+      const want = applyView(table, table.views[0]!);
+      assert.equal(p.count, want.length);
+      assert.deepEqual(p.rows, want.slice(0, n).map((r) => ({ id: r.id, title: r.title, n: r.n, twice: r.twice })));
+      assert.equal(p.totals.n, viewTotal(want, "n", "sum"));
+      // Drawn again from itself, it's the same rows: nothing is filtered or sorted a second time.
+      assert.deepEqual(applyView({ path: "", meta: {} as never, views: [], schema: p.schema, rows: p.rows }, p.view).map((r) => r.id), p.rows.map((r) => r.id));
+    }
+  });
+});
+
+test("nothing the embed doesn't show is in it", async () => {
+  await inTable({}, async (dir) => {
+    writeFileSync(join(dir, "bodies", "T--r33.md"), "MARK_PAGE");
+    const store = memoryStore();
+    assert.ok(await makePreview(nodeFs, store, { dir, rows: 5 }));
+    const [stored] = [...store.held.values()];
+    for (const mark of ["MARK_", "secret", "cost", "(*", "T--r33", "rf"]) assert.ok(!stored!.includes(mark), `${mark} is in ${stored}`);
+    // The sixth row isn't either.
+    const table = await readTable(nodeFs, dir);
+    const sixth = applyView(table, view)[5]!;
+    assert.ok(!stored!.includes(`"${sixth.title as string}"`));
+  });
+});
+
+test("it's used while what it came from is as it was, and not after", async () => {
+  const changes: Record<string, (dir: string) => void> = {
+    "a row": (dir) => writeFileSync(join(dir, "rows", "0001.ndjson"), rows.map((r) => JSON.stringify(r.id === "r1" ? { ...r, title: "T9" } : r)).join("\n") + "\n"),
+    "a rows file added": (dir) => writeFileSync(join(dir, "rows", "0002.ndjson"), '{"id":"z"}\n'),
+    "a rows file gone": (dir) => unlinkSync(join(dir, "rows", "0001.ndjson")),
+    "the schema": (dir) => writeFileSync(join(dir, "schema.json"), JSON.stringify({ fields: fields.slice(0, 4) })),
+    "the views": (dir) => writeFileSync(join(dir, "views.json"), JSON.stringify([{ ...view, fields: ["title"] }])),
+    "the table's own settings": (dir) => writeFileSync(join(dir, "meta.json"), "{}"),
+    "a cell's note": (dir) => {
+      mkdirSync(join(dir, "cells"));
+      writeFileSync(join(dir, "cells", "0001.ndjson"), '{"id":"r1","field":"n","note":"x"}\n');
+    },
+    "a page of a row it shows": (dir) => writeFileSync(join(dir, "bodies", "T--r17.md"), "a page"),
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    await inTable({}, async (dir) => {
+      const store = memoryStore();
+      const of = { dir, rows: 10 };
+      const made = await makePreview(nodeFs, store, of);
+      assert.ok(made?.rows.some((r) => r.id === "r17"), JSON.stringify(made?.rows.map((r) => r.id)));
+      assert.deepEqual(await keptPreview(nodeFs, store, of), made);
+      change(dir);
+      assert.equal(await keptPreview(nodeFs, store, of), null, what);
+      assert.equal(store.held.size, 0, what);
+    });
+  }
+});
+
+test("a page of a row it doesn't show leaves it as it is", async () => {
+  await inTable({}, async (dir) => {
+    const store = memoryStore();
+    const made = await makePreview(nodeFs, store, { dir, rows: 1 });
+    const other = rows.find((r) => r.id !== made!.rows[0]!.id)!;
+    writeFileSync(join(dir, "bodies", `T--${other.id}.md`), "a page");
+    assert.deepEqual(await keptPreview(nodeFs, store, { dir, rows: 1 }), made);
+  });
+});
+
+test("one table's previews are kept apart by view and by count", async () => {
+  await inTable({ views: [view, { ...view, id: "v2", name: "Other", sort: [] }] }, async (dir) => {
+    const store = memoryStore();
+    const a = await makePreview(nodeFs, store, { dir, viewId: "v1", rows: 3 });
+    const b = await makePreview(nodeFs, store, { dir, viewId: "other", rows: 3 });
+    const c = await makePreview(nodeFs, store, { dir, viewId: "v1", rows: 4 });
+    assert.equal(store.held.size, 3);
+    assert.notDeepEqual(a!.rows, b!.rows);
+    assert.deepEqual(await keptPreview(nodeFs, store, { dir, viewId: "v1", rows: 3 }), a);
+    assert.deepEqual(await keptPreview(nodeFs, store, { dir, viewId: "other", rows: 3 }), b);
+    assert.equal(c!.rows.length, 4);
+  });
+});
+
+test("what can't be drawn alone isn't previewed", async () => {
+  const cases: Record<string, Written> = {
+    "a grouped view": { views: [{ ...view, group: { field: "n" } }] },
+    "a manual order": { views: [{ ...view, order: ["r1"] }] },
+    "a board": { views: [{ ...view, layout: "board" }] },
+    "a Sheet view": { views: [{ ...view, coordinates: true }] },
+    "a colour by a field not shown": { views: [{ ...view, colors: [{ filter: [{ field: "secret", operator: "eq", value: "a" }], color: "red" }] }] },
+    "a linked row": { fields: [{ ...fields[0]!, relation: { table: "other", field: "id" } } as Field, ...fields.slice(1)] },
+    "an attachment": { fields: [{ ...fields[0]!, attachment: true }, ...fields.slice(1)] },
+    "a formula over other rows": { fields: [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(sum (values "cost"))' } }] },
+    "a line that isn't a row": { rows: '{"id":"a"}\nnot json\n' },
+    "no such view": { views: [] },
+  };
+  for (const [what, w] of Object.entries(cases)) {
+    await inTable(w, async (dir) => {
+      const store = memoryStore();
+      assert.equal(await makePreview(nodeFs, store, { dir, rows: 5 }), null, what);
+      assert.equal(store.held.size, 0, what);
+    });
+  }
+  await inTable({ views: [{ ...view, colors: [{ filter: [{ field: "n", operator: "gt", value: 3 }], color: "red" }] }] }, async (dir) => assert.ok(await makePreview(nodeFs, memoryStore(), { dir, rows: 5 })));
+});
+
+test("a table with a cell's own note isn't previewed: the note is drawn with the cell", async () => {
+  await inTable({}, async (dir) => {
+    mkdirSync(join(dir, "cells"));
+    writeFileSync(join(dir, "cells", "0001.ndjson"), '{"id":"r1","field":"n","note":"MARK_NOTE"}\n');
+    assert.equal((await readTable(nodeFs, dir)).cells?.length, 1);
+    assert.equal(await makePreview(nodeFs, memoryStore(), { dir, rows: 5 }), null);
+  });
+});
+
+test("a table that changes while one is made gets none", async () => {
+  await inTable({}, async (dir) => {
+    const store = memoryStore();
+    let read = false;
+    const changing: TableFs = {
+      ...nodeFs,
+      readRange: async (path, start, bytes) => {
+        if (!read) writeFileSync(join(dir, "views.json"), JSON.stringify([{ ...view, fields: ["title"] }]));
+        read = true;
+        return nodeFs.readRange!(path, start, bytes);
+      },
+    };
+    assert.equal(await makePreview(changing, store, { dir, rows: 5 }), null);
+    assert.equal(store.held.size, 0);
+  });
+});
+
+test("a store that fails, or holds something else, is as if there were none", async () => {
+  await inTable({}, async (dir) => {
+    const of = { dir, rows: 5 };
+    const failing: PreviewStore = { get: async () => { throw new Error("disk"); }, set: async () => { throw new Error("full"); }, remove: async () => { throw new Error("gone"); } };
+    assert.ok(await makePreview(nodeFs, failing, of));
+    assert.equal(await keptPreview(nodeFs, failing, of), null);
+    for (const text of ["", "{", "null", "[]", '{"format":99}', '{"format":1,"stamp":"x"}']) {
+      const store = memoryStore();
+      await makePreview(nodeFs, store, of);
+      store.held.set([...store.held.keys()][0]!, text);
+      assert.equal(await keptPreview(nodeFs, store, of), null, text);
+    }
+  });
+});
+
+test("a file system that can't say when a file changed keeps none", async () => {
+  await inTable({}, async (dir) => {
+    const { stamp: _stamp, ...without } = nodeFs;
+    assert.equal(await makePreview(without, memoryStore(), { dir, rows: 5 }), null);
+  });
+});
