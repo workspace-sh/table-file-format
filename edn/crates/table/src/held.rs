@@ -43,6 +43,22 @@ struct Table {
     /// Edits to undo, the latest last, and undone edits to redo (step 3b).
     undo: std::collections::VecDeque<Step>,
     redo: Vec<Step>,
+    /// What the rows files on disk hold (step 3c), and the folder they're in (`place`: what the app
+    /// calls it; none if it didn't say), and the save under way: its number, what it writes, the fields
+    /// it leaves out and where, until it's said to have landed (`rows.saved`).
+    disk: crate::save::OnDisk,
+    disk_at: Option<String>,
+    saving: Option<Saving>,
+    next_save: u64,
+}
+
+/// A save under way: its number, each file's lines as it writes them, the fields it leaves out, and
+/// the folder it writes to.
+struct Saving {
+    number: u64,
+    files: std::collections::HashMap<String, crate::save::Lines>,
+    computed: Vec<String>,
+    place: Option<String>,
 }
 
 /// An edit, as undo keeps it: the changes that take it back, exactly, and the stretch of edits
@@ -488,9 +504,11 @@ pub(crate) fn call(op: &str, input: &J) -> Option<Result<String, String>> {
             if fields.len() >= usize::from(ID) {
                 return Some(Err(format!("a held table has at most {} fields; this schema has {}", ID, fields.len())));
             }
+            // `place`: the folder its rows files are read from, as the app names it (rows.files).
+            let place = input.get("place").and_then(J::as_str).map(str::to_string);
             Ok(with(|held| {
                 held.next += 1;
-                held.tables.insert(held.next, Table { rows: Rows::new(&fields), conformance: Conformance::new(), views: Vec::new(), next_view: 0, problems: None, problem_totals: None, next_step: 0, carried: None, undo: Default::default(), redo: Vec::new() });
+                held.tables.insert(held.next, Table { rows: Rows::new(&fields), conformance: Conformance::new(), views: Vec::new(), next_view: 0, problems: None, problem_totals: None, next_step: 0, carried: None, undo: Default::default(), redo: Vec::new(), disk: Default::default(), disk_at: place, saving: None, next_save: 0 });
                 held.next.to_string()
             }))
         }
@@ -556,6 +574,34 @@ pub(crate) fn call(op: &str, input: &J) -> Option<Result<String, String>> {
         "rows.undoNames" => undo_names(input),
         "rows.undoDepth" => table(input, |t| Ok(undo_depth(t))),
         "rows.dropSteps" => drop_steps(input),
+        // A save `rows.files` gave landed, or didn't (it may be part done): what's on disk is what it
+        // wrote, or isn't known, and the next save gives every file, to compare. `untouched`: it didn't
+        // land, and changed nothing on disk (it failed before any file was put in place).
+        "rows.saved" => table(input, |t| {
+            let save = input.get("save").and_then(J::as_u64).ok_or("the input needs \"save\": the number rows.files gave")?;
+            let landed = input.get("landed").and_then(J::as_bool).ok_or("the input needs \"landed\": whether the save landed")?;
+            if !landed && input.get("untouched").and_then(J::as_bool) == Some(true) {
+                // What's on disk is as it was; a later save is still under way.
+                if t.saving.as_ref().is_some_and(|s| s.number == save) {
+                    t.saving = None;
+                }
+                return Ok("null".to_string());
+            }
+            match t.saving.take() {
+                Some(s) if s.number == save && landed => {
+                    t.disk = crate::save::OnDisk::Saved { files: s.files, computed: s.computed };
+                    t.disk_at = s.place;
+                }
+                Some(s) if s.number == save => t.disk = crate::save::OnDisk::Unknown,
+                // An earlier save, landed or not, with a later one under way: what's there isn't known
+                // until the later one lands.
+                later => {
+                    t.saving = later;
+                    t.disk = crate::save::OnDisk::Unknown;
+                }
+            }
+            Ok("null".to_string())
+        }),
         "rows.ids" => table(input, |t| {
             let shown = t.view(input)?;
             let from = input.get("from").and_then(J::as_u64).unwrap_or(0) as usize;
@@ -662,8 +708,10 @@ impl Window {
 
 /// `rows.window`: rows `from` up to `to` of a held table.
 pub(crate) fn window(op: &str, input: &J) -> Result<Window, String> {
-    if op != "rows.window" {
-        return Err(format!("{op:?} isn't an operation that gives rows; there is rows.window"));
+    match op {
+        "rows.window" => {}
+        "rows.files" => return files(input),
+        _ => return Err(format!("{op:?} isn't an operation that gives rows; there are rows.window, rows.files")),
     }
     table(input, |t| {
         let from = input.get("from").and_then(J::as_u64).unwrap_or(0) as usize;
@@ -751,6 +799,52 @@ pub(crate) fn window(op: &str, input: &J) -> Result<Window, String> {
                     }
                     _ => {}
                 }
+            }
+        }
+        Ok(w)
+    })
+}
+
+/// `rows.files`: a held table's rows as its rows files (`save::layout`), in order: per file, its kind
+/// (0: it's the file on disk, its name alone; 1: its text follows its name; 2: its text follows, to
+/// compare with the file there before writing it), and in `texts` its name and its text; and in
+/// `numbers`, the save's number, for `rows.saved`. `names`: the rows files read, in order;
+/// `computed`: the fields not stored; `limit`: how large a file grows before the next (25 MB);
+/// `place`: the folder they're written to, as the app names it.
+///
+/// What's on disk is known only in the folder it's known for, and only with no save under way: written
+/// elsewhere (a copy, a table read from an archive or from formatVersion 1's `rows.ndjson`), or begun
+/// before the last save landed, every file is given, to compare.
+fn files(input: &J) -> Result<Window, String> {
+    let strings = |key: &str| -> Result<Vec<String>, String> {
+        match input.get(key) {
+            None | Some(J::Null) => Ok(Vec::new()),
+            Some(J::Array(a)) => a.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(|| format!("{key:?} holds names, as text"))).collect(),
+            Some(_) => Err(format!("{key:?} is a list of names")),
+        }
+    };
+    let names = strings("names")?;
+    let computed = strings("computed")?;
+    let limit = input.get("limit").and_then(J::as_u64).map_or(crate::save::ROWS_FILE_BYTES, |l| l as usize);
+    let place = input.get("place").and_then(J::as_str).map(str::to_string);
+    table(input, |t| {
+        let unknown = crate::save::OnDisk::Unknown;
+        let disk = if t.saving.is_some() || t.disk_at != place { &unknown } else { &t.disk };
+        let (saved, written) = crate::save::layout(&t.rows, &names, &computed, limit, disk)?;
+        t.next_save += 1;
+        t.saving = Some(Saving { number: t.next_save, files: written, computed, place });
+        let mut w = Window::default();
+        w.numbers.push(t.next_save as f64);
+        let mut units = 0u32;
+        for f in saved {
+            w.kinds.push(match (&f.text, f.compare) {
+                (None, _) => 0,
+                (Some(_), false) => 1,
+                (Some(_), true) => 2,
+            });
+            w.text(&f.name, &mut units);
+            if let Some(text) = f.text {
+                w.text(&text, &mut units);
             }
         }
         Ok(w)
