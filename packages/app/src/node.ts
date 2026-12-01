@@ -16,6 +16,8 @@ import { bundleOf, tableNameOf } from "./bundles.ts";
 import { firstTableOfFile } from "./tableFile.ts";
 import { settled } from "./heldFiles.ts";
 import { embedProblem, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, type EmbedRead, type EmbedTarget } from "./embed.ts";
+import type { PreviewStore } from "./embedPreview.ts";
+import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
 import { largeTables } from "./nodeIndex.ts";
@@ -269,6 +271,19 @@ export function attachmentsIn(tableDir: string): string[] {
   }
 }
 
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** What an embed is drawn from before its table is read, from disk (embedPreviewRead.ts); null when it's read. */
+export function readPreview({ address, baseDir, within }: EmbedTarget, store: PreviewStore, from?: number): Promise<EmbedPreviewed | null> {
+  return readEmbedPreview(nodeFs, { address, baseDir: resolve(baseDir), ...(within === undefined ? {} : { within: resolve(within) }) }, { real: realPath }, store, from);
+}
+
 /**
  * What a document's link to a `.table` names, read from disk for drawing
  * in place (embed.ts's readEmbedWith, over the disk as Node sees it, with
@@ -282,13 +297,7 @@ export async function readEmbed({ address, baseDir, within }: EmbedTarget): Prom
     readsIndex: true,
     // A single file: edited as its working folder, and packed back into it after each write (embedFiles).
     openFile: (path) => openSingleFile(path, [], { indexedFrom: INDEXED_FROM }),
-    real: (path) => {
-      try {
-        return realpathSync(path);
-      } catch {
-        return path;
-      }
-    },
+    real: realPath,
   });
 }
 
