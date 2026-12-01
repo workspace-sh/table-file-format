@@ -39,6 +39,7 @@ export {
   completeSeconds,
 } from "./encoding.js";
 export { applyFilters, applySort, applyGroup, applyView, applyOrder, searchRows, viewTotal, exactSum } from "./query.js";
+export { topRows, type TopRows, type TopRowsReader } from "./topRows.js";
 export { formatValue, stringFormatKind, tryIntl, type DisplayOptions } from "./format.js";
 export { textDirection, type TextDirection } from "./direction.js";
 export { compareText, type TextOrder } from "./collate.js";

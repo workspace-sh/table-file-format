@@ -118,7 +118,7 @@ export function exactSum(values: Iterable<number>): number {
   return hi;
 }
 
-const isBlank = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+export const isBlank = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
 /**
  * A totals footer's value for one column (SPEC section 4, `totals`), over
