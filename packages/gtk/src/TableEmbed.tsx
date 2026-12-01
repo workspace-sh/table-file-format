@@ -129,9 +129,11 @@ function Preview({
   locale,
   gutter,
   onOpenLink,
+  readOnly,
   onOpen,
   onPlace,
 }: {
+  readOnly: boolean;
   previewed: EmbedPreviewed;
   maxHeight: number;
   locale: string | undefined;
@@ -152,6 +154,8 @@ function Preview({
     if (link) onOpenLink?.(link);
   };
   const left = preview.count - preview.rows.length;
+  // Drawn as the table that takes its place is, with what it offers: none of it does anything here but open the table.
+  const offered: Partial<ViewProps> = readOnly ? {} : { onUpdateRow: nothing, onAddField: nothing, onUpdateField: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(size.rest === "more" && left > 0 ? {} : { onAddRow: nothing }) };
   return (
     <DisplaySettingsProvider value={display}>
       <EmbeddedContext.Provider value={embedded}>
@@ -177,6 +181,7 @@ function Preview({
             bodies={bodies}
             relatedTables={related}
             tableKey={tableName}
+            {...offered}
             onPlace={onPlace}
             onOpenRelation={onOpenLink ? follow : undefined}
           />
@@ -188,6 +193,7 @@ function Preview({
 }
 
 const NO_ROWS: Row[] = [];
+const nothing = () => {};
 
 /** The table, held and edited as an app of its own holds it (table-app's useEmbeddedTable), and written where it was read from. */
 function Shown({
@@ -372,7 +378,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const drawn = read ?? previewed;
   return (
     <GtkBox name="table-embed" orientation={Gtk.Orientation.VERTICAL} spacing={6} hexpand>
-      {read === null && previewed ? <Preview previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} /> : null}
+      {read === null && previewed ? <Preview readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} /> : null}
       {read?.kind === "shown" ? <Shown openedAt={openedAt} key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`} shown={read} maxHeight={maxHeight} locale={locale} readOnly={readOnly} gutter={gutter} openIndex={openIndex} onOpenLink={onOpenLink} /> : null}
       {read?.kind === "problem" ? (
         <GtkBox name="table-embed-problem" cssClasses={[styles.embedProblem]}>
