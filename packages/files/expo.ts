@@ -14,7 +14,7 @@ import { BundleEntry } from "@workspace.sh/table-core";
 import type { TableFs } from "@workspace.sh/table-core/io";
 import { expoDriver } from "@workspace.sh/table-core/sqlite-expo";
 import { createIndexHost } from "@workspace.sh/table-app";
-import { hasTableFiles, renameOver } from "./index";
+import { hasTableFiles, nativeStamp, renameOver } from "./index";
 
 /** A `file://` URL as the path the file system knows it by. */
 export const pathOfUri = (uri: string): string => decodeURIComponent(uri.replace(/^file:\/\//, ""));
@@ -25,6 +25,10 @@ const lastPart = (uri: string): string => {
   return decodeURIComponent(path.slice(path.lastIndexOf("/") + 1));
 };
 
+/** Writes through this adapter to each file, for a stamp where the time is too coarse to tell them apart. */
+const writesTo = new Map<string, number>();
+const wrote = (path: string) => writesTo.set(path, (writesTo.get(path) ?? 0) + 1);
+
 export const expoFs: TableFs = {
   async readText(path) {
     const file = new File(path);
@@ -32,6 +36,7 @@ export const expoFs: TableFs = {
     return file.exists ? file.text() : null;
   },
   async writeText(path, content) {
+    wrote(path);
     const file = new File(path);
     if (!file.exists) file.create();
     // Asynchronous since Expo SDK 58: awaited, or a rename after it moves an empty or partial file into place.
@@ -43,6 +48,7 @@ export const expoFs: TableFs = {
     return file.exists ? file.bytes() : null;
   },
   async writeBytes(path, bytes) {
+    wrote(path);
     const file = new File(path);
     if (!file.exists) file.create();
     await file.write(bytes);
@@ -63,7 +69,46 @@ export const expoFs: TableFs = {
       handle.close();
     }
   },
+  async readRange(path, start, bytes) {
+    const file = new File(path);
+    if (!file.exists) return null;
+    const handle = file.open();
+    try {
+      handle.offset = start;
+      // A read may answer with less than was asked: read on until there's enough, or an empty answer says it's the end.
+      const pieces: Uint8Array[] = [];
+      let have = 0;
+      while (have < bytes) {
+        const piece = await handle.readBytes(bytes - have);
+        if (piece.length === 0) break;
+        pieces.push(piece);
+        have += piece.length;
+      }
+      if (pieces.length === 1) return pieces[0]!;
+      const all = new Uint8Array(have);
+      let at = 0;
+      for (const piece of pieces) {
+        all.set(piece, at);
+        at += piece.length;
+      }
+      return all;
+    } finally {
+      handle.close();
+    }
+  },
+  // The native module's stat, to the nanosecond with the inode. Without it
+  // (Android, or a build that leaves it out), expo-file-system's time is to
+  // the millisecond, within which two saves of the same size look alike, so
+  // this adapter's own writes to the file are counted in as well.
+  async stamp(path) {
+    const native = nativeStamp(pathOfUri(path));
+    if (native !== undefined) return native;
+    const file = new File(path);
+    if (!file.exists) return null;
+    return `${file.size}:${file.modificationTime ?? ""}:${writesTo.get(path) ?? 0}`;
+  },
   async rename(from, to) {
+    wrote(to);
     if (hasTableFiles) {
       renameOver(pathOfUri(from), pathOfUri(to));
       return;
