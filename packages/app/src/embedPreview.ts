@@ -60,22 +60,21 @@ const keyOf = ({ dir, viewId, rows }: PreviewOf): string => JSON.stringify([dir,
  */
 export async function previewStamp(fs: TableFs, dir: string, linked: readonly string[] = []): Promise<string | null> {
   if (!fs.stamp) return null;
-  const of = [await tableStamp(fs, dir)];
-  for (const name of linked) of.push(await tableStamp(fs, besideIt(dir, name)));
-  return JSON.stringify(of);
+  return JSON.stringify(await Promise.all([dir, ...linked.map((name) => besideIt(dir, name))].map((d) => tableStamp(fs, d))));
 }
 
 /** Another table of the same bundle. */
 const besideIt = (dir: string, name: string): string => joinPath(dir.slice(0, dir.lastIndexOf("/")), name);
 
 async function tableStamp(fs: TableFs, dir: string): Promise<[string, string | null][]> {
-  const parts: [string, string | null][] = [];
-  for (const name of ["schema.json", "views.json", "meta.json", "rows.ndjson"]) parts.push([name, await fs.stamp!(joinPath(dir, name))]);
-  for (const folder of ["rows", "cells"]) {
-    const names = ((await fs.list(joinPath(dir, folder))) ?? []).filter((e) => !e.directory).map((e) => e.name).sort();
-    for (const name of names) parts.push([`${folder}/${name}`, await fs.stamp!(joinPath(dir, folder, name))]);
-  }
-  return parts;
+  const folders = ["rows", "cells"].map(async (folder) =>
+    ((await fs.list(joinPath(dir, folder))) ?? [])
+      .filter((e) => !e.directory)
+      .map((e) => `${folder}/${e.name}`)
+      .sort(),
+  );
+  const names = ["schema.json", "views.json", "meta.json", "rows.ndjson", ...(await Promise.all(folders)).flat()];
+  return Promise.all(names.map(async (name): Promise<[string, string | null]> => [name, await fs.stamp!(joinPath(dir, name))]));
 }
 
 /** The preview kept, when what it came from hasn't changed since; null otherwise, and it's removed. */
@@ -97,19 +96,19 @@ export async function keptPreview(fs: TableFs, store: PreviewStore, of: PreviewO
 export async function makePreview(fs: TableFs, store: PreviewStore, of: PreviewOf): Promise<EmbedPreview | null> {
   const stamp = await previewStamp(fs, of.dir);
   if (stamp === null) return null;
-  const table = await readTable(fs, of.dir, { rows: "later" });
+  const table = await readTable(fs, of.dir, { rows: "later", pages: "none" });
   if (table.diagnostics && table.diagnostics.length > 0) return null;
   const view = of.viewId === undefined ? table.views[0] : addressedView(table.views, of.viewId);
   // A cell's own formula or note is drawn with the cell, and isn't in a preview.
   if (!view || !drawnAlone(table.schema, view) || (table.cells && table.cells.length > 0)) return null;
   const reader = topRows(table, view, of.rows);
   if (!reader) return null;
-  if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows)))) return null;
+  if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows), { watched: true }))) return null;
   const top = reader.done();
   const shown = cut(table.schema, view, top);
   const needed = linkedIds(shown.schema, shown.rows);
   const names = [...needed.keys()];
-  const whole = await previewStamp(fs, of.dir, names);
+  const whole = names.length === 0 ? stamp : await previewStamp(fs, of.dir, names);
   // Changed while it was made: what it holds is neither the old table nor the new one.
   if (whole === null || JSON.stringify([JSON.parse(whole)[0]]) !== stamp) return null;
   const linked: Record<string, PreviewLinked> = {};
@@ -185,14 +184,14 @@ function linkedIds(schema: TableSchema, rows: Row[]): Map<string, Set<string>> {
 /** What names the rows `ids` of another table of the bundle; null when it's in another file, or can't be read in pieces. */
 async function readLinked(fs: TableFs, dir: string, name: string, ids: Set<string>): Promise<PreviewLinked | null> {
   if (!isTableName(name) || (await fs.stamp!(joinPath(dir, "schema.json"))) === null) return null;
-  const { schema, diagnostics } = await readTable(fs, dir, { rows: "later" });
+  const { schema, diagnostics } = await readTable(fs, dir, { rows: "later", pages: "none" });
   if (diagnostics && diagnostics.length > 0) return null;
   const label = relationLabelField(schema);
   const rows: Row[] = [];
   const take = (more: Row[]) => {
     for (const row of more) if (ids.has(row.id)) rows.push(label === undefined || row[label] === undefined ? { id: row.id } : { id: row.id, [label]: row[label] });
   };
-  if (!(await readRowsInPieces(fs, dir, take))) return null;
+  if (!(await readRowsInPieces(fs, dir, take, { watched: true }))) return null;
   return { schema: { fields: schema.fields.filter((f) => f.name === label).map(asDrawn), ...(schema.primaryKey && label !== undefined ? { primaryKey: [label] } : {}) }, rows };
 }
 

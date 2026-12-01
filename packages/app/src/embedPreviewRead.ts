@@ -8,13 +8,6 @@ import { embedSize, locateEmbed, type EmbedReading, type EmbedSize, type EmbedTa
 import { keptPreview, makePreview, type EmbedPreview, type PreviewStore } from "./embedPreview.ts";
 import { settled } from "./heldFiles.ts";
 
-/**
- * How many bytes of rows a table has before a preview of it is made. Below
- * it, reading the table whole is as fast (docs/BENCHMARKING.md), and that is
- * what an embed does.
- */
-export const PREVIEWED_FROM = 512 * 1024;
-
 export interface EmbedPreviewed {
   preview: EmbedPreview;
   /** The `.table`'s path, for opening it and for hearing of changes to it. */
@@ -25,14 +18,13 @@ export interface EmbedPreviewed {
 
 /**
  * The preview of what `target` names. Null when there is none to draw from,
- * and the embed is read (readEmbedWith): a link that doesn't ask for so many
- * rows and no more (`rows=` with `rest=more`), a small table, a single file,
- * or a table a preview can't promise to draw as it is.
+ * and the embed is read (readEmbedWith): a link that doesn't say
+ * how many rows (`rows=`), a single file, or a table a preview can't promise to draw as it is.
  */
-export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real">, store: PreviewStore, from: number = PREVIEWED_FROM): Promise<EmbedPreviewed | null> {
+export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real">, store: PreviewStore): Promise<EmbedPreviewed | null> {
   const asked = parseAddress(target.address);
   const size = asked ? embedSize(asked) : {};
-  if (size.rest !== "more" || size.rows === undefined) return null;
+  if (size.rows === undefined) return null;
   const at = await locateEmbed(fs, target, reading);
   if ("kind" in at || at.file) return null;
   const { parsed, path } = at;
@@ -42,20 +34,13 @@ export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading
   const tableName = parsed.tableName ?? (await onlyTable(fs, tables));
   if (tableName === undefined || !isTableName(tableName)) return null;
   const of = { dir: joinPath(tables, tableName), ...(parsed.viewId !== undefined ? { viewId: parsed.viewId } : {}), rows: size.rows };
-  const preview = (await keptPreview(fs, store, of)) ?? ((await rowsBytes(fs, of.dir)) >= from ? await makePreview(fs, store, of) : null);
+  const preview = (await keptPreview(fs, store, of)) ?? (await makePreview(fs, store, of));
   return preview && { preview, path, tableName, size };
 }
 
 async function onlyTable(fs: TableFs, tables: string): Promise<string | undefined> {
   const names = ((await fs.list(tables)) ?? []).filter((e) => e.directory && isTableName(e.name));
   return names.length === 1 ? names[0]!.name : undefined;
-}
-
-async function rowsBytes(fs: TableFs, dir: string): Promise<number> {
-  if (!fs.size) return 0;
-  let bytes = 0;
-  for (const e of (await fs.list(joinPath(dir, "rows"))) ?? []) if (!e.directory) bytes += (await fs.size(joinPath(dir, "rows", e.name))) ?? 0;
-  return bytes;
 }
 
 /** A preview's rows as a view reads them: the ones it holds, of as many as the view shows. */

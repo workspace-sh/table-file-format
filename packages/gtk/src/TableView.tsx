@@ -463,7 +463,8 @@ export interface ScrollPlace {
  */
 export type GtkTableViewProps = ViewProps & {
   onScrollPlace?: (top: ScrollPlace) => void;
-  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number } | null;
+  /** `edit`: a cell of text is opened to type in, as the press that chose it would have. */
+  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean } | null;
 };
 
 export function TableView({
@@ -1307,6 +1308,8 @@ export function TableView({
         focusIfBuilt.current = row >= 0 ? { row, col } : null;
         restoreTop();
       } else if (row >= 0) focusCell({ row, col });
+      const field = restorePlace.edit && row >= 0 && editable ? schema.fields.find((f) => f.name === place.field) : undefined;
+      if (field && editorKind(field) === "text") setEditRequest({ key: cellKey(place.rowId!, field.name), n: Date.now() });
     })();
     return () => {
       current = false;

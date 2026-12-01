@@ -47,4 +47,4 @@ export { asStored, ingestingText, readingText } from "./reading.ts";
 export * from "./problemWords.ts";
 export * from "./unreadableWords.ts";
 export { type EmbedPreview, type PreviewStore } from "./embedPreview.ts";
-export { PREVIEWED_FROM, previewLinkAddress, previewLinked, previewRows, readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
+export { previewLinkAddress, previewLinked, previewRows, readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";

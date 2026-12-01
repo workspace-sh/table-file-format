@@ -280,8 +280,8 @@ function realPath(path: string): string {
 }
 
 /** What an embed is drawn from before its table is read, from disk (embedPreviewRead.ts); null when it's read. */
-export function readPreview({ address, baseDir, within }: EmbedTarget, store: PreviewStore, from?: number): Promise<EmbedPreviewed | null> {
-  return readEmbedPreview(nodeFs, { address, baseDir: resolve(baseDir), ...(within === undefined ? {} : { within: resolve(within) }) }, { real: realPath }, store, from);
+export function readPreview({ address, baseDir, within }: EmbedTarget, store: PreviewStore): Promise<EmbedPreviewed | null> {
+  return readEmbedPreview(nodeFs, { address, baseDir: resolve(baseDir), ...(within === undefined ? {} : { within: resolve(within) }) }, { real: realPath }, store);
 }
 
 /**

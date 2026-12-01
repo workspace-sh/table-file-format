@@ -13,11 +13,13 @@ export const ROWS_PIECE_BYTES = 256 * 1024;
  * a whole read keeps and says, SPEC section 3), a file that changed while it
  * was read, or a file system that can't read a piece. `onRows` may have been
  * given some rows by then: what was made of them is to be thrown away.
+ * `watched`: the caller sees for itself whether the files changed meanwhile.
  */
-export async function readRowsInPieces(fs: TableFs, dir: string, onRows: (rows: Row[]) => void, pieceBytes: number = ROWS_PIECE_BYTES): Promise<boolean> {
+export async function readRowsInPieces(fs: TableFs, dir: string, onRows: (rows: Row[]) => void, options: { pieceBytes?: number; watched?: boolean } = {}): Promise<boolean> {
+  const { pieceBytes = ROWS_PIECE_BYTES, watched = false } = options;
   if (!fs.readRange || !fs.stamp) return false;
   const files = await rowsFilesOf(fs, dir);
-  const before = await stampsOf(fs, files);
+  const before = watched ? "" : await stampsOf(fs, files);
   // The ids, not the rows: what's needed to see one again.
   const seen = new Set<string>();
   for (const file of files) {
@@ -28,17 +30,19 @@ export async function readRowsInPieces(fs: TableFs, dir: string, onRows: (rows: 
       const piece = await fs.readRange(file.path, at, pieceBytes);
       if (piece === null) return false;
       at += piece.length;
-      rest += piece.length > 0 ? decoder.decode(piece, { stream: true }) : decoder.decode();
-      const end = piece.length > 0 ? rest.lastIndexOf("\n") : rest.length;
+      const last = piece.length < pieceBytes;
+      rest += decoder.decode(piece, { stream: !last });
+      const end = last ? rest.length : rest.lastIndexOf("\n");
       if (end > 0) {
         const rows = rowsOf(rest.slice(0, end), seen);
         if (rows === null) return false;
         if (rows.length > 0) onRows(rows);
       }
-      if (piece.length === 0) break;
+      if (last) break;
       if (end >= 0) rest = rest.slice(end + 1);
     }
   }
+  if (watched) return true;
   const after = await stampsOf(fs, await rowsFilesOf(fs, dir));
   return before !== null && before === after;
 }

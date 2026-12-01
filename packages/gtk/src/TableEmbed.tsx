@@ -9,7 +9,7 @@
 import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
 import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
 import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
 import { useEmbeddedTable } from "@workspace.sh/table-app/react";
@@ -71,8 +71,8 @@ export interface TableEmbedProps extends EmbedTarget {
    */
   onOpen?: (address: string) => void;
   /**
-   * Where this reader's previews are kept, in the app's own cache. A large table asked for
-   * so many rows and no more is drawn from its preview, and read when it's pressed. Absent: it's read.
+   * Where this reader's previews are kept, in the app's own cache. A table asked for
+   * so many rows is drawn from its preview, and read when it's pressed or scrolled. Absent: it's read.
    */
   previews?: PreviewStore;
   /** A bundle's index, for a table too large to hold in memory: in a worker of its own unless given (a test's, in this thread). */
@@ -113,6 +113,8 @@ function useFittedHeight(view: string) {
 /** Where the reader was in a preview when the table behind it was opened: the cell chosen, and whether they asked for the rest. */
 interface OpenedAt {
   place: { current: { rowId?: string; field?: string } | null };
+  /** Pressed, rather than come to with the keyboard: the cell opens to type in. */
+  pressed: { current: boolean };
   more: boolean;
 }
 
@@ -135,7 +137,7 @@ function Preview({
   locale: string | undefined;
   gutter: number;
   onOpenLink: ((address: string) => void) | undefined;
-  onOpen: (how: { more?: boolean }) => void;
+  onOpen: (how: { more?: boolean; pressed?: boolean }) => void;
   /** The cell chosen. It may be said after `onOpen`, as choosing it is what opens the table. */
   onPlace: ViewProps["onPlace"];
 }) {
@@ -143,7 +145,7 @@ function Preview({
   const related = useMemo(() => previewLinked(preview), [preview]);
   const bodies = useMemo(() => Object.fromEntries(preview.pages.map((id) => [id, ""])), [preview]);
   const display = useMemo(() => ({ ...withViewerLocale({}, locale), direction: textDirection(viewerLocale({}, locale)) }), [locale]);
-  const embedded = useMemo(() => ({ maxHeight, gutter, rows: size.rows, cut: true }), [maxHeight, gutter, size.rows]);
+  const embedded = useMemo(() => ({ maxHeight, gutter, rows: size.rows, cut: size.rest === "more" }), [maxHeight, gutter, size]);
   const { frame, height } = useFittedHeight(`${preview.view.layout} ${maxHeight}`);
   const follow = (address: string) => {
     const link = previewLinkAddress(path, address);
@@ -160,7 +162,9 @@ function Preview({
           cssClasses={gutter > 0 ? [overMargins(gutter)] : []}
           controllers={
             <>
-              <GtkGestureClick propagationPhase={Gtk.PropagationPhase.CAPTURE} onReleased={() => onOpen({})} />
+              <GtkGestureClick propagationPhase={Gtk.PropagationPhase.CAPTURE} onReleased={() => onOpen({ pressed: true })} />
+              {/* Scrolled for the rows past its count, where it has them. */}
+              {size.rest === "more" ? null : <GtkEventControllerScroll flags={Gtk.EventControllerScrollFlags.VERTICAL} onScroll={() => (onOpen({}), false)} />}
               <GtkEventControllerFocus onEnter={() => onOpen({})} />
             </>
           }
@@ -178,7 +182,7 @@ function Preview({
           />
         </GtkBox>
       </EmbeddedContext.Provider>
-      {left > 0 ? <GtkButton name="table-embed-more" label={embedMoreText(left, preview.view.layout)} halign={Gtk.Align.START} cssClasses={["flat"]} onClicked={() => onOpen({ more: true })} /> : null}
+      {left > 0 && size.rest === "more" ? <GtkButton name="table-embed-more" label={embedMoreText(left, preview.view.layout)} halign={Gtk.Align.START} cssClasses={["flat"]} onClicked={() => onOpen({ more: true })} /> : null}
     </DisplaySettingsProvider>
   );
 }
@@ -246,7 +250,7 @@ function Shown({
         : 0
       : embedLeftOut(shown.size, derived.shown.view, derived.shown.rows, table.schema);
   // The cell chosen in the preview is chosen here, once.
-  const restorePlace = useMemo(() => (openedAt?.place.current ? { place: openedAt.place.current, n: 1 } : null), [openedAt]);
+  const restorePlace = useMemo(() => (openedAt?.place.current ? { place: openedAt.place.current, n: 1, edit: openedAt.pressed.current } : null), [openedAt]);
   const { frame, height } = useFittedHeight(`${derived.view.layout} ${maxHeight} ${table.indexed && !!indexed.source}`);
   /** A linked row, said as the file's address, for the app to open there. */
   const followLink = (address: string) => {
@@ -325,7 +329,11 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const [previewed, setPreviewed] = useState<EmbedPreviewed | null>(null);
   const [openedAt, setOpenedAt] = useState<OpenedAt | null>(null);
   const place = useRef<{ rowId?: string; field?: string } | null>(null);
-  const open = (how: { more?: boolean } = {}) => setOpenedAt((before) => before ?? { place, more: how.more === true });
+  const pressed = useRef(false);
+  const open = (how: { more?: boolean; pressed?: boolean } = {}) => {
+    pressed.current ||= how.pressed === true;
+    setOpenedAt((before) => before ?? { place, pressed, more: how.more === true });
+  };
   useEffect(() => {
     let current = true;
     const target = { address, baseDir, within };
@@ -356,6 +364,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
     setPreviewed(null);
     setOpenedAt(null);
     place.current = null;
+    pressed.current = false;
   }
 
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.

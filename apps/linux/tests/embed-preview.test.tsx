@@ -145,11 +145,56 @@ describe("an embed drawn from its preview", () => {
     await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
   });
 
+  it("is a small table's as well, whole when it has no more rows", async () => {
+    writeFileSync(rowsFile, `${JSON.stringify({ id: "a", title: "Only", n: 1 })}\n`);
+    await render(inDocument(embed()));
+    await drawn();
+    expect(screen.queryAllByText("Only").length).toBeGreaterThan(0);
+    expect(screen.queryByName("table-embed-more")).toBeNull();
+  });
+
   it("draws a list", async () => {
     await render(inDocument(embed({ address: ADDRESS.replace("v1", "v2") })));
     await drawn();
     expect(screen.queryAllByText(`Task ${N - 5}`).length).toBeGreaterThan(0);
     expect(screen.queryAllByText(`Task ${N - 6}`)).toHaveLength(0);
+  });
+});
+
+describe("an embed that scrolls to the rest", () => {
+  const SCROLLS = ADDRESS.replace("&rest=more", "");
+  it("is drawn from its preview too, as tall as the table", async () => {
+    await render(inDocument(embed({ address: SCROLLS })));
+    const box = (await drawn()) as Gtk.Box;
+    await waitFor(() => expect(box.getHeight()).toBeGreaterThan(100));
+    expect(screen.queryByName("table-embed-more")).toBeNull();
+    const before = (screen.getByName("table-embed") as Gtk.Box).getHeight();
+    await userEvent.click(screen.getAllByText(`Task ${N - 2}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(before));
+  });
+
+  it("holds only the rows it was asked for", async () => {
+    await render(inDocument(embed({ address: SCROLLS })));
+    await drawn();
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+    expect(screen.queryAllByText(`Task ${N - 6}`)).toHaveLength(0);
+    expect((JSON.parse([...store.held.values()][0]!) as { rows: unknown[] }).rows).toHaveLength(5);
+  });
+
+  it("opens the table when it's scrolled", async () => {
+    await render(inDocument(embed({ address: SCROLLS, caption: undefined })));
+    const box = (await drawn()) as Gtk.Box;
+    const controllers = box.observeControllers();
+    let scroll: Gtk.EventControllerScroll | null = null;
+    for (let i = 0; i < controllers.getNItems(); i++) {
+      const c = controllers.getItem(i);
+      if (c instanceof Gtk.EventControllerScroll) scroll = c;
+    }
+    expect(scroll).not.toBeNull();
+    await act(async () => void scroll!.emit("scroll", 0, 1));
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
   });
 });
 
@@ -160,22 +205,17 @@ describe("an embed that is read instead", () => {
     expect(preview()).toBeNull();
   };
 
-  it("is one with no store, one that scrolls to the rest, or one a preview can't be sure of", async () => {
+  it("is one with no store, one that doesn't say how many rows, or one a preview can't be sure of", async () => {
     await readNow(embed({ previews: undefined }));
     await cleanup();
-    await readNow(embed({ address: ADDRESS.replace("&rest=more", "") }));
+    await readNow(embed({ address: ADDRESS.replace("&rows=5&rest=more", "") }));
     await cleanup();
     writeFileSync(rowsFile, `${readFileSync(rowsFile, "utf8")}not a row\n`);
     await readNow(embed());
     expect(store.held.size).toBe(0);
   });
 
-  it("is a small table, and one outside the folder says so", async () => {
-    writeFileSync(rowsFile, `${JSON.stringify({ id: "a", title: "Only", n: 1 })}\n`);
-    await render(inDocument(embed()));
-    await waitFor(() => expect(screen.queryAllByText("Only").length).toBeGreaterThan(0));
-    expect(store.held.size).toBe(0);
-    await cleanup();
+  it("says why when it's outside the folder", async () => {
     await render(inDocument(embed({ within: join(root, "big.table") })));
     expect(await screen.findByName("table-embed-problem")).toBeTruthy();
   });

@@ -143,7 +143,6 @@ test("one table's previews are kept apart by view and by count", async () => {
 test("what can't be drawn alone isn't previewed", async () => {
   const cases: Record<string, Written> = {
     "a grouped view": { views: [{ ...view, group: { field: "n" } }] },
-    "a manual order": { views: [{ ...view, order: ["r1"] }] },
     "a board": { views: [{ ...view, layout: "board" }] },
     "a Sheet view": { views: [{ ...view, coordinates: true }] },
     "a colour by a field not shown": { views: [{ ...view, colors: [{ filter: [{ field: "secret", operator: "eq", value: "a" }], color: "red" }] }] },

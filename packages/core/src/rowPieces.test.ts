@@ -20,7 +20,7 @@ function inTable(files: Record<string, string | Uint8Array>, run: (dir: string) 
 
 async function pieces(dir: string, bytes?: number, fs: TableFs = nodeFs): Promise<Row[] | null> {
   const rows: Row[] = [];
-  return (await readRowsInPieces(fs, dir, (more) => rows.push(...more), bytes)) ? rows : null;
+  return (await readRowsInPieces(fs, dir, (more) => rows.push(...more), bytes === undefined ? {} : { pieceBytes: bytes })) ? rows : null;
 }
 
 const lines = (rows: Row[]) => rows.map((r) => JSON.stringify(r)).join("\n");
