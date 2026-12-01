@@ -34,6 +34,7 @@ export * from "./appState.ts";
 export { departedCount, departedText, isDiscreteField, type Departed, type DepartedText } from "./departed.ts";
 export * from "./embed.ts";
 export * from "./embedCases.ts";
+export * from "./previewFiles.ts";
 export * from "./heldFiles.ts";
 export * from "./tableFile.ts";
 export { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
