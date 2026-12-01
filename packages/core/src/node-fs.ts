@@ -52,6 +52,38 @@ export const nodeFs: TableFs = {
       throw err;
     }
   },
+  async readRange(path, start, bytes) {
+    let file;
+    try {
+      file = await open(path, "r");
+    } catch (err) {
+      if (missing(err)) return null;
+      throw err;
+    }
+    try {
+      const buffer = new Uint8Array(bytes);
+      let got = 0;
+      // A read may give less than it was asked for before the end.
+      while (got < bytes) {
+        const { bytesRead } = await file.read(buffer, got, bytes - got, start + got);
+        if (bytesRead === 0) break;
+        got += bytesRead;
+      }
+      return buffer.subarray(0, got);
+    } finally {
+      await file.close();
+    }
+  },
+  async stamp(path) {
+    try {
+      const s = await stat(path, { bigint: true });
+      // The inode too: a save that replaces the file makes a new one, whatever the clock says.
+      return s.isFile() ? `${s.size}.${s.mtimeNs}.${s.ctimeNs}.${s.ino}` : null;
+    } catch (err) {
+      if (missing(err)) return null;
+      throw err;
+    }
+  },
   async readHead(path, bytes) {
     let file;
     try {
