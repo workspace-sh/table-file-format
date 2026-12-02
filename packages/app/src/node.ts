@@ -271,11 +271,18 @@ export function attachmentsIn(tableDir: string): string[] {
   }
 }
 
-function realPath(path: string): string {
+/**
+ * Where a path really is, its symbolic links followed. A path that isn't
+ * there yet is where its nearest folder that is really is, with the rest
+ * after: so a missing file in a folder reached through a link is still
+ * inside that folder, and is reported as missing rather than outside it.
+ */
+export function realPath(path: string): string {
   try {
     return realpathSync(path);
   } catch {
-    return path;
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
   }
 }
 
