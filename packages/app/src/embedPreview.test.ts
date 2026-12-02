@@ -157,7 +157,7 @@ test("a grouped view's is the rows and groups it shows first, and of the field i
     const p = (await makePreview(nodeFs, store, { dir, rows: 5 }))!;
     const table = await readTable(nodeFs, dir);
     const want = memoryViewRows(applyView(table, table.views[0]!), { group: "stage", schema: table.schema });
-    assert.deepEqual(p.rows.map((r) => r.id), want.rows(0, 5).map((r) => r.id));
+    assert.deepEqual(p.rows.map((r) => r.id), (want.rows(0, 5) as Row[]).map((r) => r.id));
     assert.deepEqual(p.groups, (want.groups() as RowGroup[]).filter((g) => g.start < 5));
     assert.equal(p.groups!.length, 1);
     assert.equal(p.view.group?.field, "stage");
