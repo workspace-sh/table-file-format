@@ -304,12 +304,8 @@ export function embedReaderWith(fs: TableFs, reading: EmbedReading = {}): (targe
   return (target) => readEmbedFrom(fs, target, reading, open);
 }
 
-async function readEmbedFrom(
-  fs: TableFs,
-  { address, baseDir, within }: EmbedTarget,
-  reading: EmbedReading,
-  open: (path: string, file: boolean) => Promise<Library>,
-): Promise<EmbedRead> {
+/** Where a link's file is, inside the folder it has to be inside; or why it can't be drawn. `file`: a single-file `.table`. */
+export async function locateEmbed(fs: TableFs, { address, baseDir, within }: EmbedTarget, reading: Pick<EmbedReading, "real" | "openFile">): Promise<{ parsed: Address; path: string; file: boolean } | EmbedProblem> {
   const parsed = parseAddress(address);
   if (!parsed) return embedProblem("This link doesn’t name a table.");
   const written = decoded(parsed.tablePath);
@@ -321,15 +317,24 @@ async function readEmbedFrom(
     }
   }
   // A folder, or a single file (SPEC section 13).
-  let file = false;
-  if ((await fs.list(path)) === null) {
-    const parent = path.slice(0, path.lastIndexOf("/")) || "/";
-    const entry = (await fs.list(parent))?.find((e) => e.name === lastPart(path));
-    if (!entry) return embedProblem(`There’s no table at “${written}”.`);
-    if (!isTablePath(entry.name)) return embedProblem(`“${lastPart(path)}” isn’t a .table.`);
-    if (!reading.openFile) return embedProblem(`“${lastPart(path)}” is a single-file .table, which can’t be shown in a document here yet.`);
-    file = true;
-  }
+  if ((await fs.list(path)) !== null) return { parsed, path, file: false };
+  const parent = path.slice(0, path.lastIndexOf("/")) || "/";
+  const entry = (await fs.list(parent))?.find((e) => e.name === lastPart(path));
+  if (!entry) return embedProblem(`There’s no table at “${written}”.`);
+  if (!isTablePath(entry.name)) return embedProblem(`“${lastPart(path)}” isn’t a .table.`);
+  if (!reading.openFile) return embedProblem(`“${lastPart(path)}” is a single-file .table, which can’t be shown in a document here yet.`);
+  return { parsed, path, file: true };
+}
+
+async function readEmbedFrom(
+  fs: TableFs,
+  target: EmbedTarget,
+  reading: EmbedReading,
+  open: (path: string, file: boolean) => Promise<Library>,
+): Promise<EmbedRead> {
+  const at = await locateEmbed(fs, target, reading);
+  if ("kind" in at) return at;
+  const { parsed, path, file } = at;
   // After any write of it another view has under way.
   await settled(path);
   let library: Library;

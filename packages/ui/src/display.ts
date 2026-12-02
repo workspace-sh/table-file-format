@@ -180,6 +180,11 @@ function sameWords(a: string, b: string): boolean {
   return words(a) === words(b);
 }
 
+/** The field of a table that names its rows, where another table's row links to one: its primary key, else its first text field. */
+export function relationLabelField(schema: TableSchema): string | undefined {
+  return schema.primaryKey?.[0] ?? schema.fields.find((f) => f.type === "string" && !f.relation && !f.deprecated)?.name;
+}
+
 /**
  * A related row's label, as a relation cell shows it: the target table's
  * primary key when it declares one, else its first text field (its title,
@@ -194,9 +199,7 @@ export function relationLabel(
   const target = relatedTables?.[relation.table];
   const targetRow = target?.rows.find((r) => r.id === targetId);
   if (!targetRow) return null;
-  const labelField =
-    target?.schema.primaryKey?.[0] ??
-    target?.schema.fields.find((f) => f.type === "string" && !f.relation && !f.deprecated)?.name;
+  const labelField = relationLabelField(target!.schema);
   return String((labelField ? targetRow[labelField] : undefined) ?? targetId);
 }
 

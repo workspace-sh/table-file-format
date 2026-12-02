@@ -24,6 +24,7 @@ test("the first rows, the count and the totals are memory's, however the rows ar
         layout: "table",
         filter: Array.from({ length: r.int(3) }, () => randomFilter(r)),
         sort: Array.from({ length: r.int(3) }, () => ({ field: r.pick(["name", "n", "flag", "when", "day", "level", "double"]), direction: r.pick(["asc", "desc"] as const) })),
+        ...(r.int(5) === 0 ? { order: Array.from({ length: 1 + r.int(8) }, () => r.pick(rows).id) } : {}),
         ...(r.int(3) === 0 ? { hidden: [r.pick(rows).id, r.pick(rows).id] } : {}),
         totals: Object.fromEntries(Array.from({ length: r.int(4) }, () => [r.pick(["name", "n", "flag", "level", "tags", "double", "nope"]), r.pick(kinds)])),
       };
@@ -61,7 +62,6 @@ test("a view it can't promise is not answered", () => {
   assert.equal(topRows(tableOf([], formula('(field "n" "r1")')), view, 5), null);
   assert.equal(topRows(tableOf([], formula("(len (today))")), view, 5), null);
   assert.equal(topRows(tableOf([]), { ...view, group: { field: "name" } }, 5), null);
-  assert.equal(topRows(tableOf([]), { ...view, order: ["r1"] }, 5), null);
   assert.equal(topRows({ ...tableOf([]), cells: [{ id: "a", field: "n", expr: "(+ 1 1)" }] }, view, 5), null);
   assert.notEqual(topRows({ ...tableOf([]), cells: [{ id: "a", field: "n", note: "a note" }] }, view, 5), null);
 });
