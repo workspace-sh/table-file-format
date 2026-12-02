@@ -2,7 +2,7 @@
 // batch at a time and not kept: for a view drawn in place that shows a few
 // rows of a large table (SPEC section 10).
 
-import { applyFilters, applySort } from "./arrange.js";
+import { applyFilters, applyOrder, applySort } from "./arrange.js";
 import { exactSum, isBlank } from "./query.js";
 import type { ParsedTable, Row, View, ViewTotal } from "./types.js";
 import { computeRows, rowLocal } from "./workbook.js";
@@ -36,8 +36,9 @@ interface Total {
 /**
  * Reads the first `n` rows of a view without keeping the rest. Null when it
  * can't promise what applyView and viewTotal give over every row at once:
- * a formula that reads other rows or the clock, a cell's own formula, a
- * manual order, or a grouped view. The caller then reads the table whole.
+ * a formula that reads other rows or the clock, a cell's own formula, or a
+ * grouped view. The caller then reads the table whole. A manual order wins
+ * over a sort, as in applyView.
  *
  * The rows are given once each, as a whole read has them: a repeated `id`
  * is the caller's to settle.
@@ -47,9 +48,10 @@ export function topRows(table: Pick<ParsedTable, "schema" | "cells" | "meta">, v
   const computed = schema.fields.filter((f) => f.computed);
   if (computed.length > 0 && !rowLocal(schema, computed)) return null;
   if (table.cells?.some((c) => c.expr !== undefined) || table.meta?.iteration) return null;
-  if (view.group || (view.order && view.order.length > 0)) return null;
+  if (view.group) return null;
 
   const hidden = new Set(view.hidden ?? []);
+  const order = view.order && view.order.length > 0 ? view.order : null;
   const sorts = view.sort ?? [];
   const totals = Object.entries(view.totals ?? {}).map(
     ([field, kind]): [string, Total] => [field, { kind, count: 0, empty: 0, numbers: 0, parts: [], min: Infinity, max: -Infinity }],
@@ -64,7 +66,10 @@ export function topRows(table: Pick<ParsedTable, "schema" | "cells" | "meta">, v
       if (hidden.size > 0) rows = rows.filter((r) => !hidden.has(r.id));
       count += rows.length;
       for (const [field, t] of totals) for (const row of rows) addTo(t, row[field]);
-      if (sorts.length === 0) {
+      if (order) {
+        // Ordered by hand: the rows it names in its order, then the rest as they come.
+        best = applyOrder(best.concat(rows), order).slice(0, n);
+      } else if (sorts.length === 0) {
         if (best.length < n) best = best.concat(rows.slice(0, n - best.length));
       } else {
         // The rows kept came first in the file, so they stay before any they tie with.

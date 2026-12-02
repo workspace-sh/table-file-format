@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildIndex, indexedCells, OWN_FORMULAS, putRows, queryIndex, removeRows, setIndexedCellFormula, storedCellsText, storedRowLines } from "./indexer.js";
+import { buildIndex, indexedCells, OWN_FORMULAS, putRows, queryIndex, removeRows, replaceRowRanges, setIndexedCellFormula, storedCellsText, storedRowLines } from "./indexer.js";
 import { openNodeDatabase } from "./sqlite-node.js";
 import type { CellFormula, Row, TableSchema } from "./types.js";
 
@@ -108,4 +108,22 @@ test("a cell's note in the index (D57): set, carried with its row, kept with its
   assert.match(await storedCellsText(db, { name: "t", schema }), /"id":"b","field":"qty","note":"ten, by formula"/);
   await setIndexedCellNote(db, { name: "t", rowId: "b", field: "qty", note: "", key: "n4" });
   assert.doesNotMatch(await storedCellsText(db, { name: "t", schema }), /"id":"b"/);
+});
+
+test("a range replaced keeps its rows' own formulas, even past the values one statement takes", async () => {
+  // The last row's qty is its cell's formula's (a typed value would beat it, D52).
+  const many: Row[] = Array.from({ length: 40_000 }, (_, i) => ({ id: `r${i}`, item: `Item ${i}`, price: i % 10, ...(i === 39_999 ? {} : { qty: 1 }) }));
+  const raw = openNodeDatabase(":memory:");
+  const db = { exec: raw.exec, run: raw.run, all: raw.all, ...(raw.batch ? { batch: raw.batch } : {}) };
+  await buildIndex(db, { name: "t", schema, rows: many, key: "k", cells: [{ id: "r39999", field: "qty", expr: "(+ 1 6)" }] });
+  const next = [{ id: "new", item: "New", price: 1, qty: 1 }, ...many.map((r) => (r.id === "r5" ? { ...r, price: 50 } : r))];
+  await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 1, before: null, rows: next }], key: "k2" });
+  const all = (await queryIndex(db, { name: "t", schema }))!;
+  assert.equal(all.count, 40_001);
+  assert.equal((await all.rows(0, 1))[0]!.id, "new");
+  assert.equal((await all.rows(6, 7))[0]!.price, 50);
+  const last = (await all.rows(40_000, 40_001))[0]!;
+  assert.equal(last.id, "r39999");
+  assert.equal(last.qty, 7);
+  assert.equal(last.total, 63);
 });

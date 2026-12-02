@@ -1,0 +1,256 @@
+import * as Gtk from "@gtkx/gi/gtk";
+import { GtkBox, GtkScrolledWindow, GtkWindow } from "@gtkx/jsx/gtk";
+import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
+import { TableEmbed } from "@workspace.sh/table-gtk/embed";
+import { tellHeld, type PreviewStore } from "@workspace.sh/table-app";
+import { openIndexHost, readEmbed } from "@workspace.sh/table-app/node";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+// An embed of a large table that asks for a few rows is drawn from its preview: what it shows,
+// and nothing else of the table, until it's pressed.
+let root: string;
+let rowsFile: string;
+let store: PreviewStore & { held: Map<string, string> };
+const ADDRESS = "big.table#table=tasks&view=v1&rows=5&rest=more&embed=1";
+const N = 6000;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "embed-preview-"));
+  const dir = join(root, "big.table", "tables", "tasks");
+  mkdirSync(join(dir, "rows"), { recursive: true });
+  writeFileSync(join(root, "big.table", "meta.json"), JSON.stringify({ format: "table", formatVersion: 3, tables: ["tasks"] }));
+  const field = (name: string, type = "string") => ({ name, type });
+  writeFileSync(join(dir, "schema.json"), JSON.stringify({ fields: [field("title"), field("n", "number"), field("secret")] }));
+  writeFileSync(
+    join(dir, "views.json"),
+    JSON.stringify([{ id: "v1", name: "Top", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], totals: { n: "sum" } }, { id: "v2", name: "List", layout: "list", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }] }]),
+  );
+  rowsFile = join(dir, "rows", "0001.ndjson");
+  writeFileSync(rowsFile, Array.from({ length: N }, (_, i) => `${JSON.stringify({ id: `r${i}`, title: `Task ${i}`, n: i, secret: `${i} ${"x".repeat(80)}` })}\n`).join(""));
+  const held = new Map<string, string>();
+  store = { held, get: async (k) => held.get(k) ?? null, set: async (k, v) => void held.set(k, v), remove: async (k) => void held.delete(k) };
+});
+
+afterEach(async () => {
+  await cleanup();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const inDocument = (embed: React.ReactNode) => (
+  <GtkWindow defaultWidth={720} defaultHeight={900}>
+    <GtkScrolledWindow>
+      <GtkBox orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.START}>
+        {embed}
+      </GtkBox>
+    </GtkScrolledWindow>
+  </GtkWindow>
+);
+
+const embed = (more: Partial<React.ComponentProps<typeof TableEmbed>> = {}) => <TableEmbed address={ADDRESS} baseDir={root} within={root} previews={store} openIndex={openIndexHost} caption="Top tasks" {...more} />;
+const drawn = async () => screen.findByName("table-embed-preview");
+const preview = () => screen.queryByName("table-embed-preview");
+
+describe("an embed drawn from its preview", () => {
+  it("shows its rows, the totals of every row, and how many more there are", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    for (let i = N - 1; i > N - 6; i--) expect(screen.queryAllByText(`Task ${i}`).length, `Task ${i}`).toBeGreaterThan(0);
+    expect(screen.queryAllByText(`Task ${N - 6}`)).toHaveLength(0);
+    expect((screen.getByName("table-embed-more") as Gtk.Button).getLabel()).toBe("Show 5,995 more rows");
+    expect(screen.queryAllByText(/17,997,000|17997000/).length).toBeGreaterThan(0);
+    expect(screen.getByName("table-embed-caption")).toBeTruthy();
+    expect([...store.held.values()][0]).not.toContain("secret");
+  });
+
+  it("is as tall as the table that takes its place", async () => {
+    await render(inDocument(embed()));
+    const box = (await drawn()) as Gtk.Box;
+    await waitFor(() => expect(box.getHeight()).toBeGreaterThan(100));
+    const before = (screen.getByName("table-embed") as Gtk.Box).getHeight();
+    await userEvent.click(screen.getAllByText(`Task ${N - 2}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(before));
+  });
+
+  it("lays its rows out where the table puts them, so nothing moves when it opens", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    const at = (text: string) => {
+      const widget = screen.getAllByText(text)[0]!;
+      const [, b] = widget.computeBounds(screen.getByName("table-embed"));
+      return { left: Math.round(b.getX()), top: Math.round(b.getY()), width: Math.round(b.getWidth()) };
+    };
+    const cells = [`Task ${N - 1}`, `Task ${N - 3}`, String(N - 2)];
+    let before: ReturnType<typeof at>[] = [];
+    await waitFor(() => {
+      before = cells.map(at);
+      expect(before[0]!.width).toBeGreaterThan(0);
+    });
+    await userEvent.click(screen.getAllByText(`Task ${N - 2}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(cells.map(at)).toEqual(before));
+  });
+
+  // The table's widths allow for its controls (the "+" for a new field takes a column's room), so a
+  // preview without them would lay its columns out differently, and they'd move as it opened.
+  it("draws the controls the table will have, and none when it's only to look at", async () => {
+    const found = (root: Gtk.Widget): number => {
+      let n = root.getTooltipText() === "Add Field" ? 1 : 0;
+      for (let c = root.getFirstChild(); c; c = c.getNextSibling()) n += found(c);
+      return n;
+    };
+    await render(inDocument(embed()));
+    expect(found(await drawn())).toBe(1);
+    await cleanup();
+    await render(inDocument(embed({ readOnly: true })));
+    expect(found(await drawn())).toBe(0);
+  });
+
+  it("opens the table when it's pressed, and shows the rest when that's asked for", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    await userEvent.click(screen.getByName("table-embed-more"));
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 6}`).length).toBeGreaterThan(0));
+    expect(screen.queryByName("table-embed-more")).toBeNull();
+  });
+
+  it("takes an edit once it's open, in the row it was made to", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    // As a press on it does: the cell takes the keyboard.
+    let cell: Gtk.Widget = screen.getAllByText(`Task ${N - 3}`)[0]!;
+    while (!cell.getFocusable()) cell = cell.getParent()!;
+    await act(async () => void cell.grabFocus());
+    await waitFor(() => expect(preview()).toBeNull());
+    const label = await waitFor(() => {
+      const found = screen.getAllByText(`Task ${N - 3}`).filter((w) => w.getMapped());
+      expect(found.length).toBeGreaterThan(0);
+      return found[0]!;
+    });
+    // The cell chosen in the preview is the one chosen in the table.
+    await waitFor(() => {
+      const focused = (label.getRoot() as Gtk.Window).getFocus();
+      expect(focused && (label === focused || label.isAncestor(focused)) && focused.isAncestor(screen.getByName("table-embed"))).toBe(true);
+    });
+    await userEvent.click(label);
+    const entry = await screen.findByDisplayValue(`Task ${N - 3}`);
+    await userEvent.clear(entry);
+    await userEvent.type(entry, "Edited from a preview");
+    await userEvent.keyboard(entry, "{Enter}");
+    await waitFor(() => {
+      const lines = readFileSync(rowsFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { id: string; title: string });
+      expect(lines).toHaveLength(N);
+      expect(lines.filter((r) => r.title === "Edited from a preview").map((r) => r.id)).toEqual([`r${N - 3}`]);
+    }, { timeout: 5000 });
+  });
+
+  it("only to look at, takes no edit", async () => {
+    await render(inDocument(embed({ readOnly: true })));
+    await drawn();
+    const before = readFileSync(rowsFile, "utf8");
+    await userEvent.click(screen.getAllByText(`Task ${N - 3}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await userEvent.click((await screen.findAllByText(`Task ${N - 3}`)).filter((w) => w.getMapped())[0]!);
+    expect(screen.queryByDisplayValue(`Task ${N - 3}`)).toBeNull();
+    expect(readFileSync(rowsFile, "utf8")).toBe(before);
+  });
+
+  it("is made again once the file has changed", async () => {
+    const first = await render(inDocument(embed()));
+    await drawn();
+    await first.unmount();
+    writeFileSync(rowsFile, `${readFileSync(rowsFile, "utf8")}${JSON.stringify({ id: "new", title: "Newest", n: 99999 })}\n`);
+    await render(inDocument(embed()));
+    await drawn();
+    expect(screen.queryAllByText("Newest").length).toBeGreaterThan(0);
+  });
+
+  it("gives way to the table when another view of the file changes it", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    const read = await readEmbed({ address: ADDRESS, baseDir: root });
+    if (read.kind !== "shown") throw new Error(read.text);
+    tellHeld(join(root, "big.table"), "tasks", read.library.tables[read.key]!, {});
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+  });
+
+  it("is a small table's as well, whole when it has no more rows", async () => {
+    writeFileSync(rowsFile, `${JSON.stringify({ id: "a", title: "Only", n: 1 })}\n`);
+    await render(inDocument(embed()));
+    await drawn();
+    expect(screen.queryAllByText("Only").length).toBeGreaterThan(0);
+    expect(screen.queryByName("table-embed-more")).toBeNull();
+  });
+
+  it("draws a list", async () => {
+    await render(inDocument(embed({ address: ADDRESS.replace("v1", "v2") })));
+    await drawn();
+    expect(screen.queryAllByText(`Task ${N - 5}`).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(`Task ${N - 6}`)).toHaveLength(0);
+  });
+});
+
+describe("an embed that scrolls to the rest", () => {
+  const SCROLLS = ADDRESS.replace("&rest=more", "");
+  it("is drawn from its preview too, as tall as the table", async () => {
+    await render(inDocument(embed({ address: SCROLLS })));
+    const box = (await drawn()) as Gtk.Box;
+    await waitFor(() => expect(box.getHeight()).toBeGreaterThan(100));
+    expect(screen.queryByName("table-embed-more")).toBeNull();
+    const before = (screen.getByName("table-embed") as Gtk.Box).getHeight();
+    await userEvent.click(screen.getAllByText(`Task ${N - 2}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(before));
+  });
+
+  it("holds only the rows it was asked for", async () => {
+    await render(inDocument(embed({ address: SCROLLS })));
+    await drawn();
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+    expect(screen.queryAllByText(`Task ${N - 6}`)).toHaveLength(0);
+    expect((JSON.parse([...store.held.values()][0]!) as { rows: unknown[] }).rows).toHaveLength(5);
+  });
+
+  it("opens the table when it's scrolled", async () => {
+    await render(inDocument(embed({ address: SCROLLS, caption: undefined })));
+    const box = (await drawn()) as Gtk.Box;
+    const controllers = box.observeControllers();
+    let scroll: Gtk.EventControllerScroll | null = null;
+    for (let i = 0; i < controllers.getNItems(); i++) {
+      const c = controllers.getItem(i);
+      if (c instanceof Gtk.EventControllerScroll) scroll = c;
+    }
+    expect(scroll).not.toBeNull();
+    await act(async () => void scroll!.emit("scroll", 0, 1));
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+  });
+});
+
+describe("an embed that is read instead", () => {
+  const readNow = async (element: React.ReactNode) => {
+    await render(inDocument(element));
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+    expect(preview()).toBeNull();
+  };
+
+  it("is one with no store, one that doesn't say how many rows, or one a preview can't be sure of", async () => {
+    await readNow(embed({ previews: undefined }));
+    await cleanup();
+    await readNow(embed({ address: ADDRESS.replace("&rows=5&rest=more", "") }));
+    await cleanup();
+    writeFileSync(rowsFile, `${readFileSync(rowsFile, "utf8")}not a row\n`);
+    await readNow(embed());
+    expect(store.held.size).toBe(0);
+  });
+
+  it("says why when it's outside the folder", async () => {
+    await render(inDocument(embed({ within: join(root, "big.table") })));
+    expect(await screen.findByName("table-embed-problem")).toBeTruthy();
+  });
+});

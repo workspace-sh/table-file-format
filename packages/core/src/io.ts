@@ -49,7 +49,7 @@ export interface TableFs {
   size?(path: string): Promise<number | null>;
   /** A file's first `bytes` bytes (fewer when it's shorter), or null when there's no such file. */
   readHead?(path: string, bytes: number): Promise<Uint8Array | null>;
-  /** Up to `bytes` bytes of a file from byte `start` (none at or past its end), or null when there's no such file: for reading a large one a piece at a time. */
+  /** `bytes` bytes of a file from byte `start`, fewer only where it ends (none at or past its end), or null when there's no such file: for reading a large one a piece at a time. */
   readRange?(path: string, start: number, bytes: number): Promise<Uint8Array | null>;
   /** What a file is now, as text that's different once its content has been changed (its size and when it was last changed, say), or null when there's no such file. */
   stamp?(path: string): Promise<string | null>;
@@ -157,6 +157,8 @@ export interface ReadOptions {
    * are read after, by `readTableRows`.
    */
   rows?: "later";
+  /** "none": the tables' pages aren't read, for a caller that draws none of them. */
+  pages?: "none";
 }
 
 export async function readBundle(fs: TableFs, dir: string, options: ReadOptions = {}): Promise<ParsedBundle> {
@@ -215,7 +217,7 @@ export async function readTable(fs: TableFs, dir: string, options: ReadOptions =
   const rows = read.rows;
   const views = parseOptionalJsonText<View[]>(TableEntry.views, (await fs.readText(joinPath(dir, TableEntry.views))) ?? undefined, diagnostics) ?? [];
   const meta = parseOptionalJsonText<TableMeta>(TableEntry.meta, (await fs.readText(joinPath(dir, TableEntry.meta))) ?? undefined, diagnostics) ?? {};
-  const bodies = await readBodies(fs, joinPath(dir, TableEntry.bodies));
+  const bodies = options.pages === "none" ? undefined : await readBodies(fs, joinPath(dir, TableEntry.bodies));
   // Cells' own formulas (D52): read whole, however the rows are; what doesn't apply is kept and said.
   const unreadCells: string[] = [];
   const cells = await readCellsFiles(fs, dir, diagnostics, unreadCells);
