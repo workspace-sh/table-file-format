@@ -42,6 +42,7 @@ import {
   rowsBeingBuilt,
   setIndexKey,
   isRowsFileName,
+  TableEntry,
   rowsFileOrder,
   storedCellsText,
   storedRowLines,
@@ -75,6 +76,12 @@ export interface IndexHostPlatform {
   fs: TableFs;
   /** The folder the app keeps its bundles' folders in. */
   home(): string;
+  /**
+   * The folder indexes of bundles kept elsewhere go in (`inPlace`): the
+   * app's cache, out of backups and never beside a bundle. Absent: no
+   * bundle is indexed where it is.
+   */
+  cacheHome?(): string;
   /** A file's size in bytes, or null when there's no such file. */
   size(path: string): Promise<number | null>;
   /** A file emptied (made if missing) and opened for writing to its end. Its folder exists. */
@@ -149,8 +156,16 @@ export interface OpenedLarge {
 
 /** The host: reading archives into indexes, and each bundle's index. */
 export interface IndexHost {
-  /** Where a bundle's folder is. */
+  /** Where a bundle's folder is: in the app's own space, or where it was said to be (`inPlace`). */
   bundleDir(bundle: string): string;
+  /**
+   * Index the bundle `bundle` where it is, at `folder` (a `.table` folder
+   * the app doesn't own, such as one in a workspace): its rows files are
+   * read and written there, and its index kept in the host's cache. It's
+   * fresh only while its files' stamps (TableFs.stamp) are those it was
+   * made from. False when the platform has no cache or no stamps.
+   */
+  inPlace(bundle: string, folder: string): boolean;
   /**
    * Read a single-file `.table`. Its large tables stay here, still compressed, on
    * their way into the index: they come back with no rows and `indexed` set,
@@ -207,10 +222,39 @@ interface Held {
   serve: (request: RowsRequest) => Promise<unknown>;
 }
 
+/**
+ * A folder's index's name in the cache: 53 bits of cyrb53 of its path, in
+ * base 36, so a long path is a short, file-safe name.
+ */
+export function placeName(folder: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < folder.length; i++) {
+    const c = folder.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
 export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   const { fs } = platform;
   const BATCH = platform.batchSize !== undefined ? { batchSize: platform.batchSize } : {};
-  const bundleDir = (bundle: string): string => joinPath(platform.home(), `${bundle}${BUNDLE_EXTENSION}`);
+  // Bundles indexed where they are (inPlace), by key: their folders.
+  const places = new Map<string, string>();
+  const bundleDir = (bundle: string): string => places.get(bundle) ?? joinPath(platform.home(), `${bundle}${BUNDLE_EXTENSION}`);
+  /** Where a bundle's index is: beside its files when they're the app's, else in the cache. */
+  const indexDir = (bundle: string): string => {
+    const folder = places.get(bundle);
+    return folder === undefined ? bundleDir(bundle) : joinPath(platform.cacheHome!(), placeName(folder));
+  };
+  function inPlace(bundle: string, folder: string): boolean {
+    if (!platform.cacheHome || !fs.stamp) return false;
+    places.set(bundle, folder.replace(/\/+$/, ""));
+    return true;
+  }
   const tableDir = (bundle: string, table: string): string => joinPath(bundleDir(bundle), BundleEntry.tables, table);
   const rowsDir = (bundle: string, table: string): string => joinPath(tableDir(bundle, table), ROWS_DIR);
   // A table's first rows file: where one kept before D51, as rows.ndjson, is moved to.
@@ -226,7 +270,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     let on = held.get(bundle);
     if (!on) {
       on = (async (): Promise<Held> => {
-        const dir = bundleDir(bundle);
+        const dir = indexDir(bundle);
         await fs.mkdir(dir);
         const driver = await platform.openDatabase(dir, "main");
         // The page size is set before the first table; the rows file is the truth, so the index needn't outlive a crash whole.
@@ -275,6 +319,99 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     await db.exec(KEPT);
     await db.run("delete from _keptfiles where tbl = ?", [table]);
     for (const f of files) await db.run("insert into _keptfiles(tbl, name, bytes) values(?, ?, ?)", [table, f.name, f.bytes]);
+  }
+
+  // -- A bundle indexed where it is: its files' stamps --------------------------
+
+  // Each file a table's index was made from, with its stamp then: its rows files, and those that change how its rows read.
+  const STAMPS = "create table if not exists _keptstamps(tbl text not null, file text not null, stamp text not null, primary key(tbl, file))";
+
+  /**
+   * A table's files as they are now, each with its stamp, by its path in the
+   * table's folder: `schema.json`, `views.json`, `meta.json`, and each file in
+   * `rows/` and `cells/` (a `rows.ndjson` kept before D51, when there's no
+   * `rows/`). Its history isn't one: it changes with every edit, and not how
+   * a row reads.
+   */
+  async function stampsNow(bundle: string, table: string): Promise<Map<string, string>> {
+    const dir = tableDir(bundle, table);
+    const out = new Map<string, string>();
+    const stamp = async (file: string) => {
+      const s = await fs.stamp!(joinPath(dir, file));
+      if (s !== null) out.set(file, s);
+    };
+    for (const file of [TableEntry.schema, TableEntry.views, TableEntry.meta]) await stamp(file);
+    for (const sub of [ROWS_DIR, CELLS_DIR]) {
+      for (const entry of (await fs.list(joinPath(dir, sub))) ?? []) {
+        if (entry.directory || entry.name.endsWith(".tmp")) continue;
+        if (sub === ROWS_DIR && !isRowsFileName(entry.name)) continue;
+        await stamp(`${sub}/${entry.name}`);
+      }
+    }
+    if (![...out.keys()].some((f) => f.startsWith(`${ROWS_DIR}/`))) await stamp(LEGACY_ROWS_FILE);
+    return out;
+  }
+
+  async function stampsKept(db: SqlDriver, table: string): Promise<Map<string, string>> {
+    await db.exec(STAMPS);
+    return new Map((await db.all("select file, stamp from _keptstamps where tbl = ?", [table])).map((r) => [r.file as string, r.stamp as string]));
+  }
+
+  async function keepStamps(db: SqlDriver, table: string, stamps: Map<string, string>): Promise<void> {
+    await db.exec(STAMPS);
+    await db.run("delete from _keptstamps where tbl = ?", [table]);
+    for (const [file, stamp] of stamps) await db.run("insert into _keptstamps(tbl, file, stamp) values(?, ?, ?)", [table, file, stamp]);
+  }
+
+  const sameStamps = (a: Map<string, string>, b: Map<string, string>): boolean => a.size === b.size && [...a].every(([file, stamp]) => b.get(file) === stamp);
+
+  /**
+   * A table of a bundle indexed where it is (inPlace): its index kept while
+   * its files are as it was made from, else made again from its rows files
+   * where they are. The stamps are taken before the files are read, so a
+   * file changed during the reading is found changed next time.
+   */
+  async function ensureInPlace(
+    bundle: string,
+    db: SqlDriver,
+    name: string,
+    schema: TableSchema,
+    again: boolean,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<number> {
+    const now = await stampsNow(bundle, name);
+    if (!again && sameStamps(now, await stampsKept(db, name))) {
+      const before = await queryIndex(db, { name, schema });
+      if (before) return before.count;
+    }
+    const inRows = [...now.keys()].filter((f) => f.startsWith(`${ROWS_DIR}/`)).map((f) => f.slice(ROWS_DIR.length + 1));
+    // Kept before D51: its one rows.ndjson, read where it is (the writer moves it into rows/ when it next saves).
+    const paths = inRows.length > 0 ? rowsFileOrder(inRows).map((file) => ({ file, path: rowsFile(bundle, name, file) })) : now.has(LEGACY_ROWS_FILE) ? [{ file: FIRST_ROWS_FILE, path: joinPath(tableDir(bundle, name), LEGACY_ROWS_FILE) }] : [];
+    const files: { name: string; chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array> }[] = [];
+    const sizes: { name: string; bytes: number }[] = [];
+    let size = 0;
+    for (const { file, path } of paths) {
+      const have = await platform.size(path);
+      if (have === null) throw new Error("its rows changed as they were read");
+      files.push({ name: file, chunks: platform.pieces(path, have, READ_STEP) });
+      sizes.push({ name: file, bytes: have });
+      size += have;
+    }
+    const starts: RowFileStart[] = [];
+    const count = await buildIndexFromBytes(db, {
+      name,
+      schema,
+      rows: { files, size, onFile: (file, first) => void starts.push({ name: file, first }) },
+      key: "saved",
+      commitEvery: COMMIT_EVERY,
+      ...BATCH,
+      ...(onProgress ? { onProgress } : {}),
+    });
+    await setRowFileStarts(db, name, starts);
+    await kept(db, name, sizes);
+    await keepStamps(db, name, now);
+    await forgetEdits(db, name);
+    return count;
   }
 
   // Which archive a table's index was made from, while nothing has been saved over it since.
@@ -409,6 +546,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     again: boolean,
     onProgress?: (done: number, total: number) => void,
   ): Promise<number> {
+    if (places.has(bundle)) return ensureInPlace(bundle, db, name, schema, again, onProgress);
     const fresh = again ? undefined : waiting.get(`${bundle}/${name}`);
     // The same file opened again: its index, made from it and not saved over since, is taken as it is.
     if (fresh && fresh.stamp !== null && (await madeFrom(db, name)) === fresh.stamp && (await indexKey(db, name)) === "saved") {
@@ -538,7 +676,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     // they stood when the save began, however long the writing takes, while
     // the bundle's own connection goes on answering the screen and taking
     // edits. (On that one connection a save held every read behind it.)
-    const reader = await platform.openDatabase(bundleDir(bundle), "reader");
+    const reader = await platform.openDatabase(indexDir(bundle), "reader");
     // The files written, in file order, each with its size.
     const written: (RowFileStart & { bytes: number })[] = [];
     let out: FileWriter | null = null;
@@ -717,6 +855,8 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
             if (written !== null) {
               await setRowFileStarts(driver, name, written.files);
               await kept(driver, name, written.files);
+              // Where it is: the files as this save left them are what the index is.
+              if (places.has(bundle)) await keepStamps(driver, name, await stampsNow(bundle, name));
               // Its rows are this device's now, not the archive's (until they're packed into it: packedAs).
               await setMadeFrom(driver, name, null);
               rowWrites.set(bundle, rowWritesOf(bundle) + 1);
@@ -792,14 +932,23 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   async function removeFolder(bundle: string): Promise<void> {
     if (held.has(bundle)) await openIndexDatabase(bundle).close();
     for (const key of [...waiting.keys()]) if (key.startsWith(`${bundle}/`)) waiting.delete(key);
+    // A bundle indexed where it is belongs to the person: only its index, in the cache, goes.
+    if (places.has(bundle)) {
+      await fs.remove(indexDir(bundle));
+      places.delete(bundle);
+      return;
+    }
     await fs.remove(bundleDir(bundle));
   }
 
   async function removeAllFolders(): Promise<void> {
     for (const bundle of [...held.keys()]) await openIndexDatabase(bundle).close();
     waiting.clear();
+    // The app's own folders; bundles indexed where they are stay where they are, and only their indexes go.
     await fs.remove(platform.home());
+    for (const bundle of [...places.keys()]) await fs.remove(indexDir(bundle));
+    places.clear();
   }
 
-  return { bundleDir, openZip, openIndexDatabase, removeFolder, removeAllFolders, rowWritesOf, packedAs };
+  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, rowWritesOf, packedAs };
 }
