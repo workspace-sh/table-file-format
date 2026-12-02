@@ -18,14 +18,16 @@ export interface EmbedPreviewed {
 
 /**
  * The preview of what `target` names. Null when there is none to draw from,
- * and the embed is read (readEmbedWith): a link that doesn't say
- * how many rows (`rows=`), or a table a preview can't promise to draw as it is.
+ * and the embed is read (readEmbedWith): a table a preview can't promise to
+ * draw as it is, or a link that doesn't say how many rows (`rows=`) from a
+ * host that doesn't say how tall an embed is (`fills`: then the preview
+ * holds as many rows as could show in that height).
  * A single-file `.table` is read where it is (archiveFs), never unpacked for this.
  */
-export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real" | "openFile">, store: PreviewStore): Promise<EmbedPreviewed | null> {
+export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real" | "openFile">, store: PreviewStore, fills?: number): Promise<EmbedPreviewed | null> {
   const asked = parseAddress(target.address);
   const size = asked ? embedSize(asked) : {};
-  if (size.rows === undefined) return null;
+  if (size.rows === undefined && fills === undefined) return null;
   const at = await locateEmbed(fs, target, reading);
   if ("kind" in at) return null;
   const { parsed, path } = at;
@@ -37,7 +39,7 @@ export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading
   const tables = joinPath(path, "tables");
   const tableName = parsed.tableName ?? (await onlyTable(files, tables));
   if (tableName === undefined || !isTableName(tableName)) return null;
-  const of = { dir: joinPath(tables, tableName), ...(parsed.viewId !== undefined ? { viewId: parsed.viewId } : {}), rows: size.rows };
+  const of = { dir: joinPath(tables, tableName), ...(parsed.viewId !== undefined ? { viewId: parsed.viewId } : {}), ...(size.rows !== undefined ? { rows: size.rows } : { fills: fills! }) };
   const preview = (await keptPreview(files, store, of)) ?? (await makePreview(files, store, of));
   return preview && { preview, path, tableName, size };
 }

@@ -2,7 +2,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkScrolledWindow, GtkWindow } from "@gtkx/jsx/gtk";
 import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { TableEmbed } from "@workspace.sh/table-gtk/embed";
-import { tellHeld, type PreviewStore } from "@workspace.sh/table-app";
+import { EMBED_MAX_HEIGHT, rowsFilling, tellHeld, type PreviewStore } from "@workspace.sh/table-app";
 import { openIndexHost, readEmbed } from "@workspace.sh/table-app/node";
 import { packTableFileFrom } from "@workspace.sh/table-core";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
@@ -234,6 +234,63 @@ describe("an embed that scrolls to the rest", () => {
   });
 });
 
+describe("an embed that doesn't say how many rows", () => {
+  const UNCOUNTED = ADDRESS.replace("&rows=5&rest=more", "");
+  it("is drawn from its preview: as many rows as fit, as tall as the table, each where the table puts it", async () => {
+    await render(inDocument(embed({ address: UNCOUNTED, caption: undefined })));
+    const box = (await drawn()) as Gtk.Box;
+    await waitFor(() => expect(box.getHeight()).toBeGreaterThan(300));
+    // As many rows as could show in its 480 px, at the shortest a row can be, and no more.
+    expect(rowsFilling({}, EMBED_MAX_HEIGHT)).toBe(21);
+    expect((JSON.parse([...store.held.values()][0]!) as { rows: unknown[] }).rows).toHaveLength(21);
+    const at = (text: string) => {
+      const widget = screen.getAllByText(text)[0]!;
+      const [, b] = widget.computeBounds(screen.getByName("table-embed"));
+      return { left: Math.round(b.getX()), top: Math.round(b.getY()), width: Math.round(b.getWidth()) };
+    };
+    // The last row on screen, at its foot, is drawn as well.
+    const cells = [`Task ${N - 1}`, `Task ${N - 4}`, String(N - 2), `Task ${N - 10}`];
+    let before: ReturnType<typeof at>[] = [];
+    await waitFor(() => {
+      before = cells.map(at);
+      expect(before.every((b) => b.width > 0)).toBe(true);
+      expect(before[3]!.top).toBeLessThan(EMBED_MAX_HEIGHT);
+    });
+    const height = (screen.getByName("table-embed") as Gtk.Box).getHeight();
+    await userEvent.click(screen.getAllByText(`Task ${N - 2}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(cells.map(at)).toEqual(before));
+    expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(height);
+  });
+
+  it("opens the table when it's scrolled", async () => {
+    await render(inDocument(embed({ address: UNCOUNTED, caption: undefined })));
+    const box = (await drawn()) as Gtk.Box;
+    const controllers = box.observeControllers();
+    let scroll: Gtk.EventControllerScroll | null = null;
+    for (let i = 0; i < controllers.getNItems(); i++) {
+      const c = controllers.getItem(i);
+      if (c instanceof Gtk.EventControllerScroll) scroll = c;
+    }
+    await act(async () => void scroll!.emit("scroll", 0, 1));
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+  });
+
+  it("is a small table's whole, as tall as its rows and no taller, as the table is", async () => {
+    writeFileSync(rowsFile, ["a", "b"].map((id, i) => `${JSON.stringify({ id, title: `Only ${id}`, n: i })}\n`).join(""));
+    await render(inDocument(embed({ address: UNCOUNTED, caption: undefined })));
+    const box = (await drawn()) as Gtk.Box;
+    await waitFor(() => expect(screen.queryAllByText("Only a").length).toBeGreaterThan(0));
+    await waitFor(() => expect(box.getHeight()).toBeGreaterThan(0));
+    const height = (screen.getByName("table-embed") as Gtk.Box).getHeight();
+    expect(height).toBeLessThan(EMBED_MAX_HEIGHT);
+    await userEvent.click(screen.getAllByText("Only b")[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(height));
+  });
+});
+
 describe("an embed of a grouped view", () => {
   const GROUPED = ADDRESS.replace("v1", "v3");
   it("is drawn from its preview: its first group's heading and rows, where the table puts them", async () => {
@@ -330,10 +387,8 @@ describe("an embed that is read instead", () => {
     expect(preview()).toBeNull();
   };
 
-  it("is one with no store, one that doesn't say how many rows, or one a preview can't be sure of", async () => {
+  it("is one with no store, or one a preview can't be sure of", async () => {
     await readNow(embed({ previews: undefined }));
-    await cleanup();
-    await readNow(embed({ address: ADDRESS.replace("&rows=5&rest=more", "") }));
     await cleanup();
     writeFileSync(rowsFile, `${readFileSync(rowsFile, "utf8")}not a row\n`);
     await readNow(embed());

@@ -71,8 +71,9 @@ export interface TableEmbedProps extends EmbedTarget {
    */
   onOpen?: (address: string) => void;
   /**
-   * Where this reader's previews are kept, in the app's own cache. A table asked for
-   * so many rows is drawn from its preview, and read when it's pressed or scrolled. Absent: it's read.
+   * Where this reader's previews are kept, in the app's own cache. A table or a list is
+   * drawn from its preview (the rows the link asks for, else as many as fit in `maxHeight`),
+   * and read when it's pressed or scrolled. Absent: it's read.
    */
   previews?: PreviewStore;
   /** A bundle's index, for a table too large to hold in memory: in a worker of its own unless given (a test's, in this thread). */
@@ -349,7 +350,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
       });
     void (async () => {
       // A preview is only a quicker way to draw it: what goes wrong with one is for the read to say.
-      const found = previews && !openedAt ? await readPreview(target, previews).catch(() => null) : null;
+      const found = previews && !openedAt ? await readPreview(target, previews, maxHeight).catch(() => null) : null;
       if (!current) return;
       if (!found) return readIt();
       setPreviewed(found);
@@ -358,7 +359,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, baseDir, within, openedAt]);
+  }, [address, baseDir, within, openedAt, maxHeight]);
   // Changed by another view of the file while it's drawn from its preview: read, as the change is.
   const path = read === null ? previewed?.path : undefined;
   useEffect(() => (path === undefined ? undefined : heldFile(path, () => open())), [path]);
