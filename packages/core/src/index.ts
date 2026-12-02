@@ -47,6 +47,7 @@ export { readTableArchive, writeTableArchive, bundleFiles, type BundleFile, type
 export { filesOfFolder, packTableFileFrom, readTableDocument, tableFormOf, unpackPlan, unpackTableFileTo, writeTableFileTo, type TableDocument, type TableForm } from "./document.js";
 export type { LazyZipEntry } from "./zip.js";
 export { archiveStamp } from "./zip.js";
+export { archiveFs, ARCHIVE_WHOLE_AT_MOST } from "./archiveFs.js";
 export {
   buildIndex,
   queryIndex,

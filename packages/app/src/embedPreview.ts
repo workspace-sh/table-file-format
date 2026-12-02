@@ -4,7 +4,7 @@
 // what the embed shows and nothing else, so a column the view doesn't show
 // isn't in it, nor a row past the embed's count.
 
-import { addressedView, isTableName, rowIdOfBodyFile, topRows, type Field, type Row, type TableSchema, type TopRows, type View } from "@workspace.sh/table-core";
+import { addressedView, enumOptions, isTableName, rowIdOfBodyFile, topRows, type Field, type Row, type RowGroup, type TableSchema, type TopRows, type View } from "@workspace.sh/table-core";
 import { joinPath, readRowsInPieces, readTable, type TableFs } from "@workspace.sh/table-core/io";
 import { relationLabelField } from "@workspace.sh/table-ui/shared";
 
@@ -28,6 +28,8 @@ export interface EmbedPreview {
   rows: Row[];
   /** How many rows the view shows. */
   count: number;
+  /** A grouped view's groups that its rows are in, each with its whole count. */
+  groups?: RowGroup[];
   totals: Record<string, number | undefined>;
   /** Which of `rows` have a page. */
   pages: string[];
@@ -105,6 +107,7 @@ export async function makePreview(fs: TableFs, store: PreviewStore, of: PreviewO
   if (!reader) return null;
   if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows), { watched: true }))) return null;
   const top = reader.done();
+  if (!top) return null;
   const shown = cut(table.schema, view, top);
   const needed = linkedIds(shown.schema, shown.rows);
   const names = [...needed.keys()];
@@ -136,7 +139,7 @@ export function drawnAlone(schema: TableSchema, view: View): boolean {
 const shownFields = (schema: TableSchema, view: View): string[] => view.fields ?? schema.fields.map((f) => f.name);
 
 /** The view, the schema and the rows, of the fields the view shows. */
-function cut(schema: TableSchema, view: View, top: TopRows): Pick<EmbedPreview, "view" | "schema" | "rows" | "totals"> {
+function cut(schema: TableSchema, view: View, top: TopRows): Pick<EmbedPreview, "view" | "schema" | "rows" | "totals" | "groups"> {
   const names = shownFields(schema, view);
   const shown = new Set(names);
   const only = <T>(of: Record<string, T> | undefined): Record<string, T> | undefined => of && Object.fromEntries(Object.entries(of).filter(([name]) => shown.has(name)));
@@ -155,12 +158,27 @@ function cut(schema: TableSchema, view: View, top: TopRows): Pick<EmbedPreview, 
       ...(view.frozen ? { frozen: view.frozen } : {}),
       ...(view.colors ? { colors: view.colors.filter((rule) => rule.field === undefined || shown.has(rule.field)) } : {}),
       ...(columnWidths ? { columnWidths } : {}), ...(totals ? { totals } : {}), ...(heights ? { rowHeights: heights } : {}),
+      ...(view.group ? { group: { field: view.group.field } } : {}),
     },
-    schema: { fields: schema.fields.filter((f) => shown.has(f.name)).map(asDrawn) },
+    schema: { fields: [...schema.fields.filter((f) => shown.has(f.name)).map(asDrawn), ...headed(schema, view, shown, top.groups)] },
+    ...(top.groups ? { groups: top.groups } : {}),
     // A total of a column that isn't shown says something of it.
     totals: only(top.totals)!,
     rows: top.rows.map((row) => Object.fromEntries([["id", row.id], ...names.filter((n) => row[n] !== undefined).map((n) => [n, row[n]] as const)]) as Row),
   };
+}
+
+/**
+ * The field a view groups by, when it isn't a column: what its groups' headings
+ * say, its title and the labels of the choices they are, and nothing else of it.
+ */
+function headed(schema: TableSchema, view: View, shown: Set<string>, groups: RowGroup[] | undefined): Field[] {
+  const by = view.group?.field;
+  const field = by === undefined || shown.has(by) ? undefined : schema.fields.find((f) => f.name === by);
+  if (!field) return [];
+  const keys = new Set((groups ?? []).map((g) => g.key));
+  const choices = enumOptions(field).filter((o) => keys.has(o.value));
+  return [{ ...(field.id !== undefined ? { id: field.id } : {}), name: field.name, type: field.type, ...(field.title !== undefined ? { title: field.title } : {}), ...(choices.length > 0 ? { categories: choices } : {}) }];
 }
 
 /** A field as it's drawn: a computed one's values are in the rows, so its formula isn't needed. */

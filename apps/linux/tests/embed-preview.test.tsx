@@ -4,7 +4,9 @@ import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing"
 import { TableEmbed } from "@workspace.sh/table-gtk/embed";
 import { tellHeld, type PreviewStore } from "@workspace.sh/table-app";
 import { openIndexHost, readEmbed } from "@workspace.sh/table-app/node";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { packTableFileFrom } from "@workspace.sh/table-core";
+import { nodeFs } from "@workspace.sh/table-core/node-fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,13 +25,13 @@ beforeEach(() => {
   mkdirSync(join(dir, "rows"), { recursive: true });
   writeFileSync(join(root, "big.table", "meta.json"), JSON.stringify({ format: "table", formatVersion: 3, tables: ["tasks"] }));
   const field = (name: string, type = "string") => ({ name, type });
-  writeFileSync(join(dir, "schema.json"), JSON.stringify({ fields: [field("title"), field("n", "number"), field("secret")] }));
+  writeFileSync(join(dir, "schema.json"), JSON.stringify({ fields: [field("title"), field("n", "number"), field("secret"), { name: "team", type: "string", title: "Team" }] }));
   writeFileSync(
     join(dir, "views.json"),
-    JSON.stringify([{ id: "v1", name: "Top", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], totals: { n: "sum" } }, { id: "v2", name: "List", layout: "list", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }] }]),
+    JSON.stringify([{ id: "v1", name: "Top", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], totals: { n: "sum" } }, { id: "v2", name: "List", layout: "list", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }] }, { id: "v3", name: "By team", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], group: { field: "team" } }, { id: "v4", name: "By n", layout: "table", fields: ["title", "n"], group: { field: "n" } }]),
   );
   rowsFile = join(dir, "rows", "0001.ndjson");
-  writeFileSync(rowsFile, Array.from({ length: N }, (_, i) => `${JSON.stringify({ id: `r${i}`, title: `Task ${i}`, n: i, secret: `${i} ${"x".repeat(80)}` })}\n`).join(""));
+  writeFileSync(rowsFile, Array.from({ length: N }, (_, i) => `${JSON.stringify({ id: `r${i}`, title: `Task ${i}`, n: i, secret: `${i} ${"x".repeat(80)}`, team: i % 3 === 0 ? "red" : "blue" })}\n`).join(""));
   const held = new Map<string, string>();
   store = { held, get: async (k) => held.get(k) ?? null, set: async (k, v) => void held.set(k, v), remove: async (k) => void held.delete(k) };
 });
@@ -229,6 +231,95 @@ describe("an embed that scrolls to the rest", () => {
     await act(async () => void scroll!.emit("scroll", 0, 1));
     await waitFor(() => expect(preview()).toBeNull());
     await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+  });
+});
+
+describe("an embed of a grouped view", () => {
+  const GROUPED = ADDRESS.replace("v1", "v3");
+  it("is drawn from its preview: its first group's heading and rows, where the table puts them", async () => {
+    await render(inDocument(embed({ address: GROUPED })));
+    await drawn();
+    // The highest n is 5999, a blue one (every third is red): blue comes first, with all 4,000 of its rows counted.
+    await waitFor(() => expect(screen.queryAllByText("Team · blue").length).toBeGreaterThan(0));
+    expect(screen.queryAllByText("4000").length).toBeGreaterThan(0);
+    expect(screen.queryAllByText("Team · red")).toHaveLength(0);
+    for (const n of [5999, 5998, 5996, 5995, 5993]) expect(screen.queryAllByText(`Task ${n}`).length, `Task ${n}`).toBeGreaterThan(0);
+    expect(screen.queryAllByText("Task 5997")).toHaveLength(0);
+    const at = (text: string) => {
+      const widget = screen.getAllByText(text)[0]!;
+      const [, b] = widget.computeBounds(screen.getByName("table-embed"));
+      return { left: Math.round(b.getX()), top: Math.round(b.getY()), width: Math.round(b.getWidth()) };
+    };
+    const cells = ["Team · blue", "Task 5999", "Task 5993"];
+    let before: ReturnType<typeof at>[] = [];
+    await waitFor(() => {
+      before = cells.map(at);
+      expect(before[0]!.width).toBeGreaterThan(0);
+    });
+    await userEvent.click(screen.getAllByText("Task 5996")[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(cells.map(at)).toEqual(before));
+  });
+
+  it("is read instead when it has more groups than a preview keeps", async () => {
+    await render(inDocument(embed({ address: ADDRESS.replace("v1", "v4") })));
+    await waitFor(() => expect(screen.queryAllByText("Task 0").length).toBeGreaterThan(0));
+    expect(preview()).toBeNull();
+    expect(store.held.size).toBe(0);
+  });
+});
+
+describe("an embed of a single-file .table", () => {
+  const ONE = ADDRESS.replace("big.table", "one/big.table").replace("&rest=more", "");
+  const packed = async () => {
+    mkdirSync(join(root, "one"));
+    await packTableFileFrom(nodeFs, join(root, "big.table"), join(root, "one", "big.table"));
+  };
+  const inside = (w: Gtk.Widget, of: Gtk.Widget) => w === of || w.isAncestor(of);
+
+  it("is drawn from its preview, read from the file where it is, and opens it when it's scrolled", async () => {
+    await packed();
+    await render(inDocument(embed({ address: ONE, caption: undefined })));
+    const box = (await drawn()) as Gtk.Box;
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+    expect(screen.queryAllByText(`Task ${N - 6}`)).toHaveLength(0);
+    expect((JSON.parse([...store.held.values()][0]!) as { rows: unknown[] }).rows).toHaveLength(5);
+    expect(readdirSync(join(root, "one"))).toEqual(["big.table"]);
+    const controllers = box.observeControllers();
+    let scroll: Gtk.EventControllerScroll | null = null;
+    for (let i = 0; i < controllers.getNItems(); i++) {
+      const c = controllers.getItem(i);
+      if (c instanceof Gtk.EventControllerScroll) scroll = c;
+    }
+    await act(async () => void scroll!.emit("scroll", 0, 1));
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 1}`).length).toBeGreaterThan(0));
+  });
+
+  it("gives way to the table when the file is edited in another view of it", async () => {
+    await packed();
+    await render(
+      inDocument(
+        <>
+          {embed({ address: ONE.replace("&rows=5", ""), previews: undefined, caption: undefined })}
+          {embed({ address: ONE, caption: undefined })}
+        </>,
+      ),
+    );
+    await drawn();
+    const [whole] = screen.getAllByName("table-embed");
+    const label = await waitFor(() => {
+      const found = screen.getAllByText(`Task ${N - 3}`).filter((w) => w.getMapped() && inside(w, whole!));
+      expect(found.length).toBeGreaterThan(0);
+      return found[0]!;
+    });
+    await userEvent.click(label);
+    const entry = await screen.findByDisplayValue(`Task ${N - 3}`);
+    await userEvent.clear(entry);
+    await userEvent.type(entry, "Edited beside it");
+    await userEvent.keyboard(entry, "{Enter}");
+    await waitFor(() => expect(preview()).toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryAllByText("Edited beside it").length).toBeGreaterThan(1));
   });
 });
 

@@ -14,6 +14,7 @@ import { derive, initialAppState, tableApp, viewCallbacks, type AppAction, type 
 import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
 import type { EmbeddedTableFiles, EmbedShown } from "./embed.ts";
 import { heldFile, noteWriting, tellHeld } from "./heldFiles.ts";
+import type { Library } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 import { saveSidebarPrefs } from "./sidebarPrefs.ts";
@@ -300,8 +301,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
           bundles.map((bundle) => {
             const write = files.write(library, tables, metas, bundle);
             // Another view reading this file now waits for it.
-            const path = library.paths[bundle];
-            if (path !== undefined) noteWriting(path, write);
+            for (const path of heldPaths(library, bundle)) noteWriting(path, write);
             return write;
           }),
         );
@@ -315,7 +315,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
   useEffect(
     () => () => {
       const written = flushing.current();
-      for (const path of Object.values(library.paths)) noteWriting(path, written);
+      for (const bundle of Object.keys(library.paths)) for (const path of heldPaths(library, bundle)) noteWriting(path, written);
     },
     // Once, as it goes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -347,8 +347,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
     before.current = state.tables;
     for (const [key, table] of Object.entries(state.tables)) {
       if (was[key] === table || taken.current.has(table) || table.indexed) continue;
-      const path = library.paths[bundleOf(key)];
-      if (path !== undefined) tellHeld(path, tableNameOf(key), table, self.current);
+      for (const path of heldPaths(library, bundleOf(key))) tellHeld(path, tableNameOf(key), table, self.current);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.tables]);
@@ -376,3 +375,14 @@ export function useSearchBehind(state: AppState): AppState {
 export { useIndexedTables, type IndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
 export { useFolderHistories, type FolderHistories } from "./useFolderHistories.ts";
 export { DEPARTED_TOAST_MS, useDepartedToast, type DepartedToast } from "./useDepartedToast.ts";
+
+/**
+ * Where other views know a bundle by: its folder, and a single file's own
+ * path too, which is what an embed drawn from its preview holds (it reads the
+ * file where it is, not its working folder).
+ */
+function heldPaths(library: Library, bundle: string): string[] {
+  const folder = library.paths[bundle];
+  const file = library.singleFiles?.[bundle];
+  return [...(folder === undefined ? [] : [folder]), ...(file === undefined || file === folder ? [] : [file])];
+}

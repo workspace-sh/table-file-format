@@ -1,7 +1,7 @@
 // What a document's link to a `.table` is drawn from before the table is
 // read: its preview (embedPreview.ts), when it has one or one is worth making.
 
-import { isTableName, parseAddress, formatAddress, type ParsedTable, type Row, type ViewRows } from "@workspace.sh/table-core";
+import { archiveFs, isTableName, parseAddress, formatAddress, type ParsedTable, type Row, type ViewRows } from "@workspace.sh/table-core";
 import { joinPath, type TableFs } from "@workspace.sh/table-core/io";
 
 import { embedSize, locateEmbed, type EmbedReading, type EmbedSize, type EmbedTarget } from "./embed.ts";
@@ -19,22 +19,26 @@ export interface EmbedPreviewed {
 /**
  * The preview of what `target` names. Null when there is none to draw from,
  * and the embed is read (readEmbedWith): a link that doesn't say
- * how many rows (`rows=`), a single file, or a table a preview can't promise to draw as it is.
+ * how many rows (`rows=`), or a table a preview can't promise to draw as it is.
+ * A single-file `.table` is read where it is (archiveFs), never unpacked for this.
  */
-export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real">, store: PreviewStore): Promise<EmbedPreviewed | null> {
+export async function readEmbedPreview(fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real" | "openFile">, store: PreviewStore): Promise<EmbedPreviewed | null> {
   const asked = parseAddress(target.address);
   const size = asked ? embedSize(asked) : {};
   if (size.rows === undefined) return null;
   const at = await locateEmbed(fs, target, reading);
-  if ("kind" in at || at.file) return null;
+  if ("kind" in at) return null;
   const { parsed, path } = at;
   // After any write of it another view has under way.
   await settled(path);
+  // A single file is read where it is, as the folder it holds: its directory, and then only the entries the preview reads.
+  const files = at.file ? await archiveFs(fs, path) : fs;
+  if (files === null) return null;
   const tables = joinPath(path, "tables");
-  const tableName = parsed.tableName ?? (await onlyTable(fs, tables));
+  const tableName = parsed.tableName ?? (await onlyTable(files, tables));
   if (tableName === undefined || !isTableName(tableName)) return null;
   const of = { dir: joinPath(tables, tableName), ...(parsed.viewId !== undefined ? { viewId: parsed.viewId } : {}), rows: size.rows };
-  const preview = (await keptPreview(fs, store, of)) ?? (await makePreview(fs, store, of));
+  const preview = (await keptPreview(files, store, of)) ?? (await makePreview(files, store, of));
   return preview && { preview, path, tableName, size };
 }
 
@@ -44,7 +48,7 @@ async function onlyTable(fs: TableFs, tables: string): Promise<string | undefine
 }
 
 /** A preview's rows as a view reads them: the ones it holds, of as many as the view shows. */
-export function previewRows({ rows, count, totals, stamp }: EmbedPreview): ViewRows {
+export function previewRows({ rows, count, totals, stamp, groups }: EmbedPreview): ViewRows {
   const held = (start: number, end: number): Row[] => rows.slice(Math.max(0, start), Math.max(0, end));
   return {
     count,
@@ -56,7 +60,7 @@ export function previewRows({ rows, count, totals, stamp }: EmbedPreview): ViewR
     placeOf: (id) => rows.findIndex((r) => r.id === id),
     row: (id) => rows.find((r) => r.id === id),
     totals: () => totals,
-    groups: () => [],
+    groups: () => groups ?? [],
   };
 }
 
