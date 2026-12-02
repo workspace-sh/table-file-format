@@ -70,6 +70,8 @@ export {
   putRows,
   removeRows,
   replaceRowRanges,
+  builtPlace,
+  PLACE_GAP,
   type RowRange,
   OWN_FORMULAS,
   CELL_NOTES,

@@ -9,7 +9,7 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSyn
 import { once } from "node:events";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { alterIndex, rowIdOfBodyFile, buildIndex, buildSearchIndex, CELLS_DIR, fillIndex, FIRST_ROWS_FILE, parseCellsText, storedCellsText, type CellFormula, type ParsedTable, LEGACY_ROWS_FILE, rowsBeingBuilt, rowsFileOrder, ROWS_DIR, ROWS_FILE_BYTES, isIndexStale, checkOf, indexCheck, type IndexCheck, queryIndex, setIndexKey, storedRowLines, storedRows, type Row, type SqlDriver, type TableSchema, type View } from "@workspace.sh/table-core";
+import { alterIndex, builtPlace, rowIdOfBodyFile, buildIndex, buildSearchIndex, CELLS_DIR, fillIndex, FIRST_ROWS_FILE, parseCellsText, storedCellsText, type CellFormula, type ParsedTable, LEGACY_ROWS_FILE, rowsBeingBuilt, rowsFileOrder, ROWS_DIR, ROWS_FILE_BYTES, isIndexStale, checkOf, indexCheck, type IndexCheck, queryIndex, setIndexKey, storedRowLines, storedRows, type Row, type SqlDriver, type TableSchema, type View } from "@workspace.sh/table-core";
 import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 
 import { canBeIndexed, INDEXED_FROM, pagesOf } from "./indexed.ts";
@@ -208,7 +208,7 @@ export async function buildTableIndex(db: SqlDriver, name: string, tableDir: str
   const bodies: Record<string, string> = {};
   for (const file of bodyFiles(tableDir)) bodies[rowIdOfBodyFile(file)!] = readFileSync(join(tableDir, "bodies", file), "utf8");
   let done = 0;
-  // Where each rows file starts, by the place its first row takes in the index (positions run from 1).
+  // Where each rows file starts, by the place its first row takes in the index (builtPlace).
   const files: { name: string; first: number }[] = [];
   onProgress?.(0, total);
   await buildIndex(db, {
@@ -220,7 +220,7 @@ export async function buildTableIndex(db: SqlDriver, name: string, tableDir: str
         done++;
         if (done % 5000 === 0) onProgress?.(done, total);
       },
-      (file) => files.push({ name: file, first: done + 1 }),
+      (file) => files.push({ name: file, first: builtPlace(done + 1) }),
     ),
     bodies,
     key,

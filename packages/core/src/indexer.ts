@@ -98,6 +98,16 @@ export interface BuildOptions {
 
 export const INDEX_FORMAT = 1;
 
+/**
+ * Rows' places in the file order are spaced this far apart when built, so
+ * rows put in between (a sync's) take free places and move no other row:
+ * a row's place is also its search entry's, which costs to move.
+ */
+export const PLACE_GAP = 1024;
+
+/** The place a build gives its `k`th row (from 1), and so the first of each rows file. */
+export const builtPlace = (k: number): number => k * PLACE_GAP;
+
 const SEP = "\u0001";
 const BATCH = 5000;
 /** How far into every row, in file order, a window is before it is found by position and not by skipping to it. */
@@ -634,7 +644,8 @@ export async function buildIndex(db: SqlDriver, options: BuildOptions): Promise<
     const size = options.batchSize ?? BATCH;
     const bad = new Map<number, number>();
     for (const f of plan.never) bad.set(f, NEVER);
-    const sql = `insert into r${n}(id, j, s, ${plan.columns.join(", ")}) values(?, ?, ?, ${plan.columns.map(() => "?").join(", ")})`;
+    const sql = `insert into r${n}(pos, id, j, s, ${plan.columns.join(", ")}) values(?, ?, ?, ?, ${plan.columns.map(() => "?").join(", ")})`;
+    let placed = 0;
     const flush = async (chunk: Row[]) => {
       if (chunk.length === 0) return;
       const mine = cellsByRow.size > 0 ? chunk.flatMap((r) => cellsByRow.get(r.id) ?? []) : [];
@@ -642,7 +653,7 @@ export async function buildIndex(db: SqlDriver, options: BuildOptions): Promise<
       const lists = shown.map((row, x) => {
         const e = encode(plan, row, bodies?.[row.id]);
         for (const f of e.bad) bad.set(f, (bad.get(f) ?? 0) + 1);
-        return [String(row.id), JSON.stringify(kept[x]), e.search, ...e.values] as SqlValue[];
+        return [builtPlace(++placed), String(row.id), JSON.stringify(kept[x]), e.search, ...e.values] as SqlValue[];
       });
       try {
         if (db.batch) await db.batch(sql, lists);
@@ -1119,8 +1130,9 @@ export async function putRows(
       } else {
         const wanted = at?.[row.id];
         const free = wanted !== undefined && (await db.all(`select 1 from r${n} where pos = ?`, [wanted])).length === 0;
+        // Else at the end, a gap after the last: rows put after it later take places in between.
         await db.run(
-          `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(?, ?, ?, ?, ${cols.map(() => "?").join(", ")})`,
+          `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(coalesce(?, (select coalesce(max(pos), 0) + ${PLACE_GAP} from r${n})), ?, ?, ?, ${cols.map(() => "?").join(", ")})`,
           [free ? wanted : null, String(row.id), JSON.stringify(keep), e.search, ...e.values],
         );
         const pos = (await db.all(`select pos from r${n} where id = ?`, [String(row.id)]))[0]!.pos as number;
@@ -1201,12 +1213,15 @@ export interface RowRange {
  * Replace ranges of a table's rows with rows as a file now has them (a rows
  * file changed elsewhere, by sync): in one transaction, so what's asked
  * meanwhile sees the rows before or after, never some of each. `ranges` are
- * in file order and don't overlap. A range that holds as many rows as
- * before, or fewer, changes nothing outside it; one that holds more moves
- * every row after it along by as many, with its search entry, and where a
- * search index or a fill being made has got to. `within` runs in the same
- * transaction, told where rows were moved (each `at` and on, by `by`), for
- * what else the caller keeps by position. A row keeps its hidden fields'
+ * in file order and don't overlap. A range's rows take places spread out
+ * between `from` and `before`, changing nothing outside it while they fit
+ * (a build leaves PLACE_GAP between rows). When they don't, the rows after
+ * it are placed again with them, as few as leaves the whole half full, with
+ * their search entries and where a search index or a fill being made has
+ * got to. `within` runs in the same transaction, given `placeOf`: where a
+ * place from before the call is now (a row's goes with it; one between rows,
+ * as where a rows file starts, goes to the next row's), for what else the
+ * caller keeps by place. A row keeps its hidden fields'
  * values, and its page unless the range gives one, when its id stays. A
  * change that would take out and put back most of the search's entries
  * makes the search's own index again whole instead, as a build does.
@@ -1220,7 +1235,7 @@ export async function replaceRowRanges(
     schema: TableSchema;
     ranges: readonly RowRange[];
     key: string;
-    within?: (moved: readonly { at: number; by: number }[]) => Promise<void>;
+    within?: (placeOf: (old: number) => number) => Promise<void>;
     /** Rows per statement; 5,000 by default. */
     batchSize?: number;
   },
@@ -1251,7 +1266,11 @@ export async function replaceRowRanges(
     if (mine) mine.push(c);
     else cellsOf.set(c.id, [c]);
   }
-  const moved: { at: number; by: number }[] = [];
+  // Rows placed again to make room, each set as a map from where things were to where they are now.
+  const windows: ((p: number) => number)[] = [];
+  const placeOf = (p: number) => windows.reduce((at, g) => g(at), p);
+  let churn = 0;
+  let total = 0;
   const within = (from: number, before: number | null) =>
     before === null ? { sql: "pos >= ?", params: [from] } : { sql: "pos >= ? and pos < ?", params: [from, before] };
   // Search entries only up to where a search index being made has got to: it takes in the rest as it gets to them.
@@ -1288,12 +1307,9 @@ export async function replaceRowRanges(
         const w = within(from, before);
         return num((await db.all(`select count(*) as c from r${n} where ${w.sql}`, w.params))[0]!.c);
       };
-      let entries = 0;
-      for (const { from, before, rows } of ranges) {
-        entries += (await rowsOf(from, before)) + rows.length;
-        if (before !== null && rows.length > before - from) entries += 2 * (await rowsOf(before, null));
-      }
-      remake = entries > (await rowsOf(Number.MIN_SAFE_INTEGER, null)) / 2;
+      for (const { from, before, rows } of ranges) churn += (await rowsOf(from, before)) + rows.length;
+      total = await rowsOf(Number.MIN_SAFE_INTEGER, null);
+      remake = churn > total / 2;
     }
     // Every range's old rows out first, so a row that moved from one range to another is no clash.
     const counted = countedAt(fill);
@@ -1313,20 +1329,55 @@ export async function replaceRowRanges(
     // Then each range's rows in, last range first: moving the rows after one moves only ranges already done.
     for (let k = ranges.length - 1; k >= 0; k--) {
       const { from, before, rows, bodies } = ranges[k]!;
-      // More rows than the range has room for: those after it move along first.
+      // Each row a place of its own between `from` and `before`, spread out so rows put among them later find room.
+      const len = rows.length;
       const room = before === null ? Infinity : before - from;
-      if (rows.length > room) {
-        const by = rows.length - room;
+      let places: number[];
+      if (len <= room) {
+        places = rows.map((_, i) => (before === null ? from + i * PLACE_GAP : from + Math.floor(((i + 1) * room) / (len + 1))));
+      } else {
+        // No room: the rows after it are placed again along with these, over as few of them as leaves
+        // the whole at most half full (to the end, if need be). No row past them moves.
         const at = before!;
+        const last = num((await db.all(`select coalesce(max(pos), ?) as m from r${n}`, [at - 1]))[0]!.m);
+        let hi = at;
+        let count = 0;
+        let tail = false;
+        for (let w = Math.max(2 * PLACE_GAP, 4 * len); ; w *= 2) {
+          hi = from + w;
+          if (hi > last) {
+            tail = true;
+            hi = last + 1;
+          }
+          count = num((await db.all(`select count(*) as c from r${n} where pos >= ? and pos < ?`, [at, hi]))[0]!.c);
+          if (tail || 2 * (len + count) <= hi - from) break;
+        }
+        const all = len + count;
+        const span = tail ? all * PLACE_GAP : hi - from;
+        // Spread out with room before the first as after the last: the next row put in the same gap finds some.
+        const place = (i: number) => from + Math.floor(((i + 1) * span) / (all + 1));
+        const moving = await db.all(`select pos from r${n} where pos >= ? and pos < ? order by pos`, [at, hi]);
+        const pre = moving.map((r) => num(r.pos));
+        const post = pre.map((_, j) => place(len + j));
+        churn += 2 * pre.length;
+        // Most of the search's entries out and back: cheaper made again whole.
+        if (upto === null && !remake && churn > total / 2) remake = true;
         // Their search entries go with them: out at the old place, in at the new.
-        await unsearch(at, null);
+        await unsearch(at, hi);
         // Through negatives, so no row lands on one not yet moved.
-        await db.run(`update r${n} set pos = -(pos + ?) where pos >= ?`, [by, at]);
+        const move = `update r${n} set pos = ? where pos = ?`;
+        const lists = pre.map((p, j) => [-post[j]!, p] as SqlValue[]);
+        if (db.batch) await db.batch(move, lists);
+        else for (const l of lists) await db.run(move, l);
         await db.run(`update r${n} set pos = -pos where pos < 0`, []);
-        if (upto !== null && upto >= at) upto += by;
-        if (fill !== null && fill.upto >= at) fill = { ...fill, upto: fill.upto + by };
-        await search(at + by, null);
-        moved.push({ at, by });
+        const end = from + span;
+        const g = placedAgain(at, hi, pre, post, tail ? end : hi);
+        windows.push(g);
+        // Where the search index and a fill being made have got to: after the same rows as before.
+        if (upto !== null && upto >= at) upto = g(upto + 1) - 1;
+        if (fill !== null && fill.upto >= at) fill = { ...fill, upto: g(fill.upto + 1) - 1 };
+        if (post.length > 0) await search(post[0]!, tail ? null : hi);
+        places = rows.map((_, i) => place(i));
       }
       const counted = countedAt(fill);
       for (let i = 0; i < rows.length; i += size) {
@@ -1338,7 +1389,7 @@ export async function replaceRowRanges(
           const prior = was.get(id);
           const body = bodies && id in bodies ? bodies[id]! : prior ? bodyOf(prior.s) : "";
           const e = encode(plan, row, body === "" ? undefined : body);
-          const pos = from + i + x;
+          const pos = places[i + x]!;
           count(into, counted(e.bad, pos));
           return [pos, id, JSON.stringify({ ...own.kept[x]!, ...(prior ? hiddenValues(hidden, prior.j) : {}) }), e.search, ...e.values] as SqlValue[];
         });
@@ -1351,13 +1402,13 @@ export async function replaceRowRanges(
           throw error;
         }
       }
-      if (rows.length > 0) await search(from, from + rows.length);
+      if (len > 0) await search(places[0]!, places[len - 1]! + 1);
     }
     if (remake) await db.exec(`insert into x${n}(x${n}) values('rebuild');`);
     await addBad(db, n, into, 1);
     if (upto !== null) await db.run("update _fts set upto = ? where n = ?", [upto, n]);
     if (fill !== null) await setFill(db, n, fill);
-    await options.within?.(moved);
+    await options.within?.(placeOf);
     await db.run("update _tables set key = ?, built_at = ? where n = ?", [key, new Date().toISOString(), n]);
     await checkStale(db, n);
     await db.exec("commit");
@@ -1365,6 +1416,27 @@ export async function replaceRowRanges(
     await db.exec("rollback").catch(() => {});
     throw error;
   }
+}
+
+/**
+ * Where a place is after the rows at `pre` (in order, all those from `at` up
+ * to `hi`) were placed again at `post`: a row's own place goes with it; a
+ * place between rows, as where a rows file starts, goes to the next row's;
+ * one past them all to `end`, and those from `hi` on along with it.
+ */
+function placedAgain(at: number, hi: number, pre: readonly number[], post: readonly number[], end: number): (p: number) => number {
+  return (p) => {
+    if (p < at) return p;
+    if (p >= hi) return p + (end - hi);
+    let lo = 0;
+    let top = pre.length;
+    while (lo < top) {
+      const mid = (lo + top) >> 1;
+      if (pre[mid]! < p) lo = mid + 1;
+      else top = mid;
+    }
+    return lo < pre.length ? post[lo]! : end;
+  };
 }
 
 /** Counts of rows holding wrong values, by field, taken from (-1) or added to (1) the table's. */
@@ -1940,8 +2012,8 @@ export async function queryIndex(
  * Rows of a table whose index is being built, in file order, from those in
  * so far: for showing a large table as it is read. Asked on the connection
  * that is building, it sees the rows the build has put in and not yet
- * committed. `start` and `end` are places among the rows in, which for a
- * build are their positions. Empty when there is no such table yet.
+ * committed. `start` and `end` are places among the rows in, counted in
+ * file order. Empty when there is no such table yet.
  */
 export async function rowsBeingBuilt(db: SqlDriver, name: string, start: number, end: number): Promise<Row[]> {
   const from = Math.max(0, start);
@@ -1949,7 +2021,7 @@ export async function rowsBeingBuilt(db: SqlDriver, name: string, start: number,
   const n = await tableNumber(db, name, false);
   if (n === null) return [];
   try {
-    const found = await db.all(`select j from r${n} where pos > ? order by pos limit ?`, [from, end - from]);
+    const found = await db.all(`select j from r${n} order by pos limit ? offset ?`, [end - from, from]);
     return found.map((r) => JSON.parse(r.j as string) as Row);
   } catch {
     // Its table isn't made yet.
