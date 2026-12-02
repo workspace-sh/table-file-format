@@ -12,6 +12,7 @@ import {
   setIndexedCellNote,
   memoryViewRows,
   parseRowsText,
+  builtPlace,
   putRows,
   queryIndex,
   removeRows,
@@ -390,7 +391,7 @@ export async function buildIndexFromBytes(
     for (const file of pieces!.files ?? [{ name: "", chunks: pieces!.chunks ?? [] }]) {
       reading = file.name;
       // Every row of the files before has been taken by now: a piece is asked for only once the last one's rows are.
-      await pieces!.onFile?.(file.name, done + 1);
+      await pieces!.onFile?.(file.name, builtPlace(done + 1));
       let last = NEWLINE;
       for await (const chunk of file.chunks) {
         await pieces!.keep?.(chunk, file.name);

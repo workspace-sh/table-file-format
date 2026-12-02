@@ -5,7 +5,7 @@
 
 import { applyView, searchRows } from "./query.js";
 import { arraySource, memoryViewRows } from "./row-source.js";
-import { alterIndex, buildIndex, buildSearchIndex, fillIndex, indexFilling, storedRows, rowsBeingBuilt, dropIndex, indexKey, isIndexStale, putRows, queryIndex, removeRows, replaceRowRanges, type RowRange, type SqlDriver } from "./indexer.js";
+import { alterIndex, buildIndex, buildSearchIndex, fillIndex, indexFilling, storedRows, rowsBeingBuilt, dropIndex, indexKey, isIndexStale, putRows, queryIndex, removeRows, replaceRowRanges, builtPlace, type RowRange, type SqlDriver } from "./indexer.js";
 import type { ParsedTable, Row, TableSchema, View, ViewFilter } from "./types.js";
 import type { SqlValue } from "./indexer.js";
 import { bodiesFor, dates, makeRows, random, randomFilter, schema } from "./viewCases.js";
@@ -743,7 +743,7 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
       const bodies = bodiesFor(all, 61);
       const files: Files = { rows: [], starts: [] };
       for (let i = 0; i < all.length; i += 100) {
-        files.starts.push(i + 1);
+        files.starts.push(builtPlace(i + 1));
         files.rows.push(all.slice(i, i + 100));
       }
       const db = driver();
@@ -755,19 +755,28 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
         ...(pages ? { bodies: pages } : {}),
       });
       const apply = async (picked: { k: number; rows: Row[]; pages?: Record<string, string> }[], step: number) => {
-        const moved: { at: number; by: number }[] = [];
+        let placeOf = (p: number) => p;
         await replaceRowRanges(db, {
           name: "t",
           schema,
           ranges: picked.map(({ k, rows, pages }) => range(k, rows, pages)),
           key: `k${step}`,
-          within: async (m) => void moved.push(...m),
+          within: async (f) => void (placeOf = f),
         });
         for (const { k, rows } of picked) files.rows[k] = rows;
-        // Where each file starts now: as the index moved them.
-        for (const { at, by } of moved) files.starts = files.starts.map((s) => (s >= at ? s + by : s));
+        // Where each file starts now: as the index placed them.
+        files.starts = files.starts.map(placeOf);
+        // Each file's rows are between its start and the next's.
+        const at = (await db.all("select pos from r1 order by pos")).map((x) => Number(x.pos));
+        let i = 0;
+        files.rows.forEach((rows, f) => {
+          for (const _ of rows) {
+            assert.ok(at[i]! >= files.starts[f]! && (files.starts[f + 1] === undefined || at[i]! < files.starts[f + 1]!), `step ${step}: row ${i} in file ${f}`);
+            i++;
+          }
+        });
       };
-      const kinds = ["grows", "shrinks", "emptied", "at the end", "two at once", "a page alone", "random"] as const;
+      const kinds = ["grows", "shrinks", "emptied", "at the end", "two at once", "a page alone", "a burst into one gap", "random"] as const;
       for (let step = 1; step <= 36; step++) {
         const kind = kinds[step <= kinds.length * 2 ? (step - 1) % kinds.length : kinds.length - 1]!;
         const label = `${search}, step ${step} (${kind})`;
@@ -800,6 +809,19 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
           // A row moved from one file to the other in the same change.
           if (ca.rows.length > 0) cb.rows.splice(r.int(cb.rows.length + 1), 0, ca.rows.splice(r.int(ca.rows.length), 1)[0]!);
           await apply([{ k: a, rows: ca.rows, pages: ca.pages }, { k: b, rows: cb.rows, pages: cb.pages }], step);
+        } else if (kind === "a burst into one gap" && files.rows[k]!.length > 1) {
+          // Rows put in one at a time between the same two rows, as a sync might trim each change to: the gap runs out.
+          const at = 1 + r.int(files.rows[k]!.length - 1);
+          for (let b = 0; b < 14; b++) {
+            const prev = files.rows[k]![at - 1]!;
+            const next = files.rows[k]![at]!;
+            const [p, q] = await Promise.all([prev, next].map(async (x) => Number((await db.all("select pos from r1 where id = ?", [x.id]))[0]!.pos)));
+            const added = { ...makeRows(7000 + step * 47 + b, 1)[0]!, id: `b${step}-${b}`, name: "needle burst" };
+            let placeOf = (x: number) => x;
+            await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: p! + 1, before: q!, rows: [added] }], key: `b${step}-${b}`, within: async (f) => void (placeOf = f) });
+            files.rows[k] = [...files.rows[k]!.slice(0, at), added, ...files.rows[k]!.slice(at)];
+            files.starts = files.starts.map(placeOf);
+          }
         } else if (kind === "a page alone" && files.rows[k]!.length > 0) {
           // A page edited elsewhere: no rows file changed, the one row and its page as a range.
           const at = r.int(files.rows[k]!.length);
@@ -841,8 +863,8 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
       name: "t",
       schema: to,
       ranges: [
-        { from: 1, before: 51, rows: grown },
-        { from: 301, before: null, rows: later },
+        { from: builtPlace(1), before: builtPlace(51), rows: grown },
+        { from: builtPlace(301), before: null, rows: later },
       ],
       key: "k2",
     });
@@ -863,26 +885,153 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
     await db.run("insert into x1(x1, rank) values('integrity-check', 1)");
   });
 
+  /** The same index with its rows at places 1, 2, 3…: as an index built before gaps were left. */
+  async function gapless(db: SqlDriver) {
+    const at = (await db.all("select pos from r1 order by pos")).map((x) => Number(x.pos));
+    for (let i = 0; i < at.length; i++) await db.run("update r1 set pos = ? where pos = ?", [-(i + 1), at[i]!]);
+    await db.run("update r1 set pos = -pos where pos < 0");
+    await db.run("insert into x1(x1) values('rebuild')");
+  }
+
+  test("places with gaps between them are found as places without", async () => {
+    const r = random(66);
+    const rows = makeRows(66, 3000);
+    const bodies = bodiesFor(rows, 66);
+    const gapped = driver();
+    const dense = driver();
+    await buildIndex(gapped, { name: "t", schema, rows, bodies, key: "k" });
+    await buildIndex(dense, { name: "t", schema, rows, bodies, key: "k" });
+    await gapless(dense);
+    assert.ok(JSON.stringify(await gapped.all("select pos from r1 order by pos limit 3")) !== JSON.stringify(await dense.all("select pos from r1 order by pos limit 3")));
+    for (let q = 0; q < 40; q++) {
+      const query = {
+        ...(q % 3 === 0 ? {} : { filter: [randomFilter(r)] }),
+        ...(q % 2 === 0 ? {} : { sort: [{ field: r.pick(["name", "n", "level"]), direction: r.pick(["asc", "desc"] as const) }] }),
+        ...(q % 5 === 0 ? { search: r.pick(["needle", "ünï"]) } : {}),
+      };
+      const a = await queryIndex(gapped, { name: "t", schema, query });
+      const b = await queryIndex(dense, { name: "t", schema, query });
+      if (a === null || b === null) {
+        assert.equal(a, b);
+        continue;
+      }
+      assert.equal(a.count, b.count);
+      // Windows near the start and deep in (past where a window is found by place), and rows' places.
+      for (const start of [0, 7, 1999, 2400, Math.max(0, a.count - 5)]) assert.deepEqual(await a.ids(start, start + 20), await b.ids(start, start + 20), `${JSON.stringify(query)} at ${start}`);
+      for (const id of [rows[0]!.id, rows[1500]!.id, rows[2999]!.id, r.pick(rows).id]) assert.equal(await a.placeOf(id), await b.placeOf(id), `${JSON.stringify(query)} ${id}`);
+    }
+    for (const [start, end] of [[0, 10], [5, 9], [2500, 2600], [2990, 3010]] as const) {
+      assert.deepEqual(await rowsBeingBuilt(gapped, "t", start, end), await rowsBeingBuilt(dense, "t", start, end));
+    }
+  });
+
+  test("a burst into one gap places a few rows again, and where files start and the search has got to go with them", async () => {
+    for (const layout of ["gapped", "gapless"] as const) {
+      const rows = makeRows(67, 400);
+      const db = driver();
+      await buildIndex(db, { name: "t", schema, rows, key: "k", search: layout === "gapped" ? "later" : "now" });
+      if (layout === "gapless") await gapless(db);
+      else await buildSearchIndex(db, "t", 120);
+      const ids = async () => (await db.all("select pos, id from r1 order by pos")).map((x) => ({ pos: Number(x.pos), id: String(x.id) }));
+      // Four files of 100 rows: where each starts.
+      let starts = (await ids()).filter((_, i) => i % 100 === 0).map((x) => x.pos);
+      let now = [...rows];
+      // Into the gap before file 1's first row, then before row 60 (behind where the search index has got to).
+      for (const before of [100, 60]) {
+        for (let b = 0; b < 24; b++) {
+          const list = await ids();
+          const p = list[before - 1]!.pos;
+          const q = list[before]!.pos;
+          const added = { ...makeRows(8000 + before * 31 + b, 1)[0]!, id: `burst-${before}-${b}`, name: "needle burst" };
+          let placeOf = (x: number) => x;
+          await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: p + 1, before: q, rows: [added] }], key: `k${before}-${b}`, within: async (f) => void (placeOf = f) });
+          starts = starts.map(placeOf);
+          now = [...now.slice(0, before), added, ...now.slice(before)];
+          // Each file still begins with the row it began with.
+          const after = await ids();
+          for (const [f, s] of starts.entries()) {
+            const first = after.find((x) => x.pos >= s)!;
+            assert.equal(first.id, f === 0 ? now[0]!.id : rows[f * 100]!.id, `${layout}: file ${f} after ${b + 1} into ${before}`);
+          }
+        }
+      }
+      const fresh = driver();
+      await buildIndex(fresh, { name: "t", schema, rows: now, key: "z" });
+      assert.deepEqual(await (await queryIndex(db, { name: "t", schema }))!.ids(0, 1e6), now.map((x) => x.id));
+      for (const search of ["needle", "ünï"]) {
+        const a = await queryIndex(db, { name: "t", schema, query: { search } });
+        const b = await queryIndex(fresh, { name: "t", schema, query: { search } });
+        assert.deepEqual(await a!.ids(0, a!.count), await b!.ids(0, b!.count), `${layout}: ${search}`);
+      }
+      while (await buildSearchIndex(db, "t", 120)) {
+        // To the end.
+      }
+      await db.run("insert into x1(x1, rank) values('integrity-check', 1)");
+    }
+  });
+
+  test("rows placed again where a fill has got to are filled once, and counted once", async () => {
+    const note = { name: "note", type: "string" as const };
+    const to: TableSchema = { fields: [...schema.fields, note] };
+    const rows = makeRows(68, 400).map((x, i) => (i % 9 === 4 ? { ...x, note: 4 as never } : { ...x, note: `needle ${i}` }));
+    const db = driver();
+    await buildIndex(db, { name: "t", schema, rows, key: "k", search: "later" });
+    assert.equal(await alterIndex(db, "t", schema, to), true);
+    await fillIndex(db, "t", to, 64);
+    await fillIndex(db, "t", to, 64);
+    await buildSearchIndex(db, "t", 64);
+    await buildSearchIndex(db, "t", 64);
+    let now = [...rows];
+    // Into the gap just before where both have got to, again and again: rows on both sides of it are placed again.
+    for (let b = 0; b < 30; b++) {
+      const list = (await db.all("select pos from r1 order by pos")).map((x) => Number(x.pos));
+      // Just before the last row both have reached: a window from here takes in rows on both sides of it.
+      const at = 127;
+      const added = { ...makeRows(9000 + b, 1)[0]!, id: `fillburst-${b}`, note: b % 4 === 0 ? (7 as never) : "ünï burst" };
+      await replaceRowRanges(db, { name: "t", schema: to, ranges: [{ from: list[at - 1]! + 1, before: list[at]!, rows: [added] }], key: `f${b}` });
+      now = [...now.slice(0, at), added, ...now.slice(at)];
+    }
+    while ((await fillIndex(db, "t", to, 64)) || (await buildSearchIndex(db, "t", 64))) {
+      // To the end of both.
+    }
+    const fresh = driver();
+    await buildIndex(fresh, { name: "t", schema: to, rows: now, key: "z" });
+    assert.deepEqual(await (await queryIndex(db, { name: "t", schema: to }))!.rows(0, 1e6), await (await queryIndex(fresh, { name: "t", schema: to }))!.rows(0, 1e6));
+    const bad = async (d: SqlDriver) => d.all("select fld, bad from _bad where n = 1 and bad > 0 order by fld");
+    assert.deepEqual(await bad(db), await bad(fresh));
+    for (const search of ["needle", "ünï"]) {
+      const a = await queryIndex(db, { name: "t", schema: to, query: { search } });
+      const c = await queryIndex(fresh, { name: "t", schema: to, query: { search } });
+      assert.deepEqual(await a!.ids(0, a!.count), await c!.ids(0, c!.count), search);
+    }
+    await db.run("insert into x1(x1, rank) values('integrity-check', 1)");
+  });
+
   test("a range that keeps its size, or shrinks, changes nothing outside it, and moves nothing", async () => {
     const rows = makeRows(62, 300);
     const db = driver();
     await buildIndex(db, { name: "t", schema, rows, bodies: bodiesFor(rows, 62), key: "k" });
-    const before = await outside(db, 101, 201);
+    const [from, to] = [builtPlace(101), builtPlace(201)];
+    const before = await outside(db, from, to);
     const same = rows.slice(100, 200).map((x, i) => (i % 3 === 0 ? { ...x, name: `edited ${i}` } : x));
-    let moved: readonly { at: number; by: number }[] = [{ at: -1, by: -1 }];
-    await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 101, before: 201, rows: same }], key: "k2", within: async (m) => void (moved = m) });
-    assert.deepEqual(moved, []);
-    assert.deepEqual(await outside(db, 101, 201), before);
-    await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 101, before: 201, rows: same.slice(0, 40) }], key: "k3" });
-    assert.deepEqual(await outside(db, 101, 201), before);
-    assert.equal((await queryIndex(db, { name: "t", schema }))!.count, 240);
+    let placeOf = (p: number) => -p;
+    await replaceRowRanges(db, { name: "t", schema, ranges: [{ from, before: to, rows: same }], key: "k2", within: async (f) => void (placeOf = f) });
+    for (const p of [0, from, to, to + 1, builtPlace(300), builtPlace(301)]) assert.equal(placeOf(p), p);
+    assert.deepEqual(await outside(db, from, to), before);
+    await replaceRowRanges(db, { name: "t", schema, ranges: [{ from, before: to, rows: same.slice(0, 40) }], key: "k3" });
+    assert.deepEqual(await outside(db, from, to), before);
+    // Grown, as long as it fits among its places: still nothing outside it.
+    const more = [...same.slice(0, 40), ...makeRows(65, 300).map((x) => ({ ...x, id: `more-${x.id}` }))];
+    await replaceRowRanges(db, { name: "t", schema, ranges: [{ from, before: to, rows: more }], key: "k4" });
+    assert.deepEqual(await outside(db, from, to), before);
+    assert.equal((await queryIndex(db, { name: "t", schema }))!.count, 540);
   });
 
   test("a range keeps a row's page and hidden fields' values while its id stays", async () => {
     const rows: Row[] = [{ id: "a", name: "A", n: 1 }, { id: "b", name: "B", n: 2 }, { id: "c", name: "C", n: 3 }];
     const db = driver();
     await buildIndex(db, { name: "t", schema, rows, bodies: { b: "needle page" }, key: "k" });
-    await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 2, before: null, rows: [{ id: "b", name: "B2" }, { id: "d", name: "D" }] }], key: "k2" });
+    await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: builtPlace(2), before: null, rows: [{ id: "b", name: "B2" }, { id: "d", name: "D" }] }], key: "k2" });
     const found = await queryIndex(db, { name: "t", schema, query: { search: "needle" } });
     assert.deepEqual(await found!.ids(0, found!.count), ["b"]);
     assert.deepEqual((await (await queryIndex(db, { name: "t", schema }))!.ids(0, 10)), ["a", "b", "d"]);
@@ -893,9 +1042,9 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
     const db = driver();
     await buildIndex(db, { name: "t", schema, rows, key: "k" });
     const was = await outside(db, 0, 0);
-    await assert.rejects(replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 1, before: 11, rows: [rows[0]!, rows[0]!] }], key: "k2" }), /same id/);
+    await assert.rejects(replaceRowRanges(db, { name: "t", schema, ranges: [{ from: builtPlace(1), before: builtPlace(11), rows: [rows[0]!, rows[0]!] }], key: "k2" }), /same id/);
     // A row from outside every range is a row on two lines too.
-    await assert.rejects(replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 1, before: 11, rows: [rows[20]!] }], key: "k2" }), /same id/);
+    await assert.rejects(replaceRowRanges(db, { name: "t", schema, ranges: [{ from: builtPlace(1), before: builtPlace(11), rows: [rows[20]!] }], key: "k2" }), /same id/);
     await assert.rejects(
       replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 11, before: 21, rows: [] }, { from: 1, before: 11, rows: [] }], key: "k2" }),
       /order/,

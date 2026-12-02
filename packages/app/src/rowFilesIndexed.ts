@@ -5,7 +5,7 @@
 
 import { FIRST_ROWS_FILE, nameAfter, nameBetween, ROWS_FILE_BYTES, type SqlDriver } from "@workspace.sh/table-core";
 
-/** A rows file, and the place its first row takes in the index (places run from 1, in file order). */
+/** A rows file, and where it starts in the index: its rows are those placed from here up to the next file's start. */
 export interface RowFileStart {
   name: string;
   first: number;
