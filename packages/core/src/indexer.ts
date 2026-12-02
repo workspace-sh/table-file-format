@@ -1175,6 +1175,137 @@ export async function removeRows(
   return removed;
 }
 
+/** Rows of a table's file order, from position `from` up to (not including) `before`; null: to the end. */
+export interface RowRange {
+  from: number;
+  before: number | null;
+  /** What the range holds now, in order: its rows as the file has them. */
+  rows: Row[];
+}
+
+/**
+ * Replace ranges of a table's rows with rows as a file now has them (a rows
+ * file changed elsewhere, by sync): in one transaction, so what's asked
+ * meanwhile sees the rows before or after, never some of each. `ranges` are
+ * in file order and don't overlap. A range that holds as many rows as
+ * before, or fewer, changes nothing outside it; one that holds more moves
+ * every row after it along by as many, with its search entry, and where a
+ * search index or a fill being made has got to. `within` runs in the same
+ * transaction, told where rows were moved (each `at` and on, by `by`), for
+ * what else the caller keeps by position. A row keeps its page and its
+ * hidden fields' values when its id stays. Throws, changing nothing, when a
+ * formula reads other rows (they'd all change): build the index again.
+ */
+export async function replaceRowRanges(
+  db: SqlDriver,
+  options: {
+    name: string;
+    schema: TableSchema;
+    ranges: readonly RowRange[];
+    key: string;
+    within?: (moved: readonly { at: number; by: number }[]) => Promise<void>;
+  },
+): Promise<void> {
+  const { name, schema, ranges, key } = options;
+  const plan = planOf(schema);
+  const n = await tableNumber(db, name, false);
+  if (n === null || (await indexKey(db, name)) === null) throw new Error(`no index for ${name}`);
+  if (plan.never.size > 0) throw new Error("formulas that read other rows can't be changed in place: rebuild the index");
+  const sig = (await db.all("select sig from _tables where n = ?", [n]))[0]?.sig;
+  if (sig !== signature(schema)) throw new Error("the schema changed: rebuild the index");
+  for (let k = 1; k < ranges.length; k++) {
+    const before = ranges[k - 1]!.before;
+    if (before === null || before > ranges[k]!.from) throw new Error("ranges must be in file order and not overlap");
+  }
+  const computed = schema.fields.some((f) => f.computed);
+  const cols = plan.columns;
+  const hidden = await hiddenOf(db, n);
+  let upto = await searchUpTo(db, n);
+  let fill = await fillOf(db, n);
+  const cells = await cellLinesOf(db, n, ranges.flatMap((r) => r.rows.map((row) => String(row.id))));
+  const moved: { at: number; by: number }[] = [];
+  // What each row kept that the file doesn't hold: its page, and its hidden fields' values.
+  const was = new Map<string, { j: Row; s: string }>();
+  await db.exec("begin");
+  try {
+    // Every range's old rows out first, so a row that moved from one range to another is no clash.
+    const counted = countedAt(fill);
+    for (const { from, before } of ranges) {
+      const old = await db.all(
+        before === null ? `select pos, id, j, s from r${n} where pos >= ? order by pos` : `select pos, id, j, s from r${n} where pos >= ? and pos < ? order by pos`,
+        before === null ? [from] : [from, before],
+      );
+      for (const r of old) {
+        const pos = num(r.pos);
+        const j = JSON.parse(r.j as string) as Row;
+        was.set(r.id as string, { j, s: r.s as string });
+        await shiftBad(db, n, counted(encode(plan, j, undefined).bad, pos), -1);
+        if (upto === null || pos <= upto) await db.run(`insert into x${n}(x${n}, rowid, s) values('delete', ?, ?)`, [pos, r.s as string]);
+      }
+      if (old.length > 0) {
+        await db.run(before === null ? `delete from r${n} where pos >= ?` : `delete from r${n} where pos >= ? and pos < ?`, before === null ? [from] : [from, before]);
+      }
+    }
+    // Then each range's rows in, last range first: moving the rows after one moves only ranges already done.
+    for (let k = ranges.length - 1; k >= 0; k--) {
+      const { from, before, rows } = ranges[k]!;
+      // More rows than the range has room for: those after it move along first.
+      const room = before === null ? Infinity : before - from;
+      if (rows.length > room) {
+        const by = rows.length - room;
+        const at = before!;
+        // Their search entries go with them: out at the old place, in at the new.
+        await db.run(
+          `insert into x${n}(x${n}, rowid, s) select 'delete', pos, s from r${n} where pos >= ?${upto === null ? "" : " and pos <= ?"}`,
+          upto === null ? [at] : [at, upto],
+        );
+        // Through negatives, so no row lands on one not yet moved.
+        await db.run(`update r${n} set pos = -(pos + ?) where pos >= ?`, [by, at]);
+        await db.run(`update r${n} set pos = -pos where pos < 0`, []);
+        if (upto !== null && upto >= at) upto += by;
+        if (fill !== null && fill.upto >= at) fill = { ...fill, upto: fill.upto + by };
+        await db.run(
+          `insert into x${n}(rowid, s) select pos, s from r${n} where pos >= ?${upto === null ? "" : " and pos <= ?"}`,
+          upto === null ? [at + by] : [at + by, upto],
+        );
+        moved.push({ at, by });
+      }
+      const searched = (pos: number) => upto === null || pos <= upto;
+      const counted = countedAt(fill);
+      for (let i = 0; i < rows.length; i++) {
+        const raw = rows[i]!;
+        const id = String(raw.id);
+        const own = withOwnCells(schema, [raw], cells.length > 0 ? cells.filter((c) => c.id === id) : [], computed);
+        const prior = was.get(id);
+        const body = prior ? bodyOf(prior.s) : "";
+        const e = encode(plan, own.shown[0]!, body === "" ? undefined : body);
+        const pos = from + i;
+        try {
+          await db.run(
+            `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(?, ?, ?, ?, ${cols.map(() => "?").join(", ")})`,
+            [pos, id, JSON.stringify({ ...own.kept[0]!, ...(prior ? hiddenValues(hidden, prior.j) : {}) }), e.search, ...e.values],
+          );
+        } catch (error) {
+          // An id on two lines (D54), or a row come from outside every range: as a build, it can't be held.
+          if (/unique/i.test(error instanceof Error ? error.message : String(error))) throw new Error("two of its rows have the same id");
+          throw error;
+        }
+        if (searched(pos)) await db.run(`insert into x${n}(rowid, s) values(?, ?)`, [pos, e.search]);
+        await shiftBad(db, n, counted(e.bad, pos), 1);
+      }
+    }
+    if (upto !== null) await db.run("update _fts set upto = ? where n = ?", [upto, n]);
+    if (fill !== null) await setFill(db, n, fill);
+    await options.within?.(moved);
+    await db.run("update _tables set key = ?, built_at = ? where n = ?", [key, new Date().toISOString(), n]);
+    await checkStale(db, n);
+    await db.exec("commit");
+  } catch (error) {
+    await db.exec("rollback").catch(() => {});
+    throw error;
+  }
+}
+
 /**
  * Of the fields a row at `pos` holds wrongly, those its count goes by: while
  * a fill is under way (fillIndex), its fields are counted as it reaches
