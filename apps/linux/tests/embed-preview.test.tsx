@@ -75,6 +75,40 @@ describe("an embed drawn from its preview", () => {
     await waitFor(() => expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(before));
   });
 
+  it("lays its rows out where the table puts them, so nothing moves when it opens", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    const at = (text: string) => {
+      const widget = screen.getAllByText(text)[0]!;
+      const [, b] = widget.computeBounds(screen.getByName("table-embed"));
+      return { left: Math.round(b.getX()), top: Math.round(b.getY()), width: Math.round(b.getWidth()) };
+    };
+    const cells = [`Task ${N - 1}`, `Task ${N - 3}`, String(N - 2)];
+    let before: ReturnType<typeof at>[] = [];
+    await waitFor(() => {
+      before = cells.map(at);
+      expect(before[0]!.width).toBeGreaterThan(0);
+    });
+    await userEvent.click(screen.getAllByText(`Task ${N - 2}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(cells.map(at)).toEqual(before));
+  });
+
+  // The table's widths allow for its controls (the "+" for a new field takes a column's room), so a
+  // preview without them would lay its columns out differently, and they'd move as it opened.
+  it("draws the controls the table will have, and none when it's only to look at", async () => {
+    const found = (root: Gtk.Widget): number => {
+      let n = root.getTooltipText() === "Add Field" ? 1 : 0;
+      for (let c = root.getFirstChild(); c; c = c.getNextSibling()) n += found(c);
+      return n;
+    };
+    await render(inDocument(embed()));
+    expect(found(await drawn())).toBe(1);
+    await cleanup();
+    await render(inDocument(embed({ readOnly: true })));
+    expect(found(await drawn())).toBe(0);
+  });
+
   it("opens the table when it's pressed, and shows the rest when that's asked for", async () => {
     await render(inDocument(embed()));
     await drawn();

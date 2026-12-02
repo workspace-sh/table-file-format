@@ -36,8 +36,9 @@ interface Total {
 /**
  * Reads the first `n` rows of a view without keeping the rest. Null when it
  * can't promise what applyView and viewTotal give over every row at once:
- * a formula that reads other rows or the clock, a cell's own formula, a
- * manual order, or a grouped view. The caller then reads the table whole.
+ * a formula that reads other rows or the clock, a cell's own formula, or a
+ * grouped view. The caller then reads the table whole. A manual order wins
+ * over a sort, as in applyView.
  *
  * The rows are given once each, as a whole read has them: a repeated `id`
  * is the caller's to settle.
