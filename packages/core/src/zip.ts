@@ -51,11 +51,16 @@ const CRC_TABLE = (() => {
 })();
 
 export function crc32(buf: Uint8Array): number {
-  let c = 0xffffffff;
+  return (crc32Update(0xffffffff, buf) ^ 0xffffffff) >>> 0;
+}
+
+/** A running CRC-32 taken on over `buf`: start from 0xffffffff, and the CRC-32 is the last `(sum ^ 0xffffffff) >>> 0`. */
+export function crc32Update(sum: number, buf: Uint8Array): number {
+  let c = sum;
   for (let i = 0; i < buf.length; i++) {
     c = CRC_TABLE[(c ^ buf[i]!) & 0xff]! ^ (c >>> 8);
   }
-  return (c ^ 0xffffffff) >>> 0;
+  return c;
 }
 
 /** Reject entry names that could escape an extraction root. */

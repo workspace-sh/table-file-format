@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyView, viewTotal, type Field, type Row, type View } from "@workspace.sh/table-core";
+import { applyView, memoryViewRows, viewTotal, type Field, type Row, type RowGroup, type View } from "@workspace.sh/table-core";
 import { readTable, type TableFs } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { relationLabel } from "@workspace.sh/table-ui/shared";
 
 import { keptPreview, makePreview, previewStamp, type PreviewStore } from "./embedPreview.ts";
+import { previewRows } from "./embedPreviewRead.ts";
 
 const str = (name: string, more: Partial<Field> = {}): Field => ({ id: `f_${name}`, name, type: "string", ...more });
 const fields: Field[] = [
@@ -140,9 +141,36 @@ test("one table's previews are kept apart by view and by count", async () => {
   });
 });
 
+test("a grouped view's is the rows and groups it shows first, and of the field it groups by only what its headings say", async () => {
+  const stage: Field = {
+    id: "f_stage",
+    name: "stage",
+    type: "string",
+    title: "Stage",
+    categories: [{ value: "lead", label: "Lead", color: "blue" }, { value: "won", label: "MARK_UNSHOWN_CHOICE", color: "green" }, "MARK_BARE_CHOICE"],
+    description: "MARK_FIELD_NOTE",
+  };
+  const staged = rows.map((r, i) => ({ ...r, stage: i % 3 === 0 ? "won" : "lead" }));
+  const w: Written = { fields: [...fields, stage], views: [{ ...view, group: { field: "stage" } }], rows: staged.map((r) => JSON.stringify(r)).join("\n") + "\n" };
+  await inTable(w, async (dir) => {
+    const store = memoryStore();
+    const p = (await makePreview(nodeFs, store, { dir, rows: 5 }))!;
+    const table = await readTable(nodeFs, dir);
+    const want = memoryViewRows(applyView(table, table.views[0]!), { group: "stage", schema: table.schema });
+    assert.deepEqual(p.rows.map((r) => r.id), (want.rows(0, 5) as Row[]).map((r) => r.id));
+    assert.deepEqual(p.groups, (want.groups() as RowGroup[]).filter((g) => g.start < 5));
+    assert.equal(p.groups!.length, 1);
+    assert.equal(p.view.group?.field, "stage");
+    assert.deepEqual(p.schema.fields.find((f) => f.name === "stage"), { id: "f_stage", name: "stage", type: "string", title: "Stage", categories: [{ value: "lead", label: "Lead", color: "blue" }] });
+    const [stored] = [...store.held.values()];
+    for (const mark of ["MARK_UNSHOWN_CHOICE", "MARK_BARE_CHOICE", "MARK_FIELD_NOTE"]) assert.ok(!stored!.includes(mark), mark);
+    // Drawn from it, a view reads the groups it holds.
+    assert.deepEqual(previewRows(p).groups(), p.groups);
+  });
+});
+
 test("what can't be drawn alone isn't previewed", async () => {
   const cases: Record<string, Written> = {
-    "a grouped view": { views: [{ ...view, group: { field: "n" } }] },
     "a board": { views: [{ ...view, layout: "board" }] },
     "a Sheet view": { views: [{ ...view, coordinates: true }] },
     "a colour by a field not shown": { views: [{ ...view, colors: [{ filter: [{ field: "secret", operator: "eq", value: "a" }], color: "red" }] }] },

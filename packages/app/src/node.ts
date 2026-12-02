@@ -286,9 +286,12 @@ export function realPath(path: string): string {
   }
 }
 
+/** A single file, edited as its working folder and packed back into it after each write (embedFiles). */
+const openTheFile = (path: string): Promise<Library> => openSingleFile(path, [], { indexedFrom: INDEXED_FROM });
+
 /** What an embed is drawn from before its table is read, from disk (embedPreviewRead.ts); null when it's read. */
 export function readPreview({ address, baseDir, within }: EmbedTarget, store: PreviewStore): Promise<EmbedPreviewed | null> {
-  return readEmbedPreview(nodeFs, { address, baseDir: resolve(baseDir), ...(within === undefined ? {} : { within: resolve(within) }) }, { real: realPath }, store);
+  return readEmbedPreview(nodeFs, { address, baseDir: resolve(baseDir), ...(within === undefined ? {} : { within: resolve(within) }) }, { real: realPath, openFile: openTheFile }, store);
 }
 
 /**
@@ -303,7 +306,7 @@ export async function readEmbed({ address, baseDir, within }: EmbedTarget): Prom
     // GTK's drop-in reads a large table through its index.
     readsIndex: true,
     // A single file: edited as its working folder, and packed back into it after each write (embedFiles).
-    openFile: (path) => openSingleFile(path, [], { indexedFrom: INDEXED_FROM }),
+    openFile: openTheFile,
     real: realPath,
   });
 }
