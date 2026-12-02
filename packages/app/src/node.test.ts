@@ -117,3 +117,21 @@ test("copies of the examples are made once, and not of the ones named as closed"
   }
 });
 
+
+test("a missing table in a folder reached through a symbolic link is missing, not outside the folder", async () => {
+  const { readEmbed, realPath } = await import("./node.ts");
+  const { mkdirSync, symlinkSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "table-app-link-"));
+  try {
+    mkdirSync(join(dir, "real", "notes"), { recursive: true });
+    symlinkSync(join(dir, "real"), join(dir, "linked"));
+    const within = join(dir, "linked");
+    assert.equal(realPath(join(within, "notes", "nowhere", "x.table")), join(realPath(dir), "real", "notes", "nowhere", "x.table"));
+    const read = await readEmbed({ address: "../nowhere.table#embed=1", baseDir: join(within, "notes"), within });
+    assert.deepEqual(read, { kind: "problem", text: "There’s no table at “../nowhere.table”." });
+    const out = await readEmbed({ address: "../../elsewhere.table#embed=1", baseDir: join(within, "notes"), within });
+    assert.deepEqual(out, { kind: "problem", text: "“../../elsewhere.table” is outside the folder that’s open, so it isn’t shown." });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

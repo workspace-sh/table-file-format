@@ -3,13 +3,13 @@
 // open, so a link out of it isn't shown. Large tables are read whole here,
 // so their first rows can be named.
 
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readEmbedWith } from "./embed.ts";
 import { embedCasesOf, type EmbedCases } from "./embedCases.ts";
-import { openSingleFile } from "./node.ts";
+import { openSingleFile, realPath } from "./node.ts";
 
 export async function readEmbedCases(document: string): Promise<EmbedCases> {
   const path = resolve(document);
@@ -22,13 +22,7 @@ export async function readEmbedCases(document: string): Promise<EmbedCases> {
         { address, baseDir: dirname(path), within: dirname(dirname(path)) },
         {
           openFile: (file) => openSingleFile(file, [], { home }),
-          real: (p) => {
-            try {
-              return realpathSync(p);
-            } catch {
-              return p;
-            }
-          },
+          real: realPath,
         },
       ),
     );
