@@ -62,6 +62,7 @@ export {
   storedRowLines,
   rowPlaces,
   lastRowPlace,
+  pageReadsAs,
   isIndexStale,
   dropIndex,
   indexKey,

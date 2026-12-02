@@ -44,6 +44,7 @@ import {
   parseRowsText,
   replaceRowRanges,
   rowIdOfBodyFile,
+  pageReadsAs,
   rowsBeingBuilt,
   setIndexKey,
   isRowsFileName,
@@ -573,10 +574,28 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     await db.exec(NOTED);
     const unnoted = await db.all("select 1 from _dirtyrows d where d.tbl = ? and not exists (select 1 from _noted n where n.tbl = d.tbl and d.seq between n.lo and n.hi) limit 1", [name]);
     if (unnoted.length > 0) return null;
-    // A page edited here whose file changed elsewhere: which to keep is the person's to say.
+    // Pages changed, made or removed: a page renamed is one removed and one made, for the same row.
+    const pages = new Map<string, string>();
     for (const file of touched) {
       if (!file.startsWith(inPages)) continue;
-      if (pending.get(rowIdOfBodyFile(file.slice(inPages.length))!)?.has(PAGE)) return null;
+      const id = rowIdOfBodyFile(file.slice(inPages.length))!;
+      if (!now.has(file)) {
+        if (!pages.has(id)) pages.set(id, "");
+        continue;
+      }
+      const text = await fs.readText(joinPath(tableDir(bundle, name), file));
+      if (text === null) return null;
+      pages.set(id, text);
+    }
+    // A page edited here: its file as the app's own saving left it reads as the index's page, and is
+    // taken as seen (its edit is in its file). Changed elsewhere too, which to keep is the person's to say.
+    for (const [id, text] of pages) {
+      if (!pending.get(id)?.has(PAGE)) continue;
+      if ((await pageReadsAs(db, name, id, text)) !== true) return null;
+      await db.run("delete from _pending where tbl = ? and id = ? and field = ?", [name, id, PAGE]);
+      pending.get(id)!.delete(PAGE);
+      if (pending.get(id)!.size === 0) pending.delete(id);
+      pages.delete(id);
     }
     const before = await queryIndex(db, { name, schema });
     const starts = await rowFileStarts(db, name);
@@ -673,20 +692,6 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       }
     }
     if (churn > before.count * TAKE_IN_AT_MOST) return null;
-
-    // Pages changed, made or removed: a page renamed is one removed and one made, for the same row.
-    const pages = new Map<string, string>();
-    for (const file of touched) {
-      if (!file.startsWith(inPages)) continue;
-      const id = rowIdOfBodyFile(file.slice(inPages.length))!;
-      if (!now.has(file)) {
-        if (!pages.has(id)) pages.set(id, "");
-        continue;
-      }
-      const text = await fs.readText(joinPath(tableDir(bundle, name), file));
-      if (text === null) return null;
-      pages.set(id, text);
-    }
 
     await db.exec(KEPT);
     const sizesKept = new Map((await db.all("select name, bytes from _keptfiles where tbl = ?", [name])).map((r) => [r.name as string, Number(r.bytes)]));

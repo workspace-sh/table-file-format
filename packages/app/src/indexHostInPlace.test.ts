@@ -654,3 +654,33 @@ test("a second change from elsewhere after a merge, before a save, is merged too
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a page edited here and written to its file by the app's own saving isn't a change from elsewhere: the next save saves", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-in-place-"));
+  try {
+    const { folder, schema, rowsFile } = await workspaceTable(dir, 100);
+    const pages = join(folder, "tables", "tasks", "bodies");
+    mkdirSync(pages, { recursive: true });
+    writeFileSync(join(pages, "Row 7--r7.md"), "Aardvarks.");
+    const host = createIndexHost(nodePlatform(join(dir, "home"), join(dir, "cache"), { n: 0 }));
+    host.inPlace("projects", folder);
+    const db = host.openIndexDatabase("projects");
+    await db.ensure("tasks", schema);
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "body", rowId: "r7", content: "Badgers, here." }] });
+    // The app's own saving of pages: its file written, renamed with the row's title as it does.
+    rmSync(join(pages, "Row 7--r7.md"));
+    writeFileSync(join(pages, "Row 7, retitled--r7.md"), "Badgers, here.");
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r3", field: "title", value: "Mine" }] });
+    assert.equal(await db.save("tasks", schema, true), true);
+    assert.equal(db.changedElsewhere("tasks"), false);
+    assert.equal(parseRowsText(readFileSync(rowsFile, "utf8"), [])[3]!.title, "Mine");
+    // And after it, a change to that page elsewhere is taken in, the edit here being in its file.
+    writeFileSync(join(pages, "Row 7, retitled--r7.md"), "Cormorants, there.");
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r4", field: "title", value: "Mine too" }] });
+    assert.equal(await db.save("tasks", schema, true), true);
+    assert.equal(db.changedElsewhere("tasks"), false);
+    await db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -2105,6 +2105,19 @@ export async function lastRowPlace(db: SqlDriver, name: string, before?: number)
   return last === null || last === undefined ? null : Number(last);
 }
 
+/**
+ * Whether row `id`'s page in the index reads as `text` does (folded, as the
+ * index keeps it for search: a page differing only in case reads the same).
+ * "" for no page. Undefined when the index has no such row.
+ */
+export async function pageReadsAs(db: SqlDriver, name: string, id: string, text: string): Promise<boolean | undefined> {
+  const n = await tableNumber(db, name, false);
+  if (n === null) return undefined;
+  const found = (await db.all(`select s from r${n} where id = ?`, [id]))[0];
+  if (!found) return undefined;
+  return bodyOf(found.s as string) === (text === "" ? "" : clean(text.toLowerCase()));
+}
+
 /** Where rows are in the file order (their places), by id: those the index has. */
 export async function rowPlaces(db: SqlDriver, name: string, ids: string[]): Promise<number[]> {
   const n = await tableNumber(db, name, false);
