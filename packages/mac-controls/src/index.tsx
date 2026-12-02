@@ -234,7 +234,10 @@ export const MacToggle: ToggleSlot = ToggleView;
 /** The system's segmented control and button group (macos/TableChoicePicker.swift). */
 const NativeCalendarControls = requireNativeComponent<ViewProps & { selectedRange: string; canPrevious: boolean; canNext: boolean; canToday: boolean; onCommand: (event: { nativeEvent: { command: string } }) => void }>("TableCalendarControls");
 
-function MacCalendarControls({ range, onRange, canPrevious, canNext, canToday, onPrevious, onNext, onToday }: CalendarControlsProps) {
+function MacCalendarControls({ range, onRange, canPrevious, canNext, canToday, onPrevious, onNext, onToday, part }: CalendarControlsProps) {
+  // The Mac's control is one piece: the range and the way through it together. Where a narrow calendar asks for
+  // them apart, it's drawn once, with the way through (beside the heading), and nothing is drawn for the range.
+  if (part === "range") return <></>;
   return (
     <NativeCalendarControls
       style={{ width: 356, height: 30 }}
