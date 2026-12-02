@@ -2097,6 +2097,14 @@ export async function* storedRowLines(
   }
 }
 
+/** Where a table's last row is in the file order (its place), or its last before the place `before`; null when there's none. */
+export async function lastRowPlace(db: SqlDriver, name: string, before?: number): Promise<number | null> {
+  const n = await tableNumber(db, name, false);
+  if (n === null) return null;
+  const last = (await db.all(`select max(pos) as pos from r${n}${before === undefined ? "" : " where pos < ?"}`, before === undefined ? [] : [before]))[0]?.pos;
+  return last === null || last === undefined ? null : Number(last);
+}
+
 /** Where rows are in the file order (their places), by id: those the index has. */
 export async function rowPlaces(db: SqlDriver, name: string, ids: string[]): Promise<number[]> {
   const n = await tableNumber(db, name, false);

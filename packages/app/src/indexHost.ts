@@ -39,6 +39,10 @@ import {
   fillIndex,
   queryIndex,
   indexKey,
+  lastRowPlace,
+  parseRowsText,
+  replaceRowRanges,
+  rowIdOfBodyFile,
   rowsBeingBuilt,
   setIndexKey,
   isRowsFileName,
@@ -50,10 +54,13 @@ import {
   type CellFormula,
   type LazyZipEntry,
   type Row,
+  type RowRange,
+  type UnreadLine,
+  type ValidationError,
   type SqlDriver,
   type TableSchema,
 } from "@workspace.sh/table-core";
-import { joinPath, writeBundleTo, type TableFs } from "@workspace.sh/table-core/io";
+import { joinPath, readTable, writeBundleTo, type TableFs } from "@workspace.sh/table-core/io";
 import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, pagesOf, readHeldRows, type HeldRows } from "./indexed.ts";
 import { rowsServer, type RowsRequest } from "./remoteRows.ts";
 import { rowFilePlacer, rowFileStarts, setRowFileStarts, type RowFileStart } from "./rowFilesIndexed.ts";
@@ -213,6 +220,14 @@ const READ_STEP = 1 << 20;
  * at 20,000 against 11.4 s for one transaction; see docs/LARGE-TABLES.md).
  */
 const COMMIT_EVERY = 20_000;
+/**
+ * The most of a table's rows, as a share of them, a change elsewhere may take
+ * out and put back in its index: past it, the index is made again, which
+ * takes about as long (100,000 rows: 1.8 s to build, 2.1 s to replace all).
+ */
+const TAKE_IN_AT_MOST = 0.75;
+/** A table's pages' folder. */
+const PAGES_DIR = TableEntry.bodies;
 /** The most of its write-ahead log an index keeps on disk once the log has been folded in, in bytes. */
 const WAL_KEPT = 16 * 1024 * 1024;
 
@@ -329,9 +344,9 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   /**
    * A table's files as they are now, each with its stamp, by its path in the
    * table's folder: `schema.json`, `views.json`, `meta.json`, and each file in
-   * `rows/` and `cells/` (a `rows.ndjson` kept before D51, when there's no
-   * `rows/`). Its history isn't one: it changes with every edit, and not how
-   * a row reads.
+   * `rows/` and `cells/` and each page in `bodies/` (a `rows.ndjson` kept
+   * before D51, when there's no `rows/`). Its history isn't one: it changes
+   * with every edit, and not how a row reads.
    */
   async function stampsNow(bundle: string, table: string): Promise<Map<string, string>> {
     const dir = tableDir(bundle, table);
@@ -341,10 +356,11 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       if (s !== null) out.set(file, s);
     };
     for (const file of [TableEntry.schema, TableEntry.views, TableEntry.meta]) await stamp(file);
-    for (const sub of [ROWS_DIR, CELLS_DIR]) {
+    for (const sub of [ROWS_DIR, CELLS_DIR, PAGES_DIR]) {
       for (const entry of (await fs.list(joinPath(dir, sub))) ?? []) {
         if (entry.directory || entry.name.endsWith(".tmp")) continue;
         if (sub === ROWS_DIR && !isRowsFileName(entry.name)) continue;
+        if (sub === PAGES_DIR && rowIdOfBodyFile(entry.name) === null) continue;
         await stamp(`${sub}/${entry.name}`);
       }
     }
@@ -365,6 +381,197 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
 
   const sameStamps = (a: Map<string, string>, b: Map<string, string>): boolean => a.size === b.size && [...a].every(([file, stamp]) => b.get(file) === stamp);
 
+  /** A rows file's lines, the blank ones left out, and its size; null when it's gone. */
+  async function linesIn(path: string): Promise<{ lines: string[]; bytes: number } | null> {
+    const size = await platform.size(path);
+    if (size === null) return null;
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for await (const piece of platform.pieces(path, size, READ_STEP)) {
+      // Copied: a platform may hand the same buffer back for the next piece.
+      parts.push(piece.slice());
+      total += piece.length;
+    }
+    const all = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    return { lines: new TextDecoder().decode(all).split("\n").filter((line) => line.trim().length > 0), bytes: size };
+  }
+
+  const idOfLine = (line: string): string | null => {
+    try {
+      const id = (JSON.parse(line) as { id?: unknown }).id;
+      return typeof id === "string" ? id : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * A table indexed where it is, whose rows files or pages changed elsewhere
+   * (a sync): only what changed is taken into its index (core's
+   * replaceRowRanges). Each run of files changed, made or removed is read
+   * against the rows it held, and only the stretches of lines that differ
+   * are taken out and put in. Its files' starts go with their rows, in the
+   * same transaction.
+   * Null when it's to be made again instead: anything else changed (its
+   * fields, views, cells' formulas), edits here not yet in its files, a line
+   * that can't be read, or more than three quarters of its rows to take out
+   * and put back, which a build does as quickly.
+   */
+  async function takeIn(bundle: string, db: SqlDriver, name: string, schema: TableSchema, now: Map<string, string>, was: Map<string, string>): Promise<number | null> {
+    const differs = (file: string) => now.get(file) !== was.get(file);
+    const touched = [...new Set([...now.keys(), ...was.keys()])].filter(differs);
+    const inRows = `${ROWS_DIR}/`;
+    const inPages = `${PAGES_DIR}/`;
+    if (touched.some((file) => !file.startsWith(inRows) && !file.startsWith(inPages))) return null;
+    if ((await indexKey(db, name)) !== "saved") return null;
+    await db.exec(DIRTY);
+    if ((await db.all("select 1 from _dirtyrows where tbl = ? limit 1", [name])).length > 0) return null;
+    const before = await queryIndex(db, { name, schema });
+    const starts = await rowFileStarts(db, name);
+    if (!before || starts.length === 0 || starts.some((f) => !was.has(inRows + f.name))) return null;
+    const startOf = new Map(starts.map((f) => [f.name, f.first]));
+    const isNow = (file: string) => now.has(inRows + file);
+    const order = rowsFileOrder([...new Set([...starts.map((f) => f.name), ...[...now.keys()].filter((f) => f.startsWith(inRows)).map((f) => f.slice(inRows.length))])]);
+    const same = (file: string) => startOf.has(file) && isNow(file) && !differs(inRows + file);
+
+    // Each run of files not as they were, as the lines it has now against the rows it held.
+    const ranges: RowRange[] = [];
+    const firstIds = new Map<string, string | null>();
+    const sizes = new Map<string, number>();
+    let churn = 0;
+    for (let i = 0; i < order.length; ) {
+      if (same(order[i]!)) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < order.length && !same(order[j]!)) j++;
+      const files = order.slice(i, j);
+      const next = order[j];
+      i = j;
+      const upTo = next === undefined ? null : startOf.get(next)!;
+      const firstOld = files.find((f) => startOf.has(f));
+      // Files only made: their rows go between the files around them.
+      const from = firstOld !== undefined ? startOf.get(firstOld)! : (upTo ?? ((await lastRowPlace(db, name)) ?? 0) + 1);
+      const lines: string[] = [];
+      for (const file of files) {
+        if (!isNow(file)) continue;
+        const read = await linesIn(rowsFile(bundle, name, file));
+        if (read === null) return null;
+        sizes.set(file, read.bytes);
+        const first = read.lines[0];
+        const id = first === undefined ? null : idOfLine(first);
+        if (first !== undefined && id === null) return null;
+        firstIds.set(file, id);
+        lines.push(...read.lines);
+      }
+      const held: { pos: number; line: string }[] = [];
+      for await (const batch of storedRowLines(db, { name, schema, from, ...(upTo !== null ? { before: upTo } : {}) })) held.push(...batch);
+      // Lines as they were stay where they are: only each stretch that differs is taken out and put in.
+      // (A row's line is unique, its id being in it: so where a line is now finds where the two meet again.)
+      const lineAt = new Map<string, number>();
+      for (let q = 0; q < lines.length; q++) lineAt.set(lines[q]!, q);
+      let o = 0;
+      let n = 0;
+      while (o < held.length || n < lines.length) {
+        if (o < held.length && n < lines.length && held[o]!.line === lines[n]) {
+          o++;
+          n++;
+          continue;
+        }
+        let p = o;
+        let q = lines.length;
+        for (; p < held.length; p++) {
+          const k = lineAt.get(held[p]!.line);
+          if (k !== undefined && k >= n) {
+            q = k;
+            break;
+          }
+        }
+        churn += p - o + (q - n);
+        const put = lines.slice(n, q);
+        const diagnostics: ValidationError[] = [];
+        const unread: UnreadLine[] = [];
+        const rows = parseRowsText(put.join("\n"), diagnostics, unread);
+        if (unread.length > 0 || diagnostics.length > 0 || rows.length !== put.length) return null;
+        ranges.push({
+          // Rows only put in go after the row before them: at the run's start, the last of the files before it.
+          from: o < p ? held[o]!.pos : o > 0 ? held[o - 1]!.pos + 1 : ((await lastRowPlace(db, name, from)) ?? 0) + 1,
+          before: p < held.length ? held[p]!.pos : upTo,
+          rows,
+        });
+        o = p;
+        n = q;
+      }
+    }
+    if (churn > before.count * TAKE_IN_AT_MOST) return null;
+
+    // Pages changed, made or removed: a page renamed is one removed and one made, for the same row.
+    const pages = new Map<string, string>();
+    for (const file of touched) {
+      if (!file.startsWith(inPages)) continue;
+      const id = rowIdOfBodyFile(file.slice(inPages.length))!;
+      if (!now.has(file)) {
+        if (!pages.has(id)) pages.set(id, "");
+        continue;
+      }
+      const text = await fs.readText(joinPath(tableDir(bundle, name), file));
+      if (text === null) return null;
+      pages.set(id, text);
+    }
+
+    await db.exec(KEPT);
+    const sizesKept = new Map((await db.all("select name, bytes from _keptfiles where tbl = ?", [name])).map((r) => [r.name as string, Number(r.bytes)]));
+    // Where each file starts now, said in the same transaction as its rows are placed.
+    const placed = async (placeOf: (old: number) => number): Promise<void> => {
+      const firsts: (number | null)[] = [];
+      const files = order.filter(isNow);
+      for (const file of files) {
+        if (same(file)) firsts.push(placeOf(startOf.get(file)!));
+        else {
+          const id = firstIds.get(file) ?? null;
+          firsts.push(id === null ? null : ((await rowPlaces(db, name, [id]))[0] ?? null));
+        }
+      }
+      // A file with no rows starts where the next one does.
+      let after = ((await lastRowPlace(db, name)) ?? 0) + 1;
+      for (let k = firsts.length - 1; k >= 0; k--) after = firsts[k] = firsts[k] ?? after;
+      await setRowFileStarts(db, name, files.map((file, k) => ({ name: file, first: firsts[k]! })));
+      await kept(db, name, files.map((file) => ({ name: file, bytes: sizes.get(file) ?? sizesKept.get(file) ?? 0 })));
+    };
+    if (ranges.length > 0) await replaceRowRanges(db, { name, schema, ranges, key: "saved", within: placed, ...BATCH });
+    else {
+      await db.exec("begin");
+      try {
+        await placed((place) => place);
+        await db.exec("commit");
+      } catch (error) {
+        await db.exec("rollback").catch(() => {});
+        throw error;
+      }
+    }
+
+    // Each page to its row, as a range of that one row (taken in again, if this stops before its stamps are kept, as nothing is changed by doing so twice).
+    const paged: RowRange[] = [];
+    for (const [id, text] of pages) {
+      const at = (await rowPlaces(db, name, [id]))[0];
+      // A page with no row: none is shown.
+      if (at === undefined) continue;
+      let line: string | undefined;
+      for await (const batch of storedRowLines(db, { name, schema, from: at, before: at + 1 })) line ??= batch[0]?.line;
+      if (line === undefined) continue;
+      paged.push({ from: at, before: at + 1, rows: parseRowsText(line, [], []), bodies: { [id]: text } });
+    }
+    if (paged.length > 0) await replaceRowRanges(db, { name, schema, ranges: paged.sort((a, b) => a.from - b.from), key: "saved", ...BATCH });
+    await keepStamps(db, name, now);
+    return (await queryIndex(db, { name, schema }))?.count ?? null;
+  }
+
   /**
    * A table of a bundle indexed where it is (inPlace): its index kept while
    * its files are as it was made from, else made again from its rows files
@@ -380,10 +587,18 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     onProgress?: (done: number, total: number) => void,
   ): Promise<number> {
     const now = await stampsNow(bundle, name);
-    if (!again && sameStamps(now, await stampsKept(db, name))) {
+    const was = await stampsKept(db, name);
+    if (!again && sameStamps(now, was)) {
       const before = await queryIndex(db, { name, schema });
       if (before) return before.count;
     }
+    // Changed elsewhere: what changed taken in, when it can be.
+    if (!again && was.size > 0) {
+      const took = await takeIn(bundle, db, name, schema, now, was).catch(() => null);
+      if (took !== null) return took;
+    }
+    // Its pages and cells' formulas, read with its fields, as an archive's are.
+    const table = await readTable(fs, tableDir(bundle, name), { rows: "later" });
     const inRows = [...now.keys()].filter((f) => f.startsWith(`${ROWS_DIR}/`)).map((f) => f.slice(ROWS_DIR.length + 1));
     // Kept before D51: its one rows.ndjson, read where it is (the writer moves it into rows/ when it next saves).
     const paths = inRows.length > 0 ? rowsFileOrder(inRows).map((file) => ({ file, path: rowsFile(bundle, name, file) })) : now.has(LEGACY_ROWS_FILE) ? [{ file: FIRST_ROWS_FILE, path: joinPath(tableDir(bundle, name), LEGACY_ROWS_FILE) }] : [];
@@ -402,6 +617,8 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       name,
       schema,
       rows: { files, size, onFile: (file, first) => void starts.push({ name: file, first }) },
+      ...(table.bodies ? { bodies: table.bodies } : {}),
+      ...(table.cells ? { cells: table.cells } : {}),
       key: "saved",
       commitEvery: COMMIT_EVERY,
       ...BATCH,
