@@ -392,3 +392,172 @@ test("rows changed far apart in one file, and a file written again as it was, ta
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** The index's rows for `folder`, by id. */
+async function byId(cache: string, folder: string, schema: TableSchema): Promise<Map<string, Row>> {
+  return new Map((await indexedRows(cache, folder, schema)).map((r) => [r.id, r]));
+}
+
+test("edits here not yet saved are merged with a change from elsewhere, by row and field, and neither is lost", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-in-place-"));
+  try {
+    const { folder, schema } = await workspaceTable(dir, 1);
+    const all = Array.from({ length: 300 }, (_, i) => rowOf(`r${i}`, `Row ${i}`, i % 7));
+    writeRowsFiles(folder, { "0001.ndjson": all.slice(0, 150), "0002.ndjson": all.slice(150) });
+    const cache = join(dir, "cache");
+    const platform = nodePlatform(join(dir, "home"), cache, { n: 0 });
+    let host = createIndexHost(platform);
+    host.inPlace("projects", folder);
+    let db = host.openIndexDatabase("projects");
+    await db.ensure("tasks", schema);
+    // Here, not saved: a title, a priority, a row taken out, one added, one restored-as-added, and an edit to a row about to go elsewhere.
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [
+      { kind: "cell", rowId: "r10", field: "title", value: "Title here" },
+      { kind: "cell", rowId: "r20", field: "priority", value: 99 },
+      { kind: "remove", rowId: "r30" },
+      { kind: "add", rowId: "h1" },
+      { kind: "cell", rowId: "h1", field: "title", value: "Added here" },
+      { kind: "cell", rowId: "r40", field: "title", value: "Edited here, gone there" },
+    ] });
+    await db.close();
+
+    // Elsewhere: r10's priority and r20's title changed (other fields than here), r30's title, r40 taken out, a row added.
+    const there = all.slice(0, 150).map((r) => ({ ...r }));
+    there[10]!.priority = 50;
+    there[20]!.title = "Title there";
+    there[30]!.title = "Changed there, gone here";
+    there.splice(40, 1);
+    there.splice(100, 0, rowOf("t1", "Added there", 1));
+    writeRowsFiles(folder, { "0001.ndjson": there, "0002.ndjson": all.slice(150) });
+
+    host = createIndexHost(platform);
+    host.inPlace("projects", folder);
+    db = host.openIndexDatabase("projects");
+    assert.equal(await db.ensure("tasks", schema), 301);
+    assert.equal(db.changedElsewhere("tasks"), false);
+    const rows = await byId(cache, folder, schema);
+    assert.deepEqual([rows.get("r10")!.title, rows.get("r10")!.priority], ["Title here", 50]);
+    assert.deepEqual([rows.get("r20")!.title, rows.get("r20")!.priority], ["Title there", 99]);
+    assert.equal(rows.has("r30"), false);
+    assert.equal(rows.get("r40")!.title, "Edited here, gone there");
+    assert.equal(rows.get("t1")!.title, "Added there");
+    assert.equal(rows.get("h1")!.title, "Added here");
+
+    // Saved: the files are the merge. (A row added here goes at the table's end, in its last file.)
+    const second = readFileSync(join(folder, "tables", "tasks", "rows", "0002.ndjson"), "utf8");
+    assert.equal(await db.save("tasks", schema, true), true);
+    await db.close();
+    const first = parseRowsText(readFileSync(join(folder, "tables", "tasks", "rows", "0001.ndjson"), "utf8"), []);
+    const ids = first.map((r) => r.id);
+    assert.deepEqual([ids.includes("r30"), ids.includes("r40"), ids.includes("t1")], [false, true, true]);
+    assert.ok(ids.indexOf("r40") === ids.indexOf("r39") + 1, "kept after the row it came after");
+    assert.equal(first.find((r) => r.id === "r10")!.priority, 50);
+    const last = parseRowsText(readFileSync(join(folder, "tables", "tasks", "rows", "0002.ndjson"), "utf8"), []);
+    assert.equal(last.at(-1)!.title, "Added here");
+    assert.equal(linesOf(last.slice(0, -1)), second);
+
+    // Opened again: the files are what the index is.
+    const reads = { n: 0 };
+    host = createIndexHost(nodePlatform(join(dir, "home"), cache, reads));
+    host.inPlace("projects", folder);
+    db = host.openIndexDatabase("projects");
+    assert.equal(await db.ensure("tasks", schema), 301);
+    await db.close();
+    assert.equal(reads.n, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a change elsewhere that can't be merged with edits here keeps the index, edits and all, and nothing is saved over it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-in-place-"));
+  try {
+    const { folder, schema, rowsFile } = await workspaceTable(dir, 100);
+    const cache = join(dir, "cache");
+    const platform = nodePlatform(join(dir, "home"), cache, { n: 0 });
+    let host = createIndexHost(platform);
+    host.inPlace("projects", folder);
+    let db = host.openIndexDatabase("projects");
+    await db.ensure("tasks", schema);
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r5", field: "title", value: "Mine" }] });
+    await db.close();
+    // Elsewhere: its views, which a take-in can't, and its rows.
+    const views = join(folder, "tables", "tasks", "views.json");
+    writeFileSync(views, `${existsSync(views) ? readFileSync(views, "utf8").trimEnd() : "[]"}\n\n`);
+    appendFileSync(rowsFile, `${JSON.stringify({ id: "theirs", title: "Theirs", priority: 1 })}\n`);
+    const file = readFileSync(rowsFile, "utf8");
+
+    host = createIndexHost(platform);
+    host.inPlace("projects", folder);
+    db = host.openIndexDatabase("projects");
+    assert.equal(await db.ensure("tasks", schema), 100);
+    assert.equal(db.changedElsewhere("tasks"), true);
+    assert.equal((await byId(cache, folder, schema)).get("r5")!.title, "Mine");
+    assert.equal(await db.save("tasks", schema, true), false);
+    await db.close();
+    assert.equal(readFileSync(rowsFile, "utf8"), file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a save takes in a change made elsewhere since the index last saw its files, and writes over none made as it writes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-in-place-"));
+  try {
+    const { folder, schema } = await workspaceTable(dir, 1);
+    const all = Array.from({ length: 200 }, (_, i) => rowOf(`r${i}`, `Row ${i}`, i % 7));
+    writeRowsFiles(folder, { "0001.ndjson": all.slice(0, 100), "0002.ndjson": all.slice(100) });
+    const rowsDir = join(folder, "tables", "tasks", "rows");
+    const cache = join(dir, "cache");
+    // As a save stages 0001, another writer changes it (once).
+    let meddle: (() => void) | null = null;
+    const base = nodePlatform(join(dir, "home"), cache, { n: 0 });
+    const platform: IndexHostPlatform = {
+      ...base,
+      writer: async (path) => {
+        if (path.endsWith("0001.ndjson.tmp") && meddle) {
+          meddle();
+          meddle = null;
+        }
+        return base.writer(path);
+      },
+    };
+    const host = createIndexHost(platform);
+    host.inPlace("projects", folder);
+    const db = host.openIndexDatabase("projects");
+    await db.ensure("tasks", schema);
+
+    // Changed elsewhere while open, then an edit here, and a save: the change is taken in first.
+    writeRowsFiles(folder, { "0001.ndjson": all.slice(0, 100), "0002.ndjson": [...all.slice(100), rowOf("t1", "Theirs", 1)] });
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r3", field: "title", value: "Mine" }] });
+    assert.equal(await db.save("tasks", schema, true), true);
+    assert.deepEqual(parseRowsText(readFileSync(join(rowsDir, "0002.ndjson"), "utf8"), []).at(-1)!.id, "t1");
+    assert.equal(parseRowsText(readFileSync(join(rowsDir, "0001.ndjson"), "utf8"), [])[3]!.title, "Mine");
+
+    // Another writer changes 0001 as this save writes it: nothing is written over it, and the next save merges.
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r4", field: "title", value: "Mine too" }] });
+    const theirs = parseRowsText(readFileSync(join(rowsDir, "0001.ndjson"), "utf8"), []);
+    theirs[50] = { ...theirs[50]!, title: "Theirs, meanwhile" };
+    meddle = () => writeFileSync(join(rowsDir, "0001.ndjson"), linesOf(theirs));
+    assert.equal(await db.save("tasks", schema, true), false);
+    assert.equal(parseRowsText(readFileSync(join(rowsDir, "0001.ndjson"), "utf8"), [])[50]!.title, "Theirs, meanwhile");
+    assert.equal(await db.save("tasks", schema, true), true);
+    const after = parseRowsText(readFileSync(join(rowsDir, "0001.ndjson"), "utf8"), []);
+    assert.deepEqual([after[3]!.title, after[4]!.title, after[50]!.title], ["Mine", "Mine too", "Theirs, meanwhile"]);
+
+    // Another writer changes 0002, which this save doesn't write, as it writes 0001: the save keeps
+    // only the stamps of what it wrote, so the change is still taken in when the table is next opened.
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r6", field: "title", value: "Mine, third" }] });
+    meddle = () => writeFileSync(join(rowsDir, "0002.ndjson"), linesOf([...all.slice(100), rowOf("t1", "Theirs", 1), rowOf("t2", "Theirs, as it saved", 2)]));
+    assert.equal(await db.save("tasks", schema, true), true);
+    await db.close();
+    const again = createIndexHost(base);
+    again.inPlace("projects", folder);
+    const db2 = again.openIndexDatabase("projects");
+    assert.equal(await db2.ensure("tasks", schema), 202);
+    await db2.close();
+    assert.equal((await byId(cache, folder, schema)).get("t2")!.title, "Theirs, as it saved");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
