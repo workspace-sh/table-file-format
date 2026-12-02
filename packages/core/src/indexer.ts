@@ -1188,6 +1188,13 @@ export interface RowRange {
   before: number | null;
   /** What the range holds now, in order: its rows as the file has them. */
   rows: Row[];
+  /**
+   * The pages of its rows (SPEC section 7), by id: one given is the row's
+   * page now ("" for none); a row without an entry keeps the page it had.
+   * A page changed elsewhere, with no change to its row, is a range of that
+   * one row with its page.
+   */
+  bodies?: Record<string, string>;
 }
 
 /**
@@ -1199,9 +1206,12 @@ export interface RowRange {
  * every row after it along by as many, with its search entry, and where a
  * search index or a fill being made has got to. `within` runs in the same
  * transaction, told where rows were moved (each `at` and on, by `by`), for
- * what else the caller keeps by position. A row keeps its page and its
- * hidden fields' values when its id stays. Throws, changing nothing, when a
- * formula reads other rows (they'd all change): build the index again.
+ * what else the caller keeps by position. A row keeps its hidden fields'
+ * values, and its page unless the range gives one, when its id stays. A
+ * change that would take out and put back most of the search's entries
+ * makes the search's own index again whole instead, as a build does.
+ * Throws, changing nothing, when a formula reads other rows (they'd all
+ * change): build the index again.
  */
 export async function replaceRowRanges(
   db: SqlDriver,
@@ -1211,6 +1221,8 @@ export async function replaceRowRanges(
     ranges: readonly RowRange[];
     key: string;
     within?: (moved: readonly { at: number; by: number }[]) => Promise<void>;
+    /** Rows per statement; 5,000 by default. */
+    batchSize?: number;
   },
 ): Promise<void> {
   const { name, schema, ranges, key } = options;
@@ -1220,12 +1232,16 @@ export async function replaceRowRanges(
   if (plan.never.size > 0) throw new Error("formulas that read other rows can't be changed in place: rebuild the index");
   const sig = (await db.all("select sig from _tables where n = ?", [n]))[0]?.sig;
   if (sig !== signature(schema)) throw new Error("the schema changed: rebuild the index");
-  for (let k = 1; k < ranges.length; k++) {
-    const before = ranges[k - 1]!.before;
-    if (before === null || before > ranges[k]!.from) throw new Error("ranges must be in file order and not overlap");
+  for (let k = 0; k < ranges.length; k++) {
+    const { from, before } = ranges[k]!;
+    const next = ranges[k + 1];
+    if ((before !== null && before < from) || (next && (before === null || before > next.from))) {
+      throw new Error("ranges must be in file order and not overlap");
+    }
   }
   const computed = schema.fields.some((f) => f.computed);
   const cols = plan.columns;
+  const size = options.batchSize ?? BATCH;
   const hidden = await hiddenOf(db, n);
   let upto = await searchUpTo(db, n);
   let fill = await fillOf(db, n);
@@ -1236,76 +1252,109 @@ export async function replaceRowRanges(
     else cellsOf.set(c.id, [c]);
   }
   const moved: { at: number; by: number }[] = [];
+  const within = (from: number, before: number | null) =>
+    before === null ? { sql: "pos >= ?", params: [from] } : { sql: "pos >= ? and pos < ?", params: [from, before] };
+  // Search entries only up to where a search index being made has got to: it takes in the rest as it gets to them.
+  // None at all when the search's own index is to be made again whole, at the end (`remake`).
+  let remake = false;
+  const searchedIn = (from: number, before: number | null) => {
+    const w = within(from, before);
+    return upto === null ? w : { sql: `${w.sql} and pos <= ?`, params: [...w.params, upto] };
+  };
+  const unsearch = async (from: number, before: number | null) => {
+    if (remake) return;
+    const f = searchedIn(from, before);
+    await db.run(`insert into x${n}(x${n}, rowid, s) select 'delete', pos, s from r${n} where ${f.sql}`, f.params);
+  };
+  const search = async (from: number, before: number | null) => {
+    if (remake) return;
+    const f = searchedIn(from, before);
+    await db.run(`insert into x${n}(rowid, s) select pos, s from r${n} where ${f.sql}`, f.params);
+  };
   // What each row kept that the file doesn't hold: its page, and its hidden fields' values.
   const was = new Map<string, { j: Row; s: string }>();
+  const out = new Map<number, number>();
+  const into = new Map<number, number>();
+  const count = (to: Map<number, number>, fields: number[]) => {
+    for (const f of fields) to.set(f, (to.get(f) ?? 0) + 1);
+  };
+  const sql = `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(?, ?, ?, ?, ${cols.map(() => "?").join(", ")})`;
   await db.exec("begin");
   try {
+    // A search entry taken out and put back costs more than one made in a whole rebuild of
+    // the search's own index: a change that would do that for most rows remakes it instead.
+    if (upto === null) {
+      const rowsOf = async (from: number, before: number | null) => {
+        const w = within(from, before);
+        return num((await db.all(`select count(*) as c from r${n} where ${w.sql}`, w.params))[0]!.c);
+      };
+      let entries = 0;
+      for (const { from, before, rows } of ranges) {
+        entries += (await rowsOf(from, before)) + rows.length;
+        if (before !== null && rows.length > before - from) entries += 2 * (await rowsOf(before, null));
+      }
+      remake = entries > (await rowsOf(Number.MIN_SAFE_INTEGER, null)) / 2;
+    }
     // Every range's old rows out first, so a row that moved from one range to another is no clash.
     const counted = countedAt(fill);
     for (const { from, before } of ranges) {
-      const old = await db.all(
-        before === null ? `select pos, id, j, s from r${n} where pos >= ? order by pos` : `select pos, id, j, s from r${n} where pos >= ? and pos < ? order by pos`,
-        before === null ? [from] : [from, before],
-      );
+      const w = within(from, before);
+      const old = await db.all(`select pos, id, j, s from r${n} where ${w.sql}`, w.params);
+      if (old.length === 0) continue;
       for (const r of old) {
-        const pos = num(r.pos);
         const j = JSON.parse(r.j as string) as Row;
         was.set(r.id as string, { j, s: r.s as string });
-        await shiftBad(db, n, counted(encode(plan, j, undefined).bad, pos), -1);
-        if (upto === null || pos <= upto) await db.run(`insert into x${n}(x${n}, rowid, s) values('delete', ?, ?)`, [pos, r.s as string]);
+        count(out, counted(encode(plan, j, undefined).bad, num(r.pos)));
       }
-      if (old.length > 0) {
-        await db.run(before === null ? `delete from r${n} where pos >= ?` : `delete from r${n} where pos >= ? and pos < ?`, before === null ? [from] : [from, before]);
-      }
+      await unsearch(from, before);
+      await db.run(`delete from r${n} where ${w.sql}`, w.params);
     }
+    await addBad(db, n, out, -1);
     // Then each range's rows in, last range first: moving the rows after one moves only ranges already done.
     for (let k = ranges.length - 1; k >= 0; k--) {
-      const { from, before, rows } = ranges[k]!;
+      const { from, before, rows, bodies } = ranges[k]!;
       // More rows than the range has room for: those after it move along first.
       const room = before === null ? Infinity : before - from;
       if (rows.length > room) {
         const by = rows.length - room;
         const at = before!;
         // Their search entries go with them: out at the old place, in at the new.
-        await db.run(
-          `insert into x${n}(x${n}, rowid, s) select 'delete', pos, s from r${n} where pos >= ?${upto === null ? "" : " and pos <= ?"}`,
-          upto === null ? [at] : [at, upto],
-        );
+        await unsearch(at, null);
         // Through negatives, so no row lands on one not yet moved.
         await db.run(`update r${n} set pos = -(pos + ?) where pos >= ?`, [by, at]);
         await db.run(`update r${n} set pos = -pos where pos < 0`, []);
         if (upto !== null && upto >= at) upto += by;
         if (fill !== null && fill.upto >= at) fill = { ...fill, upto: fill.upto + by };
-        await db.run(
-          `insert into x${n}(rowid, s) select pos, s from r${n} where pos >= ?${upto === null ? "" : " and pos <= ?"}`,
-          upto === null ? [at + by] : [at + by, upto],
-        );
+        await search(at + by, null);
         moved.push({ at, by });
       }
-      const searched = (pos: number) => upto === null || pos <= upto;
       const counted = countedAt(fill);
-      for (let i = 0; i < rows.length; i++) {
-        const raw = rows[i]!;
-        const id = String(raw.id);
-        const own = withOwnCells(schema, [raw], cellsOf.get(id) ?? [], computed);
-        const prior = was.get(id);
-        const body = prior ? bodyOf(prior.s) : "";
-        const e = encode(plan, own.shown[0]!, body === "" ? undefined : body);
-        const pos = from + i;
+      for (let i = 0; i < rows.length; i += size) {
+        const chunk = rows.slice(i, i + size);
+        const mine = cellsOf.size > 0 ? chunk.flatMap((r) => cellsOf.get(String(r.id)) ?? []) : [];
+        const own = withOwnCells(schema, chunk, mine, computed);
+        const lists = own.shown.map((row, x) => {
+          const id = String(row.id);
+          const prior = was.get(id);
+          const body = bodies && id in bodies ? bodies[id]! : prior ? bodyOf(prior.s) : "";
+          const e = encode(plan, row, body === "" ? undefined : body);
+          const pos = from + i + x;
+          count(into, counted(e.bad, pos));
+          return [pos, id, JSON.stringify({ ...own.kept[x]!, ...(prior ? hiddenValues(hidden, prior.j) : {}) }), e.search, ...e.values] as SqlValue[];
+        });
         try {
-          await db.run(
-            `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(?, ?, ?, ?, ${cols.map(() => "?").join(", ")})`,
-            [pos, id, JSON.stringify({ ...own.kept[0]!, ...(prior ? hiddenValues(hidden, prior.j) : {}) }), e.search, ...e.values],
-          );
+          if (db.batch) await db.batch(sql, lists);
+          else for (const params of lists) await db.run(sql, params);
         } catch (error) {
           // An id on two lines (D54), or a row come from outside every range: as a build, it can't be held.
           if (/unique/i.test(error instanceof Error ? error.message : String(error))) throw new Error("two of its rows have the same id");
           throw error;
         }
-        if (searched(pos)) await db.run(`insert into x${n}(rowid, s) values(?, ?)`, [pos, e.search]);
-        await shiftBad(db, n, counted(e.bad, pos), 1);
       }
+      if (rows.length > 0) await search(from, from + rows.length);
     }
+    if (remake) await db.exec(`insert into x${n}(x${n}) values('rebuild');`);
+    await addBad(db, n, into, 1);
     if (upto !== null) await db.run("update _fts set upto = ? where n = ?", [upto, n]);
     if (fill !== null) await setFill(db, n, fill);
     await options.within?.(moved);
@@ -1315,6 +1364,14 @@ export async function replaceRowRanges(
   } catch (error) {
     await db.exec("rollback").catch(() => {});
     throw error;
+  }
+}
+
+/** Counts of rows holding wrong values, by field, taken from (-1) or added to (1) the table's. */
+async function addBad(db: SqlDriver, n: number, counts: Map<number, number>, sign: 1 | -1): Promise<void> {
+  for (const [fld, by] of counts) {
+    await db.run("insert or ignore into _bad(n, fld, bad) values(?, ?, 0)", [n, fld]);
+    await db.run("update _bad set bad = max(bad + ?, 0) where n = ? and fld = ?", [sign * by, n, fld]);
   }
 }
 

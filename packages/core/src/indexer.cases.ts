@@ -707,9 +707,10 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
     }
   }
 
-  /** A file's rows changed as a sync might: some gone, some edited, some new, now and then one holding a wrong value. */
-  function changed(r: ReturnType<typeof random>, rows: Row[], step: number, bodies: Record<string, string>): Row[] {
+  /** A file's rows changed as a sync might: some gone, some edited, some new, now and then one holding a wrong value, pages with them. */
+  function changed(r: ReturnType<typeof random>, rows: Row[], step: number, bodies: Record<string, string>): { rows: Row[]; pages: Record<string, string> } {
     const out: Row[] = [];
+    const pages: Record<string, string> = {};
     for (const row of rows) {
       const k = r.int(8);
       if (k === 0) continue;
@@ -718,10 +719,21 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
         if (r.int(6) === 0) edited.n = "not a number" as never;
         out.push(edited);
       } else out.push(row);
-      if (r.int(10) === 0) out.push({ ...makeRows(4000 + step * 37 + out.length, 1)[0]!, id: `s${step}-${out.length}`, name: r.pick(["needle new", "ünï new", "plain"]) });
+      // A page changed or taken away along with the file.
+      if (r.int(12) === 0) pages[row.id] = r.pick(["", "needle synced page", "ÜNÏ synced"]);
+      if (r.int(10) === 0) {
+        const id = `s${step}-${out.length}`;
+        out.push({ ...makeRows(4000 + step * 37 + out.length, 1)[0]!, id, name: r.pick(["needle new", "ünï new", "plain"]) });
+        if (r.int(2) === 0) pages[id] = r.pick(["needle came with it", "ünï page too"]);
+      }
     }
     for (const row of rows) if (!out.some((x) => x.id === row.id)) delete bodies[row.id];
-    return out;
+    for (const [id, page] of Object.entries(pages)) {
+      if (!out.some((x) => x.id === id)) delete pages[id];
+      else if (page === "") delete bodies[id];
+      else bodies[id] = page;
+    }
+    return { rows: out, pages };
   }
 
   test("ranges replaced leave the index as a fresh build of the same rows: grown, shrunk, emptied, added at the end, two at once", async () => {
@@ -736,13 +748,18 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
       }
       const db = driver();
       await buildIndex(db, { name: "t", schema, rows: all, bodies, key: "k0", search });
-      const range = (k: number, rows: Row[]): RowRange => ({ from: files.starts[k]!, before: files.starts[k + 1] ?? null, rows });
-      const apply = async (picked: { k: number; rows: Row[] }[], step: number) => {
+      const range = (k: number, rows: Row[], pages?: Record<string, string>): RowRange => ({
+        from: files.starts[k]!,
+        before: files.starts[k + 1] ?? null,
+        rows,
+        ...(pages ? { bodies: pages } : {}),
+      });
+      const apply = async (picked: { k: number; rows: Row[]; pages?: Record<string, string> }[], step: number) => {
         const moved: { at: number; by: number }[] = [];
         await replaceRowRanges(db, {
           name: "t",
           schema,
-          ranges: picked.map(({ k, rows }) => range(k, rows)),
+          ranges: picked.map(({ k, rows, pages }) => range(k, rows, pages)),
           key: `k${step}`,
           within: async (m) => void moved.push(...m),
         });
@@ -750,7 +767,7 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
         // Where each file starts now: as the index moved them.
         for (const { at, by } of moved) files.starts = files.starts.map((s) => (s >= at ? s + by : s));
       };
-      const kinds = ["grows", "shrinks", "emptied", "at the end", "two at once", "random"] as const;
+      const kinds = ["grows", "shrinks", "emptied", "at the end", "two at once", "a page alone", "random"] as const;
       for (let step = 1; step <= 36; step++) {
         const kind = kinds[step <= kinds.length * 2 ? (step - 1) % kinds.length : kinds.length - 1]!;
         const label = `${search}, step ${step} (${kind})`;
@@ -759,7 +776,9 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
           const extra = Array.from({ length: 1 + r.int(40) }, (_, i) => ({ ...makeRows(5000 + step * 41 + i, 1)[0]!, id: `g${step}-${i}`, name: "needle grown" }));
           const rows = [...files.rows[k]!];
           rows.splice(r.int(rows.length + 1), 0, ...extra);
-          await apply([{ k, rows }], step);
+          const pages = Object.fromEntries(extra.filter(() => r.int(3) === 0).map((x) => [x.id, "needle page grown"]));
+          Object.assign(bodies, pages);
+          await apply([{ k, rows, pages }], step);
         } else if (kind === "shrinks") {
           await apply([{ k, rows: files.rows[k]!.filter(() => r.int(3) !== 0) }], step);
         } else if (kind === "emptied") {
@@ -776,13 +795,23 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
           await apply([{ k: files.rows.length - 1, rows }], step);
         } else if (kind === "two at once" && files.rows.length > 1) {
           const [a, b] = [k, (k + 1 + r.int(files.rows.length - 1)) % files.rows.length].sort((x, y) => x - y) as [number, number];
-          const ra = changed(r, files.rows[a]!, step, bodies);
-          const rb = changed(r, files.rows[b]!, step + 100, bodies);
+          const ca = changed(r, files.rows[a]!, step, bodies);
+          const cb = changed(r, files.rows[b]!, step + 100, bodies);
           // A row moved from one file to the other in the same change.
-          if (ra.length > 0) rb.splice(r.int(rb.length + 1), 0, ra.splice(r.int(ra.length), 1)[0]!);
-          await apply([{ k: a, rows: ra }, { k: b, rows: rb }], step);
+          if (ca.rows.length > 0) cb.rows.splice(r.int(cb.rows.length + 1), 0, ca.rows.splice(r.int(ca.rows.length), 1)[0]!);
+          await apply([{ k: a, rows: ca.rows, pages: ca.pages }, { k: b, rows: cb.rows, pages: cb.pages }], step);
+        } else if (kind === "a page alone" && files.rows[k]!.length > 0) {
+          // A page edited elsewhere: no rows file changed, the one row and its page as a range.
+          const at = r.int(files.rows[k]!.length);
+          const row = files.rows[k]![at]!;
+          const pos = Number((await db.all("select pos from r1 where id = ?", [row.id]))[0]!.pos);
+          const page = r.pick(["needle edited elsewhere", "", "ünï elsewhere"]);
+          if (page === "") delete bodies[row.id];
+          else bodies[row.id] = page;
+          await replaceRowRanges(db, { name: "t", schema, ranges: [{ from: pos, before: pos + 1, rows: [row], bodies: { [row.id]: page } }], key: `p${step}` });
         } else {
-          await apply([{ k, rows: changed(r, files.rows[k]!, step, bodies) }], step);
+          const c = changed(r, files.rows[k]!, step, bodies);
+          await apply([{ k, rows: c.rows, pages: c.pages }], step);
         }
         if (search === "later" && step % 4 === 0) await buildSearchIndex(db, "t", 64);
         await sameAsBuilt(db, flat(files), bodies, r, label);
@@ -871,6 +900,7 @@ export function indexerCases(test: CaseTest, assert: CaseAssert, driver: () => S
       replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 11, before: 21, rows: [] }, { from: 1, before: 11, rows: [] }], key: "k2" }),
       /order/,
     );
+    await assert.rejects(replaceRowRanges(db, { name: "t", schema, ranges: [{ from: 11, before: 5, rows: [] }], key: "k2" }), /order/);
     const across: TableSchema = { fields: [...schema.fields, { name: "rank", type: "number", computed: formula("(sum (values n))") }] };
     const other = driver();
     await buildIndex(other, { name: "t", schema: across, rows, key: "k" });
