@@ -335,7 +335,22 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   // In a bundle indexed where it is, what each edit not yet in its files changed, by row and field
   // ("+" the row added or restored, "-" taken out), with its mark's number: what a change from
   // elsewhere is merged with, each side keeping what it changed (#899).
+  // ("" its page). And the marks whose edits were noted, as ranges of their numbers: a mark in none
+  // (an edit of another kind, or made before edits were noted) can't be merged.
   const PENDING = "create table if not exists _pending(tbl text not null, id text not null, field text not null, seq integer not null, primary key(tbl, id, field))";
+  const NOTED = "create table if not exists _noted(tbl text not null, lo integer not null, hi integer not null)";
+  /** The number of a table's last edit mark; 0 when it has none. */
+  const lastMark = async (db: SqlDriver, name: string): Promise<number> => {
+    await db.exec(DIRTY);
+    return Number((await db.all("select max(seq) as seq from _dirtyrows where tbl = ?", [name]))[0]?.seq ?? 0);
+  };
+  /** Say the marks numbered after `after` are noted. */
+  async function notedAfter(db: SqlDriver, name: string, after: number): Promise<void> {
+    const last = await lastMark(db, name);
+    if (last <= after) return;
+    await db.exec(NOTED);
+    await db.run("insert into _noted(tbl, lo, hi) values(?, ?, ?)", [name, after + 1, last]);
+  }
 
   /** A table made again from its files: no edit is waiting to be written to them. */
   async function forgetEdits(db: SqlDriver, table: string): Promise<void> {
@@ -343,6 +358,8 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     await db.run("delete from _dirtyrows where tbl = ?", [table]);
     await db.exec(PENDING);
     await db.run("delete from _pending where tbl = ?", [table]);
+    await db.exec(NOTED);
+    await db.run("delete from _noted where tbl = ?", [table]);
   }
 
   // Tables (`bundle/table`) whose files changed elsewhere while they had edits here that couldn't be
@@ -475,6 +492,8 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
         const theirs = JSON.parse(line) as Record<string, unknown>;
         const mine = JSON.parse(here) as Record<string, unknown>;
         for (const field of fields) {
+          // Its page is its own file, not a field of its line.
+          if (field === PAGE) continue;
           if (field in mine) theirs[field] = mine[field];
           else delete theirs[field];
         }
@@ -550,8 +569,15 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       fields.add(r.field as string);
       pending.set(r.id as string, fields);
     }
-    // Edits marked with nothing said of what they changed can't be merged.
-    if (pending.size === 0 && (await db.all("select 1 from _dirtyrows where tbl = ? limit 1", [name])).length > 0) return null;
+    // A mark no noted edit made (an edit of another kind, or one from before they were noted) can't be merged.
+    await db.exec(NOTED);
+    const unnoted = await db.all("select 1 from _dirtyrows d where d.tbl = ? and not exists (select 1 from _noted n where n.tbl = d.tbl and d.seq between n.lo and n.hi) limit 1", [name]);
+    if (unnoted.length > 0) return null;
+    // A page edited here whose file changed elsewhere: which to keep is the person's to say.
+    for (const file of touched) {
+      if (!file.startsWith(inPages)) continue;
+      if (pending.get(rowIdOfBodyFile(file.slice(inPages.length))!)?.has(PAGE)) return null;
+    }
     const before = await queryIndex(db, { name, schema });
     const starts = await rowFileStarts(db, name);
     if (!before || starts.length === 0 || starts.some((f) => !was.has(inRows + f.name))) return null;
@@ -685,7 +711,10 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
         const pos = placeOf(Number(r.pos));
         if (pos !== Number(r.pos)) await db.run("update _dirtyrows set pos = ? where seq = ?", [pos, r.seq]);
       }
+      const markedBefore = await lastMark(db, name);
       for (const [k, file] of files.entries()) if (remark.has(file)) await db.run("insert into _dirtyrows(tbl, pos) values(?, ?)", [name, firsts[k]!]);
+      // Marks of what the merge already holds: noted.
+      await notedAfter(db, name, markedBefore);
     };
     if (ranges.length > 0) await replaceRowRanges(db, { name, schema, ranges, key, within: placed, ...BATCH });
     else {
@@ -725,10 +754,13 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     }
   }
 
+  /** A page edited here, as a field noted in PENDING. */
+  const PAGE = "";
+
   /** What edits changed, by row and field, with the number of the last mark (PENDING). */
-  async function notePending(db: SqlDriver, name: string, edits: readonly IndexEdit[]): Promise<void> {
+  async function notePending(db: SqlDriver, name: string, edits: readonly IndexEdit[], markedBefore: number): Promise<void> {
     await db.exec(PENDING);
-    const seq = Number((await db.all("select max(seq) as seq from _dirtyrows where tbl = ?", [name]))[0]?.seq ?? 0);
+    const seq = await lastMark(db, name);
     const note = (id: string, field: string) => db.run("insert or replace into _pending(tbl, id, field, seq) values(?, ?, ?, ?)", [name, id, field, seq]);
     for (const edit of edits) {
       if (edit.kind === "cell") await note(edit.rowId, edit.field);
@@ -738,8 +770,10 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       } else if (edit.kind === "remove") {
         await db.run("delete from _pending where tbl = ? and id = ? and field = '+'", [name, edit.rowId]);
         await note(edit.rowId, "-");
-      }
+      } else if (edit.kind === "body") await note(edit.rowId, PAGE);
     }
+    // The marks these edits made are said by what's noted (cells' formulas and notes make none).
+    await notedAfter(db, name, markedBefore);
   }
 
   /** Whether a table has edits here not yet in its files. */
@@ -1325,6 +1359,8 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
               await driver.run("delete from _dirtyrows where tbl = ? and seq <= ?", [name, written.marked]);
               await driver.exec(PENDING);
               await driver.run("delete from _pending where tbl = ? and seq <= ?", [name, written.marked]);
+              await driver.exec(NOTED);
+              await driver.run("delete from _noted where tbl = ? and hi <= ?", [name, written.marked]);
             }
             await setIndexKey(driver, name, "saved");
             return true;
@@ -1353,13 +1389,14 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
         return afterBuild(bundle, () =>
           asked(async ({ driver, serve }) => {
             const before = await rowPlaces(driver, request.name, ids);
+            const markedBefore = inPlaceBundle ? await lastMark(driver, request.name) : 0;
             const made = await serve(request);
             const places = new Set([...before, ...(await rowPlaces(driver, request.name, ids))]);
             if (places.size > 0) {
               await driver.exec(DIRTY);
               for (const pos of places) await driver.run("insert into _dirtyrows(tbl, pos) values(?, ?)", [request.name, pos]);
-              if (inPlaceBundle) await notePending(driver, request.name, request.edits);
             }
+            if (inPlaceBundle) await notePending(driver, request.name, request.edits, markedBefore);
             return made;
           }),
         );

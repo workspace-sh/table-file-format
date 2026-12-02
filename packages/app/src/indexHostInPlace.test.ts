@@ -561,3 +561,96 @@ test("a save takes in a change made elsewhere since the index last saw its files
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a page edited here and changed elsewhere, or an edit whose changes weren't noted, keeps the index as it is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-in-place-"));
+  try {
+    const { folder, schema } = await workspaceTable(dir, 100);
+    const pages = join(folder, "tables", "tasks", "bodies");
+    mkdirSync(pages, { recursive: true });
+    writeFileSync(join(pages, "Row 7--r7.md"), "Aardvarks.");
+    const cache = join(dir, "cache");
+    const platform = nodePlatform(join(dir, "home"), cache, { n: 0 });
+    const open = async () => {
+      const host = createIndexHost(platform);
+      host.inPlace("projects", folder);
+      const db = host.openIndexDatabase("projects");
+      await db.ensure("tasks", schema);
+      return db;
+    };
+    const found = async (word: string): Promise<string[]> => {
+      const db = openNodeDatabase(join(cache, placeName(folder), "index.sqlite"));
+      try {
+        const rows = (await queryIndex(db, { name: "tasks", schema, query: { search: word } }))!;
+        return await rows.ids(0, rows.count);
+      } finally {
+        db.close();
+      }
+    };
+    let db = await open();
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "body", rowId: "r7", content: "Badgers, here." }] });
+    await db.close();
+    writeFileSync(join(pages, "Row 7--r7.md"), "Cormorants, there.");
+    db = await open();
+    assert.equal(db.changedElsewhere("tasks"), true);
+    assert.deepEqual(await found("badger"), ["r7"]);
+    await db.close();
+
+    // An edit marked with nothing noted of what it changed (made before edits were noted).
+    const dir2 = join(dir, "second");
+    mkdirSync(dir2);
+    const second = await workspaceTable(dir2, 100);
+    const cache2 = join(dir2, "cache");
+    const platform2 = nodePlatform(join(dir2, "home"), cache2, { n: 0 });
+    let host = createIndexHost(platform2);
+    host.inPlace("projects", second.folder);
+    db = host.openIndexDatabase("projects");
+    await db.ensure("tasks", schema);
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r1", field: "title", value: "Noted" }] });
+    await db.close();
+    const raw = openNodeDatabase(join(cache2, placeName(second.folder), "index.sqlite"));
+    await raw.run("insert into _dirtyrows(tbl, pos) values('tasks', ?)", [(await rowPlaces(raw, "tasks", ["r2"]))[0]]);
+    raw.close();
+    appendFileSync(second.rowsFile, `${JSON.stringify({ id: "theirs", title: "Theirs", priority: 1 })}\n`);
+    host = createIndexHost(platform2);
+    host.inPlace("projects", second.folder);
+    db = host.openIndexDatabase("projects");
+    assert.equal(await db.ensure("tasks", schema), 100);
+    assert.equal(db.changedElsewhere("tasks"), true);
+    await db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a second change from elsewhere after a merge, before a save, is merged too", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-in-place-"));
+  try {
+    const { folder, schema, rowsFile } = await workspaceTable(dir, 100);
+    const cache = join(dir, "cache");
+    const platform = nodePlatform(join(dir, "home"), cache, { n: 0 });
+    const open = async () => {
+      const host = createIndexHost(platform);
+      host.inPlace("projects", folder);
+      const db = host.openIndexDatabase("projects");
+      await db.ensure("tasks", schema);
+      return db;
+    };
+    let db = await open();
+    await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r5", field: "title", value: "Mine" }] });
+    await db.close();
+    appendFileSync(rowsFile, `${JSON.stringify({ id: "t1", title: "Theirs", priority: 1 })}\n`);
+    db = await open();
+    assert.equal(db.changedElsewhere("tasks"), false);
+    await db.close();
+    appendFileSync(rowsFile, `${JSON.stringify({ id: "t2", title: "Theirs again", priority: 2 })}\n`);
+    db = await open();
+    assert.equal(db.changedElsewhere("tasks"), false);
+    assert.equal(await db.save("tasks", schema, true), true);
+    await db.close();
+    const saved = parseRowsText(readFileSync(rowsFile, "utf8"), []);
+    assert.deepEqual([saved[5]!.title, saved.at(-2)!.id, saved.at(-1)!.id], ["Mine", "t1", "t2"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
