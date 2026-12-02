@@ -50,10 +50,30 @@ export interface PreviewOf {
   dir: string;
   /** The view by id or name; the table's first when absent. */
   viewId?: string;
-  rows: number;
+  /** How many rows, as the link says (`rows=`). */
+  rows?: number;
+  /**
+   * For a link that doesn't say how many: the tallest the embed is, in
+   * pixels. The preview holds as many rows as could show in that height
+   * (rowsFilling), as the embed draws no more before it scrolls.
+   */
+  fills?: number;
 }
 
-const keyOf = ({ dir, viewId, rows }: PreviewOf): string => JSON.stringify([dir, viewId ?? null, rows]);
+const keyOf = ({ dir, viewId, rows, fills }: PreviewOf): string => JSON.stringify(fills === undefined ? [dir, viewId ?? null, rows ?? null] : [dir, viewId ?? null, null, fills]);
+
+/** The shortest a row is drawn, a table's or a list's, whatever its view says: a floor for rowsFilling. */
+const SHORTEST_ROW = 24;
+
+/**
+ * How many rows can show at once in `height` pixels of a view: as if every
+ * row were as short as a row of the view can be (its own heights, and no
+ * more than SHORTEST_ROW), and one more for a row cut at the foot.
+ */
+export function rowsFilling(view: Pick<View, "rowHeight" | "rowHeights">, height: number): number {
+  const shortest = Math.max(8, Math.min(SHORTEST_ROW, view.rowHeight ?? SHORTEST_ROW, ...Object.values(view.rowHeights ?? {})));
+  return Math.ceil(height / shortest) + 1;
+}
 
 /**
  * What the files a preview is made from are now, the table's own and those of
@@ -103,7 +123,9 @@ export async function makePreview(fs: TableFs, store: PreviewStore, of: PreviewO
   const view = of.viewId === undefined ? table.views[0] : addressedView(table.views, of.viewId);
   // A cell's own formula or note is drawn with the cell, and isn't in a preview.
   if (!view || !drawnAlone(table.schema, view) || (table.cells && table.cells.length > 0)) return null;
-  const reader = topRows(table, view, of.rows);
+  const n = of.rows ?? (of.fills !== undefined ? rowsFilling(view, of.fills) : undefined);
+  if (n === undefined) return null;
+  const reader = topRows(table, view, n);
   if (!reader) return null;
   if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows), { watched: true }))) return null;
   const top = reader.done();

@@ -91,3 +91,14 @@ test("a single file that isn't one it can read previews nothing", async () => {
     assert.equal(await readEmbedPreview(nodeFs, target(root), { openFile: neverOpened }, memoryStore()), null);
   });
 });
+
+test("a link that doesn't say how many rows is previewed only for a host that says how tall an embed is", async () => {
+  await inRoot(async (root) => {
+    await written(root, rowsOf((i) => `T${i}`));
+    const target = { address: "b.table#table=t&view=v1&embed=1", baseDir: root };
+    assert.equal(await readEmbedPreview(nodeFs, target, { openFile: neverOpened }, memoryStore()), null);
+    const got = await readEmbedPreview(nodeFs, target, { openFile: neverOpened }, memoryStore(), 240);
+    assert.equal(got?.preview.rows.length, 11);
+    assert.equal(got?.preview.count, 30);
+  });
+});

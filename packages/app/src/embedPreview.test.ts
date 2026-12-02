@@ -9,7 +9,7 @@ import { readTable, type TableFs } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { relationLabel } from "@workspace.sh/table-ui/shared";
 
-import { keptPreview, makePreview, previewStamp, type PreviewStore } from "./embedPreview.ts";
+import { keptPreview, makePreview, previewStamp, rowsFilling, type PreviewStore } from "./embedPreview.ts";
 import { previewRows } from "./embedPreviewRead.ts";
 
 const str = (name: string, more: Partial<Field> = {}): Field => ({ id: `f_${name}`, name, type: "string", ...more });
@@ -315,5 +315,26 @@ test("a file system that can't say when a file changed keeps none", async () => 
   await inTable({}, async (dir) => {
     const { stamp: _stamp, ...without } = nodeFs;
     assert.equal(await makePreview(without, memoryStore(), { dir, rows: 5 }), null);
+  });
+});
+
+test("a link that doesn't say how many rows holds as many as could show in the embed's height", async () => {
+  // As short as a row can be: 24 px, or the view's own when it's shorter, and one more for a row cut at the foot.
+  assert.equal(rowsFilling({}, 480), 21);
+  assert.equal(rowsFilling({ rowHeight: 88 }, 480), 21);
+  assert.equal(rowsFilling({ rowHeight: 12 }, 480), 41);
+  assert.equal(rowsFilling({ rowHeights: { a: 10 } }, 480), 49);
+  assert.equal(rowsFilling({ rowHeight: 0 }, 480), 61);
+  await inTable({}, async (dir) => {
+    const store = memoryStore();
+    const p = (await makePreview(nodeFs, store, { dir, fills: 240 }))!;
+    const want = applyView(await readTable(nodeFs, dir), view);
+    assert.deepEqual(p.rows.map((r) => r.id), want.slice(0, rowsFilling(view, 240)).map((r) => r.id));
+    assert.equal(p.count, want.length);
+    // Kept apart from a count's, and from another height's.
+    await makePreview(nodeFs, store, { dir, rows: 11 });
+    await makePreview(nodeFs, store, { dir, fills: 480 });
+    assert.equal(store.held.size, 3);
+    assert.deepEqual(await keptPreview(nodeFs, store, { dir, fills: 240 }), p);
   });
 });
