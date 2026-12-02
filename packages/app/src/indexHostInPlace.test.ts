@@ -434,7 +434,7 @@ test("edits here not yet saved are merged with a change from elsewhere, by row a
     host.inPlace("projects", folder);
     db = host.openIndexDatabase("projects");
     assert.equal(await db.ensure("tasks", schema), 301);
-    assert.equal(db.changedElsewhere("tasks"), false);
+    assert.equal(db.changedElsewhere!("tasks"), false);
     const rows = await byId(cache, folder, schema);
     assert.deepEqual([rows.get("r10")!.title, rows.get("r10")!.priority], ["Title here", 50]);
     assert.deepEqual([rows.get("r20")!.title, rows.get("r20")!.priority], ["Title there", 99]);
@@ -491,7 +491,7 @@ test("a change elsewhere that can't be merged with edits here keeps the index, e
     host.inPlace("projects", folder);
     db = host.openIndexDatabase("projects");
     assert.equal(await db.ensure("tasks", schema), 100);
-    assert.equal(db.changedElsewhere("tasks"), true);
+    assert.equal(db.changedElsewhere!("tasks"), true);
     assert.equal((await byId(cache, folder, schema)).get("r5")!.title, "Mine");
     assert.equal(await db.save("tasks", schema, true), false);
     await db.close();
@@ -592,7 +592,7 @@ test("a page edited here and changed elsewhere, or an edit whose changes weren't
     await db.close();
     writeFileSync(join(pages, "Row 7--r7.md"), "Cormorants, there.");
     db = await open();
-    assert.equal(db.changedElsewhere("tasks"), true);
+    assert.equal(db.changedElsewhere!("tasks"), true);
     assert.deepEqual(await found("badger"), ["r7"]);
     await db.close();
 
@@ -616,7 +616,7 @@ test("a page edited here and changed elsewhere, or an edit whose changes weren't
     host.inPlace("projects", second.folder);
     db = host.openIndexDatabase("projects");
     assert.equal(await db.ensure("tasks", schema), 100);
-    assert.equal(db.changedElsewhere("tasks"), true);
+    assert.equal(db.changedElsewhere!("tasks"), true);
     await db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -641,11 +641,11 @@ test("a second change from elsewhere after a merge, before a save, is merged too
     await db.close();
     appendFileSync(rowsFile, `${JSON.stringify({ id: "t1", title: "Theirs", priority: 1 })}\n`);
     db = await open();
-    assert.equal(db.changedElsewhere("tasks"), false);
+    assert.equal(db.changedElsewhere!("tasks"), false);
     await db.close();
     appendFileSync(rowsFile, `${JSON.stringify({ id: "t2", title: "Theirs again", priority: 2 })}\n`);
     db = await open();
-    assert.equal(db.changedElsewhere("tasks"), false);
+    assert.equal(db.changedElsewhere!("tasks"), false);
     assert.equal(await db.save("tasks", schema, true), true);
     await db.close();
     const saved = parseRowsText(readFileSync(rowsFile, "utf8"), []);
@@ -672,13 +672,13 @@ test("a page edited here and written to its file by the app's own saving isn't a
     writeFileSync(join(pages, "Row 7, retitled--r7.md"), "Badgers, here.");
     await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r3", field: "title", value: "Mine" }] });
     assert.equal(await db.save("tasks", schema, true), true);
-    assert.equal(db.changedElsewhere("tasks"), false);
+    assert.equal(db.changedElsewhere!("tasks"), false);
     assert.equal(parseRowsText(readFileSync(rowsFile, "utf8"), [])[3]!.title, "Mine");
     // And after it, a change to that page elsewhere is taken in, the edit here being in its file.
     writeFileSync(join(pages, "Row 7, retitled--r7.md"), "Cormorants, there.");
     await db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r4", field: "title", value: "Mine too" }] });
     assert.equal(await db.save("tasks", schema, true), true);
-    assert.equal(db.changedElsewhere("tasks"), false);
+    assert.equal(db.changedElsewhere!("tasks"), false);
     await db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });

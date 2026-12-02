@@ -156,9 +156,10 @@ export interface IndexDatabase {
   /**
    * Whether a table indexed where it is changed elsewhere while it had edits
    * here that couldn't be merged with the change: its index is as it was,
-   * edits and all, and saves write nothing until it's opened again.
+   * edits and all, and saves write nothing until it's opened again. Only a
+   * host that indexes where it is has it.
    */
-  changedElsewhere(name: string): boolean;
+  changedElsewhere?(name: string): boolean;
   close(): Promise<void>;
 }
 
