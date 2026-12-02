@@ -258,10 +258,17 @@ async function setCellLines(db: SqlDriver, n: number, cells: readonly CellFormul
 async function cellLinesOf(db: SqlDriver, n: number, ids?: readonly string[]): Promise<CellFormula[]> {
   await cellsTable(db);
   if (ids && ids.length === 0) return [];
-  const found = ids
-    ? await db.all(`select line from _cells where n = ? and id in (${ids.map(() => "?").join(", ")}) order by seq`, [n, ...ids])
-    : await db.all("select line from _cells where n = ? order by seq", [n]);
-  return found.map((r) => JSON.parse(r.line as string) as CellFormula);
+  if (!ids) return (await db.all("select line from _cells where n = ? order by seq", [n])).map((r) => JSON.parse(r.line as string) as CellFormula);
+  if (!(await hasCells(db, n))) return [];
+  // A few hundred ids a statement: SQLite takes only so many values in one.
+  const found: { seq: number; line: string }[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    const some = ids.slice(i, i + 500);
+    for (const r of await db.all(`select seq, line from _cells where n = ? and id in (${some.map(() => "?").join(", ")})`, [n, ...some])) {
+      found.push({ seq: num(r.seq), line: r.line as string });
+    }
+  }
+  return found.sort((a, b) => a.seq - b.seq).map((r) => JSON.parse(r.line) as CellFormula);
 }
 
 /** Whether a table has any cells' own formulas, so reads put their results back (D52). */
@@ -1222,7 +1229,12 @@ export async function replaceRowRanges(
   const hidden = await hiddenOf(db, n);
   let upto = await searchUpTo(db, n);
   let fill = await fillOf(db, n);
-  const cells = await cellLinesOf(db, n, ranges.flatMap((r) => r.rows.map((row) => String(row.id))));
+  const cellsOf = new Map<string, CellFormula[]>();
+  for (const c of await cellLinesOf(db, n, ranges.flatMap((r) => r.rows.map((row) => String(row.id))))) {
+    const mine = cellsOf.get(c.id);
+    if (mine) mine.push(c);
+    else cellsOf.set(c.id, [c]);
+  }
   const moved: { at: number; by: number }[] = [];
   // What each row kept that the file doesn't hold: its page, and its hidden fields' values.
   const was = new Map<string, { j: Row; s: string }>();
@@ -1275,7 +1287,7 @@ export async function replaceRowRanges(
       for (let i = 0; i < rows.length; i++) {
         const raw = rows[i]!;
         const id = String(raw.id);
-        const own = withOwnCells(schema, [raw], cells.length > 0 ? cells.filter((c) => c.id === id) : [], computed);
+        const own = withOwnCells(schema, [raw], cellsOf.get(id) ?? [], computed);
         const prior = was.get(id);
         const body = prior ? bodyOf(prior.s) : "";
         const e = encode(plan, own.shown[0]!, body === "" ? undefined : body);
