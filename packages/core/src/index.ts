@@ -69,6 +69,8 @@ export {
   type IndexCheckRun,
   putRows,
   removeRows,
+  replaceRowRanges,
+  type RowRange,
   OWN_FORMULAS,
   CELL_NOTES,
   cellsRowLocal,
