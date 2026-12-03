@@ -16,13 +16,43 @@
  * What it holds is React Native, or a platform form (SettingsForm) that
  * fills it.
  */
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { KeyboardAvoidingView, PlatformColor, ScrollView, Text, View } from "react-native";
+import { Keyboard, KeyboardAvoidingView, PlatformColor, ScrollView, Text, View } from "react-native";
 import { ScreenStack, ScreenStackHeaderCenterView, ScreenStackItem } from "react-native-screens";
 import type { SheetProps, SheetSlot } from "../controlSlots";
 
+// A sheet taken away by its caller is still leaving the screen for a moment
+// after it's gone from the tree, and iOS presents nothing while one is
+// leaving: a sheet asked for then never comes up, and its caller, which
+// thinks it open, never asks again (a "+" that did nothing on every tap
+// after the first). So a sheet asked for while one is leaving comes up once
+// that one has gone. Measured in the Simulator: a sheet asked for 150 ms
+// after the last was taken away never came; 300 ms after, it did.
+const SHEET_LEAVES_MS = 450;
+let lastTakenAway = 0;
+
+// A field with the keyboard lets it go before its sheet closes: a SwiftUI
+// field (a settings form's) still the first responder as the sheet's views
+// are removed makes UIKit end the app ("the first responder ... refused to
+// resign"), and the field's own blur, on its way out, comes too late when
+// the whole sheet goes with it. The keyboard is let go, and the sheet closes
+// on the next frame.
+const afterLettingGo = (then: () => void) => () => {
+  Keyboard.dismiss();
+  requestAnimationFrame(then);
+};
+
 function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDismiss, fill, children }: SheetProps) {
   const page = size !== "settings";
+  // Swiped away, it has already left when its caller takes it out of the tree.
+  const dismissedBySwipe = useRef(false);
+  useEffect(
+    () => () => {
+      if (!dismissedBySwipe.current) lastTakenAway = Date.now();
+    },
+    [],
+  );
   // A stack of its own, out of the way, to present the sheet from: its root
   // shows nothing, and the sheet is its second screen. The sheet's bar is
   // the system's (UINavigationBar), with the system's own buttons, so they
@@ -47,7 +77,7 @@ function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDi
           // colour of its own: bar and page are the sheet's one surface.
           ...(page && !fill ? {} : { translucent: true, backgroundColor: "transparent" }),
           headerLeftBarButtonItems: cancel
-            ? [{ type: "button", icon: { type: "sfSymbol", name: "xmark" }, accessibilityLabel: cancel.label, onPress: cancel.onPress }]
+            ? [{ type: "button", icon: { type: "sfSymbol", name: "xmark" }, accessibilityLabel: cancel.label, onPress: afterLettingGo(cancel.onPress) }]
             : [],
           headerRightBarButtonItems: confirm
             ? [
@@ -57,7 +87,7 @@ function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDi
                   variant: "prominent",
                   accessibilityLabel: confirm.label,
                   disabled: confirm.disabled,
-                  onPress: confirm.onPress,
+                  onPress: afterLettingGo(confirm.onPress),
                 },
               ]
             : [],
@@ -92,7 +122,10 @@ function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDi
               sheetGrabberVisible: true,
               sheetExpandsWhenScrolledToEdge: true,
             })}
-        onDismissed={onDismiss}
+        onDismissed={() => {
+          dismissedBySwipe.current = true;
+          onDismiss?.();
+        }}
       >
         {page ? (
           <KeyboardAvoidingView behavior="padding" style={fill ? { flex: 1 } : { flex: 1, backgroundColor: PlatformColor("systemBackground") }}>
@@ -110,7 +143,14 @@ function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDi
 }
 
 function SheetView(props: SheetProps): ReactElement {
-  return <NativeSheet {...props} />;
+  const leaving = () => SHEET_LEAVES_MS - (Date.now() - lastTakenAway);
+  const [ready, setReady] = useState(() => leaving() <= 0);
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setReady(true), Math.max(0, leaving()));
+    return () => clearTimeout(timer);
+  }, [ready]);
+  return ready ? <NativeSheet {...props} /> : <></>;
 }
 
 export const Sheet: SheetSlot = Object.assign(SheetView, { presentsSettings: true });

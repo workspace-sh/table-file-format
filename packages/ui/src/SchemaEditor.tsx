@@ -1344,9 +1344,14 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
     onClosed?.();
   };
 
+  // Which time it was opened: a sheet is made again for each.
+  const [opening, setOpening] = useState(0);
   const openAt = async (anchor?: AnchorRect) => {
     const rect = anchor ?? (await measureAnchor(triggerRef.current));
     if (rect) setAnchorRect(rect);
+    // Pressed while it's meant to be open, its sheet isn't up (a sheet
+    // covers the "+"): it's made again rather than left as it was.
+    setOpening((n) => n + 1);
     setOpen(true);
   };
   const requestId = request?.id;
@@ -1528,6 +1533,7 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
         // The platform's own form (iOS): the name, the type as a ticked
         // list, and a formula's text with what it makes of it.
         <SheetControl
+          key={opening}
           size="settings"
           title="New field"
           cancel={{ label: "Cancel", onPress: close }}
@@ -1541,6 +1547,7 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
       )}
       {open && inSheet && !SettingsForm && (
         <SheetControl
+          key={opening}
           size="settings"
           title="New field"
           cancel={{ label: "Cancel", onPress: close }}
