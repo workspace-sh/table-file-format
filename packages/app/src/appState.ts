@@ -238,6 +238,8 @@ export type AppAction =
   | { type: "setIteration"; iteration: { max: number; change: number } | null }
   /** Ask which block of a Sheet view's cells to merge, starting from a cell (D58). */
   | { type: "askMerge"; rowId: string; field: string }
+  /** Merge a block of a table view's cells, from one corner to the other, as selected (D58). */
+  | { type: "mergeCells"; from: { rowId: string; field: string }; to: { rowId: string; field: string } }
   /** Show the merged block over a cell as its cells again (D58). */
   | { type: "unmerge"; rowId: string; field: string }
   /** Ask for a cell's note, starting from the one it has (D57). */
@@ -730,6 +732,18 @@ function sheetGridOf(state: AppState, key: string, view: View): { columns: strin
   return order ? { columns: visibleFields(view, table.schema), rows: order } : undefined;
 }
 
+/**
+ * The columns and rows a view's merges are placed against (D58): a Sheet
+ * view's grid, or any other view's rows in its own order.
+ */
+function mergeGridOf(state: AppState, key: string, view: View): { columns: string[]; rows: string[] } | undefined {
+  const sheet = sheetGridOf(state, key, view);
+  if (sheet) return sheet;
+  const table = state.tables[key];
+  if (!table || table.indexed) return undefined;
+  return { columns: visibleFields(view, table.schema), rows: showView(state.tables, key, view).rows.map((r) => r.id) };
+}
+
 function currentView(state: AppState): View | undefined {
   const id = viewIdOf(state, state.active);
   return state.tables[state.active]?.views.find((v) => v.id === id);
@@ -814,9 +828,17 @@ function step(state: AppState, action: AppAction): AppState {
         },
       };
     }
+    case "mergeCells": {
+      const view = currentView(state);
+      const grid = view && mergeGridOf(state, state.active, view);
+      if (!view || !grid) return state;
+      const merge = { from: { field: action.from.field, row: action.from.rowId }, to: { field: action.to.field, row: action.to.rowId } };
+      if (merge.from.field === merge.to.field && merge.from.row === merge.to.row) return state;
+      return edit(state, "Merge Cells", (t) => withViewPatch(t, view.id, { merged: withMerge(view, merge, grid.columns, grid.rows) }));
+    }
     case "unmerge": {
       const view = currentView(state);
-      const grid = view && sheetGridOf(state, state.active, view);
+      const grid = view && mergeGridOf(state, state.active, view);
       if (!view || !grid) return state;
       const at = mergeOver(view, action.field, action.rowId, grid.columns, grid.rows);
       if (at === -1) return state;
@@ -1437,6 +1459,7 @@ export type ViewCallbacks = Required<
     | "onSetCellFormula"
     | "onSetIteration"
     | "onAskMerge"
+    | "onMergeCells"
     | "onUnmerge"
     | "onAskCellNote"
     | "onUpdateField"
@@ -1468,6 +1491,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
     onSetCellFormula: (rowId, field, expr) => dispatch({ type: "setCellFormula", rowId, field, expr }),
     onSetIteration: (iteration) => dispatch({ type: "setIteration", iteration }),
     onAskMerge: (rowId, field) => dispatch({ type: "askMerge", rowId, field }),
+    onMergeCells: (from, to) => dispatch({ type: "mergeCells", from, to }),
     onUnmerge: (rowId, field) => dispatch({ type: "unmerge", rowId, field }),
     onAskCellNote: (rowId, field, note) => dispatch({ type: "askCellNote", rowId, field, ...(note !== undefined ? { note } : {}) }),
     onUpdateField: (name, patch) => dispatch({ type: "updateField", name, patch }),

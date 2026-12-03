@@ -307,6 +307,7 @@ function Opened({
         cells={table.cells}
             tableKey={tableName}
             sheet={derived.shown.sheet}
+            grid={derived.shown.grid}
             {...(lookOnly ? readNote : callbacks)}
             {...(cellFiles.onAttachFile ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}

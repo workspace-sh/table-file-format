@@ -305,6 +305,7 @@ function Shown({
               allRows={table.rows}
               tableKey={tableName}
               sheet={derived.shown.sheet}
+              grid={derived.shown.grid}
               restorePlace={restorePlace}
               {...(readOnly ? {} : callbacks)}
               // With rows left out there is nowhere to add one: it would go after rows that aren't shown.

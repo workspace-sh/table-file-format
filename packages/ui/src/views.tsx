@@ -121,7 +121,6 @@ import {
   hasColorRules,
   memoryViewRows,
   mergedBlocks,
-  mergeOver,
   rowColors,
 } from "@workspace.sh/table-core";
 import { rowLayout, type RowMark } from "./rowLayout";
@@ -176,6 +175,7 @@ import { PageReveal } from "./pageReveal";
 import { Select, Toggle } from "./PlatformControls";
 import { moveInColumns, moveInGrid, nudge } from "./cardNav";
 import { afterEdit, cellPicks, gridKey, mirroredKey } from "./gridNav";
+import { arrowFrom, blockAt, isOneCell, rangeSpan, snapToBlock, type Place, type Span } from "./cellRange";
 import { BottomSheet } from "./internal/BottomSheet";
 import {
   firstDayOfWeek,
@@ -529,18 +529,72 @@ const styles = css.create({
     height: 0,
     zIndex: 2,
   },
+  // A block's place: it paints nothing of its own (the cells under it are
+  // blank, with no lines between them), so it sits on whatever the table does.
   mergeBox: {
     position: "absolute",
+  },
+  // The block's cell, at the block's size.
+  blockCell: {
+    height: "100%",
+  },
+  blockSize: (width: number, height: number) => ({
+    width,
+    height,
+  }),
+  // A row a block runs down past: its rule is its cells' (cellLineBelow), so none runs under the block.
+  rowLinesByCells: {
+    borderBottomWidth: 0,
+  },
+  cellLineBelow: {
+    borderBottomWidth: ROW_BORDER,
+    borderBottomStyle: "solid",
+    borderBottomColor: {
+      default: "#e5e5ea",
+      "@media (prefers-color-scheme: dark)": "#26262b",
+    },
+  },
+  // A range of cells selected (cellRange): a ring round it, tinted inside,
+  // as a spreadsheet's selection is. Touches go through it to the cells.
+  rangeRing: {
+    position: "absolute",
     boxSizing: "border-box",
+    borderWidth: 2,
+    borderStyle: "solid",
+    borderColor: "#0a84ff",
+    backgroundColor: "rgba(10, 132, 255, 0.08)",
+    pointerEvents: "none",
+  },
+  // Where a selected block's grips hang from: its bottom edge (rowGripAnchor's, for a block).
+  blockGripAnchor: (top: number) => ({
+    position: "absolute",
+    top,
+    insetInlineStart: 0,
+    height: 0,
+    zIndex: 3,
+  }),
+  // A corner of the selection, on touch: a dot to drag the range out by, as Numbers has.
+  rangeDotAt: (left: number, top: number) => ({
+    position: "absolute",
+    insetInlineStart: left - 22,
+    top: top - 22,
+    zIndex: 4,
+  }),
+  rangeDotHit: {
+    width: 44,
+    height: 44,
     display: "flex",
     alignItems: "center",
-    paddingInline: 16,
-    overflow: "hidden",
-    fontSize: 13,
-    backgroundColor: {
-      default: "#ffffff",
-      "@media (prefers-color-scheme: dark)": "#0e0e10",
-    },
+    justifyContent: "center",
+  },
+  rangeDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderStyle: "solid",
+    borderColor: "#0a84ff",
+    backgroundColor: "#ffffff",
   },
   mergeAt: (left: number, top: number, width: number, height: number) => ({
     insetInlineStart: left,
@@ -3472,7 +3526,9 @@ export function TableView({
   onSetIteration,
   onAskCellNote,
   onAskMerge,
+  onMergeCells,
   onUnmerge,
+  grid: mergeGrid,
 }: ViewProps) {
   // Every prop as given, to tell a drawing the screen asked for from one
   // only the index's window caused (drawKey, below).
@@ -3558,13 +3614,27 @@ export function TableView({
         ? { onCellFormula: () => void openCell(rowId, sel.name, undefined, ownFormula(cells, rowId, sel.name, drawnRows.current.get(rowId)) === undefined) }
         : {}),
       ...(onUpdateView ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {}),
-      // In a Sheet view, from the selected cell: merge a block, or show a merged one's cells again (D58).
-      ...(coords && sel?.rowId === rowId && sheet && onAskMerge && onUnmerge
-        ? mergeOver(view, sel.name, rowId, fields, sheet.order) !== -1
-          ? { onUnmergeCells: () => onUnmerge(rowId, sel.name) }
-          : { onMergeCells: () => onAskMerge(rowId, sel.name) }
-        : {}),
+      // Merged cells (D58): a range selected merges, from any of its rows; a selected block shows
+      // its cells again; in a Sheet view, a block can be typed from the selected cell (B2:C4).
+      ...mergeActions(rowId),
     });
+  const mergeActions = (rowId: string) => {
+    const r = rowAtId.get(rowId);
+    if (range && rangeMerges && onMergeCells && r !== undefined && r >= range.row && r < range.row + range.rows) {
+      const from = cellAt({ row: range.row, col: range.col });
+      const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
+      return {
+        onMergeRange: () => {
+          onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
+          setSel(from);
+        },
+      };
+    }
+    if (sel?.rowId !== rowId) return {};
+    if (selBlock && onUnmerge) return { onUnmergeCells: () => onUnmerge(rowId, sel.name) };
+    if (coords && sheet && onAskMerge) return { onMergeCells: () => onAskMerge(rowId, sel.name) };
+    return {};
+  };
   // The totals footer (SPEC section 4, `totals`), like Notion's Calculate.
   const [totalsMenu, setTotalsMenu] = useState<{ name: string; x: number; y: number } | null>(null);
   // The phone turned or the window resized: a menu or panel placed over a
@@ -3590,7 +3660,15 @@ export function TableView({
   const [focusRowId, setFocusRowId] = useState<string | null>(null);
   // The selected cell, as a spreadsheet has one: arrows move it, Enter or
   // typing edits it (#85). Cleared when focus leaves the table.
-  const [sel, setSel] = useState<{ rowId: string; name: string } | null>(null);
+  const [sel, setSelOnly] = useState<{ rowId: string; name: string } | null>(null);
+  // A range of cells (cellRange): from the selected cell to this one. A new
+  // selection starts without one; a corner dragged moves the selected cell
+  // too (setSelOnly), keeping the range.
+  const [rangeTo, setRangeTo] = useState<{ rowId: string; name: string } | null>(null);
+  const setSel = (next: { rowId: string; name: string } | null) => {
+    setSelOnly(next);
+    setRangeTo(null);
+  };
   // A cell asked to open for editing (Enter, or a key typed on it). It clears
   // once the cell has heard it (`onEditHeard`), so the cell doesn't open
   // again when its row is scrolled away and drawn anew.
@@ -4653,12 +4731,77 @@ export function TableView({
   // A view's colour rules (D53), worked out once per row as it's drawn.
   const colorsOf = useRowColors(view, schema);
 
+  // A cell under a merged block: blank, with a line only at the block's end
+  // and under the block, and a tap on it is a tap on the block (its top-left cell).
+  const coveredCell = (row: Row, name: string, block: { row: number; column: number; columns: number; rows: number }, idxInPane: number, paneLen: number) => {
+    const top = cellAt({ row: block.row, col: block.column });
+    const atEnd = fields.indexOf(name) === block.column + block.columns - 1;
+    return (
+      <html.div
+        key={name}
+        onTouchStart={() => {
+          pressedAt.current = Date.now();
+        }}
+        onClick={(e: unknown) => {
+          if (extendTo(e, top.rowId, top.name)) return;
+          if (sel?.rowId === top.rowId && sel.name === top.name && !wasHeld()) void openCell(top.rowId, top.name);
+          else {
+            setSel(top);
+            keysRef.current?.focus();
+          }
+        }}
+        style={[
+          styles.tableCell,
+          columnStyle(name),
+          atEnd && (idxInPane !== paneLen - 1 || closes(name)) && styles.tableCellSeparator,
+          splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
+        ]}
+      />
+    );
+  };
+  // A click with Shift held, a cell already selected: the range runs to this cell.
+  const extendTo = (e: unknown, rowId: string, name: string) => {
+    const ev = e as { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } } | undefined;
+    if (!(ev?.shiftKey || ev?.nativeEvent?.shiftKey) || !sel || !rangesHere) return false;
+    setRangeTo({ rowId, name });
+    keysRef.current?.focus();
+    return true;
+  };
+  /**
+   * Move the range's far corner one cell with an arrow: out past the edge
+   * it points at, or back in from the far side, a block at a time.
+   */
+  const extendRangeBy = (key: string): boolean => {
+    const anchor = selPlace;
+    if (!anchor) return false;
+    const corner = toPlace ?? anchor;
+    const span = range ?? rangeSpan(anchor, anchor, merges);
+    let { row, col } = corner;
+    if (key === "ArrowRight") col = corner.col < anchor.col ? span.col + 1 : span.col + span.cols;
+    else if (key === "ArrowLeft") col = corner.col > anchor.col ? span.col + span.cols - 2 : span.col - 1;
+    else if (key === "ArrowDown") row = corner.row < anchor.row ? span.row + 1 : span.row + span.rows;
+    else if (key === "ArrowUp") row = corner.row > anchor.row ? span.row + span.rows - 2 : span.row - 1;
+    else return false;
+    const to = { row: Math.max(0, Math.min(mergedShown.length - 1, row)), col: Math.max(0, Math.min(fields.length - 1, col)) };
+    setRangeTo(to.row === anchor.row && to.col === anchor.col ? null : cellAt(to));
+    return true;
+  };
+  const shiftOr = (rowId: string, name: string, then: () => unknown) => (e: unknown) => {
+    if (!extendTo(e, rowId, name)) void then();
+  };
   const renderBodyCell = (
     row: Row,
     name: string,
     idxInPane: number,
     paneLen: number,
+    // Drawn as a merged block (mergeLayer): its width and height, over the cells it covers.
+    asBlock?: { width: number; height: number },
   ) => {
+    // A cell under a merged block is blank: the block (mergeLayer) is the cell.
+    if (!asBlock) {
+      const block = blockOf(row.id, name);
+      if (block) return coveredCell(row, name, block, idxInPane, paneLen);
+    }
     const field = fieldMap.get(name);
     const align = effectiveAlign(field);
     const isLast = idxInPane === paneLen - 1;
@@ -4715,7 +4858,9 @@ export function TableView({
         onTouchStart={() => {
           pressedAt.current = Date.now();
         }}
-        onClick={
+        onClick={shiftOr(
+          row.id,
+          name,
           isFormula && editor
             ? () => {
                 // With an outside editor the formula opens there, on a second tap.
@@ -4740,13 +4885,14 @@ export function TableView({
                 if (isSelected && !wasHeld()) void openCell(row.id, name);
                 else select();
               }
-            : select
-        }
+            : select,
+        )}
         style={[
           styles.tableCell,
-          columnStyle(name),
+          asBlock ? false : columnStyle(name),
           cellAlignStyle(align),
-          (!isLast || closes(name)) && styles.tableCellSeparator,
+          asBlock ? [styles.cellWidth(asBlock.width), styles.blockCell] : (!isLast || closes(name)) && styles.tableCellSeparator,
+          !asBlock && splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
           isFormula && styles.formulaCellClickable,
           inOpenColumn && styles.formulaColumnTint,
           isInputCell && styles.formulaInputCell,
@@ -4758,7 +4904,7 @@ export function TableView({
         ]}
         {...(note !== undefined ? { title: note } : {})}
       >
-        <CellWidth.Provider value={colWidth(name) - CELL_PADDING_INLINE * 2}>
+        <CellWidth.Provider value={(asBlock?.width ?? colWidth(name)) - CELL_PADDING_INLINE * 2}>
         {onUpdateRow ? (
           <EditableCell
             rowKey={row.id}
@@ -4767,7 +4913,7 @@ export function TableView({
             onCommit={(next) => onUpdateRow(row.id, name, next)}
             relatedTables={relatedTables}
             onOpenRelation={onOpenRelation}
-            lines={linesFor(heightOf(row.id))}
+            lines={linesFor(asBlock?.height ?? heightOf(row.id))}
             align={align}
             autoEdit={row.id === focusRowId && name === fields[0]}
             selected={isSelected}
@@ -4801,7 +4947,7 @@ export function TableView({
             value={shownValue}
             relatedTables={relatedTables}
             onOpenRelation={onOpenRelation}
-            lines={linesFor(heightOf(row.id))}
+            lines={linesFor(asBlock?.height ?? heightOf(row.id))}
           />
         )}
         </CellWidth.Provider>
@@ -4905,8 +5051,11 @@ export function TableView({
   /** Select the cell at a place, wherever it is: a row of an index that isn't here yet is gone to, and selected as it arrives. */
   const selectAt = (r: number, c: number) => {
     const place = Math.max(0, Math.min(lastRow, r));
-    const name = fields[Math.max(0, Math.min(lastCol, c))]!;
-    const rowId = idAt(place);
+    const col = Math.max(0, Math.min(lastCol, c));
+    // A cell in a merged block is selected as the block (D58).
+    const at = merges.length > 0 ? snapToBlock(merges, { row: place, col }) : { row: place, col };
+    const name = fields[at.col]!;
+    const rowId = idAt(at.row);
     if (rowId !== undefined) return setSel({ rowId, name });
     if (!indexed || total === 0) return;
     selectWhenHere.current = { place, name };
@@ -5225,13 +5374,21 @@ export function TableView({
     const cur = sel && placeOfId(sel.rowId) >= 0 && fields.includes(sel.name) ? sel : null;
     const field = cur ? fieldMap.get(cur.name) : undefined;
     // What the key does is table-ui/shared's gridKey, as table-gtk's grid has it.
-    const pressed = { key: e.key, shift: e.shiftKey, jump: e.metaKey || e.ctrlKey, alt: e.altKey };
+    const typed = { key: e.key, shift: e.shiftKey, jump: e.metaKey || e.ctrlKey, alt: e.altKey };
+    // Right to left, Left and Right are where they are on screen.
+    const pressed = rtl ? mirroredKey(typed) : typed;
+    // Shift and an arrow moves the range's far corner (D58).
+    if (cur && pressed.shift && !pressed.jump && !pressed.alt && /^Arrow/.test(pressed.key) && extendRangeBy(pressed.key)) {
+      e.preventDefault?.();
+      return;
+    }
+    const at = cur ? { row: placeOfId(cur.rowId), col: fields.indexOf(cur.name) } : null;
     const action = gridKey(
-      cur ? { row: placeOfId(cur.rowId), col: fields.indexOf(cur.name) } : null,
+      // An arrow leaves a merged block from the edge it points at.
+      at && merges.length > 0 ? arrowFrom(merges, at, pressed.key) : at,
       total,
       fields.length,
-      // Right to left, Left and Right are where they are on screen.
-      rtl ? mirroredKey(pressed) : pressed,
+      pressed,
       { editable: !!cur && editable(cur.name), boolean: field?.type === "boolean", picks: cellPicks(field), computed: !!field?.computed },
     );
     if (!action || action.kind === "leave") return;
@@ -5361,7 +5518,7 @@ export function TableView({
   // that was nearly all the table's drawing. The selection and a row's
   // dragged height are a row's own too (rowStamp). Anything else changed (a prop, the table's own state,
   // its settings, the editor) draws every row again, as before.
-  const drawSeen = useRef<{ key: number; range: unknown; win: unknown; sel: unknown; live: unknown; rest: unknown[] } | null>(null);
+  const drawSeen = useRef<{ key: number; range: unknown; win: unknown; sel: unknown; to: unknown; live: unknown; rest: unknown[] } | null>(null);
   const drawRest: unknown[] = [
     ...Object.values(tableProps),
     liveWidths,
@@ -5389,11 +5546,11 @@ export function TableView({
   const drawWas = drawSeen.current;
   const windowOnly =
     !!drawWas &&
-    (drawWas.range !== shownRange || drawWas.win !== windowRows || drawWas.sel !== sel || drawWas.live !== liveRow) &&
+    (drawWas.range !== shownRange || drawWas.win !== windowRows || drawWas.sel !== sel || drawWas.to !== rangeTo || drawWas.live !== liveRow) &&
     drawWas.rest.length === drawRest.length &&
     drawWas.rest.every((v, i) => samePart(v, drawRest[i]));
   const drawKey = windowOnly ? drawWas.key : (drawWas?.key ?? 0) + 1;
-  drawSeen.current = { key: drawKey, range: shownRange, win: windowRows, sel, live: liveRow, rest: drawRest };
+  drawSeen.current = { key: drawKey, range: shownRange, win: windowRows, sel, to: rangeTo, live: liveRow, rest: drawRest };
   // A row's own part of what it draws: its row, the group it starts, the
   // cell selected in it, and its height while it's dragged. Those are the
   // row's, not the table's: selecting a cell draws again the row it left
@@ -5405,7 +5562,10 @@ export function TableView({
     const dragged = entry && liveRow?.rowId === entry.row.id ? liveRow : null;
     // A cell of it flashing after a fix, and how far it has faded: each step draws the row again.
     const flashing = entry && flashed?.key.startsWith(`${entry.row.id}\u0000`) ? flashed.step : null;
-    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged, flashing];
+    // The range selected, in a row it reaches: its menu offers Merge Cells (D58).
+    const r = entry ? rowAtId.get(entry.row.id) : undefined;
+    const ranged = range && r !== undefined && r >= range.row && r < range.row + range.rows ? `${range.row},${range.col},${range.rows},${range.cols},${rangeMerges}` : null;
+    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged, flashing, ranged];
   };
 
   // The header and the view's frozen rows (D58), over the top of whatever scrolls the page once the
@@ -5549,54 +5709,179 @@ export function TableView({
       </>
     ) : null;
 
-  // A Sheet view's merged cells (D58), over the rows as they're shown, in memory and not grouped (a
-  // group's heading would come between its rows): each block a box over its cells, with its top-left
-  // cell's value; a tap on it is a tap on that cell. A block is drawn in the pane its columns are in.
-  const mergedShown = coords && view.merged?.length && !indexed && !view.group ? inMemory.map((d) => d.row.id) : [];
-  const merges = mergedShown.length > 0 ? mergedBlocks(view, fields, mergedShown, sheet?.order ?? mergedShown, frozenNames.length) : [];
-  const mergeTop = merges.length > 0 ? layoutOf() : null;
+  // Merged cells (D58), over the rows as they're shown, in memory and not grouped (a group's
+  // heading would come between its rows): each block one cell, drawn over the cells it covers
+  // (which are blank, with no lines between them), with its top-left cell's value. A block is
+  // drawn in the pane its columns are in. A range of cells (cellRange) is selected where blocks
+  // can be: from it, the cells are merged.
+  const rangesHere = !indexed && !view.group && total > 0;
+  const mergedShown = rangesHere ? inMemory.map((d) => d.row.id) : [];
+  const merges = view.merged?.length && mergedShown.length > 0 ? mergedBlocks(view, fields, mergedShown, sheet?.order ?? mergeGrid ?? mergedShown, frozenNames.length) : [];
+  const rowAtId = new Map(mergedShown.map((id, i) => [id, i] as const));
+  const placeIn = (rowId: string, name: string): Place | null => {
+    const row = rowAtId.get(rowId);
+    const col = fields.indexOf(name);
+    return row === undefined || col < 0 ? null : { row, col };
+  };
+  const cellAt = (p: Place) => ({ rowId: mergedShown[p.row]!, name: fields[p.col]! });
+  const blockOf = (rowId: string, name: string) => {
+    const p = merges.length > 0 ? placeIn(rowId, name) : null;
+    return p ? blockAt(merges, p) : undefined;
+  };
+  // The selected block, if the selected cell is one's top-left.
+  const selBlock = sel ? blockOf(sel.rowId, sel.name) : undefined;
+  // The range selected, from the selected cell to `rangeTo`, grown to whole blocks.
+  const selPlace = sel && rangesHere ? placeIn(sel.rowId, sel.name) : null;
+  const toPlace = rangeTo && rangesHere ? placeIn(rangeTo.rowId, rangeTo.name) : null;
+  const range: Span | null = selPlace && toPlace ? rangeSpan(selPlace, toPlace, merges) : null;
+  const rangeMerges = range !== null && !isOneCell(range, merges) && !(frozenNames.length > 0 && range.col < frozenNames.length && range.col + range.cols > frozenNames.length);
+  // A row a block runs down past: its rule is drawn by its cells, but not under the block.
+  const splits = new Map<number, typeof merges>();
+  for (const b of merges) for (let r = b.row; r < b.row + b.rows - 1; r++) splits.set(r, [...(splits.get(r) ?? []), b]);
+  const splitRow = (rowId: string) => {
+    const r = rowAtId.get(rowId);
+    return r !== undefined && splits.has(r);
+  };
+  const lineUnder = (rowId: string, name: string) => {
+    const r = rowAtId.get(rowId);
+    const c = fields.indexOf(name);
+    return r !== undefined && !(splits.get(r) ?? []).some((b) => c >= b.column && c < b.column + b.columns);
+  };
+  const mergeTop = merges.length > 0 || range !== null || selPlace !== null ? layoutOf() : null;
+  // Where a dragged corner of the selection started: the layer's place on
+  // screen, its pane, and the corner that stays put.
+  const rangeDrag = useRef<{ x: number; y: number; pane: "frozen" | "rest"; fixed: Place } | null>(null);
+  const layerRefs = useRef<{ frozen?: unknown; rest?: unknown }>({});
+  // The cell under a finger dragging a corner: by the columns' widths and the rows' places.
+  const placeUnder = (pane: "frozen" | "rest", x: number, y: number): Place | null => {
+    if (!mergeTop) return null;
+    const start = pane === "frozen" ? 0 : frozenNames.length;
+    const end = pane === "frozen" ? frozenNames.length : fields.length;
+    let left = coords && (pane === "frozen" || !frozenOn) ? numberWidth : 0;
+    let col = end - 1;
+    for (let c = start; c < end; c++) {
+      left += colWidth(fields[c]!);
+      if (x < left) {
+        col = c;
+        break;
+      }
+    }
+    let row = mergedShown.length - 1;
+    for (let r = 0; r < mergedShown.length; r++) {
+      if (y < mergeTop.topOf(r) + mergeTop.heightOf(r)) {
+        row = r;
+        break;
+      }
+    }
+    return { row: Math.max(0, row), col: Math.max(start, col) };
+  };
   const mergeLayer = (pane: "frozen" | "rest") => {
     if (!mergeTop) return null;
-    const names = pane === "frozen" ? frozenNames : restNames;
-    const offset = pane === "frozen" ? 0 : frozenNames.length;
+    const start = pane === "frozen" ? 0 : frozenNames.length;
+    const end = pane === "frozen" ? frozenNames.length : fields.length;
     const gutter = coords && (pane === "frozen" || !frozenOn) ? numberWidth : 0;
-    const boxes = merges.filter((b) => (pane === "frozen" ? b.column < offset : b.column >= offset));
-    if (boxes.length === 0) return null;
+    const leftOf = (col: number) => {
+      let x = gutter;
+      for (let c = start; c < col; c++) x += colWidth(fields[c]!);
+      return x;
+    };
+    const widthOf = (col: number, cols: number) => {
+      let w = 0;
+      for (let c = col; c < col + cols; c++) w += colWidth(fields[c]!);
+      return w;
+    };
+    const topAt = (r: number) => mergeTop.topOf(r);
+    const bottomAt = (r: number) => mergeTop.topOf(r) + mergeTop.heightOf(r);
+    const here = (col: number) => col >= start && col < end;
+    const boxes = merges.filter((b) => here(b.column));
+    // The selection's corners, on touch: the range's, or the selected cell's (or block's).
+    const sp: Span | null = range ?? (selBlock ? { row: selBlock.row, col: selBlock.column, rows: selBlock.rows, cols: selBlock.columns } : selPlace ? { ...selPlace, rows: 1, cols: 1 } : null);
+    const dots = sp && onMergeCells && rangesHere && !RESIZE_BY_LINES && !barSession.current;
+    const dot = (corner: "start" | "end") => {
+      if (!sp) return null;
+      const col = corner === "start" ? sp.col : sp.col + sp.cols - 1;
+      if (!here(col)) return null;
+      // Kept inside the pane, whose edge would cut a dot on the table's own edge in half.
+      const paneEnd = leftOf(end - 1) + colWidth(fields[end - 1]!);
+      const x = Math.min(paneEnd - 9, Math.max(9, corner === "start" ? leftOf(sp.col) : leftOf(col) + colWidth(fields[col]!)));
+      const y = corner === "start" ? topAt(sp.row) : bottomAt(sp.row + sp.rows - 1);
+      const fixed = corner === "start" ? { row: sp.row + sp.rows - 1, col: sp.col + sp.cols - 1 } : { row: sp.row, col: sp.col };
+      return (
+        <html.div key={corner} style={styles.rangeDotAt(x, y)}>
+          <DragHandle
+            grabOnTouch
+            onDragStart={() => {
+              const layer = layerRefs.current[pane] as { measureInWindow?: (cb: (x: number, y: number) => void) => void } | undefined;
+              layer?.measureInWindow?.((lx, ly) => {
+                rangeDrag.current = { x: lx, y: ly, pane, fixed };
+              });
+            }}
+            onDragMove={(e) => {
+              const drag = rangeDrag.current;
+              if (!drag) return;
+              const at = placeUnder(drag.pane, e.pageX - drag.x, e.pageY - drag.y);
+              if (!at) return;
+              setSelOnly(cellAt(drag.fixed));
+              setRangeTo(cellAt(at));
+            }}
+            onDragEnd={() => {
+              rangeDrag.current = null;
+            }}
+          >
+            <html.div role="button" aria-label={corner === "start" ? "Selection start" : "Selection end"} style={styles.rangeDotHit}>
+              <html.div style={styles.rangeDot} />
+            </html.div>
+          </DragHandle>
+        </html.div>
+      );
+    };
+    // The range, as far as it's in this pane.
+    const ringFrom = range ? Math.max(range.col, start) : 0;
+    const ringTo = range ? Math.min(range.col + range.cols, end) : 0;
     return (
-      <html.div style={styles.mergeLayer}>
+      <html.div
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ref={(el: any) => {
+          layerRefs.current[pane] = el;
+        }}
+        style={styles.mergeLayer}
+      >
         {boxes.map((block) => {
-          let left = gutter;
-          for (let c = offset; c < block.column; c++) left += colWidth(names[c - offset]!);
-          let width = -ROW_BORDER;
-          for (let c = block.column; c < block.column + block.columns; c++) width += colWidth(fields[c]!);
+          const left = leftOf(block.column);
+          const width = widthOf(block.column, block.columns) - ROW_BORDER;
           const last = block.row + block.rows - 1;
-          const top = mergeTop.topOf(block.row);
-          const height = mergeTop.topOf(last) + mergeTop.heightOf(last) - top - ROW_BORDER;
+          const top = topAt(block.row);
+          const height = bottomAt(last) - top - ROW_BORDER;
           const entry = inMemory[block.row];
-          const field = fieldMap.get(block.field);
-          const selected = sel?.rowId === block.rowId && sel.name === block.field;
+          if (!entry) return null;
           return (
-            <html.div
-              key={`${block.field}\u0000${block.rowId}`}
-              data-testid="merged-cells"
-              style={[
-                styles.mergeBox,
-                styles.mergeAt(left, top, width, height),
-                cellAlignStyle(effectiveAlign(field)),
-                entry && tintOf(colorsOf(entry.row).cells[block.field] ?? colorsOf(entry.row).row),
-                selected && styles.cellSelected,
-              ]}
-              onClick={() => {
-                setSel({ rowId: block.rowId, name: block.field });
-                keysRef.current?.focus();
-              }}
-            >
-              <CellWidth.Provider value={width - 32}>
-                <CellValue field={field} value={entry?.row[block.field]} relatedTables={relatedTables} lines={1} />
-              </CellWidth.Provider>
+            <html.div key={`${block.field}\u0000${block.rowId}`} data-testid="merged-cells" style={[styles.mergeBox, styles.mergeAt(left, top, width, height)]}>
+              <RowActions actions={actionsFor(block.rowId)} title={titleField ? formatValue(entry.row[titleField]) : undefined}>
+                <html.div style={styles.blockSize(width, height)}>{renderBodyCell(entry.row, block.field, 0, 1, { width, height })}</html.div>
+              </RowActions>
             </html.div>
           );
         })}
+        {selBlock && !range && here(selBlock.column) && inMemory[selBlock.row + selBlock.rows - 1] && (
+          <html.div style={styles.blockGripAnchor(bottomAt(selBlock.row + selBlock.rows - 1))}>
+            {rowGrip(inMemory[selBlock.row + selBlock.rows - 1]!.row, leftOf(selBlock.column), widthOf(selBlock.column, selBlock.columns))}
+            {columnGrip(
+              fields[selBlock.column + selBlock.columns - 1]!,
+              leftOf(selBlock.column) + widthOf(selBlock.column, selBlock.columns),
+              bottomAt(selBlock.row + selBlock.rows - 1) - topAt(selBlock.row),
+            )}
+          </html.div>
+        )}
+        {range && ringFrom < ringTo && (
+          <html.div
+            style={[
+              styles.rangeRing,
+              styles.mergeAt(leftOf(ringFrom), topAt(range.row), widthOf(ringFrom, ringTo - ringFrom), bottomAt(range.row + range.rows - 1) - topAt(range.row)),
+            ]}
+          />
+        )}
+        {dots && dot("start")}
+        {dots && dot("end")}
       </html.div>
     );
   };
@@ -5688,15 +5973,16 @@ export function TableView({
                         styles.positioned,
                         styles.frozenEdge,
                         i === total - 1 && !onAddRow && styles.tableRowLast,
+                        splitRow(row.id) && styles.rowLinesByCells,
                         tintOf(colorsOf(row).row),
                       ]}
                     >
-                      {coords && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth)]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
+                      {coords && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(row.id) && styles.cellLineBelow]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
                       {frozenNames.map((name, idx) => renderBodyCell(row, name, idx, frozenNames.length))}
                       {rowLine(row, true)}
                     </html.div>
                   </RowActions>
-                  {sel?.rowId === row.id && frozenNames.includes(sel.name) && (
+                  {sel?.rowId === row.id && frozenNames.includes(sel.name) && !selBlock && !range && (
                     <html.div style={styles.rowGripAnchor}>
                       {rowGrip(row, cellStartIn(frozenNames, sel.name, !!coords), colWidth(sel.name))}
                       {columnGrip(sel.name, cellStartIn(frozenNames, sel.name, !!coords) + colWidth(sel.name), heightOf(row.id))}
@@ -5768,17 +6054,18 @@ export function TableView({
                           styles.positioned,
                           restRowWidth(),
                           i === total - 1 && !onAddRow && styles.tableRowLast,
+                          splitRow(row.id) && styles.rowLinesByCells,
                           tintOf(colorsOf(row).row),
                         ]}
                       >
-                        {coords && !frozenOn && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth)]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
+                        {coords && !frozenOn && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(row.id) && styles.cellLineBelow]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
                         {restNames.map((name, idx) =>
                           renderBodyCell(row, name, idx, restNames.length),
                         )}
                         {rowLine(row, !frozenOn)}
                       </html.div>
                     </RowActions>
-                    {sel?.rowId === row.id && !frozenNames.includes(sel.name) && (
+                    {sel?.rowId === row.id && !frozenNames.includes(sel.name) && !selBlock && !range && (
                       <html.div style={styles.rowGripAnchor}>
                         {rowGrip(row, cellStartIn(restNames, sel.name, !!coords && !frozenOn), colWidth(sel.name))}
                         {columnGrip(sel.name, cellStartIn(restNames, sel.name, !!coords && !frozenOn) + colWidth(sel.name), heightOf(row.id))}

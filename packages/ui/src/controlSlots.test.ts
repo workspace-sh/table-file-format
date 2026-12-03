@@ -101,6 +101,11 @@ test("a Sheet view's selected cell offers Merge Cells…, or Unmerge Cells when 
   assert.deepEqual(ids({ onMergeCells: () => {}, onUnmergeCells: () => {} }), ["unmerge-cells"]);
 });
 
+test("a range of cells selected offers Merge Cells, taking the place of the others (D58)", () => {
+  const ids = (can: Parameters<typeof rowActions>[1]) => rowActions("r1", can).map((a) => a.id);
+  assert.deepEqual(ids({ onMergeRange: () => {}, onMergeCells: () => {}, onUnmergeCells: () => {} }), ["merge-range"]);
+});
+
 test("a cell's formula is offered where asked, before its note, with its symbols", () => {
   const started: string[] = [];
   const actions = rowActions("r1", { onCellFormula: () => started.push("formula"), onCellNote: () => {}, onDeleteRow: () => {} });

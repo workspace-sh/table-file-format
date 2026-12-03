@@ -1387,11 +1387,11 @@ A spreadsheet's cell note (Excel's notes, Sheets' notes, Numbers' comments) is t
 
 ## D58: views freeze rows and columns, hide rows, and merge cells
 
-**Drafted (23 Oct 2026). Open to revisit.** Built: hidden rows; frozen columns (the apps freeze a view's first `frozen.columns` on a wide window, always leaving one to scroll; View Settings sets it: Freeze); frozen rows on Linux and the web (the header stays too, and alone when the view doesn't say). merged cells drawn (`mergedBlocks` in core says which can be). A row's menu merges and unmerges them (Merge Cells…, as B2:C4). Not built yet: frozen rows on iOS and the Mac. Additive: no `formatVersion` change.
+**Drafted (23 Oct 2026). Open to revisit.** Built: hidden rows; frozen columns (the apps freeze a view's first `frozen.columns` on a wide window, always leaving one to scroll; View Settings sets it: Freeze); frozen rows on Linux and the web (the header stays too, and alone when the view doesn't say). merged cells, in any table view, drawn as one cell (`mergedBlocks` in core says which can be): the cells under a block are blank, no lines run inside it, and selection, arrow keys and the selection's grips treat it as one cell. A range of cells is selected by Shift-click or Shift and the arrows on a keyboard, or by dragging the selection's corner dots on a touch screen, and its row menu merges it (Merge Cells); a Sheet view's menu also takes one typed (Merge Cells…, as B2:C4), and a selected block's unmerges it. Not built yet: frozen rows on iOS and the Mac. Additive: no `formatVersion` change.
 
 - **Frozen** rows and columns are how a view is looked at, so they're the view's (`frozen`), as column widths are.
 - **Hidden rows** are the view's too (`hidden`): a row left out by hand, not by a rule. A Sheet view keeps their numbers, as it does for filtered rows. Hidden columns were already there: a view's `fields`.
-- **Merged cells** are layout, kept in the view (`merged`), in a Sheet view only, and by row id, so a sort can't merge the wrong cells. The cells under a merge keep their values. Nothing in the data changes, so a formula reads them as ever.
+- **Merged cells** are layout, kept in the view (`merged`), in any table view, and by row id, so a sort can't merge the wrong cells. Which cells a merge takes in goes by the view's saved order, not by a reader's own sort or search, which can only leave a block undrawn. The cells under a merge keep their values. Nothing in the data changes, so a formula reads them as ever.
 
 ## D59: a spreadsheet without a header row
 

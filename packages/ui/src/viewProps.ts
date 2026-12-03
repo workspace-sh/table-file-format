@@ -59,6 +59,8 @@ export interface ViewProps {
   onSetIteration?: (iteration: { max: number; change: number } | null) => void;
   /** Ask which block of a Sheet view's cells to merge, from a cell (D58). Absent: cells can't be merged. */
   onAskMerge?: (rowId: string, fieldName: string) => void;
+  /** Merge the block of cells between two corners, as selected (D58). Absent: a selection of cells offers no Merge. */
+  onMergeCells?: (from: { rowId: string; field: string }, to: { rowId: string; field: string }) => void;
   /** Show the merged block over a cell as its cells again (D58). */
   onUnmerge?: (rowId: string, fieldName: string) => void;
   /** Ask for a cell's note, starting from `note`, the one it has (D57). Absent: notes can't be edited. */
@@ -122,6 +124,11 @@ export interface ViewProps {
    * and formulas follow it, whatever this reader's own sort or search.
    */
   sheet?: { order: string[]; position: Map<string, number>; sheets: SheetRef[] };
+  /**
+   * A view with merged cells (D58): its rows' ids in its own order, which a
+   * merge's rows are between, whatever this reader's own sort or search.
+   */
+  grid?: readonly string[];
   /** Add a row above or below another. Absent where a sort decides where rows go. */
   onInsertRow?: (anchor: string, where: "above" | "below") => void;
   /** Where you are in the view, reported as it changes: the cell selected. For history, which keeps it. */

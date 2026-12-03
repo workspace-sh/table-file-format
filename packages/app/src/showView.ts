@@ -34,6 +34,13 @@ export interface ShownView {
   /** How many rows the view shows before the search: "3 of 12 matching". */
   inView: number;
   sheet?: SheetGridShown;
+  /**
+   * A view with merged cells (D58): its rows' ids in its own order, as
+   * saved, which a merge's rows are between. A reader's own sort or search
+   * that pulls them apart leaves those cells as they are. A Sheet view's is
+   * its grid's (`sheet.order`).
+   */
+  grid?: string[];
 }
 
 /**
@@ -76,5 +83,12 @@ export function showView(
   });
   const rows = searchRows(viewRows, search, { schema: table.schema, bodies: table.bodies });
   const sheet = sheetShown(tables, key, view);
-  return { view: shown, rows, inView: viewRows.length, ...(sheet ? { sheet } : {}) };
+  const grid = sheet?.order ?? (view.merged?.length ? savedOrder(tables, key, view, rows, !!arrangement || search !== "") : undefined);
+  return { view: shown, rows, inView: viewRows.length, ...(sheet ? { sheet } : {}), ...(grid ? { grid } : {}) };
+}
+
+/** The rows' ids in the view's own order: what's shown, unless this viewer arranged or searched it. */
+function savedOrder(tables: Record<string, ParsedTable>, key: string, view: View, shown: Row[], arranged: boolean): string[] {
+  if (!arranged) return shown.map((r) => r.id);
+  return applyView(tables[key]!, view, { tables: relatedTables(tables, bundleOf(key)), self: tableNameOf(key) }).map((r) => r.id);
 }

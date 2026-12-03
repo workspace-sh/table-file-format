@@ -197,6 +197,7 @@ function Shown({
           allRows={table.rows}
           tableKey={tableName}
           sheet={derived.shown.sheet}
+          grid={derived.shown.grid}
           // A large table's rows: from its index, or as many as are read so far while it's made.
           {...(rowsSource ? { source: rowsSource } : {})}
           {...(readOnly ? {} : callbacks)}

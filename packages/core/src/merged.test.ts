@@ -1,4 +1,4 @@
-// A Sheet view's merged cells (SPEC section 4, D58).
+// A table view's merged cells (SPEC section 4, D58).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -14,8 +14,11 @@ test("a block is placed in the columns and rows shown, either corner first, show
   assert.deepEqual(mergedBlocks(sheet([m("c", "r3", "b", "r2")]), columns, rows), [{ column: 1, columns: 2, row: 1, rows: 2, field: "b", rowId: "r2", index: 0 }]);
 });
 
-test("not drawn: outside a Sheet view, a single cell, a corner not shown, one overlapping another, one across the frozen split", () => {
-  assert.deepEqual(mergedBlocks({ merged: [m("a", "r1", "b", "r1")] }, columns, rows), []);
+test("drawn in any table view, not only a Sheet view", () => {
+  assert.equal(mergedBlocks({ merged: [m("a", "r1", "b", "r1")] }, columns, rows).length, 1);
+});
+
+test("not drawn: a single cell, a corner not shown, one overlapping another, one across the frozen split", () => {
   assert.deepEqual(mergedBlocks(sheet([m("a", "r1", "a", "r1")]), columns, rows), []);
   assert.deepEqual(mergedBlocks(sheet([m("a", "r1", "zz", "r2")]), columns, rows), []);
   const two = mergedBlocks(sheet([m("a", "r1", "b", "r2"), m("b", "r2", "c", "r3"), m("c", "r1", "d", "r1")]), columns, rows);
