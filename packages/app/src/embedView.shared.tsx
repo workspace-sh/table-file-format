@@ -125,6 +125,7 @@ function Preview({
   Frame,
   onWanted,
   onPlace,
+  onTypeAhead,
   onWidest,
 }: {
   previewed: EmbedPreviewed;
@@ -135,6 +136,8 @@ function Preview({
   Frame: EmbedFrame;
   onWanted: (how?: { more?: boolean }) => void;
   onPlace: (place: Place) => void;
+  /** A key typed on its chosen cell: its cells have no editors, so what's typed is kept for the table (#914). */
+  onTypeAhead: (key: string) => void;
   onWidest: (width: number | null) => void;
 }) {
   const source = useMemo(() => previewRows(preview), [preview]);
@@ -150,7 +153,7 @@ function Preview({
     !cut && size.rows !== undefined && (view.layout === "table" || view.layout === "list") ? Math.min(maxHeight, ROW_HEIGHT + size.rows * (view.rowHeight ?? ROW_HEIGHT)) : maxHeight;
   const offered = readOnly
     ? {}
-    : { onUpdateRow: nothing, onAddField: nothing, onUpdateField: nothing, onAddEnumValue: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(left > 0 ? {} : { onAddRow: nothing }) };
+    : { onTypeAhead, onAddField: nothing, onUpdateField: nothing, onAddEnumValue: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(left > 0 ? {} : { onAddRow: nothing }) };
   const follow = (address: string) => {
     const link = previewLinkAddress(path, address);
     if (link) onOpenLink?.(link);
@@ -207,7 +210,7 @@ function Shown({
   /** Opened past its count from the start: its preview's "more" was pressed. */
   more?: boolean;
   /** The cell chosen in its preview, chosen here. */
-  restorePlace?: { place: Place; n: number } | null;
+  restorePlace?: { place: Place; n: number; edit?: boolean; text?: string } | null;
   onSettled?: () => void;
   shown: EmbedShown;
   files: EmbeddedTableFiles;
@@ -350,7 +353,7 @@ export function TableEmbedWith(
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
   // Drawn from its preview until the table is wanted, read and settled under it (embedHandover.ts).
-  const { previewing, openAt: drawnAt, want, onPlace, more, restore, onSettled } = usePreviewHandover(read, preview, onWanted);
+  const { previewing, openAt: drawnAt, want, onPlace, typeAhead, more, restore, onSettled } = usePreviewHandover(read, preview, onWanted);
   const room = read === null && preview === null ? embedRoom(address, maxHeight, ROW_HEIGHT) : null;
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
   const openAt = onOpen ? drawnAt : null;
@@ -395,6 +398,7 @@ export function TableEmbedWith(
           Frame={Frame}
           onWanted={want}
           onPlace={onPlace}
+          onTypeAhead={typeAhead}
           onWidest={setWidest}
         />
       ) : null}

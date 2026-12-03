@@ -87,3 +87,26 @@ test("the file changed by another view while it's drawn from its preview: the ta
   assert.equal(asked, 1);
   await h.unmount();
 });
+
+test("keys typed on the preview's chosen cell ask for the table, and its edit of the cell starts with them", async () => {
+  let asked = 0;
+  const onWanted = () => void asked++;
+  const h = await renderHook(handover, { read: null, preview: previewed, onWanted });
+  h.current().onPlace({ rowId: "r3", field: "title" });
+  for (const key of ["H", "i", "x", "Backspace", "!"]) h.current().typeAhead(key);
+  assert.equal(asked, 5);
+  await h.update({ read: shown, preview: previewed, onWanted });
+  await act(async () => h.current().onSettled!());
+  assert.deepEqual(h.current().restore, { place: { rowId: "r3", field: "title" }, n: 1, edit: true, text: "Hi!" });
+  await h.unmount();
+});
+
+test("Backspace alone typed on the preview's cell starts the table's edit of it empty", async () => {
+  const h = await renderHook(handover, { read: null, preview: previewed });
+  h.current().onPlace({ rowId: "r3", field: "title" });
+  h.current().typeAhead("Backspace");
+  await h.update({ read: shown, preview: previewed });
+  await act(async () => h.current().onSettled!());
+  assert.deepEqual(h.current().restore, { place: { rowId: "r3", field: "title" }, n: 1, edit: true, text: "" });
+  await h.unmount();
+});
