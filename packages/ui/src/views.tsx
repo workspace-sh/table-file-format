@@ -189,7 +189,7 @@ import { CellLink } from "./internal/CellLink";
 import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
-import { columnActions, rowActions } from "./controlSlots";
+import { columnActions, rangeActions, rowActions } from "./controlSlots";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
@@ -559,10 +559,13 @@ const styles = css.create({
   rangeRing: {
     position: "absolute",
     boxSizing: "border-box",
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderStyle: "solid",
     borderColor: "#0a84ff",
-    backgroundColor: "rgba(10, 132, 255, 0.08)",
+    backgroundColor: {
+      default: "rgba(10, 132, 255, 0.05)",
+      "@media (prefers-color-scheme: dark)": "rgba(10, 132, 255, 0.12)",
+    },
     pointerEvents: "none",
   },
   // Where a selected block's grips hang from: its bottom edge (rowGripAnchor's, for a block).
@@ -587,14 +590,24 @@ const styles = css.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Solid, with a rim of the page's colour, so it reads as something to take hold of (as Numbers' does).
   rangeDot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
     borderWidth: 2,
     borderStyle: "solid",
-    borderColor: "#0a84ff",
-    backgroundColor: "#ffffff",
+    borderColor: {
+      default: "#ffffff",
+      "@media (prefers-color-scheme: dark)": "#1c1c1e",
+    },
+    backgroundColor: "#0a84ff",
+  },
+  // Held: larger, so the finger on it doesn't hide that it's been taken.
+  rangeDotHeld: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
   },
   mergeAt: (left: number, top: number, width: number, height: number) => ({
     insetInlineStart: left,
@@ -3503,12 +3516,14 @@ export function TableView({
   onAddEnumValue,
   onRemoveEnumValue,
   onDeleteField,
+  onDeleteFields,
   onMoveField,
   onRestoreSchema,
   onAddField,
   newFieldRequest,
   onAddRow,
   onDeleteRow,
+  onDeleteRows,
   onOpenBody,
   onOpenRelation,
   onUpdateView,
@@ -3600,8 +3615,9 @@ export function TableView({
     return at !== 0 && Date.now() - at >= LONG_PRESS_MS;
   };
   const noteFor = (rowId: string, name: string) => ownNote(cells, rowId, name, drawnRows.current.get(rowId));
-  const actionsFor = (rowId: string) =>
-    rowActions(rowId, {
+  const actionsFor = (rowId: string) => {
+    const spread = rangeMenu(rowId);
+    return spread ?? rowActions(rowId, {
       onOpenBody,
       hasBody: bodies?.[rowId] !== undefined,
       onInsertRow,
@@ -3618,6 +3634,60 @@ export function TableView({
       // its cells again; in a Sheet view, a block can be typed from the selected cell (B2:C4).
       ...mergeActions(rowId),
     });
+  };
+  // A range of cells selected, more than one cell or block, and the menu opened from a row in it:
+  // what applies to all its rows and fields, as a spreadsheet's menu offers (Delete 3 Rows).
+  const rangeMenu = (rowId: string) => {
+    const r = rowAtId.get(rowId);
+    if (!range || isOneCell(range, merges) || r === undefined || r < range.row || r >= range.row + range.rows) return null;
+    const rowIds = mergedShown.slice(range.row, range.row + range.rows);
+    const fieldNames = fields.slice(range.col, range.col + range.cols);
+    const from = cellAt({ row: range.row, col: range.col });
+    return rangeActions(
+      { rowIds, fieldNames },
+      {
+        ...(rangeMerges && onMergeCells
+          ? {
+              onMergeRange: () => {
+                const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
+                onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
+                setSel(from);
+              },
+            }
+          : {}),
+        onInsertRow,
+        ...(canAddField ? { onInsertField: (n: string, side: "before" | "after") => void insertField(n, side) } : {}),
+        ...(onUpdateView
+          ? {
+              onHideRows: (ids: string[]) => {
+                setSel(null);
+                onUpdateView({ hidden: [...new Set([...(view.hidden ?? []), ...ids])] });
+              },
+              onFitRows: (ids: string[]) => {
+                const heights = { ...(view.rowHeights ?? {}) };
+                for (const id of ids) {
+                  const row = rowOf(id);
+                  if (row) heights[id] = fittedHeightOf(row);
+                }
+                onUpdateView({ rowHeights: heights });
+              },
+            }
+          : {}),
+        ...(onUpdateView && fieldNames.some((n) => view.columnWidths?.[n] !== undefined)
+          ? {
+              onResetWidths: (names: string[]) => {
+                const rest = { ...(view.columnWidths ?? {}) };
+                for (const n of names) delete rest[n];
+                onUpdateView({ columnWidths: Object.keys(rest).length > 0 ? rest : undefined });
+              },
+            }
+          : {}),
+        ...(onDeleteRows ? { onDeleteRows } : {}),
+        ...(onDeleteFields ? { onDeleteFields } : {}),
+        rtl,
+      },
+    );
+  };
   const mergeActions = (rowId: string) => {
     const r = rowAtId.get(rowId);
     if (range && rangeMerges && onMergeCells && r !== undefined && r >= range.row && r < range.row + range.rows) {
@@ -3665,6 +3735,8 @@ export function TableView({
   // selection starts without one; a corner dragged moves the selected cell
   // too (setSelOnly), keeping the range.
   const [rangeTo, setRangeTo] = useState<{ rowId: string; name: string } | null>(null);
+  // The corner dot being dragged, drawn larger while it's held.
+  const [heldDot, setHeldDot] = useState<"start" | "end" | null>(null);
   const setSel = (next: { rowId: string; name: string } | null) => {
     setSelOnly(next);
     setRangeTo(null);
@@ -4841,6 +4913,8 @@ export function TableView({
     };
     const isInputCell = inputCells.has(cellKey);
     const isSelected = sel?.rowId === row.id && sel.name === name;
+    // Under a range of cells, the ring round the range is the selection: no second one round its first cell.
+    const ringed = isSelected && !(range && !isOneCell(range, merges));
     drawnRows.current.set(row.id, row);
     // A note on the cell (D57): a mark in its corner, and the note itself on hover.
     const note = ownNote(cells, row.id, name, row);
@@ -4899,7 +4973,7 @@ export function TableView({
           isOpenCell && styles.formulaCellActive,
           tintOf(colorsOf(row).cells[name]),
           note !== undefined && styles.noted,
-          isSelected && styles.cellSelected,
+          ringed && styles.cellSelected,
           flashed?.key === cellKey && FLASH_STEPS[flashed.step],
         ]}
         {...(note !== undefined ? { title: note } : {})}
@@ -5815,6 +5889,7 @@ export function TableView({
               layer?.measureInWindow?.((lx, ly) => {
                 rangeDrag.current = { x: lx, y: ly, pane, fixed };
               });
+              setHeldDot(corner);
             }}
             onDragMove={(e) => {
               const drag = rangeDrag.current;
@@ -5826,10 +5901,11 @@ export function TableView({
             }}
             onDragEnd={() => {
               rangeDrag.current = null;
+              setHeldDot(null);
             }}
           >
             <html.div role="button" aria-label={corner === "start" ? "Selection start" : "Selection end"} style={styles.rangeDotHit}>
-              <html.div style={styles.rangeDot} />
+              <html.div style={[styles.rangeDot, heldDot === corner && styles.rangeDotHeld]} />
             </html.div>
           </DragHandle>
         </html.div>

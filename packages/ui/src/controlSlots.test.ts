@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
-import { columnActions, rowActions } from "./controlSlots.ts";
+import { columnActions, rangeActions, rowActions } from "./controlSlots.ts";
 
 test("a row's actions: page, inserts, then delete last and destructive", () => {
   const done: string[] = [];
@@ -115,4 +115,49 @@ test("a cell's formula is offered where asked, before its note, with its symbols
   actions[0]!.onSelect();
   assert.deepEqual(started, ["formula"]);
   assert.ok(!rowActions("r1", { onCellNote: () => {} }).some((a) => a.id === "cell-formula"));
+});
+
+test("a range's menu: merge, inserts beside it, then what applies to all its rows and fields, deletes last", () => {
+  const done: string[] = [];
+  const actions = rangeActions(
+    { rowIds: ["r1", "r2", "r3"], fieldNames: ["a", "b"] },
+    {
+      onMergeRange: () => done.push("merge"),
+      onInsertRow: (id, where) => done.push(`row ${where} ${id}`),
+      onInsertField: (n, side) => done.push(`field ${side} ${n}`),
+      onHideRows: (ids) => done.push(`hide ${ids.join()}`),
+      onFitRows: (ids) => done.push(`fit ${ids.join()}`),
+      onResetWidths: (ns) => done.push(`widths ${ns.join()}`),
+      onDeleteRows: (ids) => done.push(`delete ${ids.join()}`),
+      onDeleteFields: (ns) => done.push(`delete fields ${ns.join()}`),
+    },
+  );
+  assert.deepEqual(actions.map((a) => a.label), [
+    "Merge Cells",
+    "Insert Row Above",
+    "Insert Row Below",
+    "Insert Field Left",
+    "Insert Field Right",
+    "Hide 3 Rows",
+    "Fit 3 Rows to Content",
+    "Reset Column Widths",
+    "Delete 3 Rows",
+    "Delete 2 Fields",
+  ]);
+  assert.deepEqual(actions.filter((a) => a.destructive).map((a) => a.id), ["delete", "delete-field"]);
+  for (const a of actions) a.onSelect();
+  assert.deepEqual(done, ["merge", "row above r1", "row below r3", "field before a", "field after b", "hide r1,r2,r3", "fit r1,r2,r3", "widths a,b", "delete r1,r2,r3", "delete fields a,b"]);
+});
+
+test("a range one row and one field across says so in the singular, and offers only what it was given", () => {
+  const labels = rangeActions({ rowIds: ["r1"], fieldNames: ["a"] }, { onHideRows: () => {}, onDeleteRows: () => {}, onDeleteFields: () => {}, onResetWidths: () => {} }).map((a) => a.label);
+  assert.deepEqual(labels, ["Hide Row", "Reset Column Width", "Delete Row", "Delete Field"]);
+  assert.deepEqual(rangeActions({ rowIds: [], fieldNames: [] }, { onHideRows: () => {} }), []);
+});
+
+test("in a right-to-left layout a range's Insert Field Left is after its last field as seen", () => {
+  const done: string[] = [];
+  const actions = rangeActions({ rowIds: ["r1"], fieldNames: ["a", "b"] }, { onInsertField: (n, side) => done.push(`${side} ${n}`), rtl: true });
+  for (const a of actions) a.onSelect();
+  assert.deepEqual(done, ["after b", "before a"]);
 });

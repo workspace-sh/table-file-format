@@ -327,6 +327,28 @@ test("deleteRow leaves another row's page open", () => {
   assert.equal(s.openPage, "jqujockyrs4yw6k6uue9h97tp1");
 });
 
+test("deleteRows asks once for them all, and one undo puts them all back", () => {
+  const ids = ["ryumw55g4nqi7ytmzrudb7fyru", "xsdxifzn73ohismzm8q5uri8fe"];
+  const asked = run(start(), { type: "deleteRows", rowIds: ids });
+  assert.equal(asked.asking?.kind, "confirm");
+  assert.match(asked.asking!.kind === "confirm" ? asked.asking.confirm.heading : "", /Delete 2 rows\?/);
+  assert.ok(ids.every((id) => rowIds(asked).includes(id)), "nothing changes before the answer");
+  const gone = run(asked, { type: "answer", response: "delete" });
+  assert.ok(ids.every((id) => !rowIds(gone).includes(id)));
+  const back = run(gone, { type: "undo" });
+  assert.ok(ids.every((id) => rowIds(back).includes(id)));
+});
+
+test("deleteFields asks once, naming them, and removes every one", () => {
+  const table = start().tables[start().active]!;
+  const names = table.schema.fields.slice(-2).map((f) => f.name);
+  const asked = run(start(), { type: "deleteFields", names });
+  assert.match(asked.asking?.kind === "confirm" ? asked.asking.confirm.heading : "", /Delete 2 fields\?/);
+  const gone = run(asked, { type: "answer", response: "delete" });
+  const left = gone.tables[gone.active]!.schema.fields.map((f) => f.name);
+  assert.ok(names.every((n) => !left.includes(n)));
+});
+
 test("an answer that isn't one of the question's responses does nothing", () => {
   const asked = run(start(), { type: "deleteRow", rowId: "xsdxifzn73ohismzm8q5uri8fe" });
   const s = run(asked, { type: "answer", response: "reset" });

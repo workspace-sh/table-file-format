@@ -21,8 +21,10 @@ import { viewerLocale, viewerOrder, withDisplayChoice } from "./displaySettings.
 import {
   bumpSchemaVersion,
   deletingField,
+  deletingFields,
   fieldRenameProblem,
   deletingRow,
+  deletingRows,
   deletingView,
   removingChoice,
   withoutChoice,
@@ -71,6 +73,8 @@ export interface ShownFile {
 export type Pending =
   | { type: "deleteRow"; key: string; rowId: string }
   | { type: "deleteField"; key: string; name: string }
+  | { type: "deleteRows"; key: string; rowIds: string[] }
+  | { type: "deleteFields"; key: string; names: string[] }
   | { type: "removeChoice"; key: string; name: string; value: string }
   | { type: "deleteView"; key: string; viewId: string; nextViewId: string }
   | { type: "updateView"; key: string; viewId: string; patch: Partial<View> }
@@ -247,6 +251,8 @@ export type AppAction =
   | { type: "addRow"; id: string }
   | { type: "insertRow"; anchor: string; where: "above" | "below"; id: string }
   | { type: "deleteRow"; rowId: string }
+  // Several, from a range of cells selected: asked once, undone as one.
+  | { type: "deleteRows"; rowIds: string[] }
   // `table`: the table it's in, when that may no longer be the one on
   // screen (a page saved as it's typed, its last save landing after a move).
   | { type: "updateBody"; rowId: string; content: string; table?: string }
@@ -264,6 +270,7 @@ export type AppAction =
   | { type: "addChoice"; name: string; value: string }
   | { type: "removeChoice"; name: string; value: string }
   | { type: "deleteField"; name: string }
+  | { type: "deleteFields"; names: string[] }
   | { type: "updateView"; patch: Partial<View> }
   | { type: "addView"; id: string }
   | { type: "deleteView" }
@@ -467,7 +474,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
   if (next.editLog.on) {
     const open = next.openPage !== null ? { key: next.active, rowId: next.openPage } : null;
     // (Deleting a row asks first: its answer is the edit.)
-    const edits = ROW_EDITS.has(action.type) || (action.type === "answer" && (prev.asking?.on.type === "deleteRow" || prev.asking?.on.type === "note"));
+    const edits = ROW_EDITS.has(action.type) || (action.type === "answer" && (prev.asking?.on.type === "deleteRow" || prev.asking?.on.type === "deleteRows" || prev.asking?.on.type === "note"));
     let editLog = next.tables === prev.tables ? next.editLog : pruned(next.editLog, next.tables);
     // The examples put back as they shipped: their files are new, and what was edited before is no part of them.
     if (action.type === "answer" && prev.asking?.on.type === "reset" && next.tables !== prev.tables) editLog = { ...NO_EDIT_LOG, on: true };
@@ -883,6 +890,14 @@ function step(state: AppState, action: AppAction): AppState {
       const { prompt } = deletingRow(table, action.rowId, state.openPage);
       return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "deleteRow", key: state.active, rowId: action.rowId } } };
     }
+    case "deleteRows": {
+      const table = state.tables[state.active];
+      // Only tables held in memory: a range of cells is never selected in an indexed one.
+      if (!table || table.indexed) return state;
+      const rowIds = action.rowIds.filter((id) => table.rows.some((r) => r.id === id));
+      if (rowIds.length === 0) return state;
+      return { ...state, asking: { kind: "confirm", confirm: deletingRows(table, rowIds), on: { type: "deleteRows", key: state.active, rowIds } } };
+    }
     case "updateBody": {
       const key = action.table ?? state.active;
       if (state.tables[key]?.indexed) {
@@ -946,6 +961,12 @@ function step(state: AppState, action: AppAction): AppState {
       const table = state.tables[state.active];
       if (!table?.schema.fields.some((f) => f.name === action.name)) return state;
       return { ...state, asking: { kind: "confirm", confirm: deletingField(table, action.name), on: { type: "deleteField", key: state.active, name: action.name } } };
+    }
+    case "deleteFields": {
+      const table = state.tables[state.active];
+      const names = action.names.filter((n) => table?.schema.fields.some((f) => f.name === n));
+      if (!table || names.length === 0) return state;
+      return { ...state, asking: { kind: "confirm", confirm: deletingFields(table, names), on: { type: "deleteFields", key: state.active, names } } };
     }
     case "updateView": {
       const view = currentView(state);
@@ -1211,6 +1232,10 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
       return edit(state, "Delete Row", (t) => withoutRow(t, on.rowId), on.key);
     case "deleteField":
       return edit(state, "Delete Field", (t) => withoutField(t, on.name), on.key);
+    case "deleteRows":
+      return edit(state, "Delete Rows", (t) => on.rowIds.reduce((acc, id) => withoutRow(acc, id), t), on.key);
+    case "deleteFields":
+      return edit(state, "Delete Fields", (t) => on.names.reduce((acc, name) => withoutField(acc, name), t), on.key);
     case "removeChoice":
       return edit(state, "Remove Choice", (t) => withoutChoice(t, on.name, on.value), on.key);
     case "deleteView": {
@@ -1466,11 +1491,13 @@ export type ViewCallbacks = Required<
     | "onAddEnumValue"
     | "onRemoveEnumValue"
     | "onDeleteField"
+    | "onDeleteFields"
     | "onMoveField"
     | "onRestoreSchema"
     | "onAddField"
     | "onAddRow"
     | "onDeleteRow"
+    | "onDeleteRows"
     | "onOpenBody"
     | "onUpdateView"
     | "onOpenRelation"
@@ -1499,6 +1526,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
     onAddEnumValue: (name, value) => dispatch({ type: "addChoice", name, value }),
     onRemoveEnumValue: (name, value) => dispatch({ type: "removeChoice", name, value }),
     onDeleteField: (name) => dispatch({ type: "deleteField", name }),
+    onDeleteFields: (names) => dispatch({ type: "deleteFields", names }),
     onMoveField: (name, delta) => dispatch({ type: "moveField", name, delta }),
     onRestoreSchema: (schema) => dispatch({ type: "restoreSchema", schema }),
     onAddField: (field, place) => dispatch({ type: "addField", field, place }),
@@ -1508,6 +1536,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
       return id;
     },
     onDeleteRow: (rowId) => dispatch({ type: "deleteRow", rowId }),
+    onDeleteRows: (rowIds) => dispatch({ type: "deleteRows", rowIds }),
     onOpenBody: (rowId) => dispatch({ type: "openPage", rowId }),
     onUpdateView: (patch) => dispatch({ type: "updateView", patch }),
     onOpenRelation: (address) => {
