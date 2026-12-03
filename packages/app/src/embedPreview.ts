@@ -192,7 +192,6 @@ export function drawnAlone(schema: TableSchema, view: View): boolean {
   if (view.layout !== "table" && view.layout !== "list") return false;
   if (view.coordinates || view.merged?.length) return false;
   const shown = new Set(shownFields(schema, view));
-  if (schema.fields.some((f) => shown.has(f.name) && f.attachment)) return false;
   return (view.colors ?? []).every((rule) => rule.filter.every((f) => shown.has(f.field)));
 }
 
