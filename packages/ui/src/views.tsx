@@ -4993,6 +4993,10 @@ export function TableView({
     const request = editReq?.rowId === row.id && editReq.name === name ? editReq.req : undefined;
     // On iOS and the Mac the cell has its own menu (#917), in a slot of its column's width.
     const slotted = CELL_MENUS && !asBlock;
+    // Slotted, the cell is as tall as its row: the menu's own wrapper (iOS) is only as tall as
+    // what's in it, so the cell can't simply stretch, and its selection ring would stop short.
+    // The row's line under it is the row's, except where its cells draw their own or it's the last.
+    const rowLine = splitRow(row.id) || (!onAddRow && placeOfId(row.id) === total - 1) ? 0 : ROW_BORDER;
     const drawnCell = (
       <html.div
         key={name}
@@ -5035,7 +5039,7 @@ export function TableView({
         style={[
           styles.tableCell,
           asBlock || slotted ? false : columnStyle(name),
-          slotted && styles.slotFill,
+          slotted && [styles.slotFill, styles.rowHeight(heightOf(row.id) - rowLine)],
           cellAlignStyle(align),
           asBlock ? [styles.cellWidth(asBlock.width), styles.blockCell] : (!isLast || closes(name)) && styles.tableCellSeparator,
           !asBlock && splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
