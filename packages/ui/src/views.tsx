@@ -12,6 +12,8 @@ import {
   formulaErrorShow,
   fieldsByName,
   fittedRowHeight,
+  heightForLines,
+  linesNeeded,
   formatValue,
   DEFAULT_ROW_HEIGHT,
   groupLabel,
@@ -3592,6 +3594,9 @@ export function TableView({
   // native. measureAnchor() handles the platform-specific measurement.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const headerButtonRefs = useRef<Record<string, any>>({});
+  // Each column's header slot, as laid out: where the merged blocks and the range are drawn from.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const headerSlotRefs = useRef<Record<string, any>>({});
   const schemaEditable = !!(onUpdateField && onAddEnumValue && onMoveField);
   // A formula cell opened to see how it was worked out: which row and
   // column, and where to anchor the panel. While it's open, the column is
@@ -4352,13 +4357,27 @@ export function TableView({
     if (h !== rowHeightOf(view, rowId)) onUpdateView?.({ rowHeights: { ...(view.rowHeights ?? {}), [rowId]: h } });
   };
   // A row's height for what it holds: each cell's text in its column's width.
-  const fittedHeightOf = (row: Row) =>
-    fittedRowHeight(
-      fields.map((name) => ({
-        show: describeCell(fieldMap.get(name), row[name], display, relatedTables),
-        width: colWidth(name),
-      })),
-    );
+  // A merged block's cells (D58): those it covers are blank, so they ask for nothing; its own
+  // value, at the block's top-left, wraps across the block's width and down all its rows, so
+  // this row needs only what the block's other rows don't already give it.
+  const fittedHeightOf = (row: Row) => {
+    let blockNeeds = 0;
+    const cells = fields.flatMap((name) => {
+      const show = describeCell(fieldMap.get(name), row[name], display, relatedTables);
+      const block = blockOf(row.id, name);
+      if (!block) return [{ show, width: colWidth(name) }];
+      if (block.rowId !== row.id || block.field !== name) return [];
+      const width = colsWidth(frozenNames.includes(name) ? "frozen" : "rest", block.column, block.columns);
+      let others = 0;
+      for (let r = block.row; r < block.row + block.rows; r++) {
+        const id = mergedShown[r];
+        if (id !== undefined && id !== row.id) others += heightOf(id);
+      }
+      blockNeeds = Math.max(blockNeeds, heightForLines(linesNeeded(show, width)) - others);
+      return [];
+    });
+    return Math.max(fittedRowHeight(cells), blockNeeds);
+  };
   // From the row's menu: fit it, or put it back to the view's height.
   const fitRow = (rowId: string) => {
     const row = rowOf(rowId);
@@ -4727,7 +4746,14 @@ export function TableView({
   // wraps a header (its right-click menu, its tooltip) are views of their
   // own on a Mac, and a width given inside them never reached the row.
   const headerCell = (name: string, idxInPane: number, paneLen: number) => (
-    <html.div key={name} style={[styles.headerSlot, columnStyle(name)]}>
+    <html.div
+      key={name}
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ref={(el: any) => {
+        if (el) headerSlotRefs.current[name] = el;
+      }}
+      style={[styles.headerSlot, columnStyle(name)]}
+    >
       {renderHeaderCell(name, idxInPane, paneLen)}
     </html.div>
   );
@@ -5826,16 +5852,68 @@ export function TableView({
   // screen, its pane, and the corner that stays put.
   const rangeDrag = useRef<{ x: number; y: number; pane: "frozen" | "rest"; fixed: Place } | null>(null);
   const layerRefs = useRef<{ frozen?: unknown; rest?: unknown }>({});
+  // Where each column is, as laid out, from the layer's start: its header's place and width. On a
+  // wide screen the columns share the width in the layout (columnShare), so `colWidth`, worked out
+  // here, is only near it; a block, the range's ring and its dots go by these once they're measured,
+  // and so follow a window resized, a column dragged wider or fitted, and a field added.
+  const [colBoxes, setColBoxes] = useState<Record<string, { x: number; w: number }>>({});
+  const geometryKey = `${containerWidth}|${fields.join("\u0000")}|${JSON.stringify(setWidths)}|${frozenNames.length}|${coords}|${mergeTop !== null}`;
+  useEffect(() => {
+    if (!mergeTop) return;
+    type Measurable = { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void };
+    const at = (node: unknown) =>
+      new Promise<{ x: number; w: number } | null>((done) => {
+        const m = (node as Measurable | undefined)?.measureInWindow;
+        if (!m) return done(null);
+        m.call(node, (x, _y, w) => done({ x, w }));
+      });
+    let live = true;
+    void (async () => {
+      const next: Record<string, { x: number; w: number }> = {};
+      for (const pane of ["frozen", "rest"] as const) {
+        const layer = await at(layerRefs.current[pane]);
+        if (!layer) continue;
+        const names = pane === "frozen" ? frozenNames : fields.slice(frozenNames.length);
+        const boxes = await Promise.all(names.map((name) => at(headerSlotRefs.current[name])));
+        names.forEach((name, i) => {
+          const box = boxes[i];
+          if (box && box.w > 0) next[name] = { x: box.x - layer.x, w: box.w };
+        });
+      }
+      if (!live) return;
+      setColBoxes((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    })();
+    return () => {
+      live = false;
+    };
+    // The places change with the layout's inputs, not with each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geometryKey]);
+  // A column's start and width from the layer's start: as laid out where measured, else as worked out.
+  const colLeftIn = (pane: "frozen" | "rest", col: number) => {
+    const box = colBoxes[fields[col]!];
+    if (box) return box.x;
+    const start = pane === "frozen" ? 0 : frozenNames.length;
+    let x = coords && (pane === "frozen" || !frozenOn) ? numberWidth : 0;
+    for (let c = start; c < col; c++) x += colWidth(fields[c]!);
+    return x;
+  };
+  const colsWidth = (pane: "frozen" | "rest", col: number, cols: number) => {
+    const first = colBoxes[fields[col]!];
+    const last = colBoxes[fields[col + cols - 1]!];
+    if (first && last) return last.x + last.w - first.x;
+    let w = 0;
+    for (let c = col; c < col + cols; c++) w += colWidth(fields[c]!);
+    return w;
+  };
   // The cell under a finger dragging a corner: by the columns' widths and the rows' places.
   const placeUnder = (pane: "frozen" | "rest", x: number, y: number): Place | null => {
     if (!mergeTop) return null;
     const start = pane === "frozen" ? 0 : frozenNames.length;
     const end = pane === "frozen" ? frozenNames.length : fields.length;
-    let left = coords && (pane === "frozen" || !frozenOn) ? numberWidth : 0;
     let col = end - 1;
     for (let c = start; c < end; c++) {
-      left += colWidth(fields[c]!);
-      if (x < left) {
+      if (x < colLeftIn(pane, c) + colsWidth(pane, c, 1)) {
         col = c;
         break;
       }
@@ -5853,17 +5931,8 @@ export function TableView({
     if (!mergeTop) return null;
     const start = pane === "frozen" ? 0 : frozenNames.length;
     const end = pane === "frozen" ? frozenNames.length : fields.length;
-    const gutter = coords && (pane === "frozen" || !frozenOn) ? numberWidth : 0;
-    const leftOf = (col: number) => {
-      let x = gutter;
-      for (let c = start; c < col; c++) x += colWidth(fields[c]!);
-      return x;
-    };
-    const widthOf = (col: number, cols: number) => {
-      let w = 0;
-      for (let c = col; c < col + cols; c++) w += colWidth(fields[c]!);
-      return w;
-    };
+    const leftOf = (col: number) => colLeftIn(pane, col);
+    const widthOf = (col: number, cols: number) => colsWidth(pane, col, cols);
     const topAt = (r: number) => mergeTop.topOf(r);
     const bottomAt = (r: number) => mergeTop.topOf(r) + mergeTop.heightOf(r);
     const here = (col: number) => col >= start && col < end;
@@ -5876,8 +5945,8 @@ export function TableView({
       const col = corner === "start" ? sp.col : sp.col + sp.cols - 1;
       if (!here(col)) return null;
       // Kept inside the pane, whose edge would cut a dot on the table's own edge in half.
-      const paneEnd = leftOf(end - 1) + colWidth(fields[end - 1]!);
-      const x = Math.min(paneEnd - 9, Math.max(9, corner === "start" ? leftOf(sp.col) : leftOf(col) + colWidth(fields[col]!)));
+      const paneEnd = leftOf(end - 1) + widthOf(end - 1, 1);
+      const x = Math.min(paneEnd - 9, Math.max(9, corner === "start" ? leftOf(sp.col) : leftOf(col) + widthOf(col, 1)));
       const y = corner === "start" ? topAt(sp.row) : bottomAt(sp.row + sp.rows - 1);
       const fixed = corner === "start" ? { row: sp.row + sp.rows - 1, col: sp.col + sp.cols - 1 } : { row: sp.row, col: sp.col };
       return (
