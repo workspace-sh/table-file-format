@@ -116,6 +116,8 @@ interface OpenedAt {
   place: { current: { rowId?: string; field?: string } | null };
   /** Pressed, rather than come to with the keyboard: the cell opens to type in. */
   pressed: { current: boolean };
+  /** What was typed on the preview's chosen cell before the table took its place: the table's edit starts with it. */
+  typed: { current: string };
   more: boolean;
 }
 
@@ -133,6 +135,7 @@ function Preview({
   readOnly,
   onOpen,
   onPlace,
+  onTypeAhead,
 }: {
   readOnly: boolean;
   previewed: EmbedPreviewed;
@@ -143,6 +146,8 @@ function Preview({
   onOpen: (how: { more?: boolean; pressed?: boolean }) => void;
   /** The cell chosen. It may be said after `onOpen`, as choosing it is what opens the table. */
   onPlace: ViewProps["onPlace"];
+  /** A key typed on the chosen cell, for the table that takes its place. */
+  onTypeAhead: NonNullable<ViewProps["onTypeAhead"]>;
 }) {
   const source = useMemo(() => previewRows(preview), [preview]);
   const related = useMemo(() => previewLinked(preview), [preview]);
@@ -156,7 +161,8 @@ function Preview({
   };
   const left = preview.count - preview.rows.length;
   // Drawn as the table that takes its place is, with what it offers: none of it does anything here but open the table.
-  const offered: Partial<ViewProps> = readOnly ? {} : { onUpdateRow: nothing, onAddField: nothing, onUpdateField: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(size.rest === "more" && left > 0 ? {} : { onAddRow: nothing }) };
+  // Its cells have no editors: a press chooses one, and what's typed on it is kept (#914).
+  const offered: Partial<ViewProps> = readOnly ? {} : { onTypeAhead, onAddField: nothing, onUpdateField: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(size.rest === "more" && left > 0 ? {} : { onAddRow: nothing }) };
   return (
     <DisplaySettingsProvider value={display}>
       <EmbeddedContext.Provider value={embedded}>
@@ -257,7 +263,11 @@ function Shown({
         : 0
       : embedLeftOut(shown.size, derived.shown.view, derived.shown.rows, table.schema);
   // The cell chosen in the preview is chosen here, once.
-  const restorePlace = useMemo(() => (openedAt?.place.current ? { place: openedAt.place.current, n: 1, edit: openedAt.pressed.current } : null), [openedAt]);
+  const restorePlace = useMemo(
+    () => (openedAt?.place.current ? { place: openedAt.place.current, n: 1, edit: openedAt.pressed.current, ...(openedAt.typed.current ? { text: openedAt.typed.current } : {}) } : null),
+    // The table is read once, so what was typed is all there is by the time it's drawn.
+    [openedAt],
+  );
   const { frame, height } = useFittedHeight(`${derived.view.layout} ${maxHeight} ${table.indexed && !!indexed.source}`);
   /** A linked row, said as the file's address, for the app to open there. */
   const followLink = (address: string) => {
@@ -338,9 +348,15 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const [openedAt, setOpenedAt] = useState<OpenedAt | null>(null);
   const place = useRef<{ rowId?: string; field?: string } | null>(null);
   const pressed = useRef(false);
+  const typed = useRef("");
   const open = (how: { more?: boolean; pressed?: boolean } = {}) => {
     pressed.current ||= how.pressed === true;
-    setOpenedAt((before) => before ?? { place, pressed, more: how.more === true });
+    setOpenedAt((before) => before ?? { place, pressed, typed, more: how.more === true });
+  };
+  const typeAhead = (key: string) => {
+    typed.current = key === "Backspace" ? [...typed.current].slice(0, -1).join("") : typed.current + key;
+    // Typing is what a press would have opened it for.
+    open({ pressed: true });
   };
   useEffect(() => {
     let current = true;
@@ -373,6 +389,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
     setOpenedAt(null);
     place.current = null;
     pressed.current = false;
+    typed.current = "";
   }
 
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
@@ -380,7 +397,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const drawn = read ?? previewed;
   return (
     <GtkBox name="table-embed" orientation={Gtk.Orientation.VERTICAL} spacing={6} hexpand>
-      {read === null && previewed ? <Preview readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} /> : null}
+      {read === null && previewed ? <Preview readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} onTypeAhead={typeAhead} /> : null}
       {read?.kind === "shown" ? <Shown openedAt={openedAt} key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`} shown={read} maxHeight={maxHeight} locale={locale} readOnly={readOnly} gutter={gutter} openIndex={openIndex} onOpenLink={onOpenLink} /> : null}
       {read?.kind === "problem" ? (
         <GtkBox name="table-embed-problem" cssClasses={[styles.embedProblem]}>

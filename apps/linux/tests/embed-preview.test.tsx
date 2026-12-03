@@ -150,6 +150,30 @@ describe("an embed drawn from its preview", () => {
     }, { timeout: 5000 });
   });
 
+  // #914: the preview's cell has no editor of its own, so nothing typed in it is lost when the table takes its place.
+  it("keeps what's typed on a pressed cell before the table takes its place, and the table's edit starts with it", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    // The cell's own press (a test's click fires only the gestures of the widget it's given).
+    let cell: Gtk.Widget = screen.getAllByText(`Task ${N - 3}`)[0]!;
+    while (!cell.getFocusable()) cell = cell.getParent()!;
+    await userEvent.click(cell);
+    // Typed straight after the press, while it's still the preview: no editor opened in it.
+    const shown = preview();
+    expect(shown).not.toBeNull();
+    expect(screen.queryByDisplayValue(`Task ${N - 3}`)).toBeNull();
+    const focus = (shown!.getRoot() as Gtk.Window).getFocus();
+    expect(focus && focus.isAncestor(shown!)).toBe(true);
+    await userEvent.keyboard(focus!, "Zex{Backspace}d");
+    await waitFor(() => expect(preview()).toBeNull());
+    const entry = await screen.findByDisplayValue("Zed", { timeout: 5000 });
+    await userEvent.keyboard(entry, "{Enter}");
+    await waitFor(() => {
+      const lines = readFileSync(rowsFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { id: string; title: string });
+      expect(lines.filter((r) => r.title === "Zed").map((r) => r.id)).toEqual([`r${N - 3}`]);
+    }, { timeout: 5000 });
+  });
+
   it("only to look at, takes no edit", async () => {
     await render(inDocument(embed({ readOnly: true })));
     await drawn();

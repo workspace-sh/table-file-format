@@ -190,6 +190,7 @@ function Cell({
   classes = [],
   cellRef,
   onFocused,
+  choosesOnPress = false,
   tooltip,
 }: {
   width: number;
@@ -201,17 +202,30 @@ function Cell({
   /** A body cell: it takes the keyboard's focus, and says when it has it. */
   cellRef?: (widget: Gtk.Box | null) => void;
   onFocused?: (focused: boolean) => void;
+  /** A press takes the keyboard's focus to it: a cell with no editor of its own to take it. */
+  choosesOnPress?: boolean;
 }) {
+  const self = useRef<Gtk.Box | null>(null);
   return (
     <GtkBox
-      ref={cellRef}
+      ref={(widget: Gtk.Box | null) => {
+        self.current = widget;
+        cellRef?.(widget);
+      }}
       focusable={!!cellRef}
       widthRequest={width}
       heightRequest={height}
       hexpand={false}
       cssClasses={[styles.cell, styles.columnRule, ...classes]}
       tooltipText={tooltip}
-      controllers={onFocused ? <GtkEventControllerFocus onEnter={() => onFocused(true)} onLeave={() => onFocused(false)} /> : undefined}
+      controllers={
+        onFocused ? (
+          <>
+            <GtkEventControllerFocus onEnter={() => onFocused(true)} onLeave={() => onFocused(false)} />
+            {choosesOnPress ? <GtkGestureClick onPressed={() => void self.current?.grabFocus()} /> : null}
+          </>
+        ) : undefined
+      }
     >
       {children}
     </GtkBox>
@@ -465,8 +479,8 @@ export interface ScrollPlace {
  */
 export type GtkTableViewProps = ViewProps & {
   onScrollPlace?: (top: ScrollPlace) => void;
-  /** `edit`: a cell of text is opened to type in, as the press that chose it would have. */
-  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean } | null;
+  /** `edit`: a cell of text is opened to type in, as the press that chose it would have, with `text` typed in it. */
+  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean; text?: string } | null;
 };
 
 export function TableView({
@@ -499,13 +513,14 @@ export function TableView({
   onAttachFile,
   onOpenRelation,
   sheet,
-  grid,
+  grid: rowOrder,
   allRows,
   source: given,
   tableKey,
   onPlace,
   onScrollPlace,
   restorePlace,
+  onTypeAhead,
 }: GtkTableViewProps) {
   const dark = useDark();
   // A view's colour rules (D53), worked out once per row as it's drawn.
@@ -1312,7 +1327,7 @@ export function TableView({
         restoreTop();
       } else if (row >= 0) focusCell({ row, col });
       const field = restorePlace.edit && row >= 0 && editable ? schema.fields.find((f) => f.name === place.field) : undefined;
-      if (field && editorKind(field) === "text") setEditRequest({ key: cellKey(place.rowId!, field.name), n: Date.now() });
+      if (field && editorKind(field) === "text") setEditRequest({ key: cellKey(place.rowId!, field.name), n: Date.now(), ...(restorePlace.text ? { text: restorePlace.text } : {}) });
     })();
     return () => {
       current = false;
@@ -1372,6 +1387,11 @@ export function TableView({
     }
     const k = gridKeyOf(keyval, state);
     if (!key || !k) return false;
+    // Typed on a preview: kept for the table that takes its place.
+    if (onTypeAhead && !editable && !k.jump && !k.alt && (k.key.length === 1 || k.key === "Backspace")) {
+      onTypeAhead(k.key);
+      return true;
+    }
     const at = placeOf(key);
     if (!at) return false;
     const [rowId] = key.split("\u0000") as [string];
@@ -1423,7 +1443,7 @@ export function TableView({
   // value; a click on it is a click on that cell. Over the rows as they're shown, in memory and not
   // grouped (a group's heading would come between its rows).
   const shownIds = view.coordinates === true && view.merged?.length && groupField === undefined && isImmediate(source) ? (source.ids(0, count) as string[]) : [];
-  const merges = shownIds.length > 0 ? mergedBlocks(view, fields, shownIds, grid ?? shownIds, freeze ? frozenCount : 0) : [];
+  const merges = shownIds.length > 0 ? mergedBlocks(view, fields, shownIds, rowOrder ?? shownIds, freeze ? frozenCount : 0) : [];
   // Placed down the rows by a Fixed, not a margin: GTK holds a margin to 32,767, which a long sheet passes.
   const mergeTops = useRef(new Map<Gtk.Widget, number>());
   useLayoutEffect(() => {
@@ -1529,6 +1549,7 @@ export function TableView({
                 ...(ownNote(cellFormulas, row.id, name, row) !== undefined ? [styles.noted] : []),
               ]}
               tooltip={ownNote(cellFormulas, row.id, name, row)}
+              choosesOnPress={!editable && !!onTypeAhead}
               cellRef={(widget) => {
                 if (awaited) return;
                 if (widget) cells.current.set(cellKey(row.id, name), widget);
