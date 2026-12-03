@@ -146,7 +146,14 @@ export interface ViewProps {
    * A place to put back, going back to the view: the cell selected again. `n` counts each, so the same one twice is news.
    * `flash`: it was just changed from outside the cell (a fix chosen elsewhere), and is washed green for a moment so it's seen.
    */
-  restorePlace?: { place: { rowId?: string; field?: string }; n: number; flash?: boolean } | null;
+  restorePlace?: { place: { rowId?: string; field?: string }; n: number; flash?: boolean; edit?: boolean; text?: string } | null;
+  /**
+   * A key typed on a cell this view can't edit, as a preview of a table is
+   * drawn: a character, or "Backspace". Given, a press on such a cell
+   * chooses it, and what's typed is kept for the table that takes the
+   * preview's place, which starts its edit with it (`restorePlace.text`).
+   */
+  onTypeAhead?: (key: string) => void;
   /**
    * For the app that scrolls the view: which row is at a point on screen,
    * and where a row is now, in window coordinates. How far down is kept
