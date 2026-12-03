@@ -499,7 +499,7 @@ export function TableView({
   onAttachFile,
   onOpenRelation,
   sheet,
-  grid,
+  grid: rowOrder,
   allRows,
   source: given,
   tableKey,
@@ -1423,7 +1423,7 @@ export function TableView({
   // value; a click on it is a click on that cell. Over the rows as they're shown, in memory and not
   // grouped (a group's heading would come between its rows).
   const shownIds = view.coordinates === true && view.merged?.length && groupField === undefined && isImmediate(source) ? (source.ids(0, count) as string[]) : [];
-  const merges = shownIds.length > 0 ? mergedBlocks(view, fields, shownIds, grid ?? shownIds, freeze ? frozenCount : 0) : [];
+  const merges = shownIds.length > 0 ? mergedBlocks(view, fields, shownIds, rowOrder ?? shownIds, freeze ? frozenCount : 0) : [];
   // Placed down the rows by a Fixed, not a margin: GTK holds a margin to 32,767, which a long sheet passes.
   const mergeTops = useRef(new Map<Gtk.Widget, number>());
   useLayoutEffect(() => {
