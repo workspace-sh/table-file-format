@@ -844,6 +844,13 @@ function Info({ title, facts, onSettings }: { title: string; facts: string; onSe
 function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () => void }) {
   // The rows shown whole: a path shortened to its last few folders, tapped open.
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Which row's Copy was just pressed, shown as a tick for a moment.
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (r: { onCopy?: () => void }, key: string) => {
+    r.onCopy?.();
+    setCopied(key);
+    setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
+  };
   const row = (r: { label: string; value: string; full?: string; onCopy?: () => void }, key: string) =>
     r.full ? (
       <VStack key={key} alignment="leading" spacing={4}>
@@ -854,14 +861,22 @@ function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () =>
           <Image systemName={open[key] ? "chevron.up" : "chevron.down"} size={11} color={systemColor("secondaryLabel")} />
         </HStack>
         {open[key] ? (
-          <ContextMenu>
-            <ContextMenu.Items>
-              {r.onCopy ? <Button label="Copy" systemImage="doc.on.doc" onPress={r.onCopy} /> : <Text>{r.full}</Text>}
-            </ContextMenu.Items>
-            <ContextMenu.Trigger>
-              <Text modifiers={[font({ size: 15 }), fixedSize({ horizontal: false, vertical: true })]}>{r.full}</Text>
-            </ContextMenu.Trigger>
-          </ContextMenu>
+          // The whole path, with a Copy button beside it (a tick once copied), and Copy on touch and hold.
+          <HStack alignment="top" spacing={10}>
+            <ContextMenu>
+              <ContextMenu.Items>
+                {r.onCopy ? <Button label="Copy" systemImage="doc.on.doc" onPress={() => copy(r, key)} /> : <Text>{r.full}</Text>}
+              </ContextMenu.Items>
+              <ContextMenu.Trigger>
+                <Text modifiers={[font({ size: 15 }), fixedSize({ horizontal: false, vertical: true }), frame({ maxWidth: Infinity, alignment: "leading" })]}>{r.full}</Text>
+              </ContextMenu.Trigger>
+            </ContextMenu>
+            {r.onCopy ? (
+              <Button onPress={() => copy(r, key)} modifiers={[buttonStyle("borderless")]}>
+                <Image systemName={copied === key ? "checkmark" : "doc.on.doc"} size={15} color={systemColor(copied === key ? "systemGreen" : "link")} />
+              </Button>
+            ) : null}
+          </HStack>
         ) : null}
       </VStack>
     ) : (

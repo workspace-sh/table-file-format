@@ -2,6 +2,7 @@
 import { PlatformColor } from "react-native";
 import { SymbolView } from "expo-symbols";
 
+// A box of its own size, so the chip's row centres it on the label; the gap is the chip's (columnGap).
 export function PictureMark() {
-  return <SymbolView name="photo" size={17} style={{ marginEnd: 6 }} tintColor={PlatformColor("secondaryLabel")} />;
+  return <SymbolView name="photo" size={17} style={{ width: 21, height: 17 }} resizeMode="scaleAspectFit" tintColor={PlatformColor("secondaryLabel")} />;
 }

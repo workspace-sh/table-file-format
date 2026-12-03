@@ -7376,10 +7376,11 @@ export function GalleryView({
                   }}
                 >
                   {/* As a document's web image waits: a chip saying what a tap does, and where from. */}
-                  <html.span style={styles.galleryLoadChip}>
+                  {/* A row (div), not text (span): inside text the icon's gap and centring are ignored. */}
+                  <html.div style={styles.galleryLoadChip}>
                     <PictureMark />
                     <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? rowTitle(row, titleField) : "picture"}`}</html.span>
-                  </html.span>
+                  </html.div>
                 </html.button>
               ) : (
                 <html.div style={styles.galleryNoPicture} />
