@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { GROUPS_AT_MOST, topRows } from "./topRows.js";
+import { GROUPS_AT_MOST, topRows, topRowsOfAll } from "./topRows.js";
 import { memoryViewRows } from "./row-source.js";
 import { applyView, viewTotal } from "./query.js";
 import { makeRows, random, randomFilter, schema } from "./viewCases.js";
@@ -93,4 +93,62 @@ test("a grouped view's first rows are its first groups', and one with too many g
   over.add(many.slice(0, GROUPS_AT_MOST));
   over.add(many.slice(GROUPS_AT_MOST));
   assert.equal(over.done(), null);
+});
+
+test("a view whose formulas read other rows of its table is what memory gives, worked out over all of them", () => {
+  let compared = 0;
+  for (const seed of [5, 6]) {
+    const rows = makeRows(seed, 200);
+    const formulas: TableSchema = {
+      ...schema,
+      fields: [
+        ...schema.fields,
+        { name: "share", type: "number", computed: { dialect: "table-expr-v1", expr: '(/ n (sum (values "n")))' } },
+        { name: "first", type: "number", computed: { dialect: "table-expr-v1", expr: `(+ n (field "n" "${rows[0]!.id}"))` } },
+        { name: "twice", type: "number", computed: { dialect: "table-expr-v1", expr: "(* n 2)" } },
+        // The row above, in the order of a Sheet view of the table (D41).
+        { name: "above", type: "number", computed: { dialect: "table-expr-v1", expr: '(at "n" -1 "grid")' } },
+      ],
+    };
+    const table: ParsedTable = { ...tableOf(rows, formulas), views: [{ id: "grid", name: "grid", layout: "table", coordinates: true, sort: [{ field: "name", direction: "asc" }] }] };
+    const r = random(seed * 977);
+    for (let q = 0; q < 60; q++) {
+      const view: View = {
+        id: "v",
+        name: "v",
+        layout: "table",
+        filter: Array.from({ length: r.int(2) }, () => randomFilter(r)),
+        sort: Array.from({ length: 1 + r.int(2) }, () => ({ field: r.pick(["share", "first", "twice", "above", "n", "name"]), direction: r.pick(["asc", "desc"] as const) })),
+        totals: Object.fromEntries(Array.from({ length: r.int(3) }, () => [r.pick(["share", "first", "above", "n"]), r.pick(kinds)])),
+        ...(r.int(3) === 0 ? { group: { field: r.pick(["flag", "level", "share"]) } } : {}),
+      };
+      const n = r.pick([1, 5, 50]);
+      assert.equal(topRows(table, view, n), null);
+      const got = topRowsOfAll(table, view, n, rows)!;
+      const want = applyView(table, view);
+      const label = `seed ${seed}, n ${n}: ${JSON.stringify(view)}`;
+      assert.ok(got, label);
+      assert.equal(got.count, want.length, label);
+      if (view.group) {
+        const grouped = memoryViewRows(want, { group: view.group.field, schema: formulas });
+        assert.deepEqual(got.rows, grouped.rows(0, n), label);
+        assert.deepEqual(got.groups, (grouped.groups() as { start: number }[]).filter((g) => g.start < n), label);
+      } else assert.deepEqual(got.rows, want.slice(0, n), label);
+      for (const [field, kind] of Object.entries(view.totals!)) assert.equal(got.totals[field], viewTotal(want, field, kind), `${kind} of ${field}, ${label}`);
+      compared++;
+    }
+  }
+  assert.equal(compared, 120);
+});
+
+test("a formula that reads what isn't in its table's files is never worked out for a preview", () => {
+  const view: View = { id: "v", name: "v", layout: "table" };
+  const formula = (expr: string): TableSchema => ({ fields: [{ name: "n", type: "number" }, { name: "f", type: "number", computed: { dialect: "table-expr-v1", expr } }] });
+  const rows: Row[] = [{ id: "r1", n: 1 }];
+  assert.ok(topRowsOfAll(tableOf(rows, formula('(sum (values "n"))')), view, 5, rows));
+  for (const expr of ["(len (today))", "(len (now))", "(rand)", '(related "company" "name")', '(sum (linked "deals" "company" "value"))', '(+ n (sum (values "n")) (rand))']) {
+    assert.equal(topRowsOfAll(tableOf(rows, formula(expr)), view, 5, rows), null, expr);
+  }
+  assert.equal(topRowsOfAll({ ...tableOf(rows, formula('(sum (values "n"))')), cells: [{ id: "r1", field: "n", expr: "(+ 1 1)" }] }, view, 5, rows), null);
+  assert.equal(topRowsOfAll({ ...tableOf(rows, formula('(sum (values "n"))')), meta: { iteration: { max: 10, change: 0.001 } } as never }, view, 5, rows), null);
 });

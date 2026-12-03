@@ -39,7 +39,7 @@ export {
   completeSeconds,
 } from "./encoding.js";
 export { applyFilters, applySort, applyGroup, applyView, applyOrder, searchRows, viewTotal, exactSum } from "./query.js";
-export { topRows, type TopRows, type TopRowsReader } from "./topRows.js";
+export { topRows, topRowsOfAll, type TopRows, type TopRowsReader } from "./topRows.js";
 export { formatValue, stringFormatKind, tryIntl, type DisplayOptions } from "./format.js";
 export { textDirection, type TextDirection } from "./direction.js";
 export { compareText, type TextOrder } from "./collate.js";
@@ -133,7 +133,7 @@ export { setRowsThroughEngine } from "./engine.js";
 export { startCheck, checkRules, CHECK_WINDOW, type RowsCheck } from "./engineCheck.js";
 export { holdRows, freeRows, type HeldRows } from "./engineViews.js";
 export { applyToHeld, applyChangesThroughEngine, heldRowsAll, isRowChange, dropSteps, undoDepth, undoHeld, type HeldApplied, type ProblemsChanged, type RowChange, type UndoDepth } from "./engineEdits.js";
-export { computeRows, rowLocal, setFormulaEngine, sheetGrid, sheetOrder, type ComputeOptions, type FormulaEngine, type SheetGrid } from "./workbook.js";
+export { computeRows, readsOnlyItsTable, rowLocal, setFormulaEngine, sheetGrid, sheetOrder, type ComputeOptions, type FormulaEngine, type SheetGrid } from "./workbook.js";
 export { mergedBlocks, mergeOfRange, mergeOver, withMerge, type MergedBlock } from "./merged.js";
 export { isSheet, sheetColumns, type GridGroup } from "./grid.js";
 export {
