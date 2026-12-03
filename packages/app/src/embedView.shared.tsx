@@ -11,12 +11,12 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import { formatAddress, textDirection, type ParsedTable, type View } from "@workspace.sh/table-core";
+import { textDirection, type ParsedTable, type View } from "@workspace.sh/table-core";
 import { BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
 
 import { bundleOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
-import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedFileAddress, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
+import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { useEmbeddedTable } from "./react.ts";
 import { derive } from "./appState.ts";
 import type { Row } from "@workspace.sh/table-core";
@@ -26,7 +26,7 @@ import { rowTitleFor } from "./edits.ts";
 import { askName } from "./askName";
 import { viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import { previewLinkAddress, previewLinked, previewRows, type EmbedPreviewed } from "./embedPreviewRead.ts";
-import { heldFile } from "./heldFiles.ts";
+import { usePreviewHandover, type Place } from "./embedHandover.ts";
 
 export { EMBED_MAX_HEIGHT };
 
@@ -107,8 +107,6 @@ export interface EmbedFrameProps {
 
 /** What scrolls an embedded view, as tall as what it holds up to `limit`. */
 export type EmbedFrame = (props: EmbedFrameProps) => ReactNode;
-
-type Place = { rowId?: string; field?: string };
 
 const NO_ROWS: Row[] = [];
 const nothing = () => {};
@@ -351,30 +349,11 @@ export function TableEmbedWith(
   Frame: EmbedFrame,
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
-  // The table behind a preview is drawn under it, unseen, until it has settled: then it takes the preview's place.
-  const [taken, setTaken] = useState(false);
-  const [place] = useState<{ current: Place | null }>(() => ({ current: null }));
-  const [more, setMore] = useState(false);
-  const [restore, setRestore] = useState<{ place: Place; n: number } | null>(null);
-  const previewing = preview !== null && (read === null || (read.kind === "shown" && !taken));
-  const want = (how: { more?: boolean } = {}) => {
-    if (how.more) setMore(true);
-    onWanted?.();
-  };
-  // Changed by another view of the file while it's drawn from its preview: wanted, as the change is.
-  const heard = read === null ? preview?.path : undefined;
-  const wantedRef = useRef(onWanted);
-  wantedRef.current = onWanted;
-  useEffect(() => (heard === undefined ? undefined : heldFile(heard, () => wantedRef.current?.())), [heard]);
+  // Drawn from its preview until the table is wanted, read and settled under it (embedHandover.ts).
+  const { previewing, openAt: drawnAt, want, onPlace, more, restore, onSettled } = usePreviewHandover(read, preview, onWanted);
   const room = read === null && preview === null ? embedRoom(address, maxHeight, ROW_HEIGHT) : null;
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
-  const openAt = !onOpen
-    ? null
-    : read?.kind === "shown"
-      ? embedFileAddress(read)
-      : read === null && preview
-        ? formatAddress({ tablePath: preview.path, tableName: preview.tableName, viewId: preview.preview.view.id })
-        : null;
+  const openAt = onOpen ? drawnAt : null;
   const captioned = caption && (read || preview || room !== null);
   // As wide as the table grows, the title line ends where it does, not the page's.
   const [widest, setWidest] = useState<number | null>(null);
@@ -406,7 +385,7 @@ export function TableEmbedWith(
       {head}
       {room !== null ? <html.div aria-hidden={true} style={styles.room(room)} /> : null}
       <html.div style={styles.body}>
-      {previewing ? (
+      {previewing && preview ? (
         <Preview
           previewed={preview}
           maxHeight={maxHeight}
@@ -415,7 +394,7 @@ export function TableEmbedWith(
           onOpenLink={onOpenLink}
           Frame={Frame}
           onWanted={want}
-          onPlace={(at) => (place.current = at)}
+          onPlace={onPlace}
           onWidest={setWidest}
         />
       ) : null}
@@ -436,14 +415,7 @@ export function TableEmbedWith(
           index={index}
           more={more}
           restorePlace={restore}
-          {...(preview
-            ? {
-                onSettled: () => {
-                  if (place.current?.rowId) setRestore({ place: place.current, n: 1 });
-                  setTaken(true);
-                },
-              }
-            : {})}
+          {...(onSettled ? { onSettled } : {})}
         />
         </html.div>
       ) : null}

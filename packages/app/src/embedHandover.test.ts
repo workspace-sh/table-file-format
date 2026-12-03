@@ -1,0 +1,89 @@
+// An embed drawn from its preview handing over to its table (embedHandover.ts).
+import "./testing/web.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { act } from "react";
+
+import type { EmbedRead } from "./embed.ts";
+import { usePreviewHandover } from "./embedHandover.ts";
+import type { EmbedPreviewed } from "./embedPreviewRead.ts";
+import { tellHeld } from "./heldFiles.ts";
+import { renderHook } from "./testing/hook.ts";
+
+const previewed: EmbedPreviewed = {
+  path: "/docs/deals.table",
+  tableName: "deals",
+  size: { rows: 5 },
+  preview: { format: 1, stamp: "s", view: { id: "v1", name: "All", layout: "table" }, schema: { fields: [] }, rows: [], count: 100, totals: {}, pages: [], linked: {} },
+};
+
+const shown = { kind: "shown", key: "/docs/deals.table/deals", viewId: "v1", size: { rows: 5 }, library: { tables: {}, bundles: {}, paths: { "/docs/deals.table": "/docs/deals.table" } } } as unknown as EmbedRead;
+
+type Props = { read: EmbedRead | null; preview: EmbedPreviewed | null; onWanted?: () => void };
+const handover = ({ read, preview, onWanted }: Props) => usePreviewHandover(read, preview, onWanted);
+
+test("a preview is drawn while the table isn't read, and Open opens the file at its view", async () => {
+  const h = await renderHook(handover, { read: null, preview: previewed });
+  assert.equal(h.current().previewing, true);
+  assert.equal(h.current().openAt, "/docs/deals.table#table=deals&view=v1");
+  await h.unmount();
+});
+
+test("without a preview, nothing is handed over", async () => {
+  const h = await renderHook(handover, { read: null, preview: null });
+  assert.equal(h.current().previewing, false);
+  assert.equal(h.current().onSettled, undefined);
+  await h.unmount();
+});
+
+test("the table read stays under the preview until it has settled, then takes its place with the cell chosen", async () => {
+  const h = await renderHook(handover, { read: null, preview: previewed });
+  h.current().onPlace({ rowId: "r3", field: "title" });
+  await h.update({ read: shown, preview: previewed });
+  assert.equal(h.current().previewing, true, "read, but not yet settled");
+  assert.equal(h.current().restore, null);
+  await act(async () => h.current().onSettled!());
+  assert.equal(h.current().previewing, false);
+  assert.deepEqual(h.current().restore, { place: { rowId: "r3", field: "title" }, n: 1 });
+  await h.unmount();
+});
+
+test("a table taking over from a preview where no cell was chosen chooses none", async () => {
+  const h = await renderHook(handover, { read: null, preview: previewed });
+  h.current().onPlace({});
+  await h.update({ read: shown, preview: previewed });
+  await act(async () => h.current().onSettled!());
+  assert.equal(h.current().restore, null);
+  await h.unmount();
+});
+
+test("a table that can't be read isn't covered by its preview", async () => {
+  const h = await renderHook(handover, { read: { kind: "problem", text: "gone" }, preview: previewed });
+  assert.equal(h.current().previewing, false);
+  await h.unmount();
+});
+
+test("wanted, the host is asked for the table; with more, it opens past its count", async () => {
+  let asked = 0;
+  const onWanted = () => void asked++;
+  const h = await renderHook(handover, { read: null, preview: previewed, onWanted });
+  await act(async () => h.current().want());
+  assert.equal(asked, 1);
+  assert.equal(h.current().more, false);
+  await act(async () => h.current().want({ more: true }));
+  assert.equal(asked, 2);
+  assert.equal(h.current().more, true);
+  await h.unmount();
+});
+
+test("the file changed by another view while it's drawn from its preview: the table is wanted, and only until it's read", async () => {
+  let asked = 0;
+  const onWanted = () => void asked++;
+  const h = await renderHook(handover, { read: null, preview: previewed, onWanted });
+  tellHeld(previewed.path, "deals", { path: "", meta: {}, views: [], schema: { fields: [] }, rows: [] }, {});
+  assert.equal(asked, 1);
+  await h.update({ read: shown, preview: previewed, onWanted });
+  tellHeld(previewed.path, "deals", { path: "", meta: {}, views: [], schema: { fields: [] }, rows: [] }, {});
+  assert.equal(asked, 1);
+  await h.unmount();
+});
