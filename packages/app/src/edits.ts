@@ -404,6 +404,28 @@ export function deletingRow(table: ParsedTable, rowId: string, openBody: string 
   };
 }
 
+/** Several rows at once, from a range of cells selected: one question for them all. */
+export function deletingRows(table: ParsedTable, rowIds: string[]): Confirm {
+  if (rowIds.length === 1) return deletingRow(table, rowIds[0]!, null).prompt;
+  const pages = rowIds.filter((id) => table.bodies?.[id] !== undefined).length;
+  return {
+    heading: `Delete ${rowIds.length} rows?`,
+    body: pages > 0 ? `The rows and ${pages === 1 ? "a page" : `${pages} pages`} are removed from the file.` : "The rows are removed from the file.",
+    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
+  };
+}
+
+/** Several fields at once, from a range of cells selected: one question for them all. */
+export function deletingFields(table: ParsedTable, names: string[]): Confirm {
+  if (names.length === 1) return deletingField(table, names[0]!);
+  const titles = names.map((n) => `“${table.schema.fields.find((f) => f.name === n)?.title ?? n}”`);
+  return {
+    heading: `Delete ${names.length} fields?`,
+    body: `${titles.join(", ")} and their values are removed from the file.`,
+    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
+  };
+}
+
 /**
  * A table's loops worked out by repeating the calculation (D60): at most
  * `max` passes, until nothing changes by more than `change`; null, a loop

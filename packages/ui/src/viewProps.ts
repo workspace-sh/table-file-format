@@ -59,6 +59,8 @@ export interface ViewProps {
   onSetIteration?: (iteration: { max: number; change: number } | null) => void;
   /** Ask which block of a Sheet view's cells to merge, from a cell (D58). Absent: cells can't be merged. */
   onAskMerge?: (rowId: string, fieldName: string) => void;
+  /** Merge the block of cells between two corners, as selected (D58). Absent: a selection of cells offers no Merge. */
+  onMergeCells?: (from: { rowId: string; field: string }, to: { rowId: string; field: string }) => void;
   /** Show the merged block over a cell as its cells again (D58). */
   onUnmerge?: (rowId: string, fieldName: string) => void;
   /** Ask for a cell's note, starting from `note`, the one it has (D57). Absent: notes can't be edited. */
@@ -71,6 +73,8 @@ export interface ViewProps {
   onRemoveEnumValue?: (fieldName: string, value: string) => void;
   /** Delete a field from the table: its values and every view's use of it (the host asks first). */
   onDeleteField?: (fieldName: string) => void;
+  /** Delete several fields at once, from a range of cells selected (the host asks once, first). */
+  onDeleteFields?: (fieldNames: string[]) => void;
   onMoveField?: (fieldName: string, delta: -1 | 1) => void;
   /**
    * Put the table's schema back as it was: a field's settings, cancelled.
@@ -92,6 +96,8 @@ export interface ViewProps {
   onAddRow?: () => string | void;
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
+  /** Delete several rows at once, from a range of cells selected (the host asks once, first). */
+  onDeleteRows?: (rowIds: string[]) => void;
   onOpenBody?: (rowId: string) => void;
   /**
    * An attachment cell is edited (SPEC section 6): the app's to answer in
@@ -122,6 +128,11 @@ export interface ViewProps {
    * and formulas follow it, whatever this reader's own sort or search.
    */
   sheet?: { order: string[]; position: Map<string, number>; sheets: SheetRef[] };
+  /**
+   * A view with merged cells (D58): its rows' ids in its own order, which a
+   * merge's rows are between, whatever this reader's own sort or search.
+   */
+  grid?: readonly string[];
   /** Add a row above or below another. Absent where a sort decides where rows go. */
   onInsertRow?: (anchor: string, where: "above" | "below") => void;
   /** Where you are in the view, reported as it changes: the cell selected. For history, which keeps it. */

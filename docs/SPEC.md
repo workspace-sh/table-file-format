@@ -1047,7 +1047,7 @@ value that isn't a datetime compares as text.
   Ids that match no row are ignored. A view's `fields` already hides
   columns.
 - `merged: [{ "from": { "field": "<f>", "row": "<id>" }, "to": { … } }]`
-  — in a Sheet view, a block of cells shown as one, with the value of
+  — in a table layout, a block of cells shown as one, with the value of
   its top-left cell (D58). The other cells keep their values, which are
   shown again when the merge goes. A block whose rows aren't next to
   each other in the grid (after a sort, say) isn't drawn merged.

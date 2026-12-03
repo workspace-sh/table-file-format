@@ -20,7 +20,7 @@ interface Action<Id extends string> {
 }
 
 /** Something that can be done to a row as a whole, from its row menu. */
-export type RowAction = Action<"open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "delete">;
+export type RowAction = Action<"open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "merge-range" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "delete">;
 
 /** Something that can be done to a column, from its header's menu (columnActions). */
 export type FieldAction = Action<"insert-left" | "insert-right" | "reset-width" | "delete-field">;
@@ -419,10 +419,12 @@ export function rowActions(
     onMergeCells?: () => void;
     /** The selected cell is in a merged block: show its cells again (D58). */
     onUnmergeCells?: () => void;
+    /** A range of cells is selected: merge it into one block (D58). */
+    onMergeRange?: () => void;
   },
 ): RowAction[] {
   const actions: RowAction[] = [];
-  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells } = can;
+  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells, onMergeRange } = can;
   // A row's page opens from here, or starts here: on a touch screen
   // the menu is the only way in to a row without one.
   if (onOpenBody) {
@@ -442,7 +444,9 @@ export function rowActions(
   if (onCellNote) {
     actions.push({ id: "cell-note", label: "Cell Note…", symbol: { sf: "note.text", material: "sticky_note_2" }, onSelect: onCellNote });
   }
-  if (onUnmergeCells) {
+  if (onMergeRange) {
+    actions.push({ id: "merge-range", label: "Merge Cells", symbol: { sf: "rectangle.grid.1x2", material: "select_all" }, onSelect: onMergeRange });
+  } else if (onUnmergeCells) {
     actions.push({ id: "unmerge-cells", label: "Unmerge Cells", symbol: { sf: "rectangle.split.2x2", material: "grid_view" }, onSelect: onUnmergeCells });
   } else if (onMergeCells) {
     actions.push({ id: "merge-cells", label: "Merge Cells…", symbol: { sf: "rectangle.grid.1x2", material: "select_all" }, onSelect: onMergeCells });
@@ -458,6 +462,71 @@ export function rowActions(
   }
   if (onDeleteRow) {
     actions.push({ id: "delete", label: "Delete Row", symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => onDeleteRow(rowId) });
+  }
+  return actions;
+}
+
+/**
+ * What a row's menu offers while a range of cells is selected, from any row
+ * in it: everything that applies to the range's rows and fields at once,
+ * as a spreadsheet's does. Inserting is beside the range (above its first
+ * row, below its last; left or right of it as seen), and the counts are the
+ * range's, so the menu says what will go ("Delete 3 Rows").
+ */
+export function rangeActions(
+  range: { rowIds: string[]; fieldNames: string[] },
+  can: {
+    /** The range is more than one cell or block: merge it into one (D58). */
+    onMergeRange?: () => void;
+    onInsertRow?: (rowId: string, where: "above" | "below") => void;
+    onInsertField?: (name: string, side: "before" | "after") => void;
+    onHideRows?: (rowIds: string[]) => void;
+    onFitRows?: (rowIds: string[]) => void;
+    /** Only when a column in the range has been resized. */
+    onResetWidths?: (names: string[]) => void;
+    onDeleteRows?: (rowIds: string[]) => void;
+    onDeleteFields?: (names: string[]) => void;
+    rtl?: boolean;
+  },
+): MenuAction[] {
+  const { rowIds, fieldNames } = range;
+  const first = rowIds[0];
+  const last = rowIds[rowIds.length - 1];
+  const leftmost = fieldNames[0];
+  const rightmost = fieldNames[fieldNames.length - 1];
+  if (!first || !last || !leftmost || !rightmost) return [];
+  const rows = rowIds.length === 1 ? "Row" : `${rowIds.length} Rows`;
+  const fields = fieldNames.length === 1 ? "Field" : `${fieldNames.length} Fields`;
+  const widths = fieldNames.length === 1 ? "Column Width" : "Column Widths";
+  const { onMergeRange, onInsertRow, onInsertField, onHideRows, onFitRows, onResetWidths, onDeleteRows, onDeleteFields, rtl } = can;
+  const actions: MenuAction[] = [];
+  if (onMergeRange) {
+    actions.push({ id: "merge-range", label: "Merge Cells", symbol: { sf: "rectangle.grid.1x2", material: "select_all" }, onSelect: onMergeRange });
+  }
+  if (onInsertRow) {
+    actions.push({ id: "insert-above", label: "Insert Row Above", symbol: { sf: "arrow.up.to.line", material: "vertical_align_top" }, onSelect: () => onInsertRow(first, "above") });
+    actions.push({ id: "insert-below", label: "Insert Row Below", symbol: { sf: "arrow.down.to.line", material: "vertical_align_bottom" }, onSelect: () => onInsertRow(last, "below") });
+  }
+  if (onInsertField) {
+    // Left and right as seen: in a right-to-left layout the field before the range is on its right.
+    const [left, right] = rtl ? [rightmost, leftmost] : [leftmost, rightmost];
+    actions.push({ id: "insert-left", label: "Insert Field Left", symbol: { sf: "arrow.left.to.line", material: "first_page" }, onSelect: () => onInsertField(left, rtl ? "after" : "before") });
+    actions.push({ id: "insert-right", label: "Insert Field Right", symbol: { sf: "arrow.right.to.line", material: "last_page" }, onSelect: () => onInsertField(right, rtl ? "before" : "after") });
+  }
+  if (onHideRows) {
+    actions.push({ id: "hide-row", label: `Hide ${rows}`, symbol: { sf: "eye.slash", material: "visibility_off" }, onSelect: () => onHideRows(rowIds) });
+  }
+  if (onFitRows) {
+    actions.push({ id: "fit-row", label: `Fit ${rows} to Content`, symbol: { sf: "arrow.up.and.down", material: "height" }, onSelect: () => onFitRows(rowIds) });
+  }
+  if (onResetWidths) {
+    actions.push({ id: "reset-width", label: `Reset ${widths}`, symbol: { sf: "arrow.left.and.right", material: "arrow_range" }, onSelect: () => onResetWidths(fieldNames) });
+  }
+  if (onDeleteRows) {
+    actions.push({ id: "delete", label: `Delete ${rows}`, symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => onDeleteRows(rowIds) });
+  }
+  if (onDeleteFields) {
+    actions.push({ id: "delete-field", label: `Delete ${fields}`, symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => onDeleteFields(fieldNames) });
   }
   return actions;
 }
