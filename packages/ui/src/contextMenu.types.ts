@@ -43,6 +43,8 @@ export interface ContextMenuViewProps {
   onPressMenuItem?: (e: { nativeEvent: { actionKey: string } }) => void;
   /** The native view is ready: `presentMenu` does nothing before this. */
   onDidSetViewID?: () => void;
+  /** The menu is about to show. */
+  onMenuWillShow?: () => void;
   /** The menu has gone, whether an action was chosen or not. */
   onMenuDidHide?: () => void;
   style?: StyleProp<ViewStyle>;

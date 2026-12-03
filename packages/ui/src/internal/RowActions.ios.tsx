@@ -18,7 +18,7 @@ import type { RowActionsProps } from "../controlSlots";
 /** Longest the menu takes to close: past it, a chosen action runs even if the menu never said it closed. */
 const MENU_CLOSES_WITHIN_MS = 1000;
 
-export function RowActions({ actions, children }: RowActionsProps): ReactElement {
+export function RowActions({ actions, children, fill, onOpen }: RowActionsProps): ReactElement {
   // A chosen action waits for the menu to close. Run as it's chosen, an action that asks first
   // (Delete Row's alert) was presented while the menu was still being dismissed, and the app
   // crashed; one that removes the row took the menu's own view away mid-animation. Apple's
@@ -57,10 +57,18 @@ export function RowActions({ actions, children }: RowActionsProps): ReactElement
       // is on the page's, systemBackground (the patch, as the clip).
       previewConfig={{ previewType: "DEFAULT", borderRadius: 12 }}
       onPressMenuItem={({ nativeEvent }) => choose(nativeEvent.actionKey)}
-      onMenuDidHide={runChosen}
+      // What the menu was about is selected as it goes, before a chosen action runs (which may
+      // select something else: Select Row). Not as it opens: a cell drawn again under the lifted
+      // preview left the preview blank.
+      onMenuDidHide={() => {
+        onOpen?.();
+        runChosen();
+      }}
+      style={fill ? fills : undefined}
     >
       {/* The same actions for VoiceOver, which doesn't touch and hold: the row's custom actions. */}
       <View
+        style={fill ? fills : undefined}
         accessibilityActions={actions.map((action) => ({ name: action.id, label: action.label }))}
         onAccessibilityAction={(e) => run(e.nativeEvent.actionName)}
       >
@@ -69,5 +77,8 @@ export function RowActions({ actions, children }: RowActionsProps): ReactElement
     </ContextMenuView>
   );
 }
+
+/** A cell's menu fills the cell's slot in its row, as the cell does. */
+const fills = { flexGrow: 1, alignSelf: "stretch" } as const;
 
 RowActions.gesture = "Touch and hold a row";

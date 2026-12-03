@@ -167,6 +167,8 @@ export interface TableFileViewProps {
    * undo brings a cell back with its file.
    */
   discardAttachments?: (folder: string, fileNames: string[]) => Promise<void>;
+  /** Cells copied (as shown, tab-separated), for the host to put on the system's clipboard. Absent, nothing offers Copy. */
+  onCopyText?: (text: string) => void;
 }
 
 /** How a large table in the file is read: through the platform's index host (createIndexHost). */
@@ -193,7 +195,7 @@ function alertAsk(confirm: Confirm, answer: (response: string) => void) {
   );
 }
 
-function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
+function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
   // A large table's rows are saved from its index, after the rest of the file is written.
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>, later?: boolean) => Promise<boolean>) | null>(null);
   const flushIndexed = useRef<(() => Promise<void>) | null>(null);
@@ -458,6 +460,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(indexed.source ?? indexed.reading ? { source: (indexed.source ?? indexed.reading)! } : {})}
         {...(lookOnly ? {} : callbacks)}
         {...(attach && !lookOnly ? { onAttachFile: attachFile } : {})}
+        // Copying reads, so it's offered in a file to look at only too.
+        {...(onCopyText ? { onCopyText } : {})}
         onOpenRelation={followLink}
         restorePlace={select}
         newFieldRequest={newFieldAsk}
