@@ -4,7 +4,7 @@
 // stores, and the field a name and type become. The web field editor and
 // table-gtk's both run these.
 
-import { categoriesPatch, displayOf, displayPatch, hasChoices } from "@workspace.sh/table-core";
+import { categoriesPatch, displayOf, displayPatch, hasChoices, rawChoices } from "@workspace.sh/table-core";
 import {
   compileFormula,
   currencyOf,
@@ -319,14 +319,92 @@ export function fieldFormula(field: Field, fields: Field[], draft: string, grid?
 
 // ─── New fields ────────────────────────────────────────────────────────
 
-/** "Formula" sits beside the stored types in the picker; it isn't one. */
-export type AddableChoice = FieldType | "formula";
+/**
+ * What a new field can be, as people pick it: a stored type, or a kind of
+ * field the format makes from one (a list of choices is an `array` with
+ * `categories`, a file is a `string` with `attachment`), or a formula.
+ */
+export type AddableChoice = FieldType | Exclude<keyof typeof KINDS, FieldType> | "formula";
 
-/** The types a new field can be, in the picker's order. */
-export const ADDABLE_TYPES: FieldType[] = ["string", "integer", "number", "boolean", "date", "datetime", "any"];
+/** The kinds that aren't a bare stored type: the keys each sets on the field it makes. */
+const KINDS = {
+  longText: { label: "Long text", field: { type: "string", display: "markdown" } },
+  choice: { label: "Choice", field: { type: "string", categories: [] } },
+  list: { label: "List", field: { type: "array", categories: [] } },
+  link: { label: "Link", field: { type: "string", format: "uri" } },
+  email: { label: "Email", field: { type: "string", format: "email" } },
+  phone: { label: "Phone", field: { type: "string", display: "phone" } },
+  file: { label: "Image or file", field: { type: "string", attachment: true } },
+} as const satisfies Record<string, { label: string; field: Partial<Field> & { type: FieldType } }>;
+
+type Kind = keyof typeof KINDS;
+
+/** What a new field can be, in the picker's order. */
+export const ADDABLE: readonly (FieldType | Kind)[] = [
+  "string", "longText", "choice", "list",
+  "integer", "number", "boolean",
+  "date", "datetime", "time", "duration",
+  "link", "email", "phone", "file",
+  "any",
+];
+
+/** The stored types a new field can be (ADDABLE, its kinds as their types). */
+export const ADDABLE_TYPES: FieldType[] = [...new Set(ADDABLE.map((c) => (c in KINDS ? KINDS[c as Kind].field.type : (c as FieldType))))];
 
 export function addableChoices(): { value: AddableChoice; label: string }[] {
-  return [...ADDABLE_TYPES.map((t) => ({ value: t as AddableChoice, label: friendlyType(t) })), { value: "formula", label: "Formula" }];
+  return [
+    ...ADDABLE.map((c) => ({ value: c as AddableChoice, label: c in KINDS ? KINDS[c as Kind].label : friendlyType(c as FieldType) })),
+    { value: "formula", label: "Formula" },
+  ];
+}
+
+/** The keys a choice sets on a new field: its type, and what makes it the kind it is. */
+function keysOf(choice: Exclude<AddableChoice, "formula">): Partial<Field> & { type: FieldType } {
+  if (!(choice in KINDS)) return { type: choice as FieldType };
+  const { field } = KINDS[choice as Kind];
+  // A fresh list of choices for each field, never one shared between them.
+  return "categories" in field ? { ...field, categories: [] } : { ...field };
+}
+
+/** Whether a cell's value is nothing: absent, null, "" or an empty list. */
+export function isBlankValue(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
+/**
+ * Which picker choice a field is (addableChoices), or null for one the picker can't make: a
+ * formula, a relation, a location and the like. What a field's settings offer to switch between.
+ */
+export function kindOf(field: Field): Exclude<AddableChoice, "formula"> | null {
+  if (field.computed || field.relation) return null;
+  if (hasChoices(field)) return field.type === "array" ? "list" : field.type === "string" ? "choice" : null;
+  if (field.attachment) return "file";
+  if (field.format === "uri") return "link";
+  if (field.format === "email") return "email";
+  if (displayOf(field) === "phone") return "phone";
+  if (displayOf(field) === "markdown") return "longText";
+  return ADDABLE.includes(field.type) ? field.type : null;
+}
+
+/**
+ * The patch that makes `field` another picker choice: for a column with no values yet, so nothing
+ * held is reread. Its type and what made it its kind go (a format, a display, its choices, rules
+ * only its old type had), save being required; a choice and a list keep their choices between them.
+ */
+export function retypePatch(field: Field, choice: Exclude<AddableChoice, "formula">): Partial<Field> {
+  if (kindOf(field) === choice) return {};
+  const made = keysOf(choice);
+  const kept = "categories" in made ? rawChoices(field) : undefined;
+  return {
+    format: undefined,
+    display: undefined,
+    attachment: undefined,
+    categories: undefined,
+    align: undefined,
+    constraints: field.constraints?.required ? { required: true } : undefined,
+    ...made,
+    ...(kept ? { categories: kept } : {}),
+  };
 }
 
 /**
@@ -349,7 +427,7 @@ export function newField(options: {
   const compiled = options.type === "formula" && draft.trim() !== "" ? compileFormula(draft, { fields: [...options.existing], grid: options.grid }) : null;
   if (trimmed.length === 0) return { key, compiled, field: null };
   const title = key === trimmed ? {} : { title: trimmed };
-  if (options.type !== "formula") return { key, compiled, field: { name: key, ...title, type: options.type } };
+  if (options.type !== "formula") return { key, compiled, field: { name: key, ...title, ...keysOf(options.type) } as Field };
   if (!compiled?.ok) return { key, compiled, field: null };
   const types = new Map(options.fields.map((f) => [f.name, f.type] as const));
   return {

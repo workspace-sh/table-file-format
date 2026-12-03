@@ -119,7 +119,7 @@ export function withoutRow(table: ParsedTable, rowId: string): ParsedTable {
  */
 export function withFieldPatch(table: ParsedTable, name: string, patch: Partial<Field>): ParsedTable {
   const fields = table.schema.fields.map((f) => (f.name === name ? { ...f, ...patch } : f));
-  const structural = "constraints" in patch || "deprecated" in patch || "relation" in patch || "computed" in patch;
+  const structural = "type" in patch || "constraints" in patch || "deprecated" in patch || "relation" in patch || "computed" in patch;
   const schema = { ...table.schema, fields };
   return { ...table, schema: structural ? bumpSchemaVersion(schema) : schema };
 }
