@@ -108,6 +108,7 @@ import { useHaptics } from "./Haptics";
 import { fieldHint, fieldHintText } from "./fieldHintFacts";
 import { FieldHint, Hinted } from "./FieldHint";
 import { ErrorMark } from "./internal/ErrorMark";
+import { PictureMark } from "./internal/PictureMark";
 import { isImageFile, useAttachmentUrl } from "./Attachments";
 import { AttachmentImage } from "./internal/AttachmentImage";
 import {
@@ -1106,6 +1107,15 @@ const styles = css.create({
   galleryPictureButton: { display: "flex", padding: 0, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
   galleryPicture: { width: "100%", aspectRatio: "16 / 9", objectFit: "cover" },
   // Where a card's picture would be when it has none: the same size, so every card's heading starts at one height.
+  // A picture on the web not yet loaded: its mark over the website it would come from.
+  galleryWebPicture: { flexDirection: "column", gap: 6 },
+  galleryWebHost: {
+    fontSize: 13,
+    color: {
+      default: "#6e6e73",
+      "@media (prefers-color-scheme: dark)": "#8a8a93",
+    },
+  },
   galleryNoPicture: {
     width: "100%",
     aspectRatio: "16 / 9",
@@ -7211,6 +7221,12 @@ function EaseNextUpdate({ pending }: { pending: { current: boolean } }): null {
 /** The width the last gallery was measured at: a new one starts there until it is measured itself. */
 let lastGalleryWidth = 0;
 
+/** The site a picture's address would fetch from, for asking about it. */
+function webHost(url: string): string {
+  const m = /^https?:\/\/(?:[^@/?#]*@)?([^/:?#]+)/i.exec(url.trim());
+  return m?.[1]?.toLowerCase() ?? url;
+}
+
 export function GalleryView({
   view,
   cut,
@@ -7221,10 +7237,16 @@ export function GalleryView({
   relatedTables,
   onOpenRelation,
   onAttachFile,
+  remoteImages,
 }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
   const attachmentUrl = useAttachmentUrl();
   const galleryField = view.gallery_field;
+  // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
+  const [, setAsked] = useState(0);
+  // Each card's picture place, measured to point the question at it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const picturePlaces = useRef<Record<string, any>>({});
   const fields = cardFields(view, schema, galleryField);
   const [titleField, ...metaFields] = fields;
   const fieldMap = fieldsByName(schema);
@@ -7285,7 +7307,11 @@ export function GalleryView({
         const pictureName = typeof lead === "string" ? lead : "";
         // A gallery led by a file field: every card keeps a place for its picture.
         const pictureField = galleryField && fieldMap.get(galleryField)?.attachment ? galleryField : undefined;
-        const picture = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : undefined;
+        // Or a picture on the web: the lead field holds its address. It's fetched only from a site
+        // the reader has agreed to (`remoteImages`): fetching tells that site who looked, and when.
+        const webPicture = !pictureField && galleryField && /^https?:\/\//i.test(pictureName.trim()) ? pictureName.trim() : undefined;
+        const webAllowed = !!webPicture && !!remoteImages?.mayLoad(webPicture);
+        const picture = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : webAllowed ? webPicture : undefined;
         return (
           <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
           <html.div
@@ -7306,6 +7332,28 @@ export function GalleryView({
               ) : (
                 <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} />
               )
+            ) : webPicture ? (
+              // A picture on the web not yet allowed: its place kept, and a way to ask. Never its address as text.
+              remoteImages?.ask ? (
+                <html.button
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  ref={(el: any) => {
+                    picturePlaces.current[row.id] = el;
+                  }}
+                  aria-label={`Load picture from ${webHost(webPicture)}`}
+                  style={[styles.galleryNoPicture, styles.galleryAddPicture, styles.galleryWebPicture]}
+                  onClick={async () => {
+                    const at = (await measureAnchor(picturePlaces.current[row.id])) ?? undefined;
+                    const yes = await remoteImages.ask!(webPicture, at);
+                    if (yes) setAsked((n) => n + 1);
+                  }}
+                >
+                  <PictureMark />
+                  <html.span dir="auto" style={styles.galleryWebHost}>{webHost(webPicture)}</html.span>
+                </html.button>
+              ) : (
+                <html.div style={styles.galleryNoPicture} />
+              )
             ) : pictureField ? (
               // No picture to draw: its place kept, holding the file's name when it isn't an image
               // (or isn't found), or, empty where files can be attached, a way to add one.
@@ -7321,7 +7369,7 @@ export function GalleryView({
               )
             ) : null}
             <html.div style={styles.galleryBody}>
-              {galleryField && !pictureField ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
+              {galleryField && !pictureField && !webPicture ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
               {/* The first field is the card's heading; the rest sit under it on a quiet line, each as its cell shows it. */}
               {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{rowTitle(row, titleField)}</html.span> : null}
               {metaFields.length > 0 ? (

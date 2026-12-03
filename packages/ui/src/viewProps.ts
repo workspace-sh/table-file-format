@@ -97,6 +97,16 @@ export interface ViewProps {
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
   /**
+   * Pictures on the web (a gallery led by a picture's address): whether the reader has agreed to
+   * load from its site, and how to ask them. Fetching tells that site who looked, and when, so
+   * nothing is fetched without it. Absent, such a picture's place stays empty.
+   */
+  remoteImages?: {
+    mayLoad: (url: string) => boolean;
+    /** Asked from a tap on the picture's place: `at` is where it is in the window. `null` is "not now". */
+    ask?: (url: string, at?: { top: number; left: number; width: number; height: number }) => Promise<boolean | null>;
+  };
+  /**
    * Put text on the system's clipboard: cells copied, as shown, tab-separated (#917). Absent,
    * nothing offers Copy.
    */
