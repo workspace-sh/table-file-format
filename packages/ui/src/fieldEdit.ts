@@ -319,14 +319,51 @@ export function fieldFormula(field: Field, fields: Field[], draft: string, grid?
 
 // ─── New fields ────────────────────────────────────────────────────────
 
-/** "Formula" sits beside the stored types in the picker; it isn't one. */
-export type AddableChoice = FieldType | "formula";
+/**
+ * What a new field can be, as people pick it: a stored type, or a kind of
+ * field the format makes from one (a list of choices is an `array` with
+ * `categories`, a file is a `string` with `attachment`), or a formula.
+ */
+export type AddableChoice = FieldType | Exclude<keyof typeof KINDS, FieldType> | "formula";
 
-/** The types a new field can be, in the picker's order. */
-export const ADDABLE_TYPES: FieldType[] = ["string", "integer", "number", "boolean", "date", "datetime", "any"];
+/** The kinds that aren't a bare stored type: the keys each sets on the field it makes. */
+const KINDS = {
+  longText: { label: "Long text", field: { type: "string", display: "markdown" } },
+  choice: { label: "Choice", field: { type: "string", categories: [] } },
+  list: { label: "List", field: { type: "array", categories: [] } },
+  link: { label: "Link", field: { type: "string", format: "uri" } },
+  email: { label: "Email", field: { type: "string", format: "email" } },
+  phone: { label: "Phone", field: { type: "string", display: "phone" } },
+  file: { label: "Image or file", field: { type: "string", attachment: true } },
+} as const satisfies Record<string, { label: string; field: Partial<Field> & { type: FieldType } }>;
+
+type Kind = keyof typeof KINDS;
+
+/** What a new field can be, in the picker's order. */
+export const ADDABLE: readonly (FieldType | Kind)[] = [
+  "string", "longText", "choice", "list",
+  "integer", "number", "boolean",
+  "date", "datetime", "time", "duration",
+  "link", "email", "phone", "file",
+  "any",
+];
+
+/** The stored types a new field can be (ADDABLE, its kinds as their types). */
+export const ADDABLE_TYPES: FieldType[] = [...new Set(ADDABLE.map((c) => (c in KINDS ? KINDS[c as Kind].field.type : (c as FieldType))))];
 
 export function addableChoices(): { value: AddableChoice; label: string }[] {
-  return [...ADDABLE_TYPES.map((t) => ({ value: t as AddableChoice, label: friendlyType(t) })), { value: "formula", label: "Formula" }];
+  return [
+    ...ADDABLE.map((c) => ({ value: c as AddableChoice, label: c in KINDS ? KINDS[c as Kind].label : friendlyType(c as FieldType) })),
+    { value: "formula", label: "Formula" },
+  ];
+}
+
+/** The keys a choice sets on a new field: its type, and what makes it the kind it is. */
+function keysOf(choice: Exclude<AddableChoice, "formula">): Partial<Field> & { type: FieldType } {
+  if (!(choice in KINDS)) return { type: choice as FieldType };
+  const { field } = KINDS[choice as Kind];
+  // A fresh list of choices for each field, never one shared between them.
+  return "categories" in field ? { ...field, categories: [] } : { ...field };
 }
 
 /**
@@ -349,7 +386,7 @@ export function newField(options: {
   const compiled = options.type === "formula" && draft.trim() !== "" ? compileFormula(draft, { fields: [...options.existing], grid: options.grid }) : null;
   if (trimmed.length === 0) return { key, compiled, field: null };
   const title = key === trimmed ? {} : { title: trimmed };
-  if (options.type !== "formula") return { key, compiled, field: { name: key, ...title, type: options.type } };
+  if (options.type !== "formula") return { key, compiled, field: { name: key, ...title, ...keysOf(options.type) } as Field };
   if (!compiled?.ok) return { key, compiled, field: null };
   const types = new Map(options.fields.map((f) => [f.name, f.type] as const));
   return {

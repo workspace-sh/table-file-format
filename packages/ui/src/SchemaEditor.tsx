@@ -69,6 +69,12 @@ function typeShown(field: Field): string {
   if (field.relation) return field.relation.cardinality === "many" || field.type === "array" ? "Links to rows" : "Link to a row";
   const n = enumOptions(field).length;
   if (n > 0) return `${field.type === "array" ? "Choices" : "Choice"} · ${n} option${n === 1 ? "" : "s"}`;
+  if (Array.isArray(field.categories)) return field.type === "array" ? "Choices" : "Choice";
+  if (field.attachment) return "Image or file";
+  if (field.format === "uri") return "Link";
+  if (field.format === "email") return "Email";
+  if (field.display === "phone") return "Phone";
+  if (field.display === "markdown") return "Long text";
   return friendlyType(field.type);
 }
 

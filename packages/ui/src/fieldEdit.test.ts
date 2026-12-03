@@ -163,3 +163,19 @@ describe("a field's choices, as Field settings changes them", () => {
     assert.equal(movedChoices(choices, 2, 3), choices);
   });
 });
+
+test("a new field can be each kind the format makes from a stored type", () => {
+  const make = (type: Parameters<typeof newField>[0]["type"]) => newField({ name: "x", type, existing: new Set(), fields: [] }).field;
+  assert.deepEqual(make("list"), { name: "x", type: "array", categories: [] });
+  assert.deepEqual(make("choice"), { name: "x", type: "string", categories: [] });
+  assert.deepEqual(make("file"), { name: "x", type: "string", attachment: true });
+  assert.deepEqual(make("link"), { name: "x", type: "string", format: "uri" });
+  assert.deepEqual(make("email"), { name: "x", type: "string", format: "email" });
+  assert.deepEqual(make("phone"), { name: "x", type: "string", display: "phone" });
+  assert.deepEqual(make("longText"), { name: "x", type: "string", display: "markdown" });
+  assert.deepEqual(make("time"), { name: "x", type: "time" });
+  // Each list starts its own choices.
+  assert.notEqual(make("list")!.categories, make("list")!.categories);
+  const labels = addableChoices().map((c) => c.label);
+  for (const l of ["List", "Choice", "Image or file", "Link", "Long text"]) assert.ok(labels.includes(l), l);
+});

@@ -74,7 +74,7 @@ What a cell shows, and whether it can be typed in.
 | Relations: shown, picked, followed | Yes | Yes | Yes | Yes | A dangling one is marked in its cell. |
 | Relations: create one | No | No | No | No | #572 |
 | Deprecated | Partly | Partly | Partly | Partly | Can be set; still shown in views that list no fields. |
-| Attachments | Partly | Partly | Yes | Yes | Web and iOS show them for the example tables and can't attach (#574). `attachment: true` can't be set (#572). |
+| Attachments | Partly | Partly | Yes | Yes | Web and iOS show them for the example tables and can't attach (#574). A new field can be made one (Image or file). |
 | Icon | No | No | No | No | #33 |
 | Primary key | No | No | No | No | Checked if set; can't be set (#572). |
 | Delete a field | Yes | Yes | Yes | Yes | Undoable, values included, on large tables too (#566). |
