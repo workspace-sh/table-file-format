@@ -11,6 +11,9 @@ import { relationLabel } from "@workspace.sh/table-ui/shared";
 
 import { keptPreview, makePreview, previewStamp, rowsFilling, type PreviewStore } from "./embedPreview.ts";
 import { previewRows } from "./embedPreviewRead.ts";
+import { relatedTables } from "./bundles.ts";
+import { withOtherFiles } from "./embed.ts";
+import { openLibrary } from "./library.ts";
 
 const str = (name: string, more: Partial<Field> = {}): Field => ({ id: `f_${name}`, name, type: "string", ...more });
 const fields: Field[] = [
@@ -174,7 +177,7 @@ test("what can't be drawn alone isn't previewed", async () => {
     "a board": { views: [{ ...view, layout: "board" }] },
     "a Sheet view": { views: [{ ...view, coordinates: true }] },
     "a colour by a field not shown": { views: [{ ...view, colors: [{ filter: [{ field: "secret", operator: "eq", value: "a" }], color: "red" }] }] },
-    "a row linked in another file": { fields: [{ ...fields[0]!, relation: { table: "other", field: "id" } } as Field, ...fields.slice(1)] },
+    "a row linked in another file that isn't there": { fields: [{ ...fields[0]!, relation: { table: "other", field: "id" } } as Field, ...fields.slice(1)] },
     "a path for a linked table": { fields: [{ ...fields[0]!, relation: { table: "../../../elsewhere", field: "id" } } as Field, ...fields.slice(1)] },
     "an attachment": { fields: [{ ...fields[0]!, attachment: true }, ...fields.slice(1)] },
     "a formula over other rows": { fields: [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(sum (values "cost"))' } }] },
@@ -233,6 +236,64 @@ test("linked rows are named as the whole table names them, and nothing else of t
       assert.equal(await keptPreview(nodeFs, store, of), null);
     }, schema);
   }
+});
+
+// SPEC section 2, "relation": a name the bundle doesn't hold is the `.table` of that name beside it.
+test("rows linked in the file beside it are named as the app names them, and it's made again when that file changes", async () => {
+  for (const tableName of ["companies", "firms"]) {
+    await inTable({ fields: linkedTo, views: [linkedView], rows: linkedRows.map((r) => JSON.stringify(r)).join("\n") }, async (dir) => {
+      // Not in the bundle: only `t` is. `boss` links `t` itself.
+      const bundle = join(dir, "..", "..");
+      const other = join(bundle, "..", "companies.table", "tables", tableName);
+      mkdirSync(join(other, "rows"), { recursive: true });
+      writeFileSync(join(bundle, "..", "companies.table", "meta.json"), JSON.stringify({ formatVersion: 1, tables: [tableName] }));
+      writeFileSync(join(other, "schema.json"), JSON.stringify({ fields: [str("name"), str("tax")] }));
+      writeFileSync(join(other, "rows", "0001.ndjson"), companies.map((r) => JSON.stringify(r)).join("\n"));
+      const store = memoryStore();
+      const of = { dir, rows: 2 };
+      const p = await makePreview(nodeFs, store, of);
+      assert.ok(p, tableName);
+      // As the app reads it: the file, and the one beside it its relations name.
+      const lib = await withOtherFiles(nodeFs, await openLibrary(nodeFs, [bundle], []));
+      const own = Object.entries(lib.paths).find(([, path]) => path === bundle)![0];
+      const whole = relatedTables(lib.tables, own);
+      assert.ok(whole.companies, tableName);
+      const kept = Object.fromEntries(Object.entries(p.linked).map(([name, l]) => [name, { path: "", meta: {} as never, views: [], ...l }]));
+      for (const row of p.rows) {
+        for (const f of linkedTo.slice(1, 3)) {
+          for (const id of [row[f.name]].flat().filter(Boolean)) assert.equal(relationLabel(f.relation!, id as string, kept), relationLabel(f.relation!, id as string, whole), `${tableName} ${row.id}.${f.name} ${id as string}`);
+        }
+      }
+      const stored = [...store.held.values()][0]!;
+      assert.ok(!stored.includes("MARK_TAX"), stored);
+      assert.deepEqual(await keptPreview(nodeFs, store, of), p);
+      writeFileSync(join(other, "rows", "0001.ndjson"), companies.map((r) => JSON.stringify(r.id === "c1" ? { ...r, name: "Renamed 1" } : r)).join("\n"));
+      assert.equal(await keptPreview(nodeFs, store, of), null, tableName);
+      const again = (await makePreview(nodeFs, store, of))!;
+      assert.equal(relationLabel(linkedTo[1]!.relation!, "c1", Object.fromEntries(Object.entries(again.linked).map(([n, l]) => [n, { path: "", meta: {} as never, views: [], ...l }]))), "Renamed 1");
+    });
+  }
+});
+
+test("a table of that name in the bundle is the one linked, before the file beside it; and a file of more than one table, none of them that name, gives none", async () => {
+  await withCompanies(async (dir) => {
+    const bundle = join(dir, "..", "..");
+    const beside = join(bundle, "..", "companies.table", "tables", "companies");
+    mkdirSync(join(beside, "rows"), { recursive: true });
+    writeFileSync(join(beside, "schema.json"), JSON.stringify({ fields: [str("name")] }));
+    writeFileSync(join(beside, "rows", "0001.ndjson"), '{"id":"c1","name":"MARK_BESIDE"}\n');
+    const p = (await makePreview(nodeFs, memoryStore(), { dir, rows: 2 }))!;
+    assert.ok(p && !JSON.stringify(p).includes("MARK_BESIDE"));
+  });
+  await inTable({ fields: linkedTo.slice(0, 2), views: [linkedView], rows: linkedRows.map((r) => JSON.stringify(r)).join("\n") }, async (dir) => {
+    const tables = join(dir, "..", "..", "..", "companies.table", "tables");
+    for (const name of ["a", "b"]) {
+      mkdirSync(join(tables, name, "rows"), { recursive: true });
+      writeFileSync(join(tables, name, "schema.json"), JSON.stringify({ fields: [str("name")] }));
+      writeFileSync(join(tables, name, "rows", "0001.ndjson"), '{"id":"c1","name":"x"}\n');
+    }
+    assert.equal(await makePreview(nodeFs, memoryStore(), { dir, rows: 2 }), null);
+  });
 });
 
 test("a linked table's name is never a path, in a schema or in what's kept", async () => {
