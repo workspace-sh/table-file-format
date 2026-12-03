@@ -995,7 +995,7 @@ export function SchemaFieldEditor({
         ...(onRename ? { footer: nameProblem ?? "Formulas read the field by this name. Renaming it renames it in every formula." } : {}),
         rows: [
           onRename
-            ? { kind: "text", id: "name", label: "Name", value: nameDraft, onChange: setNameDraft, onSubmit: () => rename() }
+            ? { kind: "text", id: "name", label: "Name", value: nameDraft, onChange: setNameDraft }
             : { kind: "info", id: "name", label: "Stored as", value: field.name },
           { kind: "info", id: "type", label: "Type", value: typeShown(field) },
         ],
@@ -1013,7 +1013,7 @@ export function SchemaFieldEditor({
               ? status.message
               : [...status.warnings, ...(status.storedAs === undefined ? [] : [`Stored as ${status.storedAs}`])].join(" ") || undefined,
         rows: [
-          { kind: "text", id: "formula", label: "Formula", value: formulaDraft, onChange: setFormulaDraft, onSubmit: () => saveFormula() },
+          { kind: "text", id: "formula", label: "Formula", value: formulaDraft, onChange: setFormulaDraft },
           { kind: "action", id: "save-formula", label: "Save Formula", disabled: !formulaChanged, onPress: saveFormula },
         ],
       });
@@ -1168,14 +1168,21 @@ export function SchemaFieldEditor({
   };
 
   if (SheetControl.presentsSettings && SettingsForm) {
+    // The name and formula are typed into a platform's own fields, which have no "leaving the box"
+    // to take them on: Done takes them, as closing the sheet does, and waits while the name can't be.
+    const done = () => {
+      rename();
+      saveFormula();
+      onClose();
+    };
     return (
       <SheetControl
         size="settings"
         title={field.title ?? field.name}
         cancel={{ label: "Cancel", onPress: cancel }}
-        confirm={{ label: "Done", onPress: onClose }}
+        confirm={{ label: "Done", onPress: done, disabled: nameProblem !== null }}
         dismissible
-        onDismiss={onClose}
+        onDismiss={done}
         fill
       >
         <SettingsForm sections={fieldSections()} />
