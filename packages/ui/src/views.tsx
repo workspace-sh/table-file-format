@@ -3518,14 +3518,12 @@ export function TableView({
   onAddEnumValue,
   onRemoveEnumValue,
   onDeleteField,
-  onDeleteFields,
   onMoveField,
   onRestoreSchema,
   onAddField,
   newFieldRequest,
   onAddRow,
   onDeleteRow,
-  onDeleteRows,
   onOpenBody,
   onOpenRelation,
   onUpdateView,
@@ -3641,7 +3639,7 @@ export function TableView({
     });
   };
   // A range of cells selected, more than one cell or block, and the menu opened from a row in it:
-  // what applies to all its rows and fields, as a spreadsheet's menu offers (Delete 3 Rows).
+  // about that range and nothing wider, so nothing in it acts on whole rows or fields (#917).
   const rangeMenu = (rowId: string) => {
     const r = rowAtId.get(rowId);
     if (!range || isOneCell(range, merges) || r === undefined || r < range.row || r >= range.row + range.rows) return null;
@@ -3650,47 +3648,15 @@ export function TableView({
     const from = cellAt({ row: range.row, col: range.col });
     return rangeActions(
       { rowIds, fieldNames },
-      {
-        ...(rangeMerges && onMergeCells
-          ? {
-              onMergeRange: () => {
-                const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
-                onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
-                setSel(from);
-              },
-            }
-          : {}),
-        onInsertRow,
-        ...(canAddField ? { onInsertField: (n: string, side: "before" | "after") => void insertField(n, side) } : {}),
-        ...(onUpdateView
-          ? {
-              onHideRows: (ids: string[]) => {
-                setSel(null);
-                onUpdateView({ hidden: [...new Set([...(view.hidden ?? []), ...ids])] });
-              },
-              onFitRows: (ids: string[]) => {
-                const heights = { ...(view.rowHeights ?? {}) };
-                for (const id of ids) {
-                  const row = rowOf(id);
-                  if (row) heights[id] = fittedHeightOf(row);
-                }
-                onUpdateView({ rowHeights: heights });
-              },
-            }
-          : {}),
-        ...(onUpdateView && fieldNames.some((n) => view.columnWidths?.[n] !== undefined)
-          ? {
-              onResetWidths: (names: string[]) => {
-                const rest = { ...(view.columnWidths ?? {}) };
-                for (const n of names) delete rest[n];
-                onUpdateView({ columnWidths: Object.keys(rest).length > 0 ? rest : undefined });
-              },
-            }
-          : {}),
-        ...(onDeleteRows ? { onDeleteRows } : {}),
-        ...(onDeleteFields ? { onDeleteFields } : {}),
-        rtl,
-      },
+      rangeMerges && onMergeCells
+        ? {
+            onMergeRange: () => {
+              const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
+              onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
+              setSel(from);
+            },
+          }
+        : {},
     );
   };
   const mergeActions = (rowId: string) => {
