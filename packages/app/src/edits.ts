@@ -310,15 +310,20 @@ export function withoutView(table: ParsedTable, viewId: string): ParsedTable {
 
 /** A row as a person would name it: its first text field, else its id. For confirmations. */
 export function rowTitleFor(table: ParsedTable, rowId: string): string {
+  return rowNameFor(table, rowId) ?? rowId;
+}
+
+/** A row's first text field, or null when it has none: an id is no name a person would know it by. */
+export function rowNameFor(table: ParsedTable, rowId: string): string | null {
   const row: Row | undefined = table.rows.find((r) => r.id === rowId);
-  if (!row) return rowId;
+  if (!row) return null;
   for (const field of table.schema.fields) {
     if (field.type === "string") {
       const v = row[field.name];
       if (typeof v === "string" && v.length > 0) return v;
     }
   }
-  return rowId;
+  return null;
 }
 
 /** How many formulas read view `view` of table `key` by place (D41): none unless it's a Sheet view. */
@@ -387,10 +392,12 @@ export function deletingView(
  */
 export function deletingRow(table: ParsedTable, rowId: string, openBody: string | null): { prompt: Confirm; closeBody: boolean } {
   const hasBody = table.bodies?.[rowId] !== undefined;
+  const name = rowNameFor(table, rowId);
+  // The heading names the row as a person knows it; its id, which they don't, is in the body only.
   return {
     prompt: {
-      heading: `Delete “${rowTitleFor(table, rowId)}”?`,
-      body: hasBody ? "The row and its page are removed from the file." : "The row is removed from the file.",
+      heading: name === null ? "Delete this row?" : `Delete “${name}”?`,
+      body: `${hasBody ? "The row and its page are removed from the file." : "The row is removed from the file."}\nRow ID: ${rowId}`,
       responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
     },
     closeBody: openBody === rowId,
