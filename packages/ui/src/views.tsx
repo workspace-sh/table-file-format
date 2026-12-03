@@ -4646,7 +4646,12 @@ export function TableView({
           ref={(el: any) => {
             headerButtonRefs.current[name] = el;
           }}
+          onTouchStart={() => {
+            pressedAt.current = Date.now();
+          }}
           onClick={async (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => {
+            // The click a touch and hold ends in: the hold was for the header's menu.
+            if (CELL_MENUS && wasHeld()) return;
             if (isEditing) {
               setEditingFieldName(null);
             } else if (CELL_MENUS && rangesHere) {
@@ -4872,6 +4877,13 @@ export function TableView({
     return true;
   };
   const shiftOr = (rowId: string, name: string, then: () => unknown) => (e: unknown) => {
+    // On a phone a touch and hold still ends in a click. Where the cell has its own menu, that
+    // hold was for the menu, which selects what it's about itself (openingOn): the click is
+    // dropped, or it took a cell inside the selection for a tap and left the selection behind.
+    if (CELL_MENUS && pressedAt.current !== 0 && Date.now() - pressedAt.current >= LONG_PRESS_MS) {
+      pressedAt.current = 0;
+      return;
+    }
     if (!extendTo(e, rowId, name)) void then();
   };
   const renderBodyCell = (
@@ -5065,7 +5077,18 @@ export function TableView({
     const rowSelected = wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0]);
     const number = (
       <html.div
-        onClick={CELL_MENUS && rangesHere ? (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => clickRow(rowId, !!(e?.shiftKey || e?.nativeEvent?.shiftKey)) : undefined}
+        onTouchStart={() => {
+          pressedAt.current = Date.now();
+        }}
+        onClick={
+          CELL_MENUS && rangesHere
+            ? (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => {
+                // The click a touch and hold ends in: the hold was for the row's menu.
+                if (wasHeld()) return;
+                clickRow(rowId, !!(e?.shiftKey || e?.nativeEvent?.shiftKey));
+              }
+            : undefined
+        }
         style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(rowId) && styles.cellLineBelow, rowSelected && styles.lineSelected, CELL_MENUS && styles.slotFill]}
       >
         <html.span>{n}</html.span>
