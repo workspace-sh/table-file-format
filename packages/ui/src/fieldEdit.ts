@@ -4,7 +4,7 @@
 // stores, and the field a name and type become. The web field editor and
 // table-gtk's both run these.
 
-import { categoriesPatch, displayOf, displayPatch, hasChoices } from "@workspace.sh/table-core";
+import { categoriesPatch, displayOf, displayPatch, hasChoices, rawChoices } from "@workspace.sh/table-core";
 import {
   compileFormula,
   currencyOf,
@@ -364,6 +364,47 @@ function keysOf(choice: Exclude<AddableChoice, "formula">): Partial<Field> & { t
   const { field } = KINDS[choice as Kind];
   // A fresh list of choices for each field, never one shared between them.
   return "categories" in field ? { ...field, categories: [] } : { ...field };
+}
+
+/** Whether a cell's value is nothing: absent, null, "" or an empty list. */
+export function isBlankValue(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
+/**
+ * Which picker choice a field is (addableChoices), or null for one the picker can't make: a
+ * formula, a relation, a location and the like. What a field's settings offer to switch between.
+ */
+export function kindOf(field: Field): Exclude<AddableChoice, "formula"> | null {
+  if (field.computed || field.relation) return null;
+  if (hasChoices(field)) return field.type === "array" ? "list" : field.type === "string" ? "choice" : null;
+  if (field.attachment) return "file";
+  if (field.format === "uri") return "link";
+  if (field.format === "email") return "email";
+  if (displayOf(field) === "phone") return "phone";
+  if (displayOf(field) === "markdown") return "longText";
+  return ADDABLE.includes(field.type) ? field.type : null;
+}
+
+/**
+ * The patch that makes `field` another picker choice: for a column with no values yet, so nothing
+ * held is reread. Its type and what made it its kind go (a format, a display, its choices, rules
+ * only its old type had), save being required; a choice and a list keep their choices between them.
+ */
+export function retypePatch(field: Field, choice: Exclude<AddableChoice, "formula">): Partial<Field> {
+  if (kindOf(field) === choice) return {};
+  const made = keysOf(choice);
+  const kept = "categories" in made ? rawChoices(field) : undefined;
+  return {
+    format: undefined,
+    display: undefined,
+    attachment: undefined,
+    categories: undefined,
+    align: undefined,
+    constraints: field.constraints?.required ? { required: true } : undefined,
+    ...made,
+    ...(kept ? { categories: kept } : {}),
+  };
 }
 
 /**

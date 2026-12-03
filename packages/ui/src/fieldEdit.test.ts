@@ -5,6 +5,9 @@ import type { Field } from "@workspace.sh/table-core";
 import { tables } from "@workspace.sh/table-fixtures";
 import {
   addableChoices,
+  isBlankValue,
+  kindOf,
+  retypePatch,
   CHOICE_COLOURS,
   choiceColour,
   choiceLabel,
@@ -179,3 +182,23 @@ test("a new field can be each kind the format makes from a stored type", () => {
   const labels = addableChoices().map((c) => c.label);
   for (const l of ["List", "Choice", "Image or file", "Link", "Long text"]) assert.ok(labels.includes(l), l);
 });
+
+test("an empty column's type can be switched to any picker choice", () => {
+  const plain: Field = { name: "flag", type: "string" };
+  assert.equal(kindOf(plain), "string");
+  assert.deepEqual(withoutUndefined(retypePatch(plain, "file")), { type: "string", attachment: true });
+  const list: Field = { name: "langs", type: "array", categories: ["ca", "es"], constraints: { required: true, minLength: 1 } };
+  assert.equal(kindOf(list), "list");
+  // Between a list and a choice the choices stay; rules only the old type had go, save required.
+  assert.deepEqual(withoutUndefined(retypePatch(list, "choice")), { type: "string", categories: ["ca", "es"], constraints: { required: true } });
+  assert.deepEqual(withoutUndefined(retypePatch({ name: "n", type: "number", display: "percent" }, "integer")), { type: "integer" });
+  assert.deepEqual(retypePatch(list, "list"), {});
+  assert.equal(kindOf({ name: "f", type: "number", computed: { expr: "(+ 1 1)", dialect: "table-expr-v1" } }), null);
+  assert.equal(kindOf({ name: "o", type: "string", relation: { table: "people", field: "id" } }), null);
+  assert.equal(kindOf({ name: "g", type: "geopoint" }), null);
+  assert.ok(isBlankValue(undefined) && isBlankValue("") && isBlankValue([]) && isBlankValue(null) && !isBlankValue(0) && !isBlankValue(false));
+});
+
+function withoutUndefined<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}

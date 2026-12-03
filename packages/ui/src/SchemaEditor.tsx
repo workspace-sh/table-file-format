@@ -17,6 +17,8 @@ import { PLATFORM_OS } from "./internal/platformOS";
 import { expectsReference, explainFormula, formulaDraftOf, formulaStatus, formulaPlaceholder, LOOP_ITERATION, loopNote } from "./formulaCell";
 import {
   addableChoices,
+  kindOf,
+  retypePatch,
   ALIGN_CHOICES,
   alignLabel,
   alignPatch,
@@ -688,6 +690,11 @@ interface SchemaFieldEditorProps {
   onRename?: (to: string) => void;
   /** The sheet, when the view shows coordinates: `=B7` can be typed and is shown (D34). */
   grid?: Grid;
+  /**
+   * No row holds a value in this field (every row known, none of them with one). Its type can then
+   * be switched, as nothing held has to be read again as another type (#519).
+   */
+  empty?: boolean;
 }
 
 const POPOVER_WIDTH = 280;
@@ -730,6 +737,7 @@ export function SchemaFieldEditor({
   fields,
   onRename,
   grid,
+  empty,
 }: SchemaFieldEditorProps) {
   const { Sheet: SheetControl, SettingsForm } = usePlatformControls();
   const display = useDisplaySettings();
@@ -995,15 +1003,33 @@ export function SchemaFieldEditor({
 
   // The same settings as a platform's own form shows them (iOS).
   const fieldSections = (): SettingsSection[] => {
+    // A column with nothing in it can be any type; one holding values keeps its own until they can be
+    // read again as another (#519).
+    const kind = kindOf(field);
+    const retypable = empty === true && kind !== null;
+    const nameNote = onRename ? (nameProblem ?? "Formulas read the field by this name. Renaming it renames it in every formula.") : null;
+    const typeNote = kind === null ? null : retypable ? null : "The type can be changed while the column is empty.";
+    const footer = [nameNote, typeNote].filter((n) => n !== null).join(" ");
     const sections: SettingsSection[] = [
       {
         id: "identity",
-        ...(onRename ? { footer: nameProblem ?? "Formulas read the field by this name. Renaming it renames it in every formula." } : {}),
+        ...(footer ? { footer } : {}),
         rows: [
           onRename
             ? { kind: "text", id: "name", label: "Name", value: nameDraft, onChange: setNameDraft }
             : { kind: "info", id: "name", label: "Stored as", value: field.name },
-          { kind: "info", id: "type", label: "Type", value: typeShown(field) },
+          retypable
+            ? {
+                kind: "choice",
+                id: "type",
+                label: "Type",
+                value: kind,
+                options: addableChoices()
+                  .filter((c) => c.value !== "formula")
+                  .map((c) => ({ value: c.value, label: c.label })),
+                onChange: (next) => onUpdate(retypePatch(field, next as Exclude<AddableChoice, "formula">)),
+              }
+            : { kind: "info", id: "type", label: "Type", value: typeShown(field) },
         ],
       },
     ];

@@ -49,6 +49,7 @@ import {
 } from "./display";
 import type { ViewProps } from "./viewProps";
 import { cellFormulaText, commitDraft, storedAsTyped, currencySymbolOf, FORMULA_PREFIX, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled } from "./cellEdit";
+import { isBlankValue } from "./fieldEdit";
 import { explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaInputCells, viewGrid } from "./formulaCell";
 import { useCellEditor, type CellEditSession } from "./cellEditor";
 import {
@@ -4554,6 +4555,13 @@ export function TableView({
             }
             fields={schema.fields}
             grid={grid}
+            // Every row known (not read from an index) and none holding a value, nor a cell's own formula.
+            empty={
+              !indexed &&
+              allRows !== undefined &&
+              allRows.every((r) => isBlankValue(r[name])) &&
+              !(cells ?? []).some((c) => c.field === name)
+            }
             onClose={() => {
               setEditingFieldName(null);
               setAnchorRect(null);
