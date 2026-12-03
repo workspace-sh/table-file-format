@@ -152,7 +152,7 @@ function Preview({
     !cut && size.rows !== undefined && (view.layout === "table" || view.layout === "list") ? Math.min(maxHeight, ROW_HEIGHT + size.rows * (view.rowHeight ?? ROW_HEIGHT)) : maxHeight;
   const offered = readOnly
     ? {}
-    : { onUpdateRow: nothing, onAddField: nothing, onUpdateField: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(left > 0 ? {} : { onAddRow: nothing }) };
+    : { onUpdateRow: nothing, onAddField: nothing, onUpdateField: nothing, onAddEnumValue: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(left > 0 ? {} : { onAddRow: nothing }) };
   const follow = (address: string) => {
     const link = previewLinkAddress(path, address);
     if (link) onOpenLink?.(link);
@@ -467,7 +467,7 @@ const dim = { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8a8a9
 const styles = css.create({
   embed: { display: "flex", flexDirection: "column", gap: 6, alignSelf: "stretch", position: "relative" },
   // The table, drawn over its preview while it settles; then in its place.
-  body: { display: "flex", flexDirection: "column", position: "relative" },
+  body: { display: "flex", flexDirection: "column", gap: 6, position: "relative" },
   over: { position: "absolute", top: 0, insetInline: 0 },
   under: { display: "flex", flexDirection: "column", gap: 6 },
   problem: {
