@@ -14,7 +14,7 @@ import { Alert, Animated, Platform, ScrollView } from "react-native";
 import { LayoutChannel, PageGutter, PageScrollContext, layoutChannel, pageScrollOver } from "@workspace.sh/table-ui";
 
 import type { Confirm } from "./confirm.ts";
-import { EMBED_MAX_HEIGHT, TableEmbedWith, type EmbedIndex, type TableEmbedProps } from "./embedView.shared.tsx";
+import { EMBED_MAX_HEIGHT, TableEmbedWith, type EmbedFrameProps as FrameProps, type EmbedIndex, type TableEmbedProps } from "./embedView.shared.tsx";
 
 export { EMBED_MAX_HEIGHT, type EmbedIndex, type TableEmbedProps };
 
@@ -29,7 +29,7 @@ const SETTLE_MS = 120;
 // On the Mac what the frame holds is shown, in a render, without a fade.
 const FADES = Platform.OS !== "macos";
 
-function Frame({ limit, children }: { limit: number; children: ReactNode }) {
+function Frame({ limit, children, onTouched, onSettled }: FrameProps) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   // The host's page, if it has one: held still too while something in the
   // table is dragged, or the document would scroll under the finger.
@@ -49,6 +49,8 @@ function Frame({ limit, children }: { limit: number; children: ReactNode }) {
   );
   // What it holds, measured: the frame is that tall, up to the limit.
   const [held, setHeld] = useState(0);
+  const toldSettled = useRef(onSettled);
+  toldSettled.current = onSettled;
   // Shown once what it holds has stopped changing size (its columns are
   // measured after the first layout, which changes its height again): until
   // then the frame keeps one height and draws nothing, so the document
@@ -75,7 +77,12 @@ function Frame({ limit, children }: { limit: number; children: ReactNode }) {
       alwaysBounceVertical={false}
       bounces={held > limit}
       scrollEventThrottle={16}
-      onScroll={page.onScroll}
+      // Touched (a finger, or a click on the Mac), or scrolled (the Mac's wheel), for a preview to give way.
+      {...(onTouched ? { onTouchStart: onTouched } : {})}
+      onScroll={(e) => {
+        page.onScroll(e);
+        onTouched?.();
+      }}
       onLayout={(e) => {
         page.onLayout(e);
         // A new width (the phone turned, the window resized): the table's
@@ -93,6 +100,7 @@ function Frame({ limit, children }: { limit: number; children: ReactNode }) {
         if (settling.current) clearTimeout(settling.current);
         settling.current = setTimeout(() => {
           setSettled(true);
+          toldSettled.current?.();
           if (FADES) Animated.timing(shown, { toValue: 1, duration: 180, useNativeDriver: true }).start();
         }, SETTLE_MS);
       }}

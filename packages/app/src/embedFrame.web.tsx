@@ -7,16 +7,24 @@
 // starts and ends in line with the page. A page that doesn't set the
 // variable gets no bleed.
 
-import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { css, html } from "react-strict-dom";
 
 import { confirmText, type Confirm } from "./confirm.ts";
-import { EMBED_MAX_HEIGHT, TableEmbedWith, type EmbedIndex, type TableEmbedProps } from "./embedView.shared.tsx";
+import { EMBED_MAX_HEIGHT, TableEmbedWith, type EmbedFrameProps, type EmbedIndex, type TableEmbedProps } from "./embedView.shared.tsx";
 
 export { EMBED_MAX_HEIGHT, type EmbedIndex, type TableEmbedProps };
 
-function Frame({ limit, children }: { limit: number; children: ReactNode }) {
-  return <html.div style={styles.frame(limit)}>{children}</html.div>;
+function Frame({ limit, children, onTouched, onSettled }: EmbedFrameProps) {
+  // Drawn at once: nothing here waits for its columns to be measured.
+  const told = useRef(onSettled);
+  told.current = onSettled;
+  useEffect(() => told.current?.(), []);
+  return (
+    <html.div style={styles.frame(limit)} {...(onTouched ? { onPointerDown: onTouched, onScroll: onTouched } : {})}>
+      {children}
+    </html.div>
+  );
 }
 
 function ask(confirm: Confirm, answer: (response: string) => void) {
