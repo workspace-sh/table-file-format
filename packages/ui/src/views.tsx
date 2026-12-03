@@ -1109,6 +1109,26 @@ const styles = css.create({
   // Where a card's picture would be when it has none: the same size, so every card's heading starts at one height.
   // A picture on the web not yet loaded: its mark over the website it would come from.
   galleryWebPicture: { flexDirection: "column", gap: 6 },
+  galleryLoadChip: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    columnGap: 6,
+    paddingInline: 10,
+    paddingBlock: 5,
+    borderRadius: 8,
+    backgroundColor: {
+      default: "rgba(118, 118, 128, 0.12)",
+      "@media (prefers-color-scheme: dark)": "rgba(118, 118, 128, 0.24)",
+    },
+  },
+  galleryLoadChipText: {
+    fontSize: 15,
+    color: {
+      default: "#3c3c43",
+      "@media (prefers-color-scheme: dark)": "#ebebf5",
+    },
+  },
   galleryWebHost: {
     fontSize: 13,
     color: {
@@ -7244,6 +7264,13 @@ export function GalleryView({
   const galleryField = view.gallery_field;
   // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
   const [, setAsked] = useState(0);
+  // Every picture on the web the gallery's cards lead with: what its Web Images sheet counts.
+  const webPictures = galleryField
+    ? rows.flatMap((r) => {
+        const v = r[galleryField];
+        return typeof v === "string" && /^https?:\/\//i.test(v.trim()) ? [v.trim()] : [];
+      })
+    : [];
   // Each card's picture place, measured to point the question at it.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const picturePlaces = useRef<Record<string, any>>({});
@@ -7344,12 +7371,15 @@ export function GalleryView({
                   style={[styles.galleryNoPicture, styles.galleryAddPicture, styles.galleryWebPicture]}
                   onClick={async () => {
                     const at = (await measureAnchor(picturePlaces.current[row.id])) ?? undefined;
-                    const yes = await remoteImages.ask!(webPicture, at);
+                    const yes = await remoteImages.ask!(webPicture, at, webPictures);
                     if (yes) setAsked((n) => n + 1);
                   }}
                 >
-                  <PictureMark />
-                  <html.span dir="auto" style={styles.galleryWebHost}>{webHost(webPicture)}</html.span>
+                  {/* As a document's web image waits: a chip saying what a tap does, and where from. */}
+                  <html.span style={styles.galleryLoadChip}>
+                    <PictureMark />
+                    <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? rowTitle(row, titleField) : "picture"}`}</html.span>
+                  </html.span>
                 </html.button>
               ) : (
                 <html.div style={styles.galleryNoPicture} />

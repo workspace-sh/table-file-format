@@ -27,6 +27,7 @@ import { askName } from "./askName";
 
 export { EMBED_MAX_HEIGHT };
 
+import type { ViewProps } from "@workspace.sh/table-ui/shared";
 const ROW_HEIGHT = EMBED_ROW_HEIGHT;
 
 
@@ -70,6 +71,8 @@ export interface TableEmbedProps {
    * reader then passes `readsIndex`. Absent: a large table says it can't be shown.
    */
   index?: EmbedIndex;
+  /** Pictures on the web, a gallery's: the host's consent to load from a site, and its way to ask (ViewProps). */
+  remoteImages?: ViewProps["remoteImages"];
 }
 
 /** How an embed reads a large table: through the host's index (TableFileView's index, or the web's worker). */
@@ -99,7 +102,9 @@ function Shown({
   Frame,
   onWidest,
   index,
+  remoteImages,
 }: {
+  remoteImages: ViewProps["remoteImages"];
   index: EmbedIndex | undefined;
   shown: EmbedShown;
   files: EmbeddedTableFiles;
@@ -195,6 +200,7 @@ function Shown({
           bodies={table.bodies}
           relatedTables={related}
           allRows={table.rows}
+          {...(remoteImages ? { remoteImages } : {})}
           tableKey={tableName}
           sheet={derived.shown.sheet}
           grid={derived.shown.grid}
@@ -236,7 +242,7 @@ function Shown({
 
 /** The drop-in, given a platform's frame and its default dialog. */
 export function TableEmbedWith(
-  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index }: TableEmbedProps,
+  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, remoteImages }: TableEmbedProps,
   Frame: EmbedFrame,
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
@@ -286,6 +292,7 @@ export function TableEmbedWith(
           Frame={Frame}
           onWidest={setWidest}
           index={index}
+          remoteImages={remoteImages}
         />
       ) : null}
       {read?.kind === "problem" ? (

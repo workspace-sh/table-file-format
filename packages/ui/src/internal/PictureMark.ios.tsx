@@ -3,5 +3,5 @@ import { PlatformColor } from "react-native";
 import { SymbolView } from "expo-symbols";
 
 export function PictureMark() {
-  return <SymbolView name="photo" size={28} tintColor={PlatformColor("secondaryLabel")} />;
+  return <SymbolView name="photo" size={17} style={{ marginEnd: 6 }} tintColor={PlatformColor("secondaryLabel")} />;
 }

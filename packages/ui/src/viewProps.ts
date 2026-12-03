@@ -103,8 +103,8 @@ export interface ViewProps {
    */
   remoteImages?: {
     mayLoad: (url: string) => boolean;
-    /** Asked from a tap on the picture's place: `at` is where it is in the window. `null` is "not now". */
-    ask?: (url: string, at?: { top: number; left: number; width: number; height: number }) => Promise<boolean | null>;
+    /** Asked from a tap on the picture's place: `at` is where it is in the window, `all` every picture on the web in the view. `null` is "not now". */
+    ask?: (url: string, at?: { top: number; left: number; width: number; height: number }, all?: string[]) => Promise<boolean | null>;
   };
   /**
    * Put text on the system's clipboard: cells copied, as shown, tab-separated (#917). Absent,

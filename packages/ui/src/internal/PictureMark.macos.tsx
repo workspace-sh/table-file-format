@@ -3,5 +3,5 @@ import { TableSymbol } from "./ErrorMark.macos";
 
 export function PictureMark() {
   if (!TableSymbol) return null;
-  return <TableSymbol name="photo" pointSize={22} tint="secondaryLabel" style={{ width: 30, height: 26 }} />;
+  return <TableSymbol name="photo" pointSize={13} tint="secondaryLabel" style={{ width: 18, height: 16 }} />;
 }
