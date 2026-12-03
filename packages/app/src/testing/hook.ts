@@ -10,7 +10,7 @@ export interface Rendered<P, R> {
   unmount: () => Promise<void>;
 }
 
-export async function renderHook<P, R>(hook: (props: P) => R, props: P): Promise<Rendered<P, R>> {
+export async function renderHook<P, R>(hook: (props: P) => R, props: NoInfer<P>): Promise<Rendered<P, R>> {
   let latest: R | undefined;
   function Probe(p: { props: P }) {
     latest = hook(p.props);
