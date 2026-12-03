@@ -44,10 +44,11 @@ export interface RowActionsProps {
   /** Its wrapper fills the slot it's in (a cell's, in its row), as the child does. */
   fill?: boolean;
   /**
-   * What lifts as the menu opens, in place of the view held (iOS): the selection the menu is
-   * about, when that's more than the view (#917).
+   * What lifts as the menu opens, in place of the view held (iOS): that region, in the view's
+   * own points, as it's drawn there: the selection the menu is about, when that's more than the
+   * view (#917). Only what's on screen of it lifts.
    */
-  preview?: () => ReactElement;
+  lift?: { x: number; y: number; width: number; height: number };
   /** What the menu is about is selected (#917): as it opens, or on iOS as it closes, before a chosen action runs. */
   onOpen?: () => void;
   /** The row's title as shown, for a menu that names the row (the defaults lift or point at the row itself). */

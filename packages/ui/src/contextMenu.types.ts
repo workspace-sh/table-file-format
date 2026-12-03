@@ -29,6 +29,8 @@ export interface ContextMenuViewProps {
     previewSize?: "INHERIT" | "STRETCH";
     borderRadius?: number;
     backgroundColor?: string;
+    /** A region to lift in place of the view, in its own points (the apps' patch of the package). */
+    liftRect?: { x: number; y: number; width: number; height: number };
   };
   /**
    * The lifted preview, with `previewType: "CUSTOM"`, in place of the view
