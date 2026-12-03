@@ -257,6 +257,23 @@ export function rowLocal(schema: TableSchema, computed: Field[]): boolean {
   return local;
 }
 
+/** What a formula reads that isn't in its own table's files: the clock, a random draw, or another table. */
+const OUTSIDE_TABLE = new Set(["today", "now", "rand", "related", "linked"]);
+
+/**
+ * Whether every formula of `computed` reads only its own table's rows: what
+ * it gives is then decided by the table's files alone, and stays as it is
+ * until they change.
+ */
+export function readsOnlyItsTable(computed: Field[]): boolean {
+  const outside = (e: Expr): boolean => e.kind === "call" && (OUTSIDE_TABLE.has(e.fn) || e.args.some(outside));
+  return computed.every((f) => {
+    if (f.computed!.dialect !== "table-expr-v1") return true;
+    const r = parseExpr(f.computed!.expr);
+    return !r.ok || !outside(r.expr);
+  });
+}
+
 /** A Sheet view as its grid (SPEC section 4, "Sheet views"; D41). */
 export interface SheetGrid {
   /** The view's id. */

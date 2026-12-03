@@ -4,9 +4,11 @@
 // what the embed shows and nothing else, so a column the view doesn't show
 // isn't in it, nor a row past the embed's count.
 
-import { addressedView, enumOptions, isTableName, rowIdOfBodyFile, topRows, type Field, type Row, type RowGroup, type TableSchema, type TopRows, type View } from "@workspace.sh/table-core";
+import { addressedView, enumOptions, isTableName, rowIdOfBodyFile, topRows, topRowsOfAll, type Field, type Row, type RowGroup, type TableSchema, type TopRows, type View } from "@workspace.sh/table-core";
 import { joinPath, readRowsInPieces, readTable, type TableFs } from "@workspace.sh/table-core/io";
 import { relationLabelField } from "@workspace.sh/table-ui/shared";
+
+import { INDEXED_FROM } from "./indexed.ts";
 
 /** The format of what's stored: a preview of another is made again. */
 const FORMAT = 1;
@@ -148,9 +150,22 @@ export async function makePreview(fs: TableFs, store: PreviewStore, of: PreviewO
   const n = of.rows ?? (of.fills !== undefined ? rowsFilling(view, of.fills) : undefined);
   if (n === undefined) return null;
   const reader = topRows(table, view, n);
-  if (!reader) return null;
-  if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows), { watched: true }))) return null;
-  const top = reader.done();
+  let top: TopRows | null;
+  if (reader) {
+    if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows), { watched: true }))) return null;
+    top = reader.done();
+  } else {
+    // Its formulas read other rows: worked out over the whole table, once, as reading it whole would, for a table
+    // that's read whole anyway. One read through an index stays so.
+    const all: Row[] = [];
+    let tooMany = false;
+    const keep = (rows: Row[]) => {
+      if (tooMany || all.length + rows.length >= INDEXED_FROM) tooMany = true;
+      else for (const row of rows) all.push(row);
+    };
+    if (!(await readRowsInPieces(fs, of.dir, keep, { watched: true })) || tooMany) return null;
+    top = topRowsOfAll(table, view, n, all);
+  }
   if (!top) return null;
   const shown = cut(table.schema, view, top);
   const needed = linkedIds(shown.schema, shown.rows);

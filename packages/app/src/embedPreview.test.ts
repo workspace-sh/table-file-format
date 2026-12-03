@@ -14,6 +14,7 @@ import { previewRows } from "./embedPreviewRead.ts";
 import { relatedTables } from "./bundles.ts";
 import { withOtherFiles } from "./embed.ts";
 import { openLibrary } from "./library.ts";
+import { INDEXED_FROM } from "./indexed.ts";
 
 const str = (name: string, more: Partial<Field> = {}): Field => ({ id: `f_${name}`, name, type: "string", ...more });
 const fields: Field[] = [
@@ -180,7 +181,7 @@ test("what can't be drawn alone isn't previewed", async () => {
     "a row linked in another file that isn't there": { fields: [{ ...fields[0]!, relation: { table: "other", field: "id" } } as Field, ...fields.slice(1)] },
     "a path for a linked table": { fields: [{ ...fields[0]!, relation: { table: "../../../elsewhere", field: "id" } } as Field, ...fields.slice(1)] },
     "an attachment": { fields: [{ ...fields[0]!, attachment: true }, ...fields.slice(1)] },
-    "a formula over other rows": { fields: [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(sum (values "cost"))' } }] },
+    "a formula that reads the clock": { fields: [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(+ cost (len (today)))' } }] },
     "a line that isn't a row": { rows: '{"id":"a"}\nnot json\n' },
     "no such view": { views: [] },
   };
@@ -328,6 +329,36 @@ test("a linked table that can't be read in pieces, or changes while it is, gives
       },
     };
     assert.equal(await makePreview(changing, memoryStore(), { dir, rows: 2 }), null);
+  });
+});
+
+test("a formula over other rows of its table is worked out over all of them, as the whole table would", async () => {
+  const over: Field[] = [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(- cost (max (values "cost")))' } }];
+  const sorted: View = { ...view, sort: [{ field: "twice", direction: "asc" }], totals: { twice: "sum" } };
+  await inTable({ fields: over, views: [sorted] }, async (dir) => {
+    const store = memoryStore();
+    const of = { dir, rows: 5 };
+    const p = (await makePreview(nodeFs, store, of))!;
+    assert.ok(p);
+    const whole = applyView(await readTable(nodeFs, dir), sorted);
+    assert.deepEqual(p.rows.map((r) => [r.id, r.twice]), whole.slice(0, 5).map((r) => [r.id, r.twice]));
+    assert.equal(p.totals.twice, viewTotal(whole, "twice", "sum"));
+    assert.equal(p.count, whole.length);
+    assert.deepEqual(await keptPreview(nodeFs, store, of), p);
+    // Another row changes every row's value: made again from the file as it is.
+    writeFileSync(join(dir, "rows", "0002.ndjson"), JSON.stringify({ id: "big", title: "Big", n: 1, secret: "s", cost: 1000 }) + "\n");
+    assert.equal(await keptPreview(nodeFs, store, of), null);
+    const again = (await makePreview(nodeFs, store, of))!;
+    assert.equal(again.rows[0]!.twice, applyView(await readTable(nodeFs, dir), sorted)[0]!.twice);
+    assert.ok((again.rows[0]!.twice as number) <= -1000 + 40);
+  });
+});
+
+test("a formula over other rows of a table too large to read whole gives no preview: it's read through its index", async () => {
+  const over: Field[] = [str("title"), { id: "f_n", name: "n", type: "number" }, { id: "f_s", name: "s", type: "number", computed: { dialect: "table-expr-v1", expr: '(sum (values "n"))' } }];
+  const many = Array.from({ length: INDEXED_FROM }, (_, i) => JSON.stringify({ id: `r${i}`, title: "t", n: i })).join("\n") + "\n";
+  await inTable({ fields: over, views: [{ id: "v1", name: "V", layout: "table" }], rows: many }, async (dir) => {
+    assert.equal(await makePreview(nodeFs, memoryStore(), { dir, rows: 5 }), null);
   });
 });
 
