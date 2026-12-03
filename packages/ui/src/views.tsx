@@ -265,6 +265,8 @@ function hasWindowSize(): boolean {
 const GROUP_ROW_HEIGHT = 32;
 /** The line under each row (tableRow's borderBottomWidth). */
 const ROW_BORDER = 1;
+// The most rows a lifted selection shows (#917): enough to see what it is, not a whole table.
+const PREVIEW_ROWS = 8;
 /** The colour of a row's rule and a column's line (tableRow, tableCellSeparator), for what's drawn outside StyleX. */
 const RULE = { light: "#e5e5ea", dark: "#26262b" };
 /** The line at the frozen column's end (frozenEdge's borderInlineEndWidth). */
@@ -565,6 +567,48 @@ const styles = css.create({
   },
   // A range of cells selected (cellRange): a ring round it, tinted inside,
   // as a spreadsheet's selection is. Touches go through it to the cells.
+  // A selection lifted for its menu (iOS, #917): its cells on the page's colour.
+  previewCard: {
+    paddingBlock: 6,
+    backgroundColor: {
+      default: "#ffffff",
+      "@media (prefers-color-scheme: dark)": "#1c1c1e",
+    },
+  },
+  previewRow: {
+    display: "flex",
+    flexDirection: "row",
+  },
+  previewLine: {
+    borderTopWidth: ROW_BORDER,
+    borderTopStyle: "solid",
+    borderTopColor: {
+      default: "#e5e5ea",
+      "@media (prefers-color-scheme: dark)": "#2c2c30",
+    },
+  },
+  previewCell: {
+    flexShrink: 0,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+    paddingInline: 12,
+    paddingBlock: 8,
+    fontSize: 13,
+    color: {
+      default: "#1c1c1e",
+      "@media (prefers-color-scheme: dark)": "#f5f5f7",
+    },
+  },
+  previewMore: {
+    paddingInline: 12,
+    paddingBlock: 6,
+    fontSize: 12,
+    color: {
+      default: "#6e6e73",
+      "@media (prefers-color-scheme: dark)": "#8a8a93",
+    },
+  },
   // A selected column's header, or a selected row's number: tinted as the range is.
   lineSelected: {
     backgroundColor: {
@@ -5064,7 +5108,13 @@ export function TableView({
     if (!slotted) return drawnCell;
     return (
       <html.div key={name} style={[styles.headerSlot, columnStyle(name)]}>
-        <RowActions fill actions={cellMenu(row.id, name)} onOpen={() => openingOn(row.id, name)} title={titleField ? formatValue(row[titleField]) : undefined}>
+        <RowActions
+          fill
+          actions={cellMenu(row.id, name)}
+          onOpen={() => openingOn(row.id, name)}
+          {...(inSelection(row.id, name) ? { preview: selectionPreview } : {})}
+          title={titleField ? formatValue(row[titleField]) : undefined}
+        >
           {drawnCell}
         </RowActions>
       </html.div>
@@ -6060,6 +6110,47 @@ export function TableView({
       ...(!block && coords && sheet && onAskMerge ? { onMergeCells: () => onAskMerge(rowId, name) } : {}),
       ...(rangesHere ? { onSelectRow: () => selectRows(rowId), onSelectColumn: () => selectColumns(name) } : {}),
     });
+  };
+  // What lifts as a selection's menu opens (iOS): its cells as shown, under their fields' names,
+  // the first rows of a long one and how many more, as wide as the screen allows (#917).
+  const selectionPreview = () => {
+    if (!range) return <html.div />;
+    const names = fields.slice(range.col, range.col + range.cols);
+    const shownRows = Math.min(range.rows, PREVIEW_ROWS);
+    const room = Math.max(160, (containerWidth || 360) - 32);
+    const widths = names.map((n) => colWidth(n));
+    const scale = Math.min(1, room / widths.reduce((a, b) => a + b, 0));
+    const lines: string[][] = [];
+    for (let r = range.row; r < range.row + shownRows; r++) {
+      const row = rowOf(mergedShown[r] ?? "");
+      lines.push(
+        names.map((name) => {
+          const block = row ? blockOf(row.id, name) : undefined;
+          return !row || (block && (block.rowId !== row.id || block.field !== name)) ? "" : shownText(describeCell(fieldMap.get(name), row[name], display, relatedTables));
+        }),
+      );
+    }
+    return (
+      <html.div style={styles.previewCard}>
+        <html.div style={styles.previewRow}>
+          {names.map((name, i) => (
+            <html.span key={name} style={[styles.previewCell, styles.tableHeaderCell, styles.cellWidth(widths[i]! * scale)]}>
+              {fieldMap.get(name)?.title ?? name}
+            </html.span>
+          ))}
+        </html.div>
+        {lines.map((line, r) => (
+          <html.div key={r} style={[styles.previewRow, styles.previewLine]}>
+            {line.map((text, i) => (
+              <html.span key={names[i]} style={[styles.previewCell, styles.cellWidth(widths[i]! * scale)]}>
+                {text}
+              </html.span>
+            ))}
+          </html.div>
+        ))}
+        {range.rows > shownRows && <html.span style={styles.previewMore}>{`${range.rows - shownRows} more ${range.rows - shownRows === 1 ? "row" : "rows"}`}</html.span>}
+      </html.div>
+    );
   };
   // As a cell's menu opens: a cell outside the selection is selected, so the menu and what's
   // selected agree (#917). Inside it, the selection stays.
