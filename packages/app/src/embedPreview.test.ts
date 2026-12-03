@@ -180,7 +180,6 @@ test("what can't be drawn alone isn't previewed", async () => {
     "a colour by a field not shown": { views: [{ ...view, colors: [{ filter: [{ field: "secret", operator: "eq", value: "a" }], color: "red" }] }] },
     "a row linked in another file that isn't there": { fields: [{ ...fields[0]!, relation: { table: "other", field: "id" } } as Field, ...fields.slice(1)] },
     "a path for a linked table": { fields: [{ ...fields[0]!, relation: { table: "../../../elsewhere", field: "id" } } as Field, ...fields.slice(1)] },
-    "an attachment": { fields: [{ ...fields[0]!, attachment: true }, ...fields.slice(1)] },
     "a formula that reads the clock": { fields: [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(+ cost (len (today)))' } }] },
     "a line that isn't a row": { rows: '{"id":"a"}\nnot json\n' },
     "no such view": { views: [] },
@@ -193,6 +192,13 @@ test("what can't be drawn alone isn't previewed", async () => {
     });
   }
   await inTable({ views: [{ ...view, colors: [{ filter: [{ field: "n", operator: "gt", value: 3 }], color: "red" }] }] }, async (dir) => assert.ok(await makePreview(nodeFs, memoryStore(), { dir, rows: 5 })));
+  // A cell file's column: its cells are named as the table names them, and an embed draws them so.
+  await inTable({ fields: [{ ...fields[0]!, attachment: true }, ...fields.slice(1)] }, async (dir) => {
+    const p = (await makePreview(nodeFs, memoryStore(), { dir, rows: 5 }))!;
+    assert.ok(p);
+    assert.deepEqual(p.rows.map((r) => r.title), applyView(await readTable(nodeFs, dir), view).slice(0, 5).map((r) => r.title));
+    assert.equal(p.schema.fields.find((f) => f.name === "title")?.attachment, true);
+  });
 });
 
 const companies: Row[] = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, name: `Company ${i}`, tax: `MARK_TAX_${i}`, num: 1000 + i }));
