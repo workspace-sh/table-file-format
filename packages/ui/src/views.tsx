@@ -172,6 +172,11 @@ import { PageGutter } from "./pageGutter";
 import { onWindowResize } from "./internal/onWindowResize";
 import { useCompactSide, useCompactViewport, useViewportWidth } from "./internal/useViewportWidth";
 import { PLATFORM_OS } from "./internal/platformOS";
+import { shownText, tabSeparated } from "./cellCopy";
+
+// iOS and the Mac: each cell has its own menu, about what was pressed (the cell, or the selection
+// it's in), and a header's or a row number's menu is about its column or row (#917). Elsewhere a
+// row's menu is still the row's, until those platforms have whole-row and column selection.
 import { passThrough } from "./internal/passThrough";
 import { PageReveal } from "./pageReveal";
 import { Select, Toggle } from "./PlatformControls";
@@ -191,7 +196,7 @@ import { CellLink } from "./internal/CellLink";
 import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
-import { columnActions, rangeActions, rowActions } from "./controlSlots";
+import { cellActions, columnActions, columnsActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
@@ -267,6 +272,8 @@ const FROZEN_EDGE = 1;
 
 /** A board column's width: one width, whatever the board's, so a scroll comes to rest on one (with BOARD_GAP between). */
 const BOARD_COLUMN_WIDTH = 280;
+
+const CELL_MENUS = PLATFORM_OS === "ios" || PLATFORM_OS === "macos";
 
 const styles = css.create({
   // Table
@@ -558,6 +565,13 @@ const styles = css.create({
   },
   // A range of cells selected (cellRange): a ring round it, tinted inside,
   // as a spreadsheet's selection is. Touches go through it to the cells.
+  // A selected column's header, or a selected row's number: tinted as the range is.
+  lineSelected: {
+    backgroundColor: {
+      default: "rgba(10, 132, 255, 0.14)",
+      "@media (prefers-color-scheme: dark)": "rgba(10, 132, 255, 0.28)",
+    },
+  },
   rangeRing: {
     position: "absolute",
     boxSizing: "border-box",
@@ -3524,6 +3538,9 @@ export function TableView({
   newFieldRequest,
   onAddRow,
   onDeleteRow,
+  onDeleteRows,
+  onDeleteFields,
+  onCopyText,
   onOpenBody,
   onOpenRelation,
   onUpdateView,
@@ -3619,6 +3636,8 @@ export function TableView({
   };
   const noteFor = (rowId: string, name: string) => ownNote(cells, rowId, name, drawnRows.current.get(rowId));
   const actionsFor = (rowId: string) => {
+    // On iOS and the Mac each cell has its own menu (cellMenu), about what was pressed (#917).
+    if (CELL_MENUS) return [];
     const spread = rangeMenu(rowId);
     return spread ?? rowActions(rowId, {
       onOpenBody,
@@ -3639,25 +3658,11 @@ export function TableView({
     });
   };
   // A range of cells selected, more than one cell or block, and the menu opened from a row in it:
-  // about that range and nothing wider, so nothing in it acts on whole rows or fields (#917).
+  // about that range and nothing wider (#917). (Where each cell has its own menu, selectionMenu.)
   const rangeMenu = (rowId: string) => {
     const r = rowAtId.get(rowId);
     if (!range || isOneCell(range, merges) || r === undefined || r < range.row || r >= range.row + range.rows) return null;
-    const rowIds = mergedShown.slice(range.row, range.row + range.rows);
-    const fieldNames = fields.slice(range.col, range.col + range.cols);
-    const from = cellAt({ row: range.row, col: range.col });
-    return rangeActions(
-      { rowIds, fieldNames },
-      rangeMerges && onMergeCells
-        ? {
-            onMergeRange: () => {
-              const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
-              onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
-              setSel(from);
-            },
-          }
-        : {},
-    );
+    return selectionMenu();
   };
   const mergeActions = (rowId: string) => {
     const r = rowAtId.get(rowId);
@@ -3708,9 +3713,13 @@ export function TableView({
   const [rangeTo, setRangeTo] = useState<{ rowId: string; name: string } | null>(null);
   // The corner dot being dragged, drawn larger while it's held.
   const [heldDot, setHeldDot] = useState<"start" | "end" | null>(null);
+  // The range is whole rows or whole columns (#917): chosen from a row's number or a column's
+  // header (or Select Row, Select Column), and its menu is theirs. Anything else is cells.
+  const [selWhole, setSelWhole] = useState<"rows" | "columns" | null>(null);
   const setSel = (next: { rowId: string; name: string } | null) => {
     setSelOnly(next);
     setRangeTo(null);
+    setSelWhole(null);
   };
   // A cell asked to open for editing (Enter, or a key typed on it). It clears
   // once the cell has heard it (`onEditHeard`), so the cell doesn't open
@@ -4044,6 +4053,19 @@ export function TableView({
   const addField = (field: Field) => {
     onAddField?.(field, fieldAsk?.place);
     setAddedField(field.name);
+  };
+  // A field's settings, at its header: from the header's menu (Field Settings…), or a tap where a
+  // tap doesn't select the column.
+  const openFieldSettings = async (name: string) => {
+    if (settingsApart) {
+      setEditingFieldName(name);
+      const rect = await measureAnchor(headerButtonRefs.current[name]);
+      if (rect) setAnchorRect(rect);
+    } else {
+      const rect = await measureAnchor(headerButtonRefs.current[name]);
+      if (rect) setAnchorRect(rect);
+      setEditingFieldName(name);
+    }
   };
   const insertField = async (name: string, side: "before" | "after") => {
     const anchor = (await measureAnchor(headerButtonRefs.current[name])) ?? undefined;
@@ -4597,14 +4619,14 @@ export function TableView({
     }
     // Right-click the header (touch and hold on a phone) to insert a field
     // beside it, put back a width that was dragged, or delete it.
-    const menu = columnActions(name, {
+    const menu = CELL_MENUS ? headerMenu(name) : columnActions(name, {
       onInsertField: canAddField ? (n, side) => void insertField(n, side) : undefined,
       onResetWidth: onUpdateView && view.columnWidths?.[name] !== undefined ? resetWidth : undefined,
       onDeleteField,
       rtl,
     });
     return (
-      <RowActions key={name} actions={menu}>
+      <RowActions key={name} actions={menu} onOpen={CELL_MENUS && rangesHere ? () => openingHeader(name) : undefined}>
       <Hinted
         box
         hint={isEditing ? null : hint}
@@ -4613,6 +4635,8 @@ export function TableView({
           styles.headerCellWrapper,
           styles.slotFill,
           (!isLast || closes(name)) && styles.tableCellSeparator,
+          // Its column selected, whole (#917).
+          wholeKind === "columns" && range !== null && inSelection(mergedShown[range.row] ?? "", name) && styles.lineSelected,
           // Its settings open: the header is selected, as a cell is.
           isEditing && styles.cellSelected,
         ]}
@@ -4622,17 +4646,19 @@ export function TableView({
           ref={(el: any) => {
             headerButtonRefs.current[name] = el;
           }}
-          onClick={async () => {
+          onTouchStart={() => {
+            pressedAt.current = Date.now();
+          }}
+          onClick={async (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => {
+            // The click a touch and hold ends in: the hold was for the header's menu.
+            if (CELL_MENUS && wasHeld()) return;
             if (isEditing) {
               setEditingFieldName(null);
-            } else if (settingsApart) {
-              setEditingFieldName(name);
-              const rect = await measureAnchor(headerButtonRefs.current[name]);
-              if (rect) setAnchorRect(rect);
+            } else if (CELL_MENUS && rangesHere) {
+              // A tap selects the column (#917); its settings are in its menu.
+              clickColumn(name, !!(e?.shiftKey || e?.nativeEvent?.shiftKey));
             } else {
-              const rect = await measureAnchor(headerButtonRefs.current[name]);
-              if (rect) setAnchorRect(rect);
-              setEditingFieldName(name);
+              await openFieldSettings(name);
             }
           }}
           style={[
@@ -4851,6 +4877,13 @@ export function TableView({
     return true;
   };
   const shiftOr = (rowId: string, name: string, then: () => unknown) => (e: unknown) => {
+    // On a phone a touch and hold still ends in a click. Where the cell has its own menu, that
+    // hold was for the menu, which selects what it's about itself (openingOn): the click is
+    // dropped, or it took a cell inside the selection for a tap and left the selection behind.
+    if (CELL_MENUS && pressedAt.current !== 0 && Date.now() - pressedAt.current >= LONG_PRESS_MS) {
+      pressedAt.current = 0;
+      return;
+    }
     if (!extendTo(e, rowId, name)) void then();
   };
   const renderBodyCell = (
@@ -4914,7 +4947,13 @@ export function TableView({
     // clicksFromCell); a checkbox keeps its own.
     const cellClicks = !!onUpdateRow && field?.type !== "boolean";
     const request = editReq?.rowId === row.id && editReq.name === name ? editReq.req : undefined;
-    return (
+    // On iOS and the Mac the cell has its own menu (#917), in a slot of its column's width.
+    const slotted = CELL_MENUS && !asBlock;
+    // Slotted, the cell is as tall as its row: the menu's own wrapper (iOS) is only as tall as
+    // what's in it, so the cell can't simply stretch, and its selection ring would stop short.
+    // The row's line under it is the row's, except where its cells draw their own or it's the last.
+    const rowLine = splitRow(row.id) || (!onAddRow && placeOfId(row.id) === total - 1) ? 0 : ROW_BORDER;
+    const drawnCell = (
       <html.div
         key={name}
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -4955,7 +4994,8 @@ export function TableView({
         )}
         style={[
           styles.tableCell,
-          asBlock ? false : columnStyle(name),
+          asBlock || slotted ? false : columnStyle(name),
+          slotted && [styles.slotFill, styles.rowHeight(heightOf(row.id) - rowLine)],
           cellAlignStyle(align),
           asBlock ? [styles.cellWidth(asBlock.width), styles.blockCell] : (!isLast || closes(name)) && styles.tableCellSeparator,
           !asBlock && splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
@@ -5023,6 +5063,53 @@ export function TableView({
         {note !== undefined ? (
           <NoteCorner note={note} onOpen={onAskCellNote ? () => onAskCellNote(row.id, name, note) : undefined} />
         ) : null}
+      </html.div>
+    );
+    if (!slotted) return drawnCell;
+    return (
+      <html.div key={name} style={[styles.headerSlot, columnStyle(name)]}>
+        <RowActions
+          fill
+          actions={cellMenu(row.id, name)}
+          onOpen={() => openingOn(row.id, name)}
+          {...(inSelection(row.id, name) ? { lift: selectionLift(row.id, name) } : {})}
+          title={titleField ? formatValue(row[titleField]) : undefined}
+        >
+          {drawnCell}
+        </RowActions>
+      </html.div>
+    );
+  };
+
+  // A row's number (a Sheet view's, or with row numbers on): a click selects the row, Shift-click
+  // the rows from the one selected (#917), and its menu is the row's, or the selected rows'.
+  const rowNumberCell = (rowId: string, n: number | string | undefined) => {
+    const rowSelected = wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0]);
+    const number = (
+      <html.div
+        onTouchStart={() => {
+          pressedAt.current = Date.now();
+        }}
+        onClick={
+          CELL_MENUS && rangesHere
+            ? (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => {
+                // The click a touch and hold ends in: the hold was for the row's menu.
+                if (wasHeld()) return;
+                clickRow(rowId, !!(e?.shiftKey || e?.nativeEvent?.shiftKey));
+              }
+            : undefined
+        }
+        style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(rowId) && styles.cellLineBelow, rowSelected && styles.lineSelected, CELL_MENUS && styles.slotFill]}
+      >
+        <html.span>{n}</html.span>
+      </html.div>
+    );
+    if (!CELL_MENUS || !rangesHere) return number;
+    return (
+      <html.div style={[styles.headerSlot, styles.rowNumberWide(numberWidth)]}>
+        <RowActions fill actions={rowNumberMenu(rowId)} onOpen={() => openingRowNumber(rowId)}>
+          {number}
+        </RowActions>
       </html.div>
     );
   };
@@ -5443,6 +5530,17 @@ export function TableView({
     const typed = { key: e.key, shift: e.shiftKey, jump: e.metaKey || e.ctrlKey, alt: e.altKey };
     // Right to left, Left and Right are where they are on screen.
     const pressed = rtl ? mirroredKey(typed) : typed;
+    // ⌘C copies what's selected, as shown; ⌘A selects every cell (#917).
+    if (pressed.jump && !pressed.shift && !pressed.alt && (pressed.key === "c" || pressed.key === "C") && cur && onCopyText) {
+      copySelection();
+      e.preventDefault?.();
+      return;
+    }
+    if (pressed.jump && !pressed.shift && !pressed.alt && (pressed.key === "a" || pressed.key === "A") && rangesHere) {
+      selectAll();
+      e.preventDefault?.();
+      return;
+    }
     // Shift and an arrow moves the range's far corner (D58).
     if (cur && pressed.shift && !pressed.jump && !pressed.alt && /^Arrow/.test(pressed.key) && extendRangeBy(pressed.key)) {
       e.preventDefault?.();
@@ -5630,7 +5728,7 @@ export function TableView({
     const flashing = entry && flashed?.key.startsWith(`${entry.row.id}\u0000`) ? flashed.step : null;
     // The range selected, in a row it reaches: its menu offers Merge Cells (D58).
     const r = entry ? rowAtId.get(entry.row.id) : undefined;
-    const ranged = range && r !== undefined && r >= range.row && r < range.row + range.rows ? `${range.row},${range.col},${range.rows},${range.cols},${rangeMerges}` : null;
+    const ranged = range && r !== undefined && r >= range.row && r < range.row + range.rows ? `${range.row},${range.col},${range.rows},${range.cols},${rangeMerges},${selWhole}` : null;
     return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged, flashing, ranged];
   };
 
@@ -5801,6 +5899,222 @@ export function TableView({
   const toPlace = rangeTo && rangesHere ? placeIn(rangeTo.rowId, rangeTo.name) : null;
   const range: Span | null = selPlace && toPlace ? rangeSpan(selPlace, toPlace, merges) : null;
   const rangeMerges = range !== null && !isOneCell(range, merges) && !(frozenNames.length > 0 && range.col < frozenNames.length && range.col + range.cols > frozenNames.length);
+  // Whole rows or whole columns, while the range still is them (an arrow or a Shift-click since
+  // makes it cells again).
+  const wholeKind: "rows" | "columns" | null =
+    range && selWhole === "columns" && range.row === 0 && range.rows === mergedShown.length
+      ? "columns"
+      : range && selWhole === "rows" && range.col === 0 && range.cols === fields.length
+        ? "rows"
+        : null;
+  // What a menu opened on a cell is about: the selection, when the cell is in one wider than itself.
+  const wideSelection = range !== null && (wholeKind !== null || !isOneCell(range, merges));
+  const inSelection = (rowId: string, name: string) => {
+    if (!range || !wideSelection) return false;
+    const p = placeIn(rowId, name);
+    return !!p && p.row >= range.row && p.row < range.row + range.rows && p.col >= range.col && p.col < range.col + range.cols;
+  };
+  // Whole columns or rows selected, from `from` to `to` (#917): every row of them, or every field.
+  const selectColumns = (from: string, to = from) => {
+    const first = mergedShown[0];
+    const last = mergedShown[mergedShown.length - 1];
+    if (!rangesHere || first === undefined || last === undefined) return;
+    setSelOnly({ rowId: first, name: from });
+    setRangeTo({ rowId: last, name: to });
+    setSelWhole("columns");
+    keysRef.current?.focus();
+  };
+  const selectRows = (from: string, to = from) => {
+    const first = fields[0];
+    const last = fields[fields.length - 1];
+    if (!rangesHere || first === undefined || last === undefined) return;
+    setSelOnly({ rowId: from, name: first });
+    setRangeTo({ rowId: to, name: last });
+    setSelWhole("rows");
+    keysRef.current?.focus();
+  };
+  const selectAll = () => {
+    const firstRow = mergedShown[0];
+    const lastRow = mergedShown[mergedShown.length - 1];
+    const firstField = fields[0];
+    const lastField = fields[fields.length - 1];
+    if (!rangesHere || firstRow === undefined || lastRow === undefined || firstField === undefined || lastField === undefined) return;
+    setSelOnly({ rowId: firstRow, name: firstField });
+    setRangeTo({ rowId: lastRow, name: lastField });
+    setSelWhole(null);
+  };
+  // A header clicked (Shift: from the column selected to this one), or a row's number.
+  const clickColumn = (name: string, shift: boolean) => {
+    if (shift && wholeKind === "columns" && sel) selectColumns(sel.name, name);
+    else selectColumns(name);
+  };
+  const clickRow = (rowId: string, shift: boolean) => {
+    if (shift && wholeKind === "rows" && sel) selectRows(sel.rowId, rowId);
+    else selectRows(rowId);
+  };
+  // The cells of a span as shown, as tab-separated rows, onto the clipboard (#917). A cell a
+  // merged block covers is empty; the block's value is in its top-left cell, as spreadsheets copy it.
+  const copySpan = (span: Span) => {
+    if (!onCopyText) return;
+    const lines: string[][] = [];
+    for (let r = span.row; r < span.row + span.rows; r++) {
+      const row = rowOf(mergedShown[r] ?? "");
+      const line: string[] = [];
+      for (let c = span.col; c < span.col + span.cols; c++) {
+        const name = fields[c]!;
+        const block = row ? blockOf(row.id, name) : undefined;
+        const covered = block && (block.rowId !== row!.id || block.field !== name);
+        line.push(!row || covered ? "" : shownText(describeCell(fieldMap.get(name), row[name], display, relatedTables)));
+      }
+      lines.push(line);
+    }
+    onCopyText(tabSeparated(lines));
+    haptics.step?.();
+  };
+  const copyCell = (rowId: string, name: string) => {
+    const row = rowOf(rowId);
+    if (!onCopyText || !row) return;
+    onCopyText(shownText(describeCell(fieldMap.get(name), row[name], display, relatedTables)));
+    haptics.step?.();
+  };
+  // What's selected, onto the clipboard: the range, or the one cell (⌘C on a Mac).
+  const copySelection = () => {
+    if (range) copySpan(range);
+    else if (sel) {
+      const block = blockOf(sel.rowId, sel.name);
+      if (block) copySpan({ row: block.row, col: block.column, rows: 1, cols: 1 });
+      else copyCell(sel.rowId, sel.name);
+    }
+  };
+  const resetWidths = (names: string[]) => {
+    const rest = { ...(view.columnWidths ?? {}) };
+    for (const n of names) delete rest[n];
+    onUpdateView?.({ columnWidths: Object.keys(rest).length > 0 ? rest : undefined });
+  };
+  // The menu of what's selected, from anywhere in it (#917): whole rows', whole columns', or a range of cells'.
+  // Rows' menu, and columns' (#917): from their numbers and headers, or from inside them selected.
+  const rowsMenu = (ids: string[], onCopy?: () => void) =>
+      rowsActions(ids, {
+        onCopy,
+        onOpenBody,
+        hasBody: ids.length === 1 && bodies?.[ids[0]!] !== undefined,
+        onInsertRow,
+        ...(onUpdateView
+          ? {
+              onHideRows: (hide: string[]) => {
+                setSel(null);
+                onUpdateView({ hidden: [...new Set([...(view.hidden ?? []), ...hide])] });
+              },
+              onFitRows: (fit: string[]) => {
+                const heights = { ...(view.rowHeights ?? {}) };
+                for (const id of fit) {
+                  const row = rowOf(id);
+                  if (row) heights[id] = fittedHeightOf(row);
+                }
+                onUpdateView({ rowHeights: heights });
+              },
+            }
+          : {}),
+        ...(onUpdateView && ids.some((id) => view.rowHeights?.[id] !== undefined)
+          ? {
+              onResetRowHeights: (reset: string[]) => {
+                const heights = { ...(view.rowHeights ?? {}) };
+                for (const id of reset) delete heights[id];
+                onUpdateView({ rowHeights: Object.keys(heights).length > 0 ? heights : undefined });
+              },
+            }
+          : {}),
+        onDeleteRows: onDeleteRows ?? (onDeleteRow && ids.length === 1 ? (one: string[]) => onDeleteRow(one[0]!) : undefined),
+      });
+  const columnsMenu = (names: string[], onCopy?: () => void) =>
+      columnsActions(names, {
+        onCopy,
+        ...(canAddField ? { onInsertField: (n: string, side: "before" | "after") => void insertField(n, side) } : {}),
+        ...(onUpdateView && names.some((n) => view.columnWidths?.[n] !== undefined) ? { onResetWidths: resetWidths } : {}),
+        ...(schemaEditable ? { onFieldSettings: (n: string) => void openFieldSettings(n) } : {}),
+        onDeleteFields: onDeleteFields ?? (onDeleteField && names.length === 1 ? (one: string[]) => onDeleteField(one[0]!) : undefined),
+        rtl,
+      });
+  const selectionMenu = () => {
+    if (!range) return [];
+    const onCopy = onCopyText ? () => copySpan(range) : undefined;
+    if (wholeKind === "rows") return rowsMenu(mergedShown.slice(range.row, range.row + range.rows), onCopy);
+    if (wholeKind === "columns") return columnsMenu(fields.slice(range.col, range.col + range.cols), onCopy);
+    const from = cellAt({ row: range.row, col: range.col });
+    return rangeActions({
+      onCopy,
+      ...(rangeMerges && onMergeCells
+        ? {
+            onMergeRange: () => {
+              const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
+              onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
+              setSel(from);
+            },
+          }
+        : {}),
+    });
+  };
+  // A cell's menu (#917): the selection's, when the cell is in it; else what acts on that cell, and
+  // the way to its row and its column.
+  const cellMenu = (rowId: string, name: string) => {
+    if (inSelection(rowId, name)) return selectionMenu();
+    const block = blockOf(rowId, name);
+    return cellActions({
+      ...(onCopyText ? { onCopy: () => (block ? copySpan({ row: block.row, col: block.column, rows: 1, cols: 1 }) : copyCell(rowId, name)) } : {}),
+      ...(onOpenBody ? { onOpenBody: () => onOpenBody(rowId), hasBody: bodies?.[rowId] !== undefined } : {}),
+      ...(PLATFORM_OS === "android" && onSetCellFormula && editable(name) && takesCellFormula(fieldMap.get(name))
+        ? { onCellFormula: () => void openCell(rowId, name, undefined, ownFormula(cells, rowId, name, drawnRows.current.get(rowId)) === undefined) }
+        : {}),
+      ...(onAskCellNote ? { onCellNote: () => onAskCellNote(rowId, name, noteFor(rowId, name)) } : {}),
+      ...(block && onUnmerge ? { onUnmergeCells: () => onUnmerge(rowId, name) } : {}),
+      ...(!block && coords && sheet && onAskMerge ? { onMergeCells: () => onAskMerge(rowId, name) } : {}),
+      ...(rangesHere ? { onSelectRow: () => selectRows(rowId), onSelectColumn: () => selectColumns(name) } : {}),
+    });
+  };
+  // What lifts as a selection's menu opens (iOS, #917): the selection itself, as it's drawn, from
+  // the cell held: where it is from that cell's corner, and how big. Within the cell's pane.
+  const selectionLift = (rowId: string, name: string) => {
+    const at = placeIn(rowId, name);
+    if (!range || !at || !mergeTop) return undefined;
+    const pane = frozenNames.includes(name) ? "frozen" : "rest";
+    const first = pane === "frozen" ? 0 : frozenNames.length;
+    const last = pane === "frozen" ? frozenNames.length : fields.length;
+    const from = Math.max(range.col, first);
+    const to = Math.min(range.col + range.cols, last);
+    if (from >= to) return undefined;
+    const top = mergeTop.topOf(range.row);
+    const end = range.row + range.rows - 1;
+    return {
+      x: colLeftIn(pane, from) - colLeftIn(pane, at.col),
+      y: top - mergeTop.topOf(at.row),
+      width: colsWidth(pane, from, to - from),
+      height: mergeTop.topOf(end) + mergeTop.heightOf(end) - top,
+    };
+  };
+  // As a cell's menu opens: a cell outside the selection is selected, so the menu and what's
+  // selected agree (#917). Inside it, the selection stays.
+  const openingOn = (rowId: string, name: string) => {
+    if (inSelection(rowId, name)) return;
+    if (sel?.rowId !== rowId || sel.name !== name || range) setSel({ rowId, name });
+  };
+  // A header's menu: the selected columns', when it's one of them; else its own column's.
+  const headerMenu = (name: string) => {
+    if (wholeKind === "columns" && inSelection(mergedShown[range!.row] ?? "", name)) return selectionMenu();
+    const col = fields.indexOf(name);
+    return columnsMenu([name], onCopyText && rangesHere && mergedShown.length > 0 ? () => copySpan({ row: 0, col, rows: mergedShown.length, cols: 1 }) : undefined);
+  };
+  const openingHeader = (name: string) => {
+    if (!(wholeKind === "columns" && range && inSelection(mergedShown[range.row] ?? "", name))) selectColumns(name);
+  };
+  // A row number's menu: the selected rows', when it's one of them; else its own row's.
+  const rowNumberMenu = (rowId: string) => {
+    if (wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0])) return selectionMenu();
+    const r = rowAtId.get(rowId);
+    return rowsMenu([rowId], onCopyText && r !== undefined ? () => copySpan({ row: r, col: 0, rows: 1, cols: fields.length }) : undefined);
+  };
+  const openingRowNumber = (rowId: string) => {
+    if (!(wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0]))) selectRows(rowId);
+  };
   // A row a block runs down past: its rule is drawn by its cells, but not under the block.
   const splits = new Map<number, typeof merges>();
   for (const b of merges) for (let r = b.row; r < b.row + b.rows - 1; r++) splits.set(r, [...(splits.get(r) ?? []), b]);
@@ -5967,7 +6281,11 @@ export function TableView({
           if (!entry) return null;
           return (
             <html.div key={`${block.field}\u0000${block.rowId}`} data-testid="merged-cells" style={[styles.mergeBox, styles.mergeAt(left, top, width, height)]}>
-              <RowActions actions={actionsFor(block.rowId)} title={titleField ? formatValue(entry.row[titleField]) : undefined}>
+              <RowActions
+                actions={CELL_MENUS ? cellMenu(block.rowId, block.field) : actionsFor(block.rowId)}
+                onOpen={CELL_MENUS ? () => openingOn(block.rowId, block.field) : undefined}
+                title={titleField ? formatValue(entry.row[titleField]) : undefined}
+              >
                 <html.div style={styles.blockSize(width, height)}>{renderBodyCell(entry.row, block.field, 0, 1, { width, height })}</html.div>
               </RowActions>
             </html.div>
@@ -6088,7 +6406,7 @@ export function TableView({
                         tintOf(colorsOf(row).row),
                       ]}
                     >
-                      {coords && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(row.id) && styles.cellLineBelow]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
+                      {coords && rowNumberCell(row.id, rowNumber(sheet?.position, row.id, i))}
                       {frozenNames.map((name, idx) => renderBodyCell(row, name, idx, frozenNames.length))}
                       {rowLine(row, true)}
                     </html.div>
@@ -6169,7 +6487,7 @@ export function TableView({
                           tintOf(colorsOf(row).row),
                         ]}
                       >
-                        {coords && !frozenOn && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(row.id) && styles.cellLineBelow]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
+                        {coords && !frozenOn && rowNumberCell(row.id, rowNumber(sheet?.position, row.id, i))}
                         {restNames.map((name, idx) =>
                           renderBodyCell(row, name, idx, restNames.length),
                         )}

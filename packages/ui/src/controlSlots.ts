@@ -25,8 +25,11 @@ export type RowAction = Action<"open-page" | "add-page" | "insert-above" | "inse
 /** Something that can be done to a column, from its header's menu (columnActions). */
 export type FieldAction = Action<"insert-left" | "insert-right" | "reset-width" | "delete-field">;
 
-/** Either: what a menu drawn by the RowActions slot is made of. */
-export type MenuAction = RowAction | FieldAction;
+/** Something done to what's selected, from a cell's, the selection's or a header's menu (#917). */
+export type CellAction = Action<"copy" | "select-row" | "select-column" | "field-settings">;
+
+/** Any: what a menu drawn by the RowActions slot is made of. */
+export type MenuAction = RowAction | FieldAction | CellAction;
 
 /**
  * The RowActions slot: wraps a row (`children`, one element) and offers
@@ -38,6 +41,16 @@ export type MenuAction = RowAction | FieldAction;
 export interface RowActionsProps {
   actions: MenuAction[];
   children: ReactElement;
+  /** Its wrapper fills the slot it's in (a cell's, in its row), as the child does. */
+  fill?: boolean;
+  /**
+   * What lifts as the menu opens, in place of the view held (iOS): that region, in the view's
+   * own points, as it's drawn there: the selection the menu is about, when that's more than the
+   * view (#917). Only what's on screen of it lifts.
+   */
+  lift?: { x: number; y: number; width: number; height: number };
+  /** What the menu is about is selected (#917): as it opens, or on iOS as it closes, before a chosen action runs. */
+  onOpen?: () => void;
   /** The row's title as shown, for a menu that names the row (the defaults lift or point at the row itself). */
   title?: string;
 }
@@ -466,67 +479,160 @@ export function rowActions(
   return actions;
 }
 
+const COPY = { sf: "doc.on.doc", material: "content_copy" };
+
 /**
- * What a row's menu offers while a range of cells is selected, from any row
- * in it: everything that applies to the range's rows and fields at once,
- * as a spreadsheet's does. Inserting is beside the range (above its first
- * row, below its last; left or right of it as seen), and the counts are the
- * range's, so the menu says what will go ("Delete 3 Rows").
+ * What a cell's menu offers (touch and hold, or right-click), when it isn't
+ * inside a wider selection: what acts on that cell, and the way to its row
+ * or its column, whose own menus act on them whole (#917).
  */
-export function rangeActions(
-  range: { rowIds: string[]; fieldNames: string[] },
+export function cellActions(can: {
+  onCopy?: () => void;
+  onOpenBody?: () => void;
+  hasBody?: boolean;
+  /** Start a formula of the cell's own (D52): where the keyboard has no `=` (Android's number pad). */
+  onCellFormula?: () => void;
+  /** The cell's note (D57). */
+  onCellNote?: () => void;
+  /** Merge a block of a Sheet view's cells, from this one, typed (D58). */
+  onMergeCells?: () => void;
+  /** The cell is a merged block: show its cells again (D58). */
+  onUnmergeCells?: () => void;
+  onSelectRow?: () => void;
+  onSelectColumn?: () => void;
+}): MenuAction[] {
+  const actions: MenuAction[] = [];
+  if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
+  // A row's page opens from here, or starts here: on a touch screen the menu is the only way in to a row without one.
+  if (can.onOpenBody) {
+    const open = can.onOpenBody;
+    actions.push(
+      can.hasBody
+        ? { id: "open-page", label: "Open Page", symbol: { sf: "doc.text", material: "description" }, onSelect: open }
+        : { id: "add-page", label: "Add Page", symbol: { sf: "doc.badge.plus", material: "note_add" }, onSelect: open },
+    );
+  }
+  if (can.onCellFormula) actions.push({ id: "cell-formula", label: "Cell Formula…", symbol: { sf: "function", material: "function" }, onSelect: can.onCellFormula });
+  if (can.onCellNote) actions.push({ id: "cell-note", label: "Cell Note…", symbol: { sf: "note.text", material: "sticky_note_2" }, onSelect: can.onCellNote });
+  if (can.onUnmergeCells) {
+    actions.push({ id: "unmerge-cells", label: "Unmerge Cells", symbol: { sf: "rectangle.split.2x2", material: "grid_view" }, onSelect: can.onUnmergeCells });
+  } else if (can.onMergeCells) {
+    actions.push({ id: "merge-cells", label: "Merge Cells…", symbol: { sf: "rectangle.grid.1x2", material: "select_all" }, onSelect: can.onMergeCells });
+  }
+  if (can.onSelectRow) actions.push({ id: "select-row", label: "Select Row", symbol: { sf: "rectangle.split.1x2", material: "table_rows" }, onSelect: can.onSelectRow });
+  if (can.onSelectColumn) actions.push({ id: "select-column", label: "Select Column", symbol: { sf: "rectangle.split.2x1", material: "view_column" }, onSelect: can.onSelectColumn });
+  return actions;
+}
+
+/** What a selected range of cells' menu offers, from anywhere in it: what acts on those cells alone (#917). */
+export function rangeActions(can: { onCopy?: () => void; onMergeRange?: () => void }): MenuAction[] {
+  const actions: MenuAction[] = [];
+  if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
+  if (can.onMergeRange) actions.push({ id: "merge-range", label: "Merge Cells", symbol: { sf: "rectangle.grid.1x2", material: "select_all" }, onSelect: can.onMergeRange });
+  return actions;
+}
+
+/**
+ * What selected whole rows' menu offers, from a row number or from inside
+ * them: Copy, inserting beside them (above the first, below the last), and
+ * what applies to them all, with their count ("Delete 3 Rows").
+ */
+export function rowsActions(
+  rowIds: readonly string[],
   can: {
-    /** The range is more than one cell or block: merge it into one (D58). */
-    onMergeRange?: () => void;
+    onCopy?: () => void;
+    /** One row: its page. */
+    onOpenBody?: (rowId: string) => void;
+    hasBody?: boolean;
     onInsertRow?: (rowId: string, where: "above" | "below") => void;
-    onInsertField?: (name: string, side: "before" | "after") => void;
     onHideRows?: (rowIds: string[]) => void;
     onFitRows?: (rowIds: string[]) => void;
-    /** Only when a column in the range has been resized. */
-    onResetWidths?: (names: string[]) => void;
+    /** Only when one of them has been resized. */
+    onResetRowHeights?: (rowIds: string[]) => void;
     onDeleteRows?: (rowIds: string[]) => void;
+  },
+): MenuAction[] {
+  const ids = [...rowIds];
+  const first = ids[0];
+  const last = ids[ids.length - 1];
+  if (!first || !last) return [];
+  const rows = ids.length === 1 ? "Row" : `${ids.length} Rows`;
+  const actions: MenuAction[] = [];
+  if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
+  if (can.onOpenBody && ids.length === 1) {
+    const open = can.onOpenBody;
+    actions.push(
+      can.hasBody
+        ? { id: "open-page", label: "Open Page", symbol: { sf: "doc.text", material: "description" }, onSelect: () => open(first) }
+        : { id: "add-page", label: "Add Page", symbol: { sf: "doc.badge.plus", material: "note_add" }, onSelect: () => open(first) },
+    );
+  }
+  if (can.onInsertRow) {
+    const insert = can.onInsertRow;
+    actions.push({ id: "insert-above", label: "Insert Row Above", symbol: { sf: "arrow.up.to.line", material: "vertical_align_top" }, onSelect: () => insert(first, "above") });
+    actions.push({ id: "insert-below", label: "Insert Row Below", symbol: { sf: "arrow.down.to.line", material: "vertical_align_bottom" }, onSelect: () => insert(last, "below") });
+  }
+  if (can.onHideRows) {
+    const hide = can.onHideRows;
+    actions.push({ id: "hide-row", label: `Hide ${rows}`, symbol: { sf: "eye.slash", material: "visibility_off" }, onSelect: () => hide(ids) });
+  }
+  if (can.onFitRows) {
+    const fit = can.onFitRows;
+    actions.push({ id: "fit-row", label: `Fit ${rows} to Content`, symbol: { sf: "arrow.up.and.down", material: "height" }, onSelect: () => fit(ids) });
+  }
+  if (can.onResetRowHeights) {
+    const reset = can.onResetRowHeights;
+    actions.push({ id: "reset-row-height", label: ids.length === 1 ? "Reset Row Height" : "Reset Row Heights", symbol: { sf: "arrow.counterclockwise", material: "restart_alt" }, onSelect: () => reset(ids) });
+  }
+  if (can.onDeleteRows) {
+    const del = can.onDeleteRows;
+    actions.push({ id: "delete", label: `Delete ${rows}`, symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => del(ids) });
+  }
+  return actions;
+}
+
+/**
+ * What selected whole columns' menu offers, from a header or from inside
+ * them: Copy, inserting beside them (left or right as seen), one field's
+ * settings, and what applies to them all ("Delete 2 Fields").
+ */
+export function columnsActions(
+  names: readonly string[],
+  can: {
+    onCopy?: () => void;
+    onInsertField?: (name: string, side: "before" | "after") => void;
+    /** Only when one of them has been resized. */
+    onResetWidths?: (names: string[]) => void;
+    /** One field: its settings, which a tap on its header no longer opens (#917). */
+    onFieldSettings?: (name: string) => void;
     onDeleteFields?: (names: string[]) => void;
     rtl?: boolean;
   },
 ): MenuAction[] {
-  const { rowIds, fieldNames } = range;
-  const first = rowIds[0];
-  const last = rowIds[rowIds.length - 1];
-  const leftmost = fieldNames[0];
-  const rightmost = fieldNames[fieldNames.length - 1];
-  if (!first || !last || !leftmost || !rightmost) return [];
-  const rows = rowIds.length === 1 ? "Row" : `${rowIds.length} Rows`;
-  const fields = fieldNames.length === 1 ? "Field" : `${fieldNames.length} Fields`;
-  const widths = fieldNames.length === 1 ? "Column Width" : "Column Widths";
-  const { onMergeRange, onInsertRow, onInsertField, onHideRows, onFitRows, onResetWidths, onDeleteRows, onDeleteFields, rtl } = can;
+  const list = [...names];
+  const leftmost = list[0];
+  const rightmost = list[list.length - 1];
+  if (!leftmost || !rightmost) return [];
   const actions: MenuAction[] = [];
-  if (onMergeRange) {
-    actions.push({ id: "merge-range", label: "Merge Cells", symbol: { sf: "rectangle.grid.1x2", material: "select_all" }, onSelect: onMergeRange });
+  if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
+  if (can.onInsertField) {
+    const insert = can.onInsertField;
+    // Left and right as seen: in a right-to-left layout the field before them is on their right.
+    const [left, right] = can.rtl ? [rightmost, leftmost] : [leftmost, rightmost];
+    actions.push({ id: "insert-left", label: "Insert Field Left", symbol: { sf: "arrow.left.to.line", material: "first_page" }, onSelect: () => insert(left, can.rtl ? "after" : "before") });
+    actions.push({ id: "insert-right", label: "Insert Field Right", symbol: { sf: "arrow.right.to.line", material: "last_page" }, onSelect: () => insert(right, can.rtl ? "before" : "after") });
   }
-  if (onInsertRow) {
-    actions.push({ id: "insert-above", label: "Insert Row Above", symbol: { sf: "arrow.up.to.line", material: "vertical_align_top" }, onSelect: () => onInsertRow(first, "above") });
-    actions.push({ id: "insert-below", label: "Insert Row Below", symbol: { sf: "arrow.down.to.line", material: "vertical_align_bottom" }, onSelect: () => onInsertRow(last, "below") });
+  if (can.onResetWidths) {
+    const reset = can.onResetWidths;
+    actions.push({ id: "reset-width", label: list.length === 1 ? "Reset Column Width" : "Reset Column Widths", symbol: { sf: "arrow.left.and.right", material: "arrow_range" }, onSelect: () => reset(list) });
   }
-  if (onInsertField) {
-    // Left and right as seen: in a right-to-left layout the field before the range is on its right.
-    const [left, right] = rtl ? [rightmost, leftmost] : [leftmost, rightmost];
-    actions.push({ id: "insert-left", label: "Insert Field Left", symbol: { sf: "arrow.left.to.line", material: "first_page" }, onSelect: () => onInsertField(left, rtl ? "after" : "before") });
-    actions.push({ id: "insert-right", label: "Insert Field Right", symbol: { sf: "arrow.right.to.line", material: "last_page" }, onSelect: () => onInsertField(right, rtl ? "before" : "after") });
+  if (can.onFieldSettings && list.length === 1) {
+    const open = can.onFieldSettings;
+    actions.push({ id: "field-settings", label: "Field Settings…", symbol: { sf: "slider.horizontal.3", material: "tune" }, onSelect: () => open(leftmost) });
   }
-  if (onHideRows) {
-    actions.push({ id: "hide-row", label: `Hide ${rows}`, symbol: { sf: "eye.slash", material: "visibility_off" }, onSelect: () => onHideRows(rowIds) });
-  }
-  if (onFitRows) {
-    actions.push({ id: "fit-row", label: `Fit ${rows} to Content`, symbol: { sf: "arrow.up.and.down", material: "height" }, onSelect: () => onFitRows(rowIds) });
-  }
-  if (onResetWidths) {
-    actions.push({ id: "reset-width", label: `Reset ${widths}`, symbol: { sf: "arrow.left.and.right", material: "arrow_range" }, onSelect: () => onResetWidths(fieldNames) });
-  }
-  if (onDeleteRows) {
-    actions.push({ id: "delete", label: `Delete ${rows}`, symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => onDeleteRows(rowIds) });
-  }
-  if (onDeleteFields) {
-    actions.push({ id: "delete-field", label: `Delete ${fields}`, symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => onDeleteFields(fieldNames) });
+  if (can.onDeleteFields) {
+    const del = can.onDeleteFields;
+    actions.push({ id: "delete-field", label: list.length === 1 ? "Delete Field" : `Delete ${list.length} Fields`, symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => del(list) });
   }
   return actions;
 }

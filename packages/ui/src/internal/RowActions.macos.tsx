@@ -13,7 +13,7 @@ import { measureAnchor } from "./measureAnchor";
 /** react-native-macos's mouse event: where in the view it was clicked, and with which button. */
 type AuxClick = { nativeEvent: { clientX: number; clientY: number; button: number } };
 
-export function RowActions({ actions, children }: RowActionsProps): ReactElement {
+export function RowActions({ actions, children, fill, onOpen }: RowActionsProps): ReactElement {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -23,6 +23,7 @@ export function RowActions({ actions, children }: RowActionsProps): ReactElement
   const aux = {
     onAuxClick: (e: AuxClick) => {
       if (e.nativeEvent.button !== 2) return;
+      onOpen?.();
       const { clientX, clientY } = e.nativeEvent;
       // The click is in the view's own coordinates; the menu is placed in the window's.
       void measureAnchor(ref.current).then((rect) => {
@@ -32,12 +33,15 @@ export function RowActions({ actions, children }: RowActionsProps): ReactElement
   };
   return (
     <>
-      <View ref={ref} {...aux}>
+      <View ref={ref} style={fill ? fills : undefined} {...aux}>
         {children}
       </View>
       {at && <ActionsMenu actions={actions} at={at} onClose={close} />}
     </>
   );
 }
+
+/** A cell's menu fills the cell's slot in its row, as the cell does. */
+const fills = { flexGrow: 1, alignSelf: "stretch" } as const;
 
 RowActions.gesture = "Right-click a row";

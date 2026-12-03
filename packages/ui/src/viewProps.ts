@@ -73,7 +73,7 @@ export interface ViewProps {
   onRemoveEnumValue?: (fieldName: string, value: string) => void;
   /** Delete a field from the table: its values and every view's use of it (the host asks first). */
   onDeleteField?: (fieldName: string) => void;
-  /** Delete several fields at once, from a range of cells selected (the host asks once, first). */
+  /** Delete several fields at once, from whole columns selected (the host asks once, first). */
   onDeleteFields?: (fieldNames: string[]) => void;
   onMoveField?: (fieldName: string, delta: -1 | 1) => void;
   /**
@@ -96,7 +96,12 @@ export interface ViewProps {
   onAddRow?: () => string | void;
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
-  /** Delete several rows at once, from a range of cells selected (the host asks once, first). */
+  /**
+   * Put text on the system's clipboard: cells copied, as shown, tab-separated (#917). Absent,
+   * nothing offers Copy.
+   */
+  onCopyText?: (text: string) => void;
+  /** Delete several rows at once, from whole rows selected (the host asks once, first). */
   onDeleteRows?: (rowIds: string[]) => void;
   onOpenBody?: (rowId: string) => void;
   /**

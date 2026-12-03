@@ -105,13 +105,14 @@ export const MacDateInput: DateInputSlot = Object.assign(DateInputView, { availa
 
 // What has a menu, by the id its element carries: a right-click arrives
 // from the window (onContextMenu) with the id of what was clicked.
-const menus = new Map<string, { actions: MenuAction[] }>();
+const menus = new Map<string, { actions: MenuAction[]; onOpen?: () => void }>();
 
 /** A row's actions, in the system's menu at the pointer on a right-click (or Control-click). */
-function RowActionsView({ actions, children }: RowActionsProps): ReactElement {
+function RowActionsView({ actions, children, onOpen }: RowActionsProps): ReactElement {
   const id = `menu-${useId()}`;
-  const row = useRef<{ actions: MenuAction[] }>({ actions });
+  const row = useRef<{ actions: MenuAction[]; onOpen?: () => void }>({ actions, onOpen });
   row.current.actions = actions;
+  row.current.onOpen = onOpen;
   useEffect(() => {
     menus.set(id, row.current);
     return () => void menus.delete(id);
@@ -125,8 +126,10 @@ export const MacRowActions: RowActionsSlot = Object.assign(RowActionsView, { ges
 /** Show the menu of the row right-clicked; returns the way to stop. */
 export function watchRowMenus(): () => void {
   return onContextMenu((target) => {
-    const actions = menus.get(target)?.actions;
+    const menu = menus.get(target);
+    const actions = menu?.actions;
     if (!actions?.length) return;
+    menu?.onOpen?.();
     const items: PopUpItem[] = [];
     for (const action of actions) {
       // What removes something is set apart, last.

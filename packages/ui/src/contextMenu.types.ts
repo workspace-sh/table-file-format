@@ -29,6 +29,8 @@ export interface ContextMenuViewProps {
     previewSize?: "INHERIT" | "STRETCH";
     borderRadius?: number;
     backgroundColor?: string;
+    /** A region to lift in place of the view, in its own points (the apps' patch of the package). */
+    liftRect?: { x: number; y: number; width: number; height: number };
   };
   /**
    * The lifted preview, with `previewType: "CUSTOM"`, in place of the view
@@ -43,6 +45,8 @@ export interface ContextMenuViewProps {
   onPressMenuItem?: (e: { nativeEvent: { actionKey: string } }) => void;
   /** The native view is ready: `presentMenu` does nothing before this. */
   onDidSetViewID?: () => void;
+  /** The menu is about to show. */
+  onMenuWillShow?: () => void;
   /** The menu has gone, whether an action was chosen or not. */
   onMenuDidHide?: () => void;
   style?: StyleProp<ViewStyle>;
