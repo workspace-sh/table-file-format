@@ -108,6 +108,7 @@ import { useHaptics } from "./Haptics";
 import { fieldHint, fieldHintText } from "./fieldHintFacts";
 import { FieldHint, Hinted } from "./FieldHint";
 import { ErrorMark } from "./internal/ErrorMark";
+import { PictureMark } from "./internal/PictureMark";
 import { isImageFile, useAttachmentUrl } from "./Attachments";
 import { AttachmentImage } from "./internal/AttachmentImage";
 import {
@@ -1106,6 +1107,35 @@ const styles = css.create({
   galleryPictureButton: { display: "flex", padding: 0, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
   galleryPicture: { width: "100%", aspectRatio: "16 / 9", objectFit: "cover" },
   // Where a card's picture would be when it has none: the same size, so every card's heading starts at one height.
+  // A picture on the web not yet loaded: its mark over the website it would come from.
+  galleryWebPicture: { flexDirection: "column", gap: 6 },
+  galleryLoadChip: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    columnGap: 6,
+    paddingInline: 10,
+    paddingBlock: 5,
+    borderRadius: 8,
+    backgroundColor: {
+      default: "rgba(118, 118, 128, 0.12)",
+      "@media (prefers-color-scheme: dark)": "rgba(118, 118, 128, 0.24)",
+    },
+  },
+  galleryLoadChipText: {
+    fontSize: 15,
+    color: {
+      default: "#3c3c43",
+      "@media (prefers-color-scheme: dark)": "#ebebf5",
+    },
+  },
+  galleryWebHost: {
+    fontSize: 13,
+    color: {
+      default: "#6e6e73",
+      "@media (prefers-color-scheme: dark)": "#8a8a93",
+    },
+  },
   galleryNoPicture: {
     width: "100%",
     aspectRatio: "16 / 9",
@@ -1129,7 +1159,14 @@ const styles = css.create({
   },
   galleryMeta: { display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 2 },
   galleryMetaDot: { fontSize: 12, color: { default: "#5f5f64", "@media (prefers-color-scheme: dark)": "#a1a1a6" } },
-  galleryMetaValue: { fontSize: 12, opacity: 0.75 },
+  galleryMetaItem: { display: "flex", flexDirection: "row", alignItems: "baseline", columnGap: 6, minWidth: 0, flexShrink: 1 },
+  // The values' own colour: plain text in a cell takes its colour from what holds it.
+  galleryMetaValue: { fontSize: 12, minWidth: 0, flexShrink: 1, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#aeaeb2" } },
+  galleryUnavailable: { display: "flex", flexDirection: "row", alignItems: "center", columnGap: 6 },
+  galleryUnavailableText: {
+    fontSize: 15,
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#98989d" },
+  },
   galleryCardHero: {
     fontSize: 12,
     lineHeight: 1.4,
@@ -7211,6 +7248,15 @@ function EaseNextUpdate({ pending }: { pending: { current: boolean } }): null {
 /** The width the last gallery was measured at: a new one starts there until it is measured itself. */
 let lastGalleryWidth = 0;
 
+/** Plain text longer than this is a sentence, and takes a line of its own on a card. */
+const GALLERY_INLINE_CHARS = 28;
+
+/** The site a picture's address would fetch from, for asking about it. */
+function webHost(url: string): string {
+  const m = /^https?:\/\/(?:[^@/?#]*@)?([^/:?#]+)/i.exec(url.trim());
+  return m?.[1]?.toLowerCase() ?? url;
+}
+
 export function GalleryView({
   view,
   cut,
@@ -7221,10 +7267,27 @@ export function GalleryView({
   relatedTables,
   onOpenRelation,
   onAttachFile,
+  remoteImages,
 }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
   const attachmentUrl = useAttachmentUrl();
   const galleryField = view.gallery_field;
+  // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
+  const [, setAsked] = useState(0);
+  // Pictures that couldn't be fetched or read (a site gone, a file that isn't an image):
+  // their places say so, rather than standing empty.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const failedPicture = (src: string) => setFailed((f) => (f.has(src) ? f : new Set(f).add(src)));
+  // Every picture on the web the gallery's cards lead with: what its Web Images sheet counts.
+  const webPictures = galleryField
+    ? rows.flatMap((r) => {
+        const v = r[galleryField];
+        return typeof v === "string" && /^https?:\/\//i.test(v.trim()) ? [v.trim()] : [];
+      })
+    : [];
+  // Each card's picture place, measured to point the question at it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const picturePlaces = useRef<Record<string, any>>({});
   const fields = cardFields(view, schema, galleryField);
   const [titleField, ...metaFields] = fields;
   const fieldMap = fieldsByName(schema);
@@ -7285,7 +7348,12 @@ export function GalleryView({
         const pictureName = typeof lead === "string" ? lead : "";
         // A gallery led by a file field: every card keeps a place for its picture.
         const pictureField = galleryField && fieldMap.get(galleryField)?.attachment ? galleryField : undefined;
-        const picture = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : undefined;
+        // Or a picture on the web: the lead field holds its address. It's fetched only from a site
+        // the reader has agreed to (`remoteImages`): fetching tells that site who looked, and when.
+        const webPicture = !pictureField && galleryField && /^https?:\/\//i.test(pictureName.trim()) ? pictureName.trim() : undefined;
+        const webAllowed = !!webPicture && !!remoteImages?.mayLoad(webPicture);
+        const wanted = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : webAllowed ? webPicture : undefined;
+        const picture = wanted && !failed.has(wanted) ? wanted : undefined;
         return (
           <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
           <html.div
@@ -7301,10 +7369,44 @@ export function GalleryView({
               // The picture fills the card's head. Where files can be attached it opens as the cell's does.
               onAttachFile && galleryField ? (
                 <html.button aria-label={`Open ${pictureName}`} style={styles.galleryPictureButton} onClick={() => onAttachFile(row.id, galleryField, pictureName)}>
-                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} />
+                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
                 </html.button>
               ) : (
-                <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} />
+                <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
+              )
+            ) : wanted ? (
+              // Asked for and not drawn: the site is gone, or what came back isn't a picture.
+              <html.div role="img" aria-label="Picture unavailable" style={[styles.galleryNoPicture, styles.galleryWebPicture]}>
+                <html.div style={styles.galleryUnavailable}>
+                  <PictureMark />
+                  <html.span style={styles.galleryUnavailableText}>Picture Unavailable</html.span>
+                </html.div>
+              </html.div>
+            ) : webPicture ? (
+              // A picture on the web not yet allowed: its place kept, and a way to ask. Never its address as text.
+              remoteImages?.ask ? (
+                <html.button
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  ref={(el: any) => {
+                    picturePlaces.current[row.id] = el;
+                  }}
+                  aria-label={`Load picture from ${webHost(webPicture)}`}
+                  style={[styles.galleryNoPicture, styles.galleryAddPicture, styles.galleryWebPicture]}
+                  onClick={async () => {
+                    const at = (await measureAnchor(picturePlaces.current[row.id])) ?? undefined;
+                    const yes = await remoteImages.ask!(webPicture, at, webPictures);
+                    if (yes) setAsked((n) => n + 1);
+                  }}
+                >
+                  {/* As a document's web image waits: a chip saying what a tap does, and where from. */}
+                  {/* A row (div), not text (span): inside text the icon's gap and centring are ignored. */}
+                  <html.div style={styles.galleryLoadChip}>
+                    <PictureMark />
+                    <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? rowTitle(row, titleField) : "picture"}`}</html.span>
+                  </html.div>
+                </html.button>
+              ) : (
+                <html.div style={styles.galleryNoPicture} />
               )
             ) : pictureField ? (
               // No picture to draw: its place kept, holding the file's name when it isn't an image
@@ -7321,21 +7423,42 @@ export function GalleryView({
               )
             ) : null}
             <html.div style={styles.galleryBody}>
-              {galleryField && !pictureField ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
+              {galleryField && !pictureField && !webPicture ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
               {/* The first field is the card's heading; the rest sit under it on a quiet line, each as its cell shows it. */}
               {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{rowTitle(row, titleField)}</html.span> : null}
-              {metaFields.length > 0 ? (
-                <html.div style={styles.galleryMeta}>
-                  {metaFields.map((name, i) => (
-                    <Fragment key={name}>
-                      {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
-                      <html.div style={styles.galleryMetaValue}>
-                        <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
+              {(() => {
+                // Short values share a line, a dot between each; a sentence (a long piece of
+                // plain text) takes a line of its own, with no dot to lead it. Empty ones are left out.
+                const filled = metaFields.filter((name) => row[name] !== undefined && row[name] !== null && row[name] !== "");
+                const isSentence = (name: string) => {
+                  const v = row[name];
+                  return typeof v === "string" && !fieldMap.get(name)?.format && v.length > GALLERY_INLINE_CHARS;
+                };
+                const inline = filled.filter((name) => !isSentence(name));
+                const own = filled.filter(isSentence);
+                const value = (name: string) => (
+                  <html.div style={styles.galleryMetaValue}>
+                    <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
+                  </html.div>
+                );
+                return (
+                  <>
+                    {inline.length > 0 ? (
+                      <html.div style={styles.galleryMeta}>
+                        {inline.map((name, i) => (
+                          <html.div key={name} style={styles.galleryMetaItem}>
+                            {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
+                            {value(name)}
+                          </html.div>
+                        ))}
                       </html.div>
-                    </Fragment>
-                  ))}
-                </html.div>
-              ) : null}
+                    ) : null}
+                    {own.map((name) => (
+                      <Fragment key={name}>{value(name)}</Fragment>
+                    ))}
+                  </>
+                );
+              })()}
               {excerpt && (
                 hasBody && onOpenBody ? (
                   <html.button

@@ -9,4 +9,6 @@ export interface AttachmentImageProps {
   style?: any;
   /** How it fills its box: cropped to cover it, or whole within it. */
   fit: "cover" | "contain";
+  /** Called when the image can't be fetched or read, so its place can say so. */
+  onError?: () => void;
 }
