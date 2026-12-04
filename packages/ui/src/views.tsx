@@ -7248,6 +7248,9 @@ function EaseNextUpdate({ pending }: { pending: { current: boolean } }): null {
 /** The width the last gallery was measured at: a new one starts there until it is measured itself. */
 let lastGalleryWidth = 0;
 
+/** Plain text longer than this is a sentence, and takes a line of its own on a card. */
+const GALLERY_INLINE_CHARS = 28;
+
 /** The site a picture's address would fetch from, for asking about it. */
 function webHost(url: string): string {
   const m = /^https?:\/\/(?:[^@/?#]*@)?([^/:?#]+)/i.exec(url.trim());
@@ -7423,20 +7426,39 @@ export function GalleryView({
               {galleryField && !pictureField && !webPicture ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
               {/* The first field is the card's heading; the rest sit under it on a quiet line, each as its cell shows it. */}
               {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{rowTitle(row, titleField)}</html.span> : null}
-              {metaFields.length > 0 ? (
-                <html.div style={styles.galleryMeta}>
-                  {metaFields.map((name, i) => (
-                    // The dot goes with the value after it, so a value that wraps takes its dot along
-                    // rather than leaving it at the end of the line above.
-                    <html.div key={name} style={styles.galleryMetaItem}>
-                      {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
-                      <html.div style={styles.galleryMetaValue}>
-                        <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
+              {(() => {
+                // Short values share a line, a dot between each; a sentence (a long piece of
+                // plain text) takes a line of its own, with no dot to lead it. Empty ones are left out.
+                const filled = metaFields.filter((name) => row[name] !== undefined && row[name] !== null && row[name] !== "");
+                const isSentence = (name: string) => {
+                  const v = row[name];
+                  return typeof v === "string" && !fieldMap.get(name)?.format && v.length > GALLERY_INLINE_CHARS;
+                };
+                const inline = filled.filter((name) => !isSentence(name));
+                const own = filled.filter(isSentence);
+                const value = (name: string) => (
+                  <html.div style={styles.galleryMetaValue}>
+                    <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
+                  </html.div>
+                );
+                return (
+                  <>
+                    {inline.length > 0 ? (
+                      <html.div style={styles.galleryMeta}>
+                        {inline.map((name, i) => (
+                          <html.div key={name} style={styles.galleryMetaItem}>
+                            {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
+                            {value(name)}
+                          </html.div>
+                        ))}
                       </html.div>
-                    </html.div>
-                  ))}
-                </html.div>
-              ) : null}
+                    ) : null}
+                    {own.map((name) => (
+                      <Fragment key={name}>{value(name)}</Fragment>
+                    ))}
+                  </>
+                );
+              })()}
               {excerpt && (
                 hasBody && onOpenBody ? (
                   <html.button
