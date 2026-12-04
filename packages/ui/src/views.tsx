@@ -276,6 +276,9 @@ const BOARD_COLUMN_WIDTH = 280;
 
 const CELL_MENUS = PLATFORM_OS === "ios" || PLATFORM_OS === "macos";
 
+/** From a row's bottom to the column grip's middle, at least: half the grip (14), the end dot's half with its rim (8), and a gap (6). */
+const COLUMN_GRIP_CLEAR = 28;
+
 const styles = css.create({
   // Table
   tableWithAdd: {
@@ -4503,8 +4506,11 @@ export function TableView({
   // it to what it holds, and a second puts it back to its share.
   const columnGrip = (name: string, cellEnd: number, rowHeight: number) => {
     if (byLines || !onUpdateView) return null;
+    // At the row's middle, but no lower than leaves the selection's end dot, at the cell's
+    // bottom corner, clear of it: in a short row the two met (COLUMN_GRIP_CLEAR).
+    const middle = Math.min(rowHeight / 2, rowHeight - COLUMN_GRIP_CLEAR);
     return (
-      <html.div style={[styles.columnGripSlot, styles.columnGripAt(cellEnd - 19, rowHeight / 2 - 24)]}>
+      <html.div style={[styles.columnGripSlot, styles.columnGripAt(cellEnd - 19, rowHeight - middle - 24)]}>
         <DragHandle
           grabOnTouch
           onDragStart={(e) => {
@@ -4989,8 +4995,7 @@ export function TableView({
     const slotted = CELL_MENUS && !asBlock;
     // Slotted, the cell is as tall as its row: the menu's own wrapper (iOS) is only as tall as
     // what's in it, so the cell can't simply stretch, and its selection ring would stop short.
-    // The row's line under it is the row's, except where its cells draw their own or it's the last.
-    const rowLine = splitRow(row.id) || (!onAddRow && placeOfId(row.id) === total - 1) ? 0 : ROW_BORDER;
+    // The row's line is drawn below its height, not within it, so the cell takes the whole height.
     const drawnCell = (
       <html.div
         key={name}
@@ -5033,7 +5038,7 @@ export function TableView({
         style={[
           styles.tableCell,
           asBlock || slotted ? false : columnStyle(name),
-          slotted && [styles.slotFill, styles.rowHeight(heightOf(row.id) - rowLine)],
+          slotted && [styles.slotFill, styles.rowHeight(heightOf(row.id))],
           cellAlignStyle(align),
           asBlock ? [styles.cellWidth(asBlock.width), styles.blockCell] : (!isLast || closes(name)) && styles.tableCellSeparator,
           !asBlock && splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
@@ -6177,7 +6182,7 @@ export function TableView({
   const mergeTop = merges.length > 0 || range !== null || selPlace !== null ? layoutOf() : null;
   // Where a dragged corner of the selection started: the layer's place on
   // screen, its pane, and the corner that stays put.
-  const rangeDrag = useRef<{ x: number; y: number; pane: "frozen" | "rest"; fixed: Place } | null>(null);
+  const rangeDrag = useRef<{ x: number; y: number; pane: "frozen" | "rest"; fixed: Place; at?: Place } | null>(null);
   const layerRefs = useRef<{ frozen?: unknown; rest?: unknown }>({});
   // Where each column is, as laid out, from the layer's start: its header's place and width. On a
   // wide screen the columns share the width in the layout (columnShare), so `colWidth`, worked out
@@ -6285,6 +6290,7 @@ export function TableView({
               layer?.measureInWindow?.((lx, ly) => {
                 rangeDrag.current = { x: lx, y: ly, pane, fixed };
               });
+              haptics.range?.();
               setHeldDot(corner);
             }}
             onDragMove={(e) => {
@@ -6292,6 +6298,10 @@ export function TableView({
               if (!drag) return;
               const at = placeUnder(drag.pane, e.pageX - drag.x, e.pageY - drag.y);
               if (!at) return;
+              // Felt each time the range takes in, or lets go of, a cell.
+              const was = drag.at;
+              if (was && (was.row !== at.row || was.col !== at.col)) haptics.range?.();
+              drag.at = at;
               setSelOnly(cellAt(drag.fixed));
               setRangeTo(cellAt(at));
             }}
