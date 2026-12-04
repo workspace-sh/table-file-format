@@ -67,6 +67,7 @@
   "devDependencies": {
     "@types/react": "^19.2.0",
     "@workspace.sh/table-fixtures": "file:../table-fixtures",
+    "happy-dom": "^21.0.4",
     "react": "^19.2.0",
     "react-native": "0.81.5",
     "react-strict-dom": "0.0.55",
