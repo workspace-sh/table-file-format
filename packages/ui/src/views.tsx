@@ -4973,8 +4973,6 @@ export function TableView({
         setBarDraft(null);
         setBarFormula(null);
       }
-      // Felt when it's a different cell; a tap on the one already chosen is felt by what it opens.
-      if (!isSelected) haptics.select?.();
       setSel({ rowId: row.id, name });
       keysRef.current?.focus();
       // While editing, the next cell tapped opens for editing too, as a
@@ -5019,7 +5017,6 @@ export function TableView({
               }
             : isFormula
             ? async () => {
-                if (!isSelected) haptics.select?.();
                 setSel({ rowId: row.id, name });
                 keysRef.current?.focus();
                 if (isOpenCell) {
@@ -6185,7 +6182,7 @@ export function TableView({
   const mergeTop = merges.length > 0 || range !== null || selPlace !== null ? layoutOf() : null;
   // Where a dragged corner of the selection started: the layer's place on
   // screen, its pane, and the corner that stays put.
-  const rangeDrag = useRef<{ x: number; y: number; pane: "frozen" | "rest"; fixed: Place } | null>(null);
+  const rangeDrag = useRef<{ x: number; y: number; pane: "frozen" | "rest"; fixed: Place; at?: Place } | null>(null);
   const layerRefs = useRef<{ frozen?: unknown; rest?: unknown }>({});
   // Where each column is, as laid out, from the layer's start: its header's place and width. On a
   // wide screen the columns share the width in the layout (columnShare), so `colWidth`, worked out
@@ -6293,6 +6290,7 @@ export function TableView({
               layer?.measureInWindow?.((lx, ly) => {
                 rangeDrag.current = { x: lx, y: ly, pane, fixed };
               });
+              haptics.range?.();
               setHeldDot(corner);
             }}
             onDragMove={(e) => {
@@ -6300,6 +6298,10 @@ export function TableView({
               if (!drag) return;
               const at = placeUnder(drag.pane, e.pageX - drag.x, e.pageY - drag.y);
               if (!at) return;
+              // Felt each time the range takes in, or lets go of, a cell.
+              const was = drag.at;
+              if (was && (was.row !== at.row || was.col !== at.col)) haptics.range?.();
+              drag.at = at;
               setSelOnly(cellAt(drag.fixed));
               setRangeTo(cellAt(at));
             }}

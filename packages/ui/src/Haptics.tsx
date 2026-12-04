@@ -9,8 +9,11 @@ export interface Haptics {
   step?: () => void;
   /** Something held changing place: a card picked up, passing another or landing. Firmer than a step; without it, a step. */
   place?: () => void;
-  /** A cell chosen with a tap: soft, and unlike a step, so choosing never feels like resizing. Without it, nothing. */
-  select?: () => void;
+  /**
+   * A range of cells taken hold of, or dragged over another cell: unlike a step, so a range never
+   * feels like a resize. A single cell chosen with a tap is seen, and isn't felt. Without it, nothing.
+   */
+  range?: () => void;
 }
 
 const Context = createContext<Haptics>({});
