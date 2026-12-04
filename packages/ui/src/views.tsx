@@ -1159,7 +1159,14 @@ const styles = css.create({
   },
   galleryMeta: { display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 2 },
   galleryMetaDot: { fontSize: 12, color: { default: "#5f5f64", "@media (prefers-color-scheme: dark)": "#a1a1a6" } },
-  galleryMetaValue: { fontSize: 12, opacity: 0.75 },
+  galleryMetaItem: { display: "flex", flexDirection: "row", alignItems: "baseline", columnGap: 6, minWidth: 0, flexShrink: 1 },
+  // The values' own colour: plain text in a cell takes its colour from what holds it.
+  galleryMetaValue: { fontSize: 12, minWidth: 0, flexShrink: 1, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#aeaeb2" } },
+  galleryUnavailable: { display: "flex", flexDirection: "row", alignItems: "center", columnGap: 6 },
+  galleryUnavailableText: {
+    fontSize: 15,
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#98989d" },
+  },
   galleryCardHero: {
     fontSize: 12,
     lineHeight: 1.4,
@@ -7264,6 +7271,10 @@ export function GalleryView({
   const galleryField = view.gallery_field;
   // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
   const [, setAsked] = useState(0);
+  // Pictures that couldn't be fetched or read (a site gone, a file that isn't an image):
+  // their places say so, rather than standing empty.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const failedPicture = (src: string) => setFailed((f) => (f.has(src) ? f : new Set(f).add(src)));
   // Every picture on the web the gallery's cards lead with: what its Web Images sheet counts.
   const webPictures = galleryField
     ? rows.flatMap((r) => {
@@ -7338,7 +7349,8 @@ export function GalleryView({
         // the reader has agreed to (`remoteImages`): fetching tells that site who looked, and when.
         const webPicture = !pictureField && galleryField && /^https?:\/\//i.test(pictureName.trim()) ? pictureName.trim() : undefined;
         const webAllowed = !!webPicture && !!remoteImages?.mayLoad(webPicture);
-        const picture = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : webAllowed ? webPicture : undefined;
+        const wanted = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : webAllowed ? webPicture : undefined;
+        const picture = wanted && !failed.has(wanted) ? wanted : undefined;
         return (
           <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
           <html.div
@@ -7354,11 +7366,19 @@ export function GalleryView({
               // The picture fills the card's head. Where files can be attached it opens as the cell's does.
               onAttachFile && galleryField ? (
                 <html.button aria-label={`Open ${pictureName}`} style={styles.galleryPictureButton} onClick={() => onAttachFile(row.id, galleryField, pictureName)}>
-                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} />
+                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
                 </html.button>
               ) : (
-                <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} />
+                <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
               )
+            ) : wanted ? (
+              // Asked for and not drawn: the site is gone, or what came back isn't a picture.
+              <html.div role="img" aria-label="Picture unavailable" style={[styles.galleryNoPicture, styles.galleryWebPicture]}>
+                <html.div style={styles.galleryUnavailable}>
+                  <PictureMark />
+                  <html.span style={styles.galleryUnavailableText}>Picture Unavailable</html.span>
+                </html.div>
+              </html.div>
             ) : webPicture ? (
               // A picture on the web not yet allowed: its place kept, and a way to ask. Never its address as text.
               remoteImages?.ask ? (
@@ -7406,12 +7426,14 @@ export function GalleryView({
               {metaFields.length > 0 ? (
                 <html.div style={styles.galleryMeta}>
                   {metaFields.map((name, i) => (
-                    <Fragment key={name}>
+                    // The dot goes with the value after it, so a value that wraps takes its dot along
+                    // rather than leaving it at the end of the line above.
+                    <html.div key={name} style={styles.galleryMetaItem}>
                       {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
                       <html.div style={styles.galleryMetaValue}>
                         <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
                       </html.div>
-                    </Fragment>
+                    </html.div>
                   ))}
                 </html.div>
               ) : null}

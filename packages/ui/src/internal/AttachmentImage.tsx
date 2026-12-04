@@ -10,11 +10,11 @@ import { SvgUri } from "react-native-svg";
 import type { AttachmentImageProps } from "./AttachmentImage.types";
 export type { AttachmentImageProps } from "./AttachmentImage.types";
 
-export function AttachmentImage({ src, name, style, fit }: AttachmentImageProps) {
-  if (!/\.svg$/i.test(name)) return <html.img src={src} alt="" style={style} />;
+export function AttachmentImage({ src, name, style, fit, onError }: AttachmentImageProps) {
+  if (!/\.svg$/i.test(name)) return <html.img src={src} alt="" style={style} onError={onError} />;
   return (
     <html.div style={style}>
-      <SvgUri uri={src} width="100%" height="100%" preserveAspectRatio={fit === "cover" ? "xMidYMid slice" : "xMidYMid meet"} />
+      <SvgUri uri={src} onError={onError} width="100%" height="100%" preserveAspectRatio={fit === "cover" ? "xMidYMid slice" : "xMidYMid meet"} />
     </html.div>
   );
 }
