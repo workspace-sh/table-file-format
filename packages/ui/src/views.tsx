@@ -3589,6 +3589,7 @@ export function TableView({
   onAttachFile,
   onPlace,
   restorePlace,
+  onTypeAhead,
   onPlaceMeasure,
   cells,
   onSetCellFormula,
@@ -5168,6 +5169,8 @@ export function TableView({
     if (!p) return;
     if (p.rowId && p.field && (indexed || placeOfId(p.rowId) >= 0) && fields.includes(p.field)) {
       setSel({ rowId: p.rowId, name: p.field });
+      // Its edit started, with what was typed on it before this view had it (a preview's, #914).
+      if ((restorePlace?.edit || restorePlace?.text !== undefined) && editable(p.field)) void openCell(p.rowId, p.field, restorePlace.text);
       if (restorePlace?.flash) {
         const key = `${p.rowId}\u0000${p.field}`;
         // Bright as the table settles on it (0.7 s), then fading out in steps (0.9 s); a new flash takes its place.
@@ -5580,6 +5583,13 @@ export function TableView({
     }
     // Shift and an arrow moves the range's far corner (D58).
     if (cur && pressed.shift && !pressed.jump && !pressed.alt && /^Arrow/.test(pressed.key) && extendRangeBy(pressed.key)) {
+      e.preventDefault?.();
+      return;
+    }
+    // A cell that can't be edited here, as a preview's: a character or Backspace typed on it is kept
+    // for the table that takes its place (#914).
+    if (cur && onTypeAhead && !onUpdateRow && !pressed.jump && !pressed.alt && ([...pressed.key].length === 1 || pressed.key === "Backspace")) {
+      onTypeAhead(pressed.key);
       e.preventDefault?.();
       return;
     }
