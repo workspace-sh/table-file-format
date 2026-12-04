@@ -29,6 +29,7 @@ import {
   ContextMenu,
   ControlGroup,
   DatePicker,
+  DisclosureGroup,
   Divider,
   GlassEffectContainer,
   HStack,
@@ -73,6 +74,7 @@ import {
   padding,
   shapes,
   textInputAutocapitalization,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { FormulaField } from "./FormulaField.ios";
 import type { GlassBarAction, GlassBarDetails, GlassBarEditing, GlassBarHandle, GlassBarProps, GlassBarState, GlassBarWorking } from "./types";
@@ -853,32 +855,40 @@ function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () =>
   };
   const row = (r: { label: string; value: string; full?: string; onCopy?: () => void }, key: string) =>
     r.full ? (
-      <VStack key={key} alignment="leading" spacing={4}>
-        <HStack spacing={12} modifiers={[contentShape(shapes.rectangle()), onTapGesture(() => setOpen((o) => ({ ...o, [key]: !o[key] })))]}>
-          <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
-          <Spacer />
-          {open[key] ? null : <Text modifiers={[font({ size: 15 }), lineLimit(1)]}>{r.value}</Text>}
-          <Image systemName={open[key] ? "chevron.up" : "chevron.down"} size={11} color={systemColor("secondaryLabel")} />
-        </HStack>
-        {open[key] ? (
-          // The whole path, with a Copy button beside it (a tick once copied), and Copy on touch and hold.
-          <HStack alignment="top" spacing={10}>
-            <ContextMenu>
-              <ContextMenu.Items>
-                {r.onCopy ? <Button label="Copy" systemImage="doc.on.doc" onPress={() => copy(r, key)} /> : <Text>{r.full}</Text>}
-              </ContextMenu.Items>
-              <ContextMenu.Trigger>
-                <Text modifiers={[font({ size: 15 }), fixedSize({ horizontal: false, vertical: true }), frame({ maxWidth: Infinity, alignment: "leading" })]}>{r.full}</Text>
-              </ContextMenu.Trigger>
-            </ContextMenu>
-            {r.onCopy ? (
-              <Button onPress={() => copy(r, key)} modifiers={[buttonStyle("borderless")]}>
-                <Image systemName={copied === key ? "checkmark" : "doc.on.doc"} size={15} color={systemColor(copied === key ? "systemGreen" : "link")} />
-              </Button>
-            ) : null}
+      // SwiftUI's own disclosure, so opening it animates (the popover's edge too) as the system's do.
+      <DisclosureGroup
+        key={key}
+        isExpanded={open[key] ?? false}
+        onIsExpandedChange={(next) => setOpen((o) => ({ ...o, [key]: next }))}
+        // Its label and chevron in the row's own colours, not the tint a button takes.
+        modifiers={[tint({ type: "hierarchical", style: "secondary" })]}>
+        <DisclosureGroup.Label>
+          <HStack spacing={12}>
+            <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
+            <Spacer />
+            <Text modifiers={[font({ size: 15 }), lineLimit(1), foregroundStyle("primary"), opacity(open[key] ? 0 : 1)]}>{r.value}</Text>
           </HStack>
-        ) : null}
-      </VStack>
+        </DisclosureGroup.Label>
+        {/* The whole path across the row's width, Copy under it at its end (Copied once pressed), and Copy on touch and hold. */}
+        <VStack alignment="trailing" spacing={6} modifiers={[padding({ top: 4 })]}>
+          <ContextMenu>
+            <ContextMenu.Items>
+              {r.onCopy ? <Button label="Copy" systemImage="doc.on.doc" onPress={() => copy(r, key)} /> : <Text>{r.full}</Text>}
+            </ContextMenu.Items>
+            <ContextMenu.Trigger>
+              <Text modifiers={[font({ size: 15 }), fixedSize({ horizontal: false, vertical: true }), frame({ maxWidth: Infinity, alignment: "leading" })]}>{r.full}</Text>
+            </ContextMenu.Trigger>
+          </ContextMenu>
+          {r.onCopy ? (
+            <Button
+              label={copied === key ? "Copied" : "Copy"}
+              systemImage={copied === key ? "checkmark" : "doc.on.doc"}
+              onPress={() => copy(r, key)}
+              modifiers={[buttonStyle("bordered"), controlSize("small"), tint({ type: "color", color: systemColor("link") }), contentTransition("opacity"), animation(Animation.default, copied === key)]}
+            />
+          ) : null}
+        </VStack>
+      </DisclosureGroup>
     ) : (
       <HStack key={key} spacing={12}>
         <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
@@ -899,7 +909,10 @@ function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () =>
     setTimeout(go, 350);
   };
   return (
-    <VStack alignment="leading" spacing={8} modifiers={[padding({ all: 16 }), frame({ width: 320, alignment: "leading" })]}>
+    <VStack
+      alignment="leading"
+      spacing={8}
+      modifiers={[padding({ all: 16 }), frame({ width: 320, alignment: "leading" })]}>
       <VStack alignment="leading" spacing={2}>
         <Text modifiers={[font({ size: 17, weight: "semibold" }), lineLimit(1)]}>{details.title}</Text>
         {details.subtitle ? <Text modifiers={[font({ size: 13 }), secondary, lineLimit(1)]}>{details.subtitle}</Text> : null}
