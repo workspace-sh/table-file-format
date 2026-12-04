@@ -276,6 +276,9 @@ const BOARD_COLUMN_WIDTH = 280;
 
 const CELL_MENUS = PLATFORM_OS === "ios" || PLATFORM_OS === "macos";
 
+/** From a row's bottom to the column grip's middle, at least: half the grip (14), the end dot's half with its rim (8), and a gap (6). */
+const COLUMN_GRIP_CLEAR = 28;
+
 const styles = css.create({
   // Table
   tableWithAdd: {
@@ -4503,8 +4506,11 @@ export function TableView({
   // it to what it holds, and a second puts it back to its share.
   const columnGrip = (name: string, cellEnd: number, rowHeight: number) => {
     if (byLines || !onUpdateView) return null;
+    // At the row's middle, but no lower than leaves the selection's end dot, at the cell's
+    // bottom corner, clear of it: in a short row the two met (COLUMN_GRIP_CLEAR).
+    const middle = Math.min(rowHeight / 2, rowHeight - COLUMN_GRIP_CLEAR);
     return (
-      <html.div style={[styles.columnGripSlot, styles.columnGripAt(cellEnd - 19, rowHeight / 2 - 24)]}>
+      <html.div style={[styles.columnGripSlot, styles.columnGripAt(cellEnd - 19, rowHeight - middle - 24)]}>
         <DragHandle
           grabOnTouch
           onDragStart={(e) => {
