@@ -4973,6 +4973,8 @@ export function TableView({
         setBarDraft(null);
         setBarFormula(null);
       }
+      // Felt when it's a different cell; a tap on the one already chosen is felt by what it opens.
+      if (!isSelected) haptics.select?.();
       setSel({ rowId: row.id, name });
       keysRef.current?.focus();
       // While editing, the next cell tapped opens for editing too, as a
@@ -4995,8 +4997,7 @@ export function TableView({
     const slotted = CELL_MENUS && !asBlock;
     // Slotted, the cell is as tall as its row: the menu's own wrapper (iOS) is only as tall as
     // what's in it, so the cell can't simply stretch, and its selection ring would stop short.
-    // The row's line under it is the row's, except where its cells draw their own or it's the last.
-    const rowLine = splitRow(row.id) || (!onAddRow && placeOfId(row.id) === total - 1) ? 0 : ROW_BORDER;
+    // The row's line is drawn below its height, not within it, so the cell takes the whole height.
     const drawnCell = (
       <html.div
         key={name}
@@ -5018,6 +5019,7 @@ export function TableView({
               }
             : isFormula
             ? async () => {
+                if (!isSelected) haptics.select?.();
                 setSel({ rowId: row.id, name });
                 keysRef.current?.focus();
                 if (isOpenCell) {
@@ -5039,7 +5041,7 @@ export function TableView({
         style={[
           styles.tableCell,
           asBlock || slotted ? false : columnStyle(name),
-          slotted && [styles.slotFill, styles.rowHeight(heightOf(row.id) - rowLine)],
+          slotted && [styles.slotFill, styles.rowHeight(heightOf(row.id))],
           cellAlignStyle(align),
           asBlock ? [styles.cellWidth(asBlock.width), styles.blockCell] : (!isLast || closes(name)) && styles.tableCellSeparator,
           !asBlock && splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
