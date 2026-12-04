@@ -98,6 +98,22 @@ public class TableFilesModule: Module {
       TableDocuments.release(path)
     }
 
+    /// What the file at `path` is now (a file-system path, not a URL): its
+    /// size, the times its content and its record last changed, to the
+    /// nanosecond, and its inode, so a save of the same size moments later
+    /// still reads as a change. Nil when there's no such file.
+    Function("stamp") { (path: String) -> String? in
+      var st = stat()
+      guard stat(path, &st) == 0 else {
+        if errno == ENOENT || errno == ENOTDIR { return nil }
+        throw Exception(name: "ERR_TABLE_FILES_STAMP", description: String(cString: strerror(errno)))
+      }
+      // A file only, as Node's: a folder or anything else has no stamp.
+      if (st.st_mode & S_IFMT) != S_IFREG { return nil }
+      let m = st.st_mtimespec, c = st.st_ctimespec
+      return "\(st.st_size):\(m.tv_sec).\(m.tv_nsec):\(c.tv_sec).\(c.tv_nsec):\(st.st_ino)"
+    }
+
     /// Move the file at `from` to `to` (file-system paths, not URLs), replacing what is there.
     Function("rename") { (from: String, to: String) in
       if Darwin.rename(from, to) != 0 {

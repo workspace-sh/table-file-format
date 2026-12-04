@@ -31,6 +31,8 @@ type TableFilesModule = {
   resolveBookmark(bookmark: string): HeldDocument | Unheld | null | Promise<HeldDocument | Unheld | null>;
   /** Android's: the document's own size and time, for a copy held for one. */
   documentStamp?(path: string): Promise<string | null>;
+  /** Apple's: a file's size, change times to the nanosecond and inode (a path, not a URL); null when there's none. */
+  stamp?(path: string): string | null;
   /** Android's: a line in its log (logcat's TableFiles), in release builds too. */
   log?(message: string): void;
   /** Android's: give back every grant kept but for these bookmarks, dropping their copies. */
@@ -120,6 +122,11 @@ export async function settleDocument(bookmark: string): Promise<boolean> {
 /** Edits kept apart from a document changed elsewhere, saved as a new file the person names (Android); true when saved. */
 export async function keepEditsAsCopy(path: string): Promise<boolean> {
   return Native?.keepEditsAsCopy ? Native.keepEditsAsCopy(path) : true;
+}
+
+/** A file's stamp from the native module, where it has one (Apple's): undefined where it hasn't. */
+export function nativeStamp(path: string): string | null | undefined {
+  return Native?.stamp ? Native.stamp(path) : undefined;
 }
 
 /** Move the file at `from` over `to` (paths, not URLs), replacing it atomically. */
