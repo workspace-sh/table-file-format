@@ -16,7 +16,8 @@ export interface DropTargetRect {
 }
 
 export interface DropTargetRegistration {
-  ref: (el: HTMLElement | null) => void;
+  /** What a ref hands over: an element, or null once it's gone. Untyped, as the native variant's is, so one caller fits both. */
+  ref: (el: unknown) => void;
 }
 
 export interface DropTargets<K> {
@@ -37,7 +38,7 @@ export function useDropTargets<K>(): DropTargets<K> {
 
     const reg: DropTargetRegistration = {
       ref: (el) => {
-        if (el) elements.current.set(key, el);
+        if (el) elements.current.set(key, el as HTMLElement);
         else elements.current.delete(key);
       },
     };

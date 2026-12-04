@@ -5,14 +5,9 @@
  */
 import { Alert } from "react-native";
 
-export interface ConfirmQuestion {
-  title: string;
-  message: string;
-  /** The destructive choice, shown in red. */
-  confirm: string;
-  /** Going back without it. */
-  cancel: string;
-}
+import type { ConfirmQuestion } from "./confirmQuestion";
+
+export type { ConfirmQuestion };
 
 /** Resolves true when the destructive choice is made. */
 export function confirmDestructive(q: ConfirmQuestion): Promise<boolean> {
