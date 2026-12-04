@@ -1,0 +1,8 @@
+{
+  // The same check, with imports resolved as the web's bundler resolves them:
+  // a file made for the web (`*.web.ts`) before the one of the same name.
+  // tsconfig.json alone reads the native file of each pair, so a web file's
+  // exports and types were only ever checked against themselves.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "moduleSuffixes": [".web", ""] }
+}

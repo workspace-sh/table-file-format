@@ -13,10 +13,11 @@
  */
 import { Platform } from "react-native";
 import { css } from "react-strict-dom";
+import type { InputKind } from "../cellEdit";
 import type { InputHints } from "../inputHints";
 import { inputModeOf } from "../inputHints";
 
-export function inputAttributes(hints: InputHints, _type: string) {
+export function inputAttributes(hints: InputHints, _type: InputKind) {
   return {
     inputMode: inputModeOf(hints.kind),
     enterKeyHint: hints.enter,

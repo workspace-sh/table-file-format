@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "harness:build": "vite build -c vite.harness.config.ts",
     "harness:preview": "vite preview -c vite.harness.config.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
     "embed-cases:check": "node scripts/check-embed-cases.mjs",
     "test": "node --experimental-strip-types --no-warnings --test src/*.test.ts"
   },

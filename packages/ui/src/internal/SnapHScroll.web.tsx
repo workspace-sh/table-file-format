@@ -8,7 +8,7 @@
  * keeps the consumer's child markup unchanged.
  */
 import { Children } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { html, css } from "react-strict-dom";
 import { GutterSpacer } from "./Bleed";
 
@@ -23,7 +23,12 @@ export interface SnapHScrollProps {
   /** Space between the children, in pixels. */
   gap?: number;
   /** Native only: the web's drag scrolls the page itself (DragHandle.web). */
-  pager?: unknown;
+  pager?: RefObject<CarouselPager | null>;
+}
+
+/** Pages a carousel one snap step back (-1) or forward (1). Native only; here for the shape both variants share. */
+export interface CarouselPager {
+  page(direction: -1 | 1): void;
 }
 
 const styles = css.create({
