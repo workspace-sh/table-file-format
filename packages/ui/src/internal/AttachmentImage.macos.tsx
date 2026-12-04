@@ -7,6 +7,6 @@
 import { html } from "react-strict-dom";
 import type { AttachmentImageProps } from "./AttachmentImage.types";
 
-export function AttachmentImage({ src, style }: AttachmentImageProps) {
-  return <html.img src={src} alt="" style={style} />;
+export function AttachmentImage({ src, style, onError }: AttachmentImageProps) {
+  return <html.img src={src} alt="" style={style} onError={onError} />;
 }

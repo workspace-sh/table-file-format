@@ -26,6 +26,7 @@ import { Animated, Dimensions, Easing, Keyboard, PlatformColor, StyleSheet, View
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Button,
+  ContextMenu,
   ControlGroup,
   DatePicker,
   Divider,
@@ -841,7 +842,51 @@ function Info({ title, facts, onSettings }: { title: string; facts: string; onSe
 
 /** A file's details, as More › Details shows them: facts, then the last few changes. */
 function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () => void }) {
-  const row = (r: { label: string; value: string }, key: string) => (
+  // The rows shown whole: a path shortened to its last few folders, tapped open.
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Which row's Copy was just pressed, shown as a tick for a moment.
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (r: { onCopy?: () => void }, key: string) => {
+    r.onCopy?.();
+    setCopied(key);
+    setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
+  };
+  const row = (r: { label: string; value: string; full?: string; onCopy?: () => void }, key: string) =>
+    r.full ? (
+      <VStack key={key} alignment="leading" spacing={4}>
+        <HStack spacing={12} modifiers={[contentShape(shapes.rectangle()), onTapGesture(() => setOpen((o) => ({ ...o, [key]: !o[key] })))]}>
+          <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
+          <Spacer />
+          {open[key] ? null : <Text modifiers={[font({ size: 15 }), lineLimit(1)]}>{r.value}</Text>}
+          <Image systemName={open[key] ? "chevron.up" : "chevron.down"} size={11} color={systemColor("secondaryLabel")} />
+        </HStack>
+        {open[key] ? (
+          // The whole path, with a Copy button beside it (a tick once copied), and Copy on touch and hold.
+          <HStack alignment="top" spacing={10}>
+            <ContextMenu>
+              <ContextMenu.Items>
+                {r.onCopy ? <Button label="Copy" systemImage="doc.on.doc" onPress={() => copy(r, key)} /> : <Text>{r.full}</Text>}
+              </ContextMenu.Items>
+              <ContextMenu.Trigger>
+                <Text modifiers={[font({ size: 15 }), fixedSize({ horizontal: false, vertical: true }), frame({ maxWidth: Infinity, alignment: "leading" })]}>{r.full}</Text>
+              </ContextMenu.Trigger>
+            </ContextMenu>
+            {r.onCopy ? (
+              <Button onPress={() => copy(r, key)} modifiers={[buttonStyle("borderless")]}>
+                <Image systemName={copied === key ? "checkmark" : "doc.on.doc"} size={15} color={systemColor(copied === key ? "systemGreen" : "link")} />
+              </Button>
+            ) : null}
+          </HStack>
+        ) : null}
+      </VStack>
+    ) : (
+      <HStack key={key} spacing={12}>
+        <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
+        <Spacer />
+        <Text modifiers={[font({ size: 15 }), lineLimit(1)]}>{r.value}</Text>
+      </HStack>
+    );
+  const plainRow = (r: { label: string; value: string }, key: string) => (
     <HStack key={key} spacing={12}>
       <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
       <Spacer />
@@ -861,7 +906,7 @@ function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () =>
       </VStack>
       {details.rows.map((r, i) => row(r, `r${i}`))}
       {details.recent?.length ? <Divider /> : null}
-      {details.recent?.map((r, i) => row(r, `h${i}`))}
+      {details.recent?.map((r, i) => plainRow(r, `h${i}`))}
       {details.more ? <Button label={details.more.label} onPress={() => after(details.more!.onPress)} /> : null}
       {details.actions?.length ? <Divider /> : null}
       {details.actions?.length ? (

@@ -4,9 +4,11 @@
 // what the embed shows and nothing else, so a column the view doesn't show
 // isn't in it, nor a row past the embed's count.
 
-import { addressedView, enumOptions, isTableName, rowIdOfBodyFile, topRows, type Field, type Row, type RowGroup, type TableSchema, type TopRows, type View } from "@workspace.sh/table-core";
+import { addressedView, enumOptions, isTableName, rowIdOfBodyFile, topRows, topRowsOfAll, type Field, type Row, type RowGroup, type TableSchema, type TopRows, type View } from "@workspace.sh/table-core";
 import { joinPath, readRowsInPieces, readTable, type TableFs } from "@workspace.sh/table-core/io";
 import { relationLabelField } from "@workspace.sh/table-ui/shared";
+
+import { INDEXED_FROM } from "./indexed.ts";
 
 /** The format of what's stored: a preview of another is made again. */
 const FORMAT = 1;
@@ -82,11 +84,33 @@ export function rowsFilling(view: Pick<View, "rowHeight" | "rowHeights">, height
  */
 export async function previewStamp(fs: TableFs, dir: string, linked: readonly string[] = []): Promise<string | null> {
   if (!fs.stamp) return null;
-  return JSON.stringify(await Promise.all([dir, ...linked.map((name) => besideIt(dir, name))].map((d) => tableStamp(fs, d))));
+  const linkedDirs = await Promise.all(linked.map((name) => linkedDir(fs, dir, name)));
+  // Where each linked table was found is part of it: a table of that name added to the bundle, or beside it, is another.
+  return JSON.stringify([await tableStamp(fs, dir), ...(await Promise.all(linkedDirs.map(async (d) => (d === null ? null : [d, await tableStamp(fs, d)]))))]);
 }
 
 /** Another table of the same bundle. */
 const besideIt = (dir: string, name: string): string => joinPath(dir.slice(0, dir.lastIndexOf("/")), name);
+
+/**
+ * Where the table a relation names is, as the app finds it (SPEC section 2,
+ * "relation"; bundles.ts' relatedTables): in the same bundle first; then in
+ * the `.table` of that name beside the bundle, its table of that name or its
+ * only table. That file is read as a folder, as the app reads it; null when
+ * there's none, and the table is read whole, which says so.
+ */
+async function linkedDir(fs: TableFs, dir: string, name: string): Promise<string | null> {
+  if (!isTableName(name)) return null;
+  const own = besideIt(dir, name);
+  if ((await fs.stamp!(joinPath(own, "schema.json"))) !== null) return own;
+  const tables = dir.slice(0, dir.lastIndexOf("/"));
+  const bundle = tables.slice(0, tables.lastIndexOf("/"));
+  const other = joinPath(bundle.slice(0, bundle.lastIndexOf("/")), `${name}.table`);
+  const named = joinPath(other, "tables", name);
+  if ((await fs.stamp!(joinPath(named, "schema.json"))) !== null) return named;
+  const held = ((await fs.list(joinPath(other, "tables"))) ?? []).filter((e) => e.directory);
+  return held.length === 1 ? joinPath(other, "tables", held[0]!.name) : null;
+}
 
 async function tableStamp(fs: TableFs, dir: string): Promise<[string, string | null][]> {
   const folders = ["rows", "cells"].map(async (folder) =>
@@ -126,9 +150,22 @@ export async function makePreview(fs: TableFs, store: PreviewStore, of: PreviewO
   const n = of.rows ?? (of.fills !== undefined ? rowsFilling(view, of.fills) : undefined);
   if (n === undefined) return null;
   const reader = topRows(table, view, n);
-  if (!reader) return null;
-  if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows), { watched: true }))) return null;
-  const top = reader.done();
+  let top: TopRows | null;
+  if (reader) {
+    if (!(await readRowsInPieces(fs, of.dir, (rows) => reader.add(rows), { watched: true }))) return null;
+    top = reader.done();
+  } else {
+    // Its formulas read other rows: worked out over the whole table, once, as reading it whole would, for a table
+    // that's read whole anyway. One read through an index stays so.
+    const all: Row[] = [];
+    let tooMany = false;
+    const keep = (rows: Row[]) => {
+      if (tooMany || all.length + rows.length >= INDEXED_FROM) tooMany = true;
+      else for (const row of rows) all.push(row);
+    };
+    if (!(await readRowsInPieces(fs, of.dir, keep, { watched: true })) || tooMany) return null;
+    top = topRowsOfAll(table, view, n, all);
+  }
   if (!top) return null;
   const shown = cut(table.schema, view, top);
   const needed = linkedIds(shown.schema, shown.rows);
@@ -138,7 +175,8 @@ export async function makePreview(fs: TableFs, store: PreviewStore, of: PreviewO
   if (whole === null || JSON.stringify([JSON.parse(whole)[0]]) !== stamp) return null;
   const linked: Record<string, PreviewLinked> = {};
   for (const [name, ids] of needed) {
-    const of1 = await readLinked(fs, besideIt(of.dir, name), name, ids);
+    const at = await linkedDir(fs, of.dir, name);
+    const of1 = at === null ? null : await readLinked(fs, at, ids);
     if (of1 === null) return null;
     linked[name] = of1;
   }
@@ -154,7 +192,6 @@ export function drawnAlone(schema: TableSchema, view: View): boolean {
   if (view.layout !== "table" && view.layout !== "list") return false;
   if (view.coordinates || view.merged?.length) return false;
   const shown = new Set(shownFields(schema, view));
-  if (schema.fields.some((f) => shown.has(f.name) && f.attachment)) return false;
   return (view.colors ?? []).every((rule) => rule.filter.every((f) => shown.has(f.field)));
 }
 
@@ -221,9 +258,8 @@ function linkedIds(schema: TableSchema, rows: Row[]): Map<string, Set<string>> {
   return needed;
 }
 
-/** What names the rows `ids` of another table of the bundle; null when it's in another file, or can't be read in pieces. */
-async function readLinked(fs: TableFs, dir: string, name: string, ids: Set<string>): Promise<PreviewLinked | null> {
-  if (!isTableName(name) || (await fs.stamp!(joinPath(dir, "schema.json"))) === null) return null;
+/** What names the rows `ids` of the linked table at `dir` (linkedDir); null when it can't be read in pieces. */
+async function readLinked(fs: TableFs, dir: string, ids: Set<string>): Promise<PreviewLinked | null> {
   const { schema, diagnostics } = await readTable(fs, dir, { rows: "later", pages: "none" });
   if (diagnostics && diagnostics.length > 0) return null;
   const label = relationLabelField(schema);

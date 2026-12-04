@@ -97,6 +97,16 @@ export interface ViewProps {
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
   /**
+   * Pictures on the web (a gallery led by a picture's address): whether the reader has agreed to
+   * load from its site, and how to ask them. Fetching tells that site who looked, and when, so
+   * nothing is fetched without it. Absent, such a picture's place stays empty.
+   */
+  remoteImages?: {
+    mayLoad: (url: string) => boolean;
+    /** Asked from a tap on the picture's place: `at` is where it is in the window, `all` every picture on the web in the view. `null` is "not now". */
+    ask?: (url: string, at?: { top: number; left: number; width: number; height: number }, all?: string[]) => Promise<boolean | null>;
+  };
+  /**
    * Put text on the system's clipboard: cells copied, as shown, tab-separated (#917). Absent,
    * nothing offers Copy.
    */
@@ -146,7 +156,14 @@ export interface ViewProps {
    * A place to put back, going back to the view: the cell selected again. `n` counts each, so the same one twice is news.
    * `flash`: it was just changed from outside the cell (a fix chosen elsewhere), and is washed green for a moment so it's seen.
    */
-  restorePlace?: { place: { rowId?: string; field?: string }; n: number; flash?: boolean } | null;
+  restorePlace?: { place: { rowId?: string; field?: string }; n: number; flash?: boolean; edit?: boolean; text?: string } | null;
+  /**
+   * A key typed on a cell this view can't edit, as a preview of a table is
+   * drawn: a character, or "Backspace". Given, a press on such a cell
+   * chooses it, and what's typed is kept for the table that takes the
+   * preview's place, which starts its edit with it (`restorePlace.text`).
+   */
+  onTypeAhead?: (key: string) => void;
   /**
    * For the app that scrolls the view: which row is at a point on screen,
    * and where a row is now, in window coordinates. How far down is kept

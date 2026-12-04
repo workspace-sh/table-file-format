@@ -25,13 +25,13 @@ beforeEach(() => {
   mkdirSync(join(dir, "rows"), { recursive: true });
   writeFileSync(join(root, "big.table", "meta.json"), JSON.stringify({ format: "table", formatVersion: 3, tables: ["tasks"] }));
   const field = (name: string, type = "string") => ({ name, type });
-  writeFileSync(join(dir, "schema.json"), JSON.stringify({ fields: [field("title"), field("n", "number"), field("secret"), { name: "team", type: "string", title: "Team" }] }));
+  writeFileSync(join(dir, "schema.json"), JSON.stringify({ fields: [field("title"), field("n", "number"), field("secret"), { name: "team", type: "string", title: "Team" }, { name: "file", type: "string", attachment: true }] }));
   writeFileSync(
     join(dir, "views.json"),
-    JSON.stringify([{ id: "v1", name: "Top", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], totals: { n: "sum" } }, { id: "v2", name: "List", layout: "list", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }] }, { id: "v3", name: "By team", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], group: { field: "team" } }, { id: "v4", name: "By n", layout: "table", fields: ["title", "n"], group: { field: "n" } }]),
+    JSON.stringify([{ id: "v1", name: "Top", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], totals: { n: "sum" } }, { id: "v2", name: "List", layout: "list", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }] }, { id: "v3", name: "By team", layout: "table", fields: ["title", "n"], sort: [{ field: "n", direction: "desc" }], group: { field: "team" } }, { id: "v4", name: "By n", layout: "table", fields: ["title", "n"], group: { field: "n" } }, { id: "v5", name: "With files", layout: "table", fields: ["title", "file", "n"], sort: [{ field: "n", direction: "desc" }] }]),
   );
   rowsFile = join(dir, "rows", "0001.ndjson");
-  writeFileSync(rowsFile, Array.from({ length: N }, (_, i) => `${JSON.stringify({ id: `r${i}`, title: `Task ${i}`, n: i, secret: `${i} ${"x".repeat(80)}`, team: i % 3 === 0 ? "red" : "blue" })}\n`).join(""));
+  writeFileSync(rowsFile, Array.from({ length: N }, (_, i) => `${JSON.stringify({ id: `r${i}`, title: `Task ${i}`, n: i, secret: `${i} ${"x".repeat(80)}`, team: i % 3 === 0 ? "red" : "blue", ...(i % 2 === 0 ? { file: `photo-${i}.png` } : {}) })}\n`).join(""));
   const held = new Map<string, string>();
   store = { held, get: async (k) => held.get(k) ?? null, set: async (k, v) => void held.set(k, v), remove: async (k) => void held.delete(k) };
 });
@@ -147,6 +147,30 @@ describe("an embed drawn from its preview", () => {
       const lines = readFileSync(rowsFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { id: string; title: string });
       expect(lines).toHaveLength(N);
       expect(lines.filter((r) => r.title === "Edited from a preview").map((r) => r.id)).toEqual([`r${N - 3}`]);
+    }, { timeout: 5000 });
+  });
+
+  // #914: the preview's cell has no editor of its own, so nothing typed in it is lost when the table takes its place.
+  it("keeps what's typed on a pressed cell before the table takes its place, and the table's edit starts with it", async () => {
+    await render(inDocument(embed()));
+    await drawn();
+    // The cell's own press (a test's click fires only the gestures of the widget it's given).
+    let cell: Gtk.Widget = screen.getAllByText(`Task ${N - 3}`)[0]!;
+    while (!cell.getFocusable()) cell = cell.getParent()!;
+    await userEvent.click(cell);
+    // Typed straight after the press, while it's still the preview: no editor opened in it.
+    const shown = preview();
+    expect(shown).not.toBeNull();
+    expect(screen.queryByDisplayValue(`Task ${N - 3}`)).toBeNull();
+    const focus = (shown!.getRoot() as Gtk.Window).getFocus();
+    expect(focus && focus.isAncestor(shown!)).toBe(true);
+    await userEvent.keyboard(focus!, "Zex{Backspace}d");
+    await waitFor(() => expect(preview()).toBeNull());
+    const entry = await screen.findByDisplayValue("Zed", { timeout: 5000 });
+    await userEvent.keyboard(entry, "{Enter}");
+    await waitFor(() => {
+      const lines = readFileSync(rowsFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { id: string; title: string });
+      expect(lines.filter((r) => r.title === "Zed").map((r) => r.id)).toEqual([`r${N - 3}`]);
     }, { timeout: 5000 });
   });
 
@@ -288,6 +312,30 @@ describe("an embed that doesn't say how many rows", () => {
     await userEvent.click(screen.getAllByText("Only b")[0]!);
     await waitFor(() => expect(preview()).toBeNull());
     await waitFor(() => expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(height));
+  });
+});
+
+describe("an embed that shows a cell file's column", () => {
+  const FILES = ADDRESS.replace("v1", "v5");
+  it("is drawn from its preview, each cell where the table puts it and as it draws it", async () => {
+    await render(inDocument(embed({ address: FILES })));
+    await drawn();
+    const at = (text: string) => {
+      const widget = screen.getAllByText(text).filter((w) => w.getMapped())[0]!;
+      const [, b] = widget.computeBounds(screen.getByName("table-embed"));
+      return { left: Math.round(b.getX()), top: Math.round(b.getY()), width: Math.round(b.getWidth()) };
+    };
+    const cells = [`Task ${N - 1}`, `Task ${N - 2}`, `photo-${N - 2}.png`, String(N - 3)];
+    let before: ReturnType<typeof at>[] = [];
+    await waitFor(() => {
+      before = cells.map(at);
+      expect(before[0]!.width).toBeGreaterThan(0);
+    });
+    const height = (screen.getByName("table-embed") as Gtk.Box).getHeight();
+    await userEvent.click(screen.getAllByText(`Task ${N - 3}`)[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(cells.map(at)).toEqual(before));
+    expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(height);
   });
 });
 

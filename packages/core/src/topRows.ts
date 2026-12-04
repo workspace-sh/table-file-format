@@ -6,7 +6,7 @@ import { applyFilters, applyGroup, applyOrder, applySort } from "./arrange.js";
 import { exactSum, isBlank } from "./query.js";
 import type { RowGroup } from "./row-source.js";
 import type { ParsedTable, Row, View, ViewTotal } from "./types.js";
-import { computeRows, rowLocal } from "./workbook.js";
+import { computeRows, readsOnlyItsTable, rowLocal } from "./workbook.js";
 
 export interface TopRows {
   /** The first rows the view shows, in its order: as many as were asked for, or all there are. */
@@ -134,6 +134,30 @@ export function topRows(table: Pick<ParsedTable, "schema" | "cells" | "meta">, v
       return { rows, count, totals: totalsNow(), groups: shown };
     },
   };
+}
+
+/**
+ * What topRows gives, from every row of the table at once: for a view whose
+ * formulas read other rows of the table, which topRows can't follow a piece
+ * at a time. The formulas are worked out over all of `rows` as the table
+ * works them out, and the view is then read as topRows reads it. Null when a
+ * formula reads what isn't in the table's files (the clock, a random draw,
+ * another table: readsOnlyItsTable), when the table has cells' own formulas
+ * or works its loops out by iteration, or when a formula can't be worked out
+ * here.
+ */
+export function topRowsOfAll(table: Pick<ParsedTable, "schema" | "cells" | "meta" | "views">, view: View, n: number, rows: Row[]): TopRows | null {
+  const { schema } = table;
+  const computed = schema.fields.filter((f) => f.computed);
+  if (!readsOnlyItsTable(computed)) return null;
+  if (table.cells?.some((c) => c.expr !== undefined) || table.meta?.iteration) return null;
+  const worked = computeRows(schema, rows, { views: table.views });
+  if (worked.diagnostics.length > 0) return null;
+  // Its formulas' values now in its rows: the view is read as any other.
+  const plain = { ...schema, fields: schema.fields.map(({ computed: _computed, ...field }) => field) };
+  const reader = topRows({ ...table, schema: plain }, view, n)!;
+  reader.add(worked.rows);
+  return reader.done();
 }
 
 /** The group a value puts its row in, as applyGroup says it. */
