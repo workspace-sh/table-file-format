@@ -869,8 +869,8 @@ function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () =>
             <Text modifiers={[font({ size: 15 }), lineLimit(1), foregroundStyle("primary"), opacity(open[key] ? 0 : 1)]}>{r.value}</Text>
           </HStack>
         </DisclosureGroup.Label>
-        {/* The whole path across the row's width, Copy under it at its end (Copied once pressed), and Copy on touch and hold. */}
-        <VStack alignment="trailing" spacing={6} modifiers={[padding({ top: 4 })]}>
+        {/* The whole path, a Copy button at its end (a tick once copied), and Copy on touch and hold. */}
+        <HStack alignment="top" spacing={10} modifiers={[padding({ top: 4 })]}>
           <ContextMenu>
             <ContextMenu.Items>
               {r.onCopy ? <Button label="Copy" systemImage="doc.on.doc" onPress={() => copy(r, key)} /> : <Text>{r.full}</Text>}
@@ -881,13 +881,21 @@ function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () =>
           </ContextMenu>
           {r.onCopy ? (
             <Button
-              label={copied === key ? "Copied" : "Copy"}
-              systemImage={copied === key ? "checkmark" : "doc.on.doc"}
               onPress={() => copy(r, key)}
-              modifiers={[buttonStyle("bordered"), controlSize("small"), tint({ type: "color", color: systemColor("link") }), contentTransition("opacity"), animation(Animation.default, copied === key)]}
-            />
+              modifiers={[
+                buttonStyle("bordered"),
+                controlSize("small"),
+                tint({ type: "color", color: systemColor("link") }),
+                accessibilityLabel(copied === key ? "Copied" : "Copy"),
+              ]}>
+              <Image
+                systemName={copied === key ? "checkmark" : "doc.on.doc"}
+                size={13}
+                modifiers={[frame({ width: 16, height: 16 }), contentTransition("opacity"), animation(Animation.default, copied === key)]}
+              />
+            </Button>
           ) : null}
-        </VStack>
+        </HStack>
       </DisclosureGroup>
     ) : (
       <HStack key={key} spacing={12}>
