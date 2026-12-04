@@ -122,7 +122,11 @@ export type GlassBarSpan = { start: number; end: number; kind: "ref" | "fn" | "s
 export type GlassBarDetails = {
   title: string;
   subtitle?: string;
-  rows: { label: string; value: string }[];
+  /**
+   * `full`: the whole of a value shortened in its row (a file's path): a tap shows it there, wrapped,
+   * and a touch and hold offers Copy (`onCopy`).
+   */
+  rows: { label: string; value: string; full?: string; onCopy?: () => void }[];
   /** A second list under a line: the last few changes, say. */
   recent?: { label: string; value: string }[];
   more?: { label: string; onPress: () => void };

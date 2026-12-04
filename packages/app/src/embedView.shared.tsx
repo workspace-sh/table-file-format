@@ -30,6 +30,7 @@ import { usePreviewHandover, type Place } from "./embedHandover.ts";
 
 export { EMBED_MAX_HEIGHT };
 
+import type { ViewProps } from "@workspace.sh/table-ui/shared";
 const ROW_HEIGHT = EMBED_ROW_HEIGHT;
 
 
@@ -82,6 +83,8 @@ export interface TableEmbedProps {
   preview?: EmbedPreviewed | null;
   /** The table behind the preview is wanted: the host reads it and gives it as `read`. */
   onWanted?: () => void;
+  /** Pictures on the web, a gallery's: the host's consent to load from a site, and its way to ask (ViewProps). */
+  remoteImages?: ViewProps["remoteImages"];
 }
 
 /** How an embed reads a large table: through the host's index (TableFileView's index, or the web's worker). */
@@ -205,7 +208,9 @@ function Shown({
   more = false,
   restorePlace = null,
   onSettled,
+  remoteImages,
 }: {
+  remoteImages: ViewProps["remoteImages"];
   index: EmbedIndex | undefined;
   /** Opened past its count from the start: its preview's "more" was pressed. */
   more?: boolean;
@@ -307,6 +312,7 @@ function Shown({
           bodies={table.bodies}
           relatedTables={related}
           allRows={table.rows}
+          {...(remoteImages ? { remoteImages } : {})}
           tableKey={tableName}
           sheet={derived.shown.sheet}
           grid={derived.shown.grid}
@@ -348,7 +354,7 @@ function Shown({
 
 /** The drop-in, given a platform's frame and its default dialog. */
 export function TableEmbedWith(
-  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted }: TableEmbedProps,
+  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages }: TableEmbedProps,
   Frame: EmbedFrame,
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
@@ -420,6 +426,7 @@ export function TableEmbedWith(
           more={more}
           restorePlace={restore}
           {...(onSettled ? { onSettled } : {})}
+          remoteImages={remoteImages}
         />
         </html.div>
       ) : null}

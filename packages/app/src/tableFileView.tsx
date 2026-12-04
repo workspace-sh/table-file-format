@@ -20,7 +20,7 @@ import { joinPath } from "@workspace.sh/table-core/io";
 import { BodyEditor, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
 import { viewAddress } from "./history.ts";
 import { remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
-import { LAYOUT_LABELS } from "@workspace.sh/table-ui/shared";
+import { LAYOUT_LABELS, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
@@ -169,6 +169,8 @@ export interface TableFileViewProps {
   discardAttachments?: (folder: string, fileNames: string[]) => Promise<void>;
   /** Cells copied (as shown, tab-separated), for the host to put on the system's clipboard. Absent, nothing offers Copy. */
   onCopyText?: (text: string) => void;
+  /** Pictures on the web, asked for by a gallery: the host's consent to load from a site, and its way to ask (ViewProps). */
+  remoteImages?: ViewProps["remoteImages"];
 }
 
 /** How a large table in the file is read: through the platform's index host (createIndexHost). */
@@ -195,7 +197,7 @@ function alertAsk(confirm: Confirm, answer: (response: string) => void) {
   );
 }
 
-function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
+function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
   // A large table's rows are saved from its index, after the rest of the file is written.
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>, later?: boolean) => Promise<boolean>) | null>(null);
   const flushIndexed = useRef<(() => Promise<void>) | null>(null);
@@ -462,6 +464,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(attach && !lookOnly ? { onAttachFile: attachFile } : {})}
         // Copying reads, so it's offered in a file to look at only too.
         {...(onCopyText ? { onCopyText } : {})}
+        {...(remoteImages ? { remoteImages } : {})}
         onOpenRelation={followLink}
         restorePlace={select}
         newFieldRequest={newFieldAsk}

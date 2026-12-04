@@ -11,6 +11,10 @@ import { relationLabel } from "@workspace.sh/table-ui/shared";
 
 import { keptPreview, makePreview, previewStamp, rowsFilling, type PreviewStore } from "./embedPreview.ts";
 import { previewRows } from "./embedPreviewRead.ts";
+import { relatedTables } from "./bundles.ts";
+import { withOtherFiles } from "./embed.ts";
+import { openLibrary } from "./library.ts";
+import { INDEXED_FROM } from "./indexed.ts";
 
 const str = (name: string, more: Partial<Field> = {}): Field => ({ id: `f_${name}`, name, type: "string", ...more });
 const fields: Field[] = [
@@ -174,10 +178,9 @@ test("what can't be drawn alone isn't previewed", async () => {
     "a board": { views: [{ ...view, layout: "board" }] },
     "a Sheet view": { views: [{ ...view, coordinates: true }] },
     "a colour by a field not shown": { views: [{ ...view, colors: [{ filter: [{ field: "secret", operator: "eq", value: "a" }], color: "red" }] }] },
-    "a row linked in another file": { fields: [{ ...fields[0]!, relation: { table: "other", field: "id" } } as Field, ...fields.slice(1)] },
+    "a row linked in another file that isn't there": { fields: [{ ...fields[0]!, relation: { table: "other", field: "id" } } as Field, ...fields.slice(1)] },
     "a path for a linked table": { fields: [{ ...fields[0]!, relation: { table: "../../../elsewhere", field: "id" } } as Field, ...fields.slice(1)] },
-    "an attachment": { fields: [{ ...fields[0]!, attachment: true }, ...fields.slice(1)] },
-    "a formula over other rows": { fields: [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(sum (values "cost"))' } }] },
+    "a formula that reads the clock": { fields: [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(+ cost (len (today)))' } }] },
     "a line that isn't a row": { rows: '{"id":"a"}\nnot json\n' },
     "no such view": { views: [] },
   };
@@ -189,6 +192,13 @@ test("what can't be drawn alone isn't previewed", async () => {
     });
   }
   await inTable({ views: [{ ...view, colors: [{ filter: [{ field: "n", operator: "gt", value: 3 }], color: "red" }] }] }, async (dir) => assert.ok(await makePreview(nodeFs, memoryStore(), { dir, rows: 5 })));
+  // A cell file's column: its cells are named as the table names them, and an embed draws them so.
+  await inTable({ fields: [{ ...fields[0]!, attachment: true }, ...fields.slice(1)] }, async (dir) => {
+    const p = (await makePreview(nodeFs, memoryStore(), { dir, rows: 5 }))!;
+    assert.ok(p);
+    assert.deepEqual(p.rows.map((r) => r.title), applyView(await readTable(nodeFs, dir), view).slice(0, 5).map((r) => r.title));
+    assert.equal(p.schema.fields.find((f) => f.name === "title")?.attachment, true);
+  });
 });
 
 const companies: Row[] = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, name: `Company ${i}`, tax: `MARK_TAX_${i}`, num: 1000 + i }));
@@ -235,6 +245,64 @@ test("linked rows are named as the whole table names them, and nothing else of t
   }
 });
 
+// SPEC section 2, "relation": a name the bundle doesn't hold is the `.table` of that name beside it.
+test("rows linked in the file beside it are named as the app names them, and it's made again when that file changes", async () => {
+  for (const tableName of ["companies", "firms"]) {
+    await inTable({ fields: linkedTo, views: [linkedView], rows: linkedRows.map((r) => JSON.stringify(r)).join("\n") }, async (dir) => {
+      // Not in the bundle: only `t` is. `boss` links `t` itself.
+      const bundle = join(dir, "..", "..");
+      const other = join(bundle, "..", "companies.table", "tables", tableName);
+      mkdirSync(join(other, "rows"), { recursive: true });
+      writeFileSync(join(bundle, "..", "companies.table", "meta.json"), JSON.stringify({ formatVersion: 1, tables: [tableName] }));
+      writeFileSync(join(other, "schema.json"), JSON.stringify({ fields: [str("name"), str("tax")] }));
+      writeFileSync(join(other, "rows", "0001.ndjson"), companies.map((r) => JSON.stringify(r)).join("\n"));
+      const store = memoryStore();
+      const of = { dir, rows: 2 };
+      const p = await makePreview(nodeFs, store, of);
+      assert.ok(p, tableName);
+      // As the app reads it: the file, and the one beside it its relations name.
+      const lib = await withOtherFiles(nodeFs, await openLibrary(nodeFs, [bundle], []));
+      const own = Object.entries(lib.paths).find(([, path]) => path === bundle)![0];
+      const whole = relatedTables(lib.tables, own);
+      assert.ok(whole.companies, tableName);
+      const kept = Object.fromEntries(Object.entries(p.linked).map(([name, l]) => [name, { path: "", meta: {} as never, views: [], ...l }]));
+      for (const row of p.rows) {
+        for (const f of linkedTo.slice(1, 3)) {
+          for (const id of [row[f.name]].flat().filter(Boolean)) assert.equal(relationLabel(f.relation!, id as string, kept), relationLabel(f.relation!, id as string, whole), `${tableName} ${row.id}.${f.name} ${id as string}`);
+        }
+      }
+      const stored = [...store.held.values()][0]!;
+      assert.ok(!stored.includes("MARK_TAX"), stored);
+      assert.deepEqual(await keptPreview(nodeFs, store, of), p);
+      writeFileSync(join(other, "rows", "0001.ndjson"), companies.map((r) => JSON.stringify(r.id === "c1" ? { ...r, name: "Renamed 1" } : r)).join("\n"));
+      assert.equal(await keptPreview(nodeFs, store, of), null, tableName);
+      const again = (await makePreview(nodeFs, store, of))!;
+      assert.equal(relationLabel(linkedTo[1]!.relation!, "c1", Object.fromEntries(Object.entries(again.linked).map(([n, l]) => [n, { path: "", meta: {} as never, views: [], ...l }]))), "Renamed 1");
+    });
+  }
+});
+
+test("a table of that name in the bundle is the one linked, before the file beside it; and a file of more than one table, none of them that name, gives none", async () => {
+  await withCompanies(async (dir) => {
+    const bundle = join(dir, "..", "..");
+    const beside = join(bundle, "..", "companies.table", "tables", "companies");
+    mkdirSync(join(beside, "rows"), { recursive: true });
+    writeFileSync(join(beside, "schema.json"), JSON.stringify({ fields: [str("name")] }));
+    writeFileSync(join(beside, "rows", "0001.ndjson"), '{"id":"c1","name":"MARK_BESIDE"}\n');
+    const p = (await makePreview(nodeFs, memoryStore(), { dir, rows: 2 }))!;
+    assert.ok(p && !JSON.stringify(p).includes("MARK_BESIDE"));
+  });
+  await inTable({ fields: linkedTo.slice(0, 2), views: [linkedView], rows: linkedRows.map((r) => JSON.stringify(r)).join("\n") }, async (dir) => {
+    const tables = join(dir, "..", "..", "..", "companies.table", "tables");
+    for (const name of ["a", "b"]) {
+      mkdirSync(join(tables, name, "rows"), { recursive: true });
+      writeFileSync(join(tables, name, "schema.json"), JSON.stringify({ fields: [str("name")] }));
+      writeFileSync(join(tables, name, "rows", "0001.ndjson"), '{"id":"c1","name":"x"}\n');
+    }
+    assert.equal(await makePreview(nodeFs, memoryStore(), { dir, rows: 2 }), null);
+  });
+});
+
 test("a linked table's name is never a path, in a schema or in what's kept", async () => {
   const path = { fields: [linkedTo[0]!, str("company", { relation: { table: "../elsewhere", field: "id" } })], views: [linkedView], rows: linkedRows.map((r) => JSON.stringify(r)).join("\n") };
   await inTable(path, async (dir) => {
@@ -267,6 +335,36 @@ test("a linked table that can't be read in pieces, or changes while it is, gives
       },
     };
     assert.equal(await makePreview(changing, memoryStore(), { dir, rows: 2 }), null);
+  });
+});
+
+test("a formula over other rows of its table is worked out over all of them, as the whole table would", async () => {
+  const over: Field[] = [...fields.slice(0, 4), { ...fields[4]!, computed: { dialect: "table-expr-v1", expr: '(- cost (max (values "cost")))' } }];
+  const sorted: View = { ...view, sort: [{ field: "twice", direction: "asc" }], totals: { twice: "sum" } };
+  await inTable({ fields: over, views: [sorted] }, async (dir) => {
+    const store = memoryStore();
+    const of = { dir, rows: 5 };
+    const p = (await makePreview(nodeFs, store, of))!;
+    assert.ok(p);
+    const whole = applyView(await readTable(nodeFs, dir), sorted);
+    assert.deepEqual(p.rows.map((r) => [r.id, r.twice]), whole.slice(0, 5).map((r) => [r.id, r.twice]));
+    assert.equal(p.totals.twice, viewTotal(whole, "twice", "sum"));
+    assert.equal(p.count, whole.length);
+    assert.deepEqual(await keptPreview(nodeFs, store, of), p);
+    // Another row changes every row's value: made again from the file as it is.
+    writeFileSync(join(dir, "rows", "0002.ndjson"), JSON.stringify({ id: "big", title: "Big", n: 1, secret: "s", cost: 1000 }) + "\n");
+    assert.equal(await keptPreview(nodeFs, store, of), null);
+    const again = (await makePreview(nodeFs, store, of))!;
+    assert.equal(again.rows[0]!.twice, applyView(await readTable(nodeFs, dir), sorted)[0]!.twice);
+    assert.ok((again.rows[0]!.twice as number) <= -1000 + 40);
+  });
+});
+
+test("a formula over other rows of a table too large to read whole gives no preview: it's read through its index", async () => {
+  const over: Field[] = [str("title"), { id: "f_n", name: "n", type: "number" }, { id: "f_s", name: "s", type: "number", computed: { dialect: "table-expr-v1", expr: '(sum (values "n"))' } }];
+  const many = Array.from({ length: INDEXED_FROM }, (_, i) => JSON.stringify({ id: `r${i}`, title: "t", n: i })).join("\n") + "\n";
+  await inTable({ fields: over, views: [{ id: "v1", name: "V", layout: "table" }], rows: many }, async (dir) => {
+    assert.equal(await makePreview(nodeFs, memoryStore(), { dir, rows: 5 }), null);
   });
 });
 
