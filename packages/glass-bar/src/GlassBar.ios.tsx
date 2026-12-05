@@ -276,6 +276,7 @@ export function GlassBar(props: GlassBarProps) {
               <Chips {...props} ns={ns} editor={editor} expansion={expansion} />
               <HStack spacing={expanded ? 0 : GAP} alignment="bottom">
                 <Lead {...props} ns={ns} expansion={expansion} />
+                <Beside {...props} ns={ns} />
                 <Capsule {...props} ns={ns} editor={editor} expansion={expansion} />
                 <Trail {...props} ns={ns} />
               </HStack>
@@ -341,6 +342,20 @@ function Lead(props: Part) {
         contentShape(shapes.circle()),
         accessibilityLabel(rest ? (restLead?.label ?? "Filter") : state.kind === "selected" ? "Deselect" : "Cancel"),
       ]}
+    />
+  );
+}
+
+/** At rest, the circle beside the lead (`restBeside`): its own glass, so it grows out of the lead's and back. */
+function Beside({ state, ns, restBeside }: Part) {
+  if (state.kind !== "rest" || !restBeside) return null;
+  return (
+    <Image
+      systemName={restBeside.symbol as Symbol}
+      size={19}
+      color={systemColor("link")}
+      onPress={restBeside.onPress}
+      modifiers={[frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("beside", ns), contentShape(shapes.circle()), accessibilityLabel(restBeside.label)]}
     />
   );
 }

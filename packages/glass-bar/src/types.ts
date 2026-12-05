@@ -206,6 +206,12 @@ export type GlassBarProps = {
    * view to set and nothing to search). iOS.
    */
   restDisabled?: boolean;
+  /**
+   * At rest, a second circle beside the lead, in the same glass: something the
+   * screen has put away and can bring back (a document's waiting actions, as a
+   * bolt beside Edit). It appears and goes with the glass's own morph. iOS.
+   */
+  restBeside?: { symbol: string; label: string; onPress: () => void } | null;
   onMore?: () => void;
   /** Rest: Search tapped. Absent: there is no search, and the bar at rest is its two buttons. */
   onSearch?: () => void;
