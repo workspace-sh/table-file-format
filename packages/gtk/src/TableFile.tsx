@@ -17,7 +17,7 @@ import { LAYOUT_LABELS, remember, remembered, tableViewKey } from "@workspace.sh
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
 import { addressedView, newId, parseAddress, type BundleChange, type ParsedTable } from "@workspace.sh/table-core";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useCellFiles } from "./cellFiles.js";
 
@@ -33,6 +33,11 @@ import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { useIndexedTables } from "./indexed/useIndexedTables.js";
 
 export interface TableFileProps {
+  /**
+   * What to draw when the file can't be read, given why (table-app's words for it are `unreadableWords`):
+   * for an app that offers to mend it. The reason as it is, without.
+   */
+  renderProblem?: (problem: string) => ReactNode;
   /** The `.table` folder, or a single-file `.table`. */
   path: string;
   /** To look at only: nothing in it can be changed, and nothing is written. */
@@ -340,7 +345,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem }: TableFileProps) {
   const [read, setRead] = useState<EmbedRead | null>(null);
   useEffect(() => {
     let current = true;
@@ -354,6 +359,7 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
   }, [path]);
   if (read?.kind === "shown") return <Opened key={path} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} />;
   if (read?.kind === "problem") {
+    if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (
       <GtkBox name="table-file-problem" vexpand valign={Gtk.Align.START} marginStart={12} marginEnd={12} marginTop={12} cssClasses={[styles.embedProblem]}>
         <GtkLabel label={read.text} xalign={0} wrap hexpand cssClasses={["dim-label"]} />
