@@ -21,7 +21,7 @@ function Frame({ limit, children, onTouched, onSettled }: EmbedFrameProps) {
   told.current = onSettled;
   useEffect(() => told.current?.(), []);
   return (
-    <html.div style={styles.frame(limit)} {...(onTouched ? { onPointerDown: onTouched, onScroll: onTouched } : {})}>
+    <html.div style={Number.isFinite(limit) ? styles.frame(limit) : styles.page} {...(onTouched ? { onPointerDown: onTouched, onScroll: onTouched } : {})}>
       {children}
     </html.div>
   );
@@ -38,6 +38,14 @@ export function TableEmbed(props: TableEmbedProps) {
 }
 
 const styles = css.create({
+  // No limit: as tall as what it holds, scrolled with the page (a host that
+  // is the table's own page), so the browser's own ways of scrolling it, as
+  // tapping the top of the screen on iOS, reach it.
+  page: {
+    position: "relative",
+    marginInline: "calc(-1 * var(--page-gutter, 0px))",
+    paddingInline: "var(--page-gutter, 0px)",
+  },
   frame: (limit: number) => ({
     maxHeight: limit,
     overflowY: "auto",
