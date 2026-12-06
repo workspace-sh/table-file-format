@@ -5169,10 +5169,18 @@ export function TableView({
     placeReport.current?.(sel ? { rowId: sel.rowId, field: sel.name } : {});
     // Again for a new view: the app starts each view's place afresh.
   }, [sel?.rowId, sel?.name, view.id]);
+  // A place whose row isn't here yet (an index still being connected to): kept until it is.
+  const pendingPlace = useRef<number | null>(null);
   useEffect(() => {
     const p = restorePlace?.place;
     if (!p) return;
-    if (p.rowId && p.field && (indexed || placeOfId(p.rowId) >= 0) && fields.includes(p.field)) {
+    const found = !!p.rowId && (indexed || placeOfId(p.rowId) >= 0);
+    if (p.rowId && p.field && !found && fields.includes(p.field)) {
+      pendingPlace.current = restorePlace?.n ?? null;
+      return;
+    }
+    pendingPlace.current = null;
+    if (p.rowId && p.field && found && fields.includes(p.field)) {
       setSel({ rowId: p.rowId, name: p.field });
       // Its edit started, with what was typed on it before this view had it (a preview's, #914).
       if ((restorePlace?.edit || restorePlace?.text !== undefined) && editable(p.field)) void openCell(p.rowId, p.field, restorePlace.text);
@@ -5185,9 +5193,9 @@ export function TableView({
         );
       }
     } else setSel(null);
-    // Each place once, as it arrives.
+    // Each place once, as it arrives, and again once its row is here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restorePlace?.n]);
+  }, [restorePlace?.n, pendingPlace.current !== null && (indexed || total)]);
   // How far down, as a row and an offset. Where the rows are a windowed list
   // (the web), a row's top is the list's top plus the heights before it, so
   // a row that isn't drawn has a place too. Elsewhere it's measured from the
