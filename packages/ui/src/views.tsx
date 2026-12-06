@@ -637,10 +637,12 @@ const styles = css.create({
   }),
   // The header and a view's frozen rows (D58), over the rows scrolled up
   // under the page's top: a place of no height that stays at the top of
-  // whatever scrolls the table, and the band hung from it.
+  // whatever scrolls the table, and the band hung from it. A page with a bar
+  // of its own over what it scrolls says how tall it is (--page-top), and the
+  // band stays under it.
   bandAnchor: {
     position: "sticky",
-    top: 0,
+    top: "var(--page-top, 0px)",
     height: 0,
     zIndex: 6,
   },
@@ -660,6 +662,23 @@ const styles = css.create({
   bandRow: {
     display: "flex",
     flexDirection: "row",
+  },
+  // Edge to edge on the web, what's over the table's sideways scroller (its
+  // header band): as tall as the table, and as wide as what it shows.
+  edgeHolder: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+  },
+  edgeOver: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    insetInlineStart: 0,
+    insetInlineEnd: 0,
+    pointerEvents: "none",
+    zIndex: 6,
   },
   bandFrozen: {
     flexShrink: 0,
@@ -3428,17 +3447,22 @@ function EdgeToEdge({
   children,
   snapTo,
   scroll,
+  over,
 }: {
   on: boolean;
   fill?: boolean;
   children: ReactNode;
+  /**
+   * Drawn over the scroller rather than in it, as tall as it (the web's header band): a box
+   * that scrolls sideways is one a sticky band inside it keeps to, never reaching the page's top.
+   */
+  over?: ReactNode;
   snapTo?: readonly number[];
   /** Where it's scrolled to, and its scroller, for a selection to be brought into view (as PaneScroll's). */
   scroll?: { ref: { current: unknown }; x: { current: number } };
 }) {
   if (!on) return <>{children}</>;
-  return (
-    <Bleed>
+  const scroller = (
       <HScroll
         snapTo={snapTo}
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -3461,6 +3485,17 @@ function EdgeToEdge({
           <GutterSpacer />
         </html.div>
       </HScroll>
+  );
+  return (
+    <Bleed>
+      {over ? (
+        <html.div style={styles.edgeHolder}>
+          {scroller}
+          <html.div style={styles.edgeOver}>{over}</html.div>
+        </html.div>
+      ) : (
+        scroller
+      )}
     </Bleed>
   );
 }
@@ -5800,8 +5835,14 @@ export function TableView({
   const [banded, setBanded] = useState(false);
   const bandTop = useRef<HTMLDivElement | null>(null);
   const bandBox = useRef<HTMLDivElement | null>(null);
+  const bandAnchor = useRef<HTMLDivElement | null>(null);
   // How far the columns' pane is scrolled sideways, which the band's columns follow.
   const bandAcross = useRef(0);
+  // Edge to edge, the whole table scrolls sideways (EdgeToEdge), and the band
+  // is drawn above that scroller rather than in it: a box that scrolls
+  // sideways scrolls up and down too, as far as a sticky band is concerned,
+  // so one inside it would never stay at the page's top.
+  const bandAcrossBox = useRef<HTMLElement | null>(null);
   const followAcross = () => {
     bandBox.current?.querySelectorAll<HTMLElement>("[data-band-rest]").forEach((rest) => {
       rest.style.transform = `translateX(${-bandAcross.current}px)`;
@@ -5811,11 +5852,20 @@ export function TableView({
     const top = bandTop.current;
     const table = top?.parentElement;
     if (PLATFORM_OS !== "web" || !top || !table) return;
+    let acrossBox: HTMLElement | null = null;
+    for (let node: HTMLElement | null = edgeToEdge ? (gridRef.current?.parentElement ?? null) : null; node !== null && node !== table; node = node.parentElement) {
+      if (getComputedStyle(node).overflowX === "auto") {
+        acrossBox = node;
+        break;
+      }
+    }
+    bandAcrossBox.current = acrossBox;
+    bandAcross.current = acrossBox?.scrollLeft ?? 0;
     // Whatever scrolled: the page or a pane the table is in, up and down; the table's own pane, across.
     let asked = 0;
     const onScroll = (event: Event) => {
       const by = event.target;
-      if (by instanceof Element && by !== table && table.contains(by)) {
+      if (by instanceof Element && (by === acrossBox || (!edgeToEdge && by !== table && table.contains(by)))) {
         bandAcross.current = by.scrollLeft;
         followAcross();
         return;
@@ -5824,7 +5874,8 @@ export function TableView({
       if (!isPage && !(by instanceof Element && by.contains(top))) return;
       cancelAnimationFrame(asked);
       asked = requestAnimationFrame(() => {
-        const edge = isPage ? 0 : (by as Element).getBoundingClientRect().top;
+        const under = bandAnchor.current ? parseFloat(getComputedStyle(bandAnchor.current).top) || 0 : 0;
+        const edge = (isPage ? 0 : (by as Element).getBoundingClientRect().top) + under;
         setBanded(top.getBoundingClientRect().top < edge - 1);
       });
     };
@@ -5833,10 +5884,13 @@ export function TableView({
       cancelAnimationFrame(asked);
       document.removeEventListener("scroll", onScroll, { capture: true });
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edgeToEdge]);
   // Drawn, it starts where the pane is.
   useEffect(() => {
-    if (banded) followAcross();
+    if (!banded) return;
+    if (bandAcrossBox.current) bandAcross.current = bandAcrossBox.current.scrollLeft;
+    followAcross();
   }, [banded]);
   const bandCell = (name: string, idx: number, len: number, height: number | null, content: ReactNode, extra?: unknown) => (
     <html.div
@@ -5885,6 +5939,7 @@ export function TableView({
       {frozenOn && <html.div style={[styles.bandRow, styles.bandFrozen, styles.frozenEdge]}>{frozenPart}</html.div>}
       <html.div style={styles.bandRest}>
         <html.div data-band-rest={true} style={styles.bandRow}>
+          {edgeToEdge && <GutterSpacer />}
           {restPart}
         </html.div>
       </html.div>
@@ -5897,7 +5952,7 @@ export function TableView({
     PLATFORM_OS === "web" ? (
       <>
         <html.div ref={bandTop} style={{ height: 0 } as never} />
-        <html.div style={styles.bandAnchor}>
+        <html.div ref={bandAnchor} style={styles.bandAnchor}>
           {banded && (
             <html.div ref={bandBox} data-testid="frozen-band" style={styles.band}>
               {bandLine(
@@ -6401,7 +6456,7 @@ export function TableView({
         onMeasured={(width) => finishFit(fitting.name, width)}
       />
     )}
-    <EdgeToEdge on={edgeToEdge} fill={fills} snapTo={columnStarts} scroll={paneScroll}>
+    <EdgeToEdge on={edgeToEdge} fill={fills} snapTo={columnStarts} scroll={paneScroll} over={band}>
     <GridKeys ref={keysRef} onKeyDown={onGridKey} grow={fills} most={wide && !fillWidth ? frameMostWidth : undefined}>
     <html.div
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -6418,7 +6473,7 @@ export function TableView({
       style={[styles.tableWithAdd, edgeToEdge && styles.tableFit, fills && styles.fitGrow, wide && !fillWidth && frameMost]}
     >
     <html.div {...(edgeToEdge ? {} : measureProps)} style={[styles.table, PLATFORM_OS === "web" && styles.tableClips, edgeToEdge ? styles.tableFit : styles.tableGrow, fills && styles.fitGrow, wide && !fillWidth && frameMost]}>
-      {band}
+      {!edgeToEdge && band}
       <html.div style={styles.tablePanes}>
         {/* Frozen pane: primary (title) field — header + one cell per row,
             stacked vertically. The primary stays put while the user pans
