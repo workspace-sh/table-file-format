@@ -41,7 +41,10 @@ export interface TableEmbedProps {
   files: EmbeddedTableFiles;
   /** Shown above it, as its title: the link's title. */
   caption?: string;
-  /** The tallest the view is, in points; past it, it scrolls within itself. */
+  /**
+   * The tallest the view is, in points; past it, it scrolls within itself. `Infinity` on the
+   * web: no box of its own, it scrolls with the page.
+   */
   maxHeight?: number;
   /** The reader's locale, for dates, numbers and which way it reads. The system's, when not given. */
   locale?: string;
