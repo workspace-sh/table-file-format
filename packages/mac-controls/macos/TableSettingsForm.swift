@@ -26,6 +26,9 @@ public struct SettingsRowData: Decodable, Equatable, Identifiable {
   var autoFocus: Bool?
   /// A text that Return submits (adding to a list): the whole row, its label its placeholder.
   var submits: Bool?
+  /// A text of several lines (a file's source, to repair): an editor the row's width, in a
+  /// monospaced face, under its label. Return is a new line.
+  var multiline: Bool?
   var options: [SettingsOptionData]?
   /// A choice's: "menu", "inline" or "segmented".
   var style: String?
@@ -84,8 +87,30 @@ private struct TextRow: View {
   }
 
   var body: some View {
+    if row.multiline == true {
+      VStack(alignment: .leading, spacing: 6) {
+        if let label = row.label, !label.isEmpty { Text(label).foregroundStyle(.secondary) }
+        TextEditor(text: $text)
+          .font(.body.monospaced())
+          .scrollContentBackground(.hidden)
+          .frame(minHeight: 180)
+          .focused($focused)
+          .onChange(of: text) { _, next in
+            if next != row.value { send(["what": "change", "id": row.id, "value": next]) }
+          }
+          .onChange(of: row.value) { _, next in
+            if let next, next != text, !focused { text = next }
+          }
+          .onAppear { if row.autoFocus == true { focused = true } }
+      }
+    } else {
+      field
+    }
+  }
+
+  private var field: some View {
     let whole = compact || row.submits == true
-    TextField(whole ? "" : (row.label ?? ""), text: $text, prompt: Text(row.placeholder ?? (whole ? (row.label ?? "") : "")))
+    return TextField(whole ? "" : (row.label ?? ""), text: $text, prompt: Text(row.placeholder ?? (whole ? (row.label ?? "") : "")))
       .labelsHidden(whole)
       .focused($focused)
       .onChange(of: text) { _, next in
