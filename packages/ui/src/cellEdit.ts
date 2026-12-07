@@ -163,6 +163,9 @@ export function commitDraft(
     const expr = compiled.ok ? compiled.stored : storedAsTyped(raw, fields, formula.grid);
     return expr === formula.own ? { kind: "unchanged" } : { kind: "formula", expr };
   }
+  // Left as it was shown: nothing was edited, so nothing is saved. A value that already breaks the column's
+  // rules (150 where 100 is the most) would otherwise be read again from its text and kept as text.
+  if (formula?.own === undefined && current !== undefined && current !== null && raw === draftOf(current)) return { kind: "unchanged" };
   const check = checkEntry(field, raw, keep);
   if (!check.ok) {
     if (!keep) return { kind: "problem", check: { ...check, message: check.confirmable ? check.message : `${check.message} ${AGAIN}` }, queried: raw };
