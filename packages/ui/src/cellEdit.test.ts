@@ -31,6 +31,10 @@ test("an edit starts from the stored value, or nothing", () => {
 test("a draft the column holds is saved; the same value is not saved again", () => {
   assert.deepEqual(commitDraft(count, 3, "4", "key", null), { kind: "save", value: 4 });
   assert.deepEqual(commitDraft(count, 4, "4", "key", null), { kind: "unchanged" });
+  // A value that already breaks the column's rules, left as it was shown, stays as it is: not made text.
+  const capped = { name: "amount", type: "number", constraints: { maximum: 100 } } as Field;
+  assert.deepEqual(commitDraft(capped, 150, "150", "blur", null), { kind: "unchanged" });
+  assert.deepEqual(commitDraft(capped, 150, "150", "key", null), { kind: "unchanged" });
 });
 
 test("a draft the column can't hold is said once, then kept as typed; leaving keeps it outright (D65)", () => {
