@@ -10,18 +10,19 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, linkedRowAddress, sheetReaders, tableNameOf, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, linkedRowAddress, problemItems, sheetReaders, tableNameOf, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { embedFiles, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
-import { addressedView, newId, parseAddress, type BundleChange, type ParsedTable } from "@workspace.sh/table-core";
+import { addressedView, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useCellFiles } from "./cellFiles.js";
 
 import { LayoutView } from "./LayoutView.js";
+import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
 import { TableDialogs } from "./TableDialogs.js";
 import { styles } from "./theme.js";
@@ -193,7 +194,7 @@ function Opened({
   }, [memoryKey, state.active, view.id]);
 
   // Going to a row: its table and view shown, the row selected, its page open when it has one.
-  const [select, setSelect] = useState<{ place: { rowId: string }; n: number } | null>(null);
+  const [select, setSelect] = useState<{ place: { rowId: string; field?: string }; n: number } | null>(null);
   const goTo = (address: string, start = false) => {
     const parsed = parseAddress(address);
     if (!parsed) return;
@@ -219,6 +220,20 @@ function Opened({
     const link = linkedRowAddress(address, shown.library, state, bundleOf(state.active));
     if (link && parseAddress(link)?.tablePath === shown.library.paths[bundleOf(shown.key)]) goTo(link);
     else if (link) onOpenLink?.(link);
+  };
+
+  // The table's problems in a person's words (table-app's problemWords), as every app lists them: a notice above
+  // the table, the selected cell's fix, and Problems. Fixed here only by someone who can change it, and not in a
+  // table held in its index.
+  const problems = derived.summary.problems;
+  const items = useMemo(() => problemItems(table, problems), [table, problems]);
+  const canFix = !lookOnly && !table.indexed;
+  const problemCells = useMemo(() => new Set(items.flatMap((i) => (i.cell ? [`${i.cell.row}\u0000${i.cell.field}`] : []))), [items]);
+  const [focusedCell, setFocusedCell] = useState<{ rowId: string; field: string } | null>(null);
+  const cellItem = canFix && focusedCell ? items.find((i) => i.cell?.row === focusedCell.rowId && i.cell.field === focusedCell.field) : undefined;
+  const [problemsOpen, setProblemsOpen] = useState<{ focus: string | null } | null>(null);
+  const fix = (fixes: Fix[], name: string) => {
+    if (canFix) dispatch({ type: "applyFixes", fixes, name });
   };
 
   // Cell files: drawn, chosen, replaced and taken out; those left unnamed removed as the file closes.
@@ -277,6 +292,7 @@ function Opened({
           ) : null}
           <GtkLabel name="table-file-count" label={derived.summary.count} hexpand xalign={0} cssClasses={["dim-label"]} />
           {fromArchive ? <GtkLabel label="To look at only: there’s nowhere to save changes" cssClasses={["dim-label", "caption"]} /> : null}
+          <ProblemsMark items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
           <GtkSearchEntry placeholderText="Search rows" onSearchChanged={(entry) => dispatch({ type: "search", text: entry.getText() })} />
           {lookOnly ? null : (
             <>
@@ -285,6 +301,8 @@ function Opened({
             </>
           )}
         </GtkBox>
+        <ProblemsNotice items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
+        {cellItem ? <CellFixBar item={cellItem} onFix={fix} onOpen={(id) => setProblemsOpen({ focus: id })} /> : null}
         {table.indexed ? (
           // A table this large is read through its bundle's index (SPEC section 8), as the table app reads it.
           <IndexedView
@@ -317,6 +335,10 @@ function Opened({
             {...(cellFiles.onAttachFile ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}
             restorePlace={select}
+            problemCells={problemCells}
+            // The last cell chosen keeps its fix shown: pressing the fix takes the keyboard from the cell, and the
+            // fix must still be there to be pressed.
+            onFocusCell={(cell) => cell && setFocusedCell(cell)}
           />
         )}
       </GtkBox>
@@ -333,6 +355,18 @@ function Opened({
           onReset={() => dispatch({ type: "resetArrangement" })}
           sheetReaders={sheetReaders(state.tables, state.active, derived.shown.view)}
           onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
+      {problemsOpen ? (
+        <ProblemsDialog
+          items={items}
+          focus={problemsOpen.focus}
+          canFix={canFix}
+          fix={fix}
+          undo={() => dispatch({ type: "undo" })}
+          undoName={derived.undoName}
+          reveal={(rowId, field) => setSelect((was) => ({ place: { rowId, field }, n: (was?.n ?? 0) + 1 }))}
+          onClose={() => setProblemsOpen(null)}
         />
       ) : null}
       <TableDialogs state={state} dispatch={dispatch} table={table} />

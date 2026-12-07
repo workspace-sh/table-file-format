@@ -481,6 +481,10 @@ export type GtkTableViewProps = ViewProps & {
   onScrollPlace?: (top: ScrollPlace) => void;
   /** `edit`: a cell of text is opened to type in, as the press that chose it would have, with `text` typed in it. */
   restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean; text?: string } | null;
+  /** Cells that break the table's rules, as `row\u0000field`: marked, to be found. */
+  problemCells?: ReadonlySet<string>;
+  /** The cell the keyboard is on, as it moves: null when none is. */
+  onFocusCell?: (cell: { rowId: string; field: string } | null) => void;
 };
 
 export function TableView({
@@ -521,6 +525,8 @@ export function TableView({
   onScrollPlace,
   restorePlace,
   onTypeAhead,
+  problemCells,
+  onFocusCell,
 }: GtkTableViewProps) {
   const dark = useDark();
   // A view's colour rules (D53), worked out once per row as it's drawn.
@@ -1233,6 +1239,12 @@ export function TableView({
   // what each key does is table-ui/shared's gridKey, as the web's is.
   const cells = useRef(new Map<string, Gtk.Box>());
   const [focusedCell, setFocusedCell] = useState<string | null>(null);
+  const tellFocus = useRef(onFocusCell);
+  tellFocus.current = onFocusCell;
+  useEffect(() => {
+    const at = focusedCell?.indexOf("\u0000") ?? -1;
+    tellFocus.current?.(focusedCell && at > 0 ? { rowId: focusedCell.slice(0, at), field: focusedCell.slice(at + 1) } : null);
+  }, [focusedCell]);
   frozenNow.current = {
     width: frozenWidth,
     cellOf: (place) => {
@@ -1545,6 +1557,7 @@ export function TableView({
                 ...(openFormula?.name === name ? [styles.formulaColumn] : []),
                 ...(inputCells.has(`${row.id}\u0000${name}`) ? [styles.formulaInput] : []),
                 ...(focusedCell === cellKey(row.id, name) ? [styles.selectedCell] : []),
+                ...(problemCells?.has(cellKey(row.id, name)) ? [styles.problemCell] : []),
                 ...tintClass(colors.cells[name], dark),
                 ...(ownNote(cellFormulas, row.id, name, row) !== undefined ? [styles.noted] : []),
               ]}

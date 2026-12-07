@@ -7,9 +7,12 @@ import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { BoardView, GalleryView, ListView } from "./cards.js";
 import { CalendarView } from "./calendar.js";
 import { ChartView } from "./chart.js";
-import { TableView } from "./TableView.js";
+import { TableView, type GtkTableViewProps } from "./TableView.js";
 
-export function LayoutView({ layout, ...props }: ViewProps & { layout: View["layout"] }) {
+/** The table's own extras (its problem marks, the cell the keyboard is on) reach only a table. */
+type TableOnly = Pick<GtkTableViewProps, "problemCells" | "onFocusCell">;
+
+export function LayoutView({ layout, problemCells, onFocusCell, ...props }: ViewProps & { layout: View["layout"] } & TableOnly) {
   switch (layout) {
     case "board":
       return <BoardView {...props} />;
@@ -22,6 +25,6 @@ export function LayoutView({ layout, ...props }: ViewProps & { layout: View["lay
     case "chart":
       return <ChartView {...props} />;
     default:
-      return <TableView {...props} />;
+      return <TableView {...props} problemCells={problemCells} onFocusCell={onFocusCell} />;
   }
 }
