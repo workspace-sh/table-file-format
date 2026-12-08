@@ -190,6 +190,7 @@ function Cell({
   classes = [],
   cellRef,
   onFocused,
+  choosesOnPress = false,
   tooltip,
 }: {
   width: number;
@@ -201,17 +202,30 @@ function Cell({
   /** A body cell: it takes the keyboard's focus, and says when it has it. */
   cellRef?: (widget: Gtk.Box | null) => void;
   onFocused?: (focused: boolean) => void;
+  /** A press takes the keyboard's focus to it: a cell with no editor of its own to take it. */
+  choosesOnPress?: boolean;
 }) {
+  const self = useRef<Gtk.Box | null>(null);
   return (
     <GtkBox
-      ref={cellRef}
+      ref={(widget: Gtk.Box | null) => {
+        self.current = widget;
+        cellRef?.(widget);
+      }}
       focusable={!!cellRef}
       widthRequest={width}
       heightRequest={height}
       hexpand={false}
       cssClasses={[styles.cell, styles.columnRule, ...classes]}
       tooltipText={tooltip}
-      controllers={onFocused ? <GtkEventControllerFocus onEnter={() => onFocused(true)} onLeave={() => onFocused(false)} /> : undefined}
+      controllers={
+        onFocused ? (
+          <>
+            <GtkEventControllerFocus onEnter={() => onFocused(true)} onLeave={() => onFocused(false)} />
+            {choosesOnPress ? <GtkGestureClick onPressed={() => void self.current?.grabFocus()} /> : null}
+          </>
+        ) : undefined
+      }
     >
       {children}
     </GtkBox>
@@ -226,7 +240,11 @@ const ROW_ACTION: Record<RowAction["id"], string> = {
   "insert-above": "row.above",
   "insert-below": "row.below",
   "cell-note": "row.note",
+  // Never listed here: a cell's formula is typed in the cell, so no onCellFormula is passed.
+  "cell-formula": "row.formula",
   "merge-cells": "row.merge",
+  // Never listed here yet: GTK's grid has no range selection.
+  "merge-range": "row.merge-range",
   "unmerge-cells": "row.unmerge",
   "hide-row": "row.hide",
   "fit-row": "row.fit",
@@ -461,7 +479,12 @@ export interface ScrollPlace {
  */
 export type GtkTableViewProps = ViewProps & {
   onScrollPlace?: (top: ScrollPlace) => void;
-  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number } | null;
+  /** `edit`: a cell of text is opened to type in, as the press that chose it would have, with `text` typed in it. */
+  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean; text?: string } | null;
+  /** Cells that break the table's rules, as `row\u0000field`: marked, to be found. */
+  problemCells?: ReadonlySet<string>;
+  /** The cell the keyboard is on, as it moves: null when none is. */
+  onFocusCell?: (cell: { rowId: string; field: string } | null) => void;
 };
 
 export function TableView({
@@ -494,12 +517,16 @@ export function TableView({
   onAttachFile,
   onOpenRelation,
   sheet,
+  grid: rowOrder,
   allRows,
   source: given,
   tableKey,
   onPlace,
   onScrollPlace,
   restorePlace,
+  onTypeAhead,
+  problemCells,
+  onFocusCell,
 }: GtkTableViewProps) {
   const dark = useDark();
   // A view's colour rules (D53), worked out once per row as it's drawn.
@@ -1212,6 +1239,12 @@ export function TableView({
   // what each key does is table-ui/shared's gridKey, as the web's is.
   const cells = useRef(new Map<string, Gtk.Box>());
   const [focusedCell, setFocusedCell] = useState<string | null>(null);
+  const tellFocus = useRef(onFocusCell);
+  tellFocus.current = onFocusCell;
+  useEffect(() => {
+    const at = focusedCell?.indexOf("\u0000") ?? -1;
+    tellFocus.current?.(focusedCell && at > 0 ? { rowId: focusedCell.slice(0, at), field: focusedCell.slice(at + 1) } : null);
+  }, [focusedCell]);
   frozenNow.current = {
     width: frozenWidth,
     cellOf: (place) => {
@@ -1305,6 +1338,8 @@ export function TableView({
         focusIfBuilt.current = row >= 0 ? { row, col } : null;
         restoreTop();
       } else if (row >= 0) focusCell({ row, col });
+      const field = restorePlace.edit && row >= 0 && editable ? schema.fields.find((f) => f.name === place.field) : undefined;
+      if (field && editorKind(field) === "text") setEditRequest({ key: cellKey(place.rowId!, field.name), n: Date.now(), ...(restorePlace.text ? { text: restorePlace.text } : {}) });
     })();
     return () => {
       current = false;
@@ -1364,6 +1399,11 @@ export function TableView({
     }
     const k = gridKeyOf(keyval, state);
     if (!key || !k) return false;
+    // Typed on a preview: kept for the table that takes its place.
+    if (onTypeAhead && !editable && !k.jump && !k.alt && (k.key.length === 1 || k.key === "Backspace")) {
+      onTypeAhead(k.key);
+      return true;
+    }
     const at = placeOf(key);
     if (!at) return false;
     const [rowId] = key.split("\u0000") as [string];
@@ -1415,7 +1455,7 @@ export function TableView({
   // value; a click on it is a click on that cell. Over the rows as they're shown, in memory and not
   // grouped (a group's heading would come between its rows).
   const shownIds = view.coordinates === true && view.merged?.length && groupField === undefined && isImmediate(source) ? (source.ids(0, count) as string[]) : [];
-  const merges = shownIds.length > 0 ? mergedBlocks(view, fields, shownIds, sheet?.order ?? shownIds, freeze ? frozenCount : 0) : [];
+  const merges = shownIds.length > 0 ? mergedBlocks(view, fields, shownIds, rowOrder ?? shownIds, freeze ? frozenCount : 0) : [];
   // Placed down the rows by a Fixed, not a margin: GTK holds a margin to 32,767, which a long sheet passes.
   const mergeTops = useRef(new Map<Gtk.Widget, number>());
   useLayoutEffect(() => {
@@ -1517,10 +1557,12 @@ export function TableView({
                 ...(openFormula?.name === name ? [styles.formulaColumn] : []),
                 ...(inputCells.has(`${row.id}\u0000${name}`) ? [styles.formulaInput] : []),
                 ...(focusedCell === cellKey(row.id, name) ? [styles.selectedCell] : []),
+                ...(problemCells?.has(cellKey(row.id, name)) ? [styles.problemCell] : []),
                 ...tintClass(colors.cells[name], dark),
                 ...(ownNote(cellFormulas, row.id, name, row) !== undefined ? [styles.noted] : []),
               ]}
               tooltip={ownNote(cellFormulas, row.id, name, row)}
+              choosesOnPress={!editable && !!onTypeAhead}
               cellRef={(widget) => {
                 if (awaited) return;
                 if (widget) cells.current.set(cellKey(row.id, name), widget);

@@ -12,6 +12,7 @@ import {
   setIndexedCellNote,
   memoryViewRows,
   parseRowsText,
+  builtPlace,
   putRows,
   queryIndex,
   removeRows,
@@ -390,7 +391,7 @@ export async function buildIndexFromBytes(
     for (const file of pieces!.files ?? [{ name: "", chunks: pieces!.chunks ?? [] }]) {
       reading = file.name;
       // Every row of the files before has been taken by now: a piece is asked for only once the last one's rows are.
-      await pieces!.onFile?.(file.name, done + 1);
+      await pieces!.onFile?.(file.name, builtPlace(done + 1));
       let last = NEWLINE;
       for await (const chunk of file.chunks) {
         await pieces!.keep?.(chunk, file.name);
@@ -422,6 +423,11 @@ export async function buildIndexFromBytes(
   });
   options.onProgress?.(done, done);
   return done;
+}
+
+/** Pages by row id, from their ids: what a check of the rows reads of them (which rows have one, #867). */
+export function pagesOf(ids: readonly string[]): Record<string, string> {
+  return Object.fromEntries(ids.map((id) => [id, ""]));
 }
 
 /** A large table's rows read into memory after all, with what couldn't be read kept (SPEC section 3): what a table held there needs. */

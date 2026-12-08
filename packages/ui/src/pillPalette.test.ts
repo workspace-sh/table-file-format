@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { PILL_PALETTE, pillColors } from "./display.ts";
+import { PILL_PALETTE, chartColor, pillColors } from "./display.ts";
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 const names = Object.keys(PILL_PALETTE);
@@ -61,4 +61,14 @@ test("no colour, an unknown name, or an object property name is gray", () => {
   const gray = PILL_PALETTE["gray"];
   for (const color of [undefined, "", "magenta", "toString", "constructor", "__proto__"]) assert.equal(pillColors(color), gray, String(color));
   assert.equal(pillColors("mint"), PILL_PALETTE["mint"]);
+});
+
+test("a chart's shapes are the palette's bright colours on light and its deep ones on dark, and gray is seen on both", () => {
+  for (const name of names.filter((n) => n !== "gray")) {
+    assert.ok(luminance(chartColor(name, false)) > luminance(chartColor(name, true)), name);
+  }
+  for (const color of ["gray", undefined, "magenta"]) {
+    assert.ok(contrast(chartColor(color, false), "#ffffff") >= 3, String(color));
+    assert.ok(contrast(chartColor(color, true), "#000000") >= 3, String(color));
+  }
 });

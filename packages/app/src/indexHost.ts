@@ -30,14 +30,25 @@ import {
   FIRST_ROWS_FILE,
   LEGACY_ROWS_FILE,
   ROWS_DIR,
+  ROWS_FILE_BYTES,
   alterIndex,
   buildSearchIndex,
+  checkOf,
+  indexCheck,
+  type IndexCheck,
+  type IndexCheckRun,
   fillIndex,
   queryIndex,
   indexKey,
+  lastRowPlace,
+  parseRowsText,
+  replaceRowRanges,
+  rowIdOfBodyFile,
+  pageReadsAs,
   rowsBeingBuilt,
   setIndexKey,
   isRowsFileName,
+  TableEntry,
   rowsFileOrder,
   storedCellsText,
   storedRowLines,
@@ -45,11 +56,14 @@ import {
   type CellFormula,
   type LazyZipEntry,
   type Row,
+  type RowRange,
+  type UnreadLine,
+  type ValidationError,
   type SqlDriver,
   type TableSchema,
 } from "@workspace.sh/table-core";
-import { joinPath, writeBundleTo, type TableFs } from "@workspace.sh/table-core/io";
-import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, readHeldRows, type HeldRows } from "./indexed.ts";
+import { joinPath, readTable, writeBundleTo, type TableFs } from "@workspace.sh/table-core/io";
+import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, pagesOf, readHeldRows, type HeldRows, type IndexEdit } from "./indexed.ts";
 import { rowsServer, type RowsRequest } from "./remoteRows.ts";
 import { rowFilePlacer, rowFileStarts, setRowFileStarts, type RowFileStart } from "./rowFilesIndexed.ts";
 import { openArchive, type OpenedBundle } from "./tableFiles.ts";
@@ -71,6 +85,12 @@ export interface IndexHostPlatform {
   fs: TableFs;
   /** The folder the app keeps its bundles' folders in. */
   home(): string;
+  /**
+   * The folder indexes of bundles kept elsewhere go in (`inPlace`): the
+   * app's cache, out of backups and never beside a bundle. Absent: no
+   * bundle is indexed where it is.
+   */
+  cacheHome?(): string;
   /** A file's size in bytes, or null when there's no such file. */
   size(path: string): Promise<number | null>;
   /** A file emptied (made if missing) and opened for writing to its end. Its folder exists. */
@@ -106,6 +126,14 @@ export interface IndexDatabase {
   rows(request: RowsRequest): Promise<unknown>;
   /** Make what's left of its search index, a step at a time behind whatever else is asked. */
   search(name: string): Promise<void>;
+  /** Its rows as checked once its index was made (#867, step 2c), stale or not; null when there's none to go by. */
+  checked(name: string): Promise<IndexCheck | null>;
+  /**
+   * Check its rows from the index, a step at a time behind whatever else is asked, unless they've
+   * been checked as they are; resolves with the check kept (null when none could be made).
+   * `pages`: the ids of its rows with a page, as the table read has them.
+   */
+  check(name: string, schema: TableSchema, pages?: readonly string[]): Promise<IndexCheck | null>;
   /**
    * After a change to a table's fields from `from` to `to`: change its index
    * where it is (core's alterIndex), answering for `to` at once. False when
@@ -125,6 +153,13 @@ export interface IndexDatabase {
    * relaunch); throws when the archive is damaged.
    */
   heldRows(name: string): HeldRows | null;
+  /**
+   * Whether a table indexed where it is changed elsewhere while it had edits
+   * here that couldn't be merged with the change: its index is as it was,
+   * edits and all, and saves write nothing until it's opened again. Only a
+   * host that indexes where it is has it.
+   */
+  changedElsewhere?(name: string): boolean;
   close(): Promise<void>;
 }
 
@@ -137,8 +172,16 @@ export interface OpenedLarge {
 
 /** The host: reading archives into indexes, and each bundle's index. */
 export interface IndexHost {
-  /** Where a bundle's folder is. */
+  /** Where a bundle's folder is: in the app's own space, or where it was said to be (`inPlace`). */
   bundleDir(bundle: string): string;
+  /**
+   * Index the bundle `bundle` where it is, at `folder` (a `.table` folder
+   * the app doesn't own, such as one in a workspace): its rows files are
+   * read and written there, and its index kept in the host's cache. It's
+   * fresh only while its files' stamps (TableFs.stamp) are those it was
+   * made from. False when the platform has no cache or no stamps.
+   */
+  inPlace(bundle: string, folder: string): boolean;
   /**
    * Read a single-file `.table`. Its large tables stay here, still compressed, on
    * their way into the index: they come back with no rows and `indexed` set,
@@ -186,6 +229,16 @@ const READ_STEP = 1 << 20;
  * at 20,000 against 11.4 s for one transaction; see docs/LARGE-TABLES.md).
  */
 const COMMIT_EVERY = 20_000;
+/**
+ * The most of a table's rows, as a share of them, a change elsewhere may take
+ * out and put back in its index: past it, the index is made again, which
+ * takes about as long (100,000 rows: 1.8 s to build, 2.1 s to replace all).
+ */
+const TAKE_IN_AT_MOST = 0.75;
+/** The most of a run of changed rows files, in bytes, compared in memory when taken in: past it, the index is made again. */
+const RUN_AT_MOST = ROWS_FILE_BYTES * 1.25;
+/** A table's pages' folder. */
+const PAGES_DIR = TableEntry.bodies;
 /** The most of its write-ahead log an index keeps on disk once the log has been folded in, in bytes. */
 const WAL_KEPT = 16 * 1024 * 1024;
 
@@ -195,10 +248,39 @@ interface Held {
   serve: (request: RowsRequest) => Promise<unknown>;
 }
 
+/**
+ * A folder's index's name in the cache: 53 bits of cyrb53 of its path, in
+ * base 36, so a long path is a short, file-safe name.
+ */
+export function placeName(folder: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < folder.length; i++) {
+    const c = folder.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
 export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   const { fs } = platform;
   const BATCH = platform.batchSize !== undefined ? { batchSize: platform.batchSize } : {};
-  const bundleDir = (bundle: string): string => joinPath(platform.home(), `${bundle}${BUNDLE_EXTENSION}`);
+  // Bundles indexed where they are (inPlace), by key: their folders.
+  const places = new Map<string, string>();
+  const bundleDir = (bundle: string): string => places.get(bundle) ?? joinPath(platform.home(), `${bundle}${BUNDLE_EXTENSION}`);
+  /** Where a bundle's index is: beside its files when they're the app's, else in the cache. */
+  const indexDir = (bundle: string): string => {
+    const folder = places.get(bundle);
+    return folder === undefined ? bundleDir(bundle) : joinPath(platform.cacheHome!(), placeName(folder));
+  };
+  function inPlace(bundle: string, folder: string): boolean {
+    if (!platform.cacheHome || !fs.stamp) return false;
+    places.set(bundle, folder.replace(/\/+$/, ""));
+    return true;
+  }
   const tableDir = (bundle: string, table: string): string => joinPath(bundleDir(bundle), BundleEntry.tables, table);
   const rowsDir = (bundle: string, table: string): string => joinPath(tableDir(bundle, table), ROWS_DIR);
   // A table's first rows file: where one kept before D51, as rows.ndjson, is moved to.
@@ -214,7 +296,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     let on = held.get(bundle);
     if (!on) {
       on = (async (): Promise<Held> => {
-        const dir = bundleDir(bundle);
+        const dir = indexDir(bundle);
         await fs.mkdir(dir);
         const driver = await platform.openDatabase(dir, "main");
         // The page size is set before the first table; the rows file is the truth, so the index needn't outlive a crash whole.
@@ -252,17 +334,528 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   // a save writes again only the files holding them, and clears the marks it took in.
   const DIRTY = "create table if not exists _dirtyrows(seq integer primary key autoincrement, tbl text not null, pos integer not null)";
 
+  // In a bundle indexed where it is, what each edit not yet in its files changed, by row and field
+  // ("+" the row added or restored, "-" taken out), with its mark's number: what a change from
+  // elsewhere is merged with, each side keeping what it changed (#899).
+  // ("" its page). And the marks whose edits were noted, as ranges of their numbers: a mark in none
+  // (an edit of another kind, or made before edits were noted) can't be merged.
+  const PENDING = "create table if not exists _pending(tbl text not null, id text not null, field text not null, seq integer not null, primary key(tbl, id, field))";
+  const NOTED = "create table if not exists _noted(tbl text not null, lo integer not null, hi integer not null)";
+  /** The number of a table's last edit mark; 0 when it has none. */
+  const lastMark = async (db: SqlDriver, name: string): Promise<number> => {
+    await db.exec(DIRTY);
+    return Number((await db.all("select max(seq) as seq from _dirtyrows where tbl = ?", [name]))[0]?.seq ?? 0);
+  };
+  /** Say the marks numbered after `after` are noted. */
+  async function notedAfter(db: SqlDriver, name: string, after: number): Promise<void> {
+    const last = await lastMark(db, name);
+    if (last <= after) return;
+    await db.exec(NOTED);
+    await db.run("insert into _noted(tbl, lo, hi) values(?, ?, ?)", [name, after + 1, last]);
+  }
+
   /** A table made again from its files: no edit is waiting to be written to them. */
   async function forgetEdits(db: SqlDriver, table: string): Promise<void> {
     await db.exec(DIRTY);
     await db.run("delete from _dirtyrows where tbl = ?", [table]);
+    await db.exec(PENDING);
+    await db.run("delete from _pending where tbl = ?", [table]);
+    await db.exec(NOTED);
+    await db.run("delete from _noted where tbl = ?", [table]);
   }
+
+  // Tables (`bundle/table`) whose files changed elsewhere while they had edits here that couldn't be
+  // merged with the change: their index is kept as it is, edits and all, and a save writes nothing
+  // until the change is taken in (opened again after the person has chosen what to keep).
+  const elsewhere = new Set<string>();
 
   /** Say a table's rows files are whole, each at its size: one cut short isn't taken for the table. */
   async function kept(db: SqlDriver, table: string, files: { name: string; bytes: number }[]): Promise<void> {
     await db.exec(KEPT);
     await db.run("delete from _keptfiles where tbl = ?", [table]);
     for (const f of files) await db.run("insert into _keptfiles(tbl, name, bytes) values(?, ?, ?)", [table, f.name, f.bytes]);
+  }
+
+  // -- A bundle indexed where it is: its files' stamps --------------------------
+
+  // Each file a table's index was made from, with its stamp then: its rows files, and those that change how its rows read.
+  const STAMPS = "create table if not exists _keptstamps(tbl text not null, file text not null, stamp text not null, primary key(tbl, file))";
+
+  /**
+   * A table's files as they are now, each with its stamp, by its path in the
+   * table's folder: `schema.json`, `views.json`, `meta.json`, and each file in
+   * `rows/` and `cells/` and each page in `bodies/` (a `rows.ndjson` kept
+   * before D51, when there's no `rows/`). Its history isn't one: it changes
+   * with every edit, and not how a row reads.
+   */
+  async function stampsNow(bundle: string, table: string): Promise<Map<string, string>> {
+    const dir = tableDir(bundle, table);
+    const out = new Map<string, string>();
+    const stamp = async (file: string) => {
+      const s = await fs.stamp!(joinPath(dir, file));
+      if (s !== null) out.set(file, s);
+    };
+    for (const file of [TableEntry.schema, TableEntry.views, TableEntry.meta]) await stamp(file);
+    for (const sub of [ROWS_DIR, CELLS_DIR, PAGES_DIR]) {
+      for (const entry of (await fs.list(joinPath(dir, sub))) ?? []) {
+        if (entry.directory || entry.name.endsWith(".tmp")) continue;
+        if (sub === ROWS_DIR && !isRowsFileName(entry.name)) continue;
+        if (sub === PAGES_DIR && rowIdOfBodyFile(entry.name) === null) continue;
+        await stamp(`${sub}/${entry.name}`);
+      }
+    }
+    if (![...out.keys()].some((f) => f.startsWith(`${ROWS_DIR}/`))) await stamp(LEGACY_ROWS_FILE);
+    return out;
+  }
+
+  async function stampsKept(db: SqlDriver, table: string): Promise<Map<string, string>> {
+    await db.exec(STAMPS);
+    return new Map((await db.all("select file, stamp from _keptstamps where tbl = ?", [table])).map((r) => [r.file as string, r.stamp as string]));
+  }
+
+  async function keepStamps(db: SqlDriver, table: string, stamps: Map<string, string>): Promise<void> {
+    await db.exec(STAMPS);
+    await db.run("delete from _keptstamps where tbl = ?", [table]);
+    for (const [file, stamp] of stamps) await db.run("insert into _keptstamps(tbl, file, stamp) values(?, ?, ?)", [table, file, stamp]);
+  }
+
+  const sameStamps = (a: Map<string, string>, b: Map<string, string>): boolean => a.size === b.size && [...a].every(([file, stamp]) => b.get(file) === stamp);
+
+  /** A rows file's lines, the blank ones left out, and its size; null when it's gone. */
+  async function linesIn(path: string): Promise<{ lines: string[]; bytes: number } | null> {
+    const size = await platform.size(path);
+    if (size === null) return null;
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for await (const piece of platform.pieces(path, size, READ_STEP)) {
+      // Copied: a platform may hand the same buffer back for the next piece.
+      parts.push(piece.slice());
+      total += piece.length;
+    }
+    const all = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    return { lines: new TextDecoder().decode(all).split("\n").filter((line) => line.trim().length > 0), bytes: size };
+  }
+
+  /** A row's line as the index holds it now (its edits here in it), by id; undefined when it has none. */
+  async function lineOf(db: SqlDriver, name: string, schema: TableSchema, id: string): Promise<string | undefined> {
+    const at = (await rowPlaces(db, name, [id]))[0];
+    if (at === undefined) return undefined;
+    for await (const batch of storedRowLines(db, { name, schema, from: at, before: at + 1 })) return batch[0]?.line;
+    return undefined;
+  }
+
+  /**
+   * A run's lines as the files have them, merged with the edits here not yet
+   * in them, by row and field (#899): a row taken out here stays out; a row
+   * added or restored here is as it is here; a field edited here has its
+   * value here, every other field the files'. A row the files no longer have
+   * that was added or edited here is kept, after the row it came after.
+   * `changed`: the lines aren't the files' any more, so they're to be
+   * written again. Null when a line can't be read.
+   */
+  async function mergedWith(
+    db: SqlDriver,
+    name: string,
+    schema: TableSchema,
+    pending: Map<string, Set<string>>,
+    lines: string[],
+    held: { pos: number; line: string }[],
+  ): Promise<{ lines: string[]; changed: boolean } | null> {
+    const heldLine = new Map<string, string>();
+    for (const h of held) {
+      const id = idOfLine(h.line);
+      if (id !== null && pending.has(id)) heldLine.set(id, h.line);
+    }
+    const out: string[] = [];
+    const ids: (string | null)[] = [];
+    let changed = false;
+    for (const line of lines) {
+      const id = idOfLine(line);
+      if (id === null) return null;
+      const fields = pending.get(id);
+      if (!fields) {
+        out.push(line);
+        ids.push(id);
+        continue;
+      }
+      if (fields.has("-")) {
+        changed = true;
+        continue;
+      }
+      const here = heldLine.get(id) ?? (await lineOf(db, name, schema, id));
+      let line2 = line;
+      if (here !== undefined && fields.has("+")) line2 = here;
+      else if (here !== undefined) {
+        const theirs = JSON.parse(line) as Record<string, unknown>;
+        const mine = JSON.parse(here) as Record<string, unknown>;
+        for (const field of fields) {
+          // Its page is its own file, not a field of its line.
+          if (field === PAGE) continue;
+          if (field in mine) theirs[field] = mine[field];
+          else delete theirs[field];
+        }
+        line2 = JSON.stringify(theirs);
+      }
+      if (line2 !== line) changed = true;
+      out.push(line2);
+      ids.push(id);
+    }
+    // Rows the files don't have any more, added or edited here: kept, after the row they came after.
+    const inFiles = new Set(ids);
+    for (let k = 0; k < held.length; k++) {
+      const id = idOfLine(held[k]!.line);
+      if (id === null || inFiles.has(id)) continue;
+      const fields = pending.get(id);
+      if (!fields || fields.has("-")) continue;
+      let at = 0;
+      for (let b = k - 1; b >= 0; b--) {
+        const found = ids.indexOf(idOfLine(held[b]!.line));
+        if (found !== -1) {
+          at = found + 1;
+          break;
+        }
+      }
+      out.splice(at, 0, held[k]!.line);
+      ids.splice(at, 0, id);
+      inFiles.add(id);
+      changed = true;
+    }
+    return { lines: out, changed };
+  }
+
+  const idOfLine = (line: string): string | null => {
+    try {
+      const id = (JSON.parse(line) as { id?: unknown }).id;
+      return typeof id === "string" ? id : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * A table indexed where it is, whose rows files or pages changed elsewhere
+   * (a sync): only what changed is taken into its index (core's
+   * replaceRowRanges). Each run of files changed, made or removed is read
+   * against the rows it held, and only the stretches of lines that differ
+   * are taken out and put in. Its files' starts go with their rows, in the
+   * same transaction.
+   * Edits here not yet in its files are merged with the change, by row and
+   * field (mergedWith), and stay to be saved. Lines are matched as text: a
+   * file written in another style (its keys in another order, other spacing:
+   * another program's, or edited by hand) matches nothing, and is all taken
+   * out and put back, or built again. Null when it's to be made again
+   * instead: anything else changed (its fields, views, cells' formulas), a
+   * line that can't be read, a run of files past about a rows file's size,
+   * or more than three quarters of its rows to take out and put back, which
+   * a build does as quickly.
+   */
+  async function takeIn(bundle: string, db: SqlDriver, name: string, schema: TableSchema, now: Map<string, string>, was: Map<string, string>): Promise<number | null> {
+    const differs = (file: string) => now.get(file) !== was.get(file);
+    const touched = [...new Set([...now.keys(), ...was.keys()])].filter(differs);
+    const inRows = `${ROWS_DIR}/`;
+    const inPages = `${PAGES_DIR}/`;
+    if (touched.some((file) => !file.startsWith(inRows) && !file.startsWith(inPages))) return null;
+    // The index's key stays as it is: edits not yet in the files are still to be written.
+    const key = await indexKey(db, name);
+    if (key === null) return null;
+    await db.exec(DIRTY);
+    await db.exec(PENDING);
+    const pending = new Map<string, Set<string>>();
+    for (const r of await db.all("select id, field from _pending where tbl = ?", [name])) {
+      const fields = pending.get(r.id as string) ?? new Set<string>();
+      fields.add(r.field as string);
+      pending.set(r.id as string, fields);
+    }
+    // A mark no noted edit made (an edit of another kind, or one from before they were noted) can't be merged.
+    await db.exec(NOTED);
+    const unnoted = await db.all("select 1 from _dirtyrows d where d.tbl = ? and not exists (select 1 from _noted n where n.tbl = d.tbl and d.seq between n.lo and n.hi) limit 1", [name]);
+    if (unnoted.length > 0) return null;
+    // Pages changed, made or removed: a page renamed is one removed and one made, for the same row.
+    const pages = new Map<string, string>();
+    for (const file of touched) {
+      if (!file.startsWith(inPages)) continue;
+      const id = rowIdOfBodyFile(file.slice(inPages.length))!;
+      if (!now.has(file)) {
+        if (!pages.has(id)) pages.set(id, "");
+        continue;
+      }
+      const text = await fs.readText(joinPath(tableDir(bundle, name), file));
+      if (text === null) return null;
+      pages.set(id, text);
+    }
+    // A page edited here: its file as the app's own saving left it reads as the index's page, and is
+    // taken as seen (its edit is in its file). Changed elsewhere too, which to keep is the person's to say.
+    for (const [id, text] of pages) {
+      if (!pending.get(id)?.has(PAGE)) continue;
+      if ((await pageReadsAs(db, name, id, text)) !== true) return null;
+      await db.run("delete from _pending where tbl = ? and id = ? and field = ?", [name, id, PAGE]);
+      pending.get(id)!.delete(PAGE);
+      if (pending.get(id)!.size === 0) pending.delete(id);
+      pages.delete(id);
+    }
+    const before = await queryIndex(db, { name, schema });
+    const starts = await rowFileStarts(db, name);
+    if (!before || starts.length === 0 || starts.some((f) => !was.has(inRows + f.name))) return null;
+    const startOf = new Map(starts.map((f) => [f.name, f.first]));
+    const isNow = (file: string) => now.has(inRows + file);
+    const order = rowsFileOrder([...new Set([...starts.map((f) => f.name), ...[...now.keys()].filter((f) => f.startsWith(inRows)).map((f) => f.slice(inRows.length))])]);
+    const same = (file: string) => startOf.has(file) && isNow(file) && !differs(inRows + file);
+
+    // Each run of files not as they were, as the lines it has now against the rows it held.
+    const ranges: RowRange[] = [];
+    // Files whose rows the merge left other than the files have them: written again by the next save.
+    const remark = new Set<string>();
+    // Each file's first rows' ids, in its order: where it starts is the earliest of them still in the index.
+    const firstIds = new Map<string, string[]>();
+    const sizes = new Map<string, number>();
+    let churn = 0;
+    for (let i = 0; i < order.length; ) {
+      if (same(order[i]!)) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < order.length && !same(order[j]!)) j++;
+      const files = order.slice(i, j);
+      const next = order[j];
+      i = j;
+      const upTo = next === undefined ? null : startOf.get(next)!;
+      const firstOld = files.find((f) => startOf.has(f));
+      // Files only made: their rows go between the files around them.
+      const from = firstOld !== undefined ? startOf.get(firstOld)! : (upTo ?? ((await lastRowPlace(db, name)) ?? 0) + 1);
+      // Held whole while it's compared: a run past about a rows file's size is built again instead.
+      let bytes = 0;
+      for (const file of files) if (isNow(file)) bytes += (await platform.size(rowsFile(bundle, name, file))) ?? 0;
+      if (bytes > RUN_AT_MOST) return null;
+      const lines: string[] = [];
+      for (const file of files) {
+        if (!isNow(file)) continue;
+        const read = await linesIn(rowsFile(bundle, name, file));
+        if (read === null) return null;
+        sizes.set(file, read.bytes);
+        const ids = read.lines.slice(0, 64).map(idOfLine);
+        if (ids.some((id) => id === null)) return null;
+        firstIds.set(file, ids as string[]);
+        lines.push(...read.lines);
+      }
+      const held: { pos: number; line: string }[] = [];
+      for await (const batch of storedRowLines(db, { name, schema, from, ...(upTo !== null ? { before: upTo } : {}) })) held.push(...batch);
+      if (pending.size > 0) {
+        const merged = await mergedWith(db, name, schema, pending, lines, held);
+        if (merged === null) return null;
+        if (merged.changed) for (const file of files) if (isNow(file)) remark.add(file);
+        lines.splice(0, lines.length, ...merged.lines);
+        // The run's first row may be one the files don't have any more, kept here: its first file starts there.
+        const firstFile = files.find(isNow);
+        const firstId = lines[0] === undefined ? null : idOfLine(lines[0]);
+        if (merged.changed && firstFile !== undefined && firstId !== null) firstIds.set(firstFile, [firstId, ...(firstIds.get(firstFile) ?? [])]);
+      }
+      // Lines as they were stay where they are: only each stretch that differs is taken out and put in.
+      // (A row's line is unique, its id being in it: so where a line is now finds where the two meet again.)
+      const lineAt = new Map<string, number>();
+      for (let q = 0; q < lines.length; q++) lineAt.set(lines[q]!, q);
+      let o = 0;
+      let n = 0;
+      while (o < held.length || n < lines.length) {
+        if (o < held.length && n < lines.length && held[o]!.line === lines[n]) {
+          o++;
+          n++;
+          continue;
+        }
+        let p = o;
+        let q = lines.length;
+        for (; p < held.length; p++) {
+          const k = lineAt.get(held[p]!.line);
+          if (k !== undefined && k >= n) {
+            q = k;
+            break;
+          }
+        }
+        churn += p - o + (q - n);
+        const put = lines.slice(n, q);
+        const diagnostics: ValidationError[] = [];
+        const unread: UnreadLine[] = [];
+        const rows = parseRowsText(put.join("\n"), diagnostics, unread);
+        if (unread.length > 0 || diagnostics.length > 0 || rows.length !== put.length) return null;
+        ranges.push({
+          // Rows only put in go after the row before them: at the run's start, the last of the files before it.
+          from: o < p ? held[o]!.pos : o > 0 ? held[o - 1]!.pos + 1 : ((await lastRowPlace(db, name, from)) ?? 0) + 1,
+          before: p < held.length ? held[p]!.pos : upTo,
+          rows,
+        });
+        o = p;
+        n = q;
+      }
+    }
+    if (churn > before.count * TAKE_IN_AT_MOST) return null;
+
+    await db.exec(KEPT);
+    const sizesKept = new Map((await db.all("select name, bytes from _keptfiles where tbl = ?", [name])).map((r) => [r.name as string, Number(r.bytes)]));
+    // Where each file starts now, said in the same transaction as its rows are placed.
+    const placed = async (placeOf: (old: number) => number): Promise<void> => {
+      const firsts: (number | null)[] = [];
+      const files = order.filter(isNow);
+      for (const file of files) {
+        if (same(file)) firsts.push(placeOf(startOf.get(file)!));
+        else {
+          const found = await rowPlaces(db, name, firstIds.get(file) ?? []);
+          firsts.push(found.length > 0 ? Math.min(...found) : null);
+        }
+      }
+      // A file with no rows starts where the next one does.
+      let after = ((await lastRowPlace(db, name)) ?? 0) + 1;
+      for (let k = firsts.length - 1; k >= 0; k--) after = firsts[k] = firsts[k] ?? after;
+      await setRowFileStarts(db, name, files.map((file, k) => ({ name: file, first: firsts[k]! })));
+      await kept(db, name, files.map((file) => ({ name: file, bytes: sizes.get(file) ?? sizesKept.get(file) ?? 0 })));
+      // Edits' marks go with their rows; a file the merge left other than it is, marked at its start.
+      for (const r of await db.all("select seq, pos from _dirtyrows where tbl = ?", [name])) {
+        const pos = placeOf(Number(r.pos));
+        if (pos !== Number(r.pos)) await db.run("update _dirtyrows set pos = ? where seq = ?", [pos, r.seq]);
+      }
+      const markedBefore = await lastMark(db, name);
+      for (const [k, file] of files.entries()) if (remark.has(file)) await db.run("insert into _dirtyrows(tbl, pos) values(?, ?)", [name, firsts[k]!]);
+      // Marks of what the merge already holds: noted.
+      await notedAfter(db, name, markedBefore);
+    };
+    if (ranges.length > 0) await replaceRowRanges(db, { name, schema, ranges, key, within: placed, ...BATCH });
+    else {
+      await db.exec("begin");
+      try {
+        await placed((place) => place);
+        await db.exec("commit");
+      } catch (error) {
+        await db.exec("rollback").catch(() => {});
+        throw error;
+      }
+    }
+
+    // Each page to its row, as a range of that one row (taken in again, if this stops before its stamps are kept, as nothing is changed by doing so twice).
+    const paged: RowRange[] = [];
+    for (const [id, text] of pages) {
+      const at = (await rowPlaces(db, name, [id]))[0];
+      // A page with no row: none is shown.
+      if (at === undefined) continue;
+      let line: string | undefined;
+      for await (const batch of storedRowLines(db, { name, schema, from: at, before: at + 1 })) line ??= batch[0]?.line;
+      if (line === undefined) continue;
+      paged.push({ from: at, before: at + 1, rows: parseRowsText(line, [], []), bodies: { [id]: text } });
+    }
+    if (paged.length > 0) await replaceRowRanges(db, { name, schema, ranges: paged.sort((a, b) => a.from - b.from), key, ...BATCH });
+    await keepStamps(db, name, now);
+    return (await queryIndex(db, { name, schema }))?.count ?? null;
+  }
+
+  /** takeIn, a failure said and taken as "made again". */
+  async function takenIn(bundle: string, db: SqlDriver, name: string, schema: TableSchema, now: Map<string, string>, was: Map<string, string>): Promise<number | null> {
+    try {
+      return await takeIn(bundle, db, name, schema, now, was);
+    } catch (error) {
+      console.warn(`${bundle}/${name}: its change from elsewhere couldn't be taken in, so it's read again:`, error);
+      return null;
+    }
+  }
+
+  /** A page edited here, as a field noted in PENDING. */
+  const PAGE = "";
+
+  /** What edits changed, by row and field, with the number of the last mark (PENDING). */
+  async function notePending(db: SqlDriver, name: string, edits: readonly IndexEdit[], markedBefore: number): Promise<void> {
+    await db.exec(PENDING);
+    const seq = await lastMark(db, name);
+    const note = (id: string, field: string) => db.run("insert or replace into _pending(tbl, id, field, seq) values(?, ?, ?, ?)", [name, id, field, seq]);
+    for (const edit of edits) {
+      if (edit.kind === "cell") await note(edit.rowId, edit.field);
+      else if (edit.kind === "add" || edit.kind === "restore") {
+        await db.run("delete from _pending where tbl = ? and id = ? and field = '-'", [name, edit.rowId]);
+        await note(edit.rowId, "+");
+      } else if (edit.kind === "remove") {
+        await db.run("delete from _pending where tbl = ? and id = ? and field = '+'", [name, edit.rowId]);
+        await note(edit.rowId, "-");
+      } else if (edit.kind === "body") await note(edit.rowId, PAGE);
+    }
+    // The marks these edits made are said by what's noted (cells' formulas and notes make none).
+    await notedAfter(db, name, markedBefore);
+  }
+
+  /** Whether a table has edits here not yet in its files. */
+  async function unsaved(db: SqlDriver, name: string): Promise<boolean> {
+    if ((await indexKey(db, name)) !== "saved") return true;
+    await db.exec(DIRTY);
+    return (await db.all("select 1 from _dirtyrows where tbl = ? limit 1", [name])).length > 0;
+  }
+
+  /**
+   * A table of a bundle indexed where it is (inPlace): its index kept while
+   * its files are as it was made from, else made again from its rows files
+   * where they are. The stamps are taken before the files are read, so a
+   * file changed during the reading is found changed next time.
+   */
+  async function ensureInPlace(
+    bundle: string,
+    db: SqlDriver,
+    name: string,
+    schema: TableSchema,
+    again: boolean,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<number> {
+    const now = await stampsNow(bundle, name);
+    const was = await stampsKept(db, name);
+    if (!again && sameStamps(now, was)) {
+      const before = await queryIndex(db, { name, schema });
+      if (before) return before.count;
+    }
+    // Changed elsewhere: what changed taken in, when it can be.
+    if (!again && was.size > 0) {
+      const took = await takenIn(bundle, db, name, schema, now, was);
+      if (took !== null) return took;
+      // Edits here not yet in its files, and a change that can't be merged with them: the index
+      // is kept as it is, edits and all, and nothing is saved over the change (elsewhere).
+      if (await unsaved(db, name)) {
+        const before = await queryIndex(db, { name, schema });
+        if (before) {
+          elsewhere.add(`${bundle}/${name}`);
+          return before.count;
+        }
+      }
+    }
+    elsewhere.delete(`${bundle}/${name}`);
+    // Its pages and cells' formulas, read with its fields, as an archive's are.
+    const table = await readTable(fs, tableDir(bundle, name), { rows: "later" });
+    const inRows = [...now.keys()].filter((f) => f.startsWith(`${ROWS_DIR}/`)).map((f) => f.slice(ROWS_DIR.length + 1));
+    // Kept before D51: its one rows.ndjson, read where it is (the writer moves it into rows/ when it next saves).
+    const paths = inRows.length > 0 ? rowsFileOrder(inRows).map((file) => ({ file, path: rowsFile(bundle, name, file) })) : now.has(LEGACY_ROWS_FILE) ? [{ file: FIRST_ROWS_FILE, path: joinPath(tableDir(bundle, name), LEGACY_ROWS_FILE) }] : [];
+    const files: { name: string; chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array> }[] = [];
+    const sizes: { name: string; bytes: number }[] = [];
+    let size = 0;
+    for (const { file, path } of paths) {
+      const have = await platform.size(path);
+      if (have === null) throw new Error("its rows changed as they were read");
+      files.push({ name: file, chunks: platform.pieces(path, have, READ_STEP) });
+      sizes.push({ name: file, bytes: have });
+      size += have;
+    }
+    const starts: RowFileStart[] = [];
+    const count = await buildIndexFromBytes(db, {
+      name,
+      schema,
+      rows: { files, size, onFile: (file, first) => void starts.push({ name: file, first }) },
+      ...(table.bodies ? { bodies: table.bodies } : {}),
+      ...(table.cells ? { cells: table.cells } : {}),
+      key: "saved",
+      commitEvery: COMMIT_EVERY,
+      ...BATCH,
+      ...(onProgress ? { onProgress } : {}),
+    });
+    await setRowFileStarts(db, name, starts);
+    await kept(db, name, sizes);
+    await keepStamps(db, name, now);
+    await forgetEdits(db, name);
+    return count;
   }
 
   // Which archive a table's index was made from, while nothing has been saved over it since.
@@ -397,6 +990,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     again: boolean,
     onProgress?: (done: number, total: number) => void,
   ): Promise<number> {
+    if (places.has(bundle)) return ensureInPlace(bundle, db, name, schema, again, onProgress);
     const fresh = again ? undefined : waiting.get(`${bundle}/${name}`);
     // The same file opened again: its index, made from it and not saved over since, is taken as it is.
     if (fresh && fresh.stamp !== null && (await madeFrom(db, name)) === fresh.stamp && (await indexKey(db, name)) === "saved") {
@@ -517,7 +1111,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     omit: string[] | undefined,
     stop: () => boolean,
     whole: boolean,
-  ): Promise<{ files: (RowFileStart & { bytes: number })[]; key: string | null; marked: number } | null> {
+  ): Promise<{ files: (RowFileStart & { bytes: number })[]; key: string | null; marked: number; stamps: Map<string, string | null> } | null> {
     const dir = rowsDir(bundle, name);
     await fs.mkdir(dir);
     const staged = (file: string): string => joinPath(dir, `${file}.tmp`);
@@ -526,9 +1120,13 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     // they stood when the save began, however long the writing takes, while
     // the bundle's own connection goes on answering the screen and taking
     // edits. (On that one connection a save held every read behind it.)
-    const reader = await platform.openDatabase(bundleDir(bundle), "reader");
+    const reader = await platform.openDatabase(indexDir(bundle), "reader");
     // The files written, in file order, each with its size.
     const written: (RowFileStart & { bytes: number })[] = [];
+    const inPlace = places.has(bundle);
+    const seen = new Map<string, string>();
+    // The files this save wrote or removed (by path in the table's folder), each with its stamp after (null: removed).
+    const stamps = new Map<string, string | null>();
     let out: FileWriter | null = null;
     let stopped = false;
     // The index's key as these rows have it: the files are this index and no later one.
@@ -550,6 +1148,8 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       const starts = await rowFileStarts(reader, name);
       await reader.exec(DIRTY);
       const marks = await reader.all("select pos, seq from _dirtyrows where tbl = ?", [name]);
+      // Where it is: each file's stamp as the index last saw it, so none changed elsewhere is written over.
+      if (inPlace) for (const r of await reader.all("select file, stamp from _keptstamps where tbl = ?", [name]).catch(() => [])) seen.set(r.file as string, r.stamp as string);
       marked = marks.reduce((m, r) => Math.max(m, Number(r.seq)), 0);
       await reader.exec(KEPT);
       const sizesKept = new Map((await reader.all("select name, bytes from _keptfiles where tbl = ?", [name])).map((r) => [r.name as string, Number(r.bytes)]));
@@ -631,22 +1231,50 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       for (const entry of (await fs.list(dir)) ?? []) if (!entry.directory && entry.name.endsWith(".tmp")) await fs.remove(joinPath(dir, entry.name));
       return null;
     }
-    for (const f of written) await fs.rename(staged(f.name), joinPath(dir, f.name));
     const files = [...keptAsIs, ...written].sort((a, b) => a.first - b.first);
     // Files left without rows, and a rows.ndjson from before D51.
     const now = new Set(files.map((f) => f.name));
-    for (const entry of (await fs.list(dir)) ?? []) if (!entry.directory && isRowsFileName(entry.name) && !now.has(entry.name)) await fs.remove(joinPath(dir, entry.name));
-    await fs.remove(joinPath(tableDir(bundle, name), LEGACY_ROWS_FILE));
-    // Cells' own formulas into cells/, beside the rows; none, no cells/ (D52).
+    const gone = ((await fs.list(dir)) ?? []).filter((entry) => !entry.directory && isRowsFileName(entry.name) && !now.has(entry.name)).map((entry) => entry.name);
     const cellsDir = joinPath(tableDir(bundle, name), CELLS_DIR);
+    if (inPlace) {
+      // Nothing written over a change from elsewhere: each file this replaces or removes is as the index last saw it.
+      const cellsGone = ((await fs.list(cellsDir)) ?? []).filter((e) => !e.directory && (!cellsText || e.name !== FIRST_ROWS_FILE)).map((e) => `${CELLS_DIR}/${e.name}`);
+      const replaced = [...written.map((f) => f.name), ...gone].map((file) => `${ROWS_DIR}/${file}`);
+      if (cellsText) replaced.push(`${CELLS_DIR}/${FIRST_ROWS_FILE}`);
+      for (const file of [...replaced, ...cellsGone, LEGACY_ROWS_FILE]) {
+        if ((await fs.stamp!(joinPath(tableDir(bundle, name), file))) !== (seen.get(file) ?? null)) {
+          for (const f of written) await fs.remove(staged(f.name));
+          return null;
+        }
+      }
+    }
+    const stampOf = async (file: string) => {
+      if (inPlace) stamps.set(file, await fs.stamp!(joinPath(tableDir(bundle, name), file)));
+    };
+    for (const f of written) {
+      await fs.rename(staged(f.name), joinPath(dir, f.name));
+      await stampOf(`${ROWS_DIR}/${f.name}`);
+    }
+    for (const file of gone) {
+      await fs.remove(joinPath(dir, file));
+      stamps.set(`${ROWS_DIR}/${file}`, null);
+    }
+    await fs.remove(joinPath(tableDir(bundle, name), LEGACY_ROWS_FILE));
+    if (inPlace) stamps.set(LEGACY_ROWS_FILE, null);
+    // Cells' own formulas into cells/, beside the rows; none, no cells/ (D52).
     if (cellsText) {
       await fs.mkdir(cellsDir);
       await fs.writeText(joinPath(cellsDir, `${FIRST_ROWS_FILE}.tmp`), cellsText);
       await fs.rename(joinPath(cellsDir, `${FIRST_ROWS_FILE}.tmp`), joinPath(cellsDir, FIRST_ROWS_FILE));
+      await stampOf(`${CELLS_DIR}/${FIRST_ROWS_FILE}`);
     }
-    for (const entry of (await fs.list(cellsDir)) ?? []) if (!entry.directory && (!cellsText || entry.name !== FIRST_ROWS_FILE)) await fs.remove(joinPath(cellsDir, entry.name));
+    for (const entry of (await fs.list(cellsDir)) ?? []) {
+      if (entry.directory || (cellsText && entry.name === FIRST_ROWS_FILE)) continue;
+      await fs.remove(joinPath(cellsDir, entry.name));
+      stamps.set(`${CELLS_DIR}/${entry.name}`, null);
+    }
     if (!cellsText && (await fs.list(cellsDir)) !== null) await fs.remove(cellsDir);
-    return { files, key, marked };
+    return { files, key, marked, stamps };
   }
 
   // A bundle's saves, one after another, and how many are under way.
@@ -689,6 +1317,20 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
           const table = `${bundle}/${name}`;
           const had = edited.get(table) ?? 0;
           const editedSince = () => !whole && (edited.get(table) ?? 0) !== had;
+          // Where it is: a change from elsewhere since the index last saw its files is taken in first, merged
+          // with the edits here, so nothing is written over it; one that can't be, and nothing is written.
+          if (places.has(bundle)) {
+            const ready = await asked(async ({ driver }) => {
+              if (elsewhere.has(table)) return false;
+              const now = await stampsNow(bundle, name);
+              const was = await stampsKept(driver, name);
+              if (sameStamps(now, was)) return true;
+              if ((await takenIn(bundle, driver, name, schema, now, was)) !== null) return true;
+              elsewhere.add(table);
+              return false;
+            });
+            if (!ready) return false;
+          }
           // Rows the file doesn't have yet are written whether or not the screen knows of them: the
           // index says (edits made before the app was ended, whose save was stopped or never began).
           const write = rows || (await asked(({ driver }) => indexKey(driver, name))) !== "saved";
@@ -705,12 +1347,26 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
             if (written !== null) {
               await setRowFileStarts(driver, name, written.files);
               await kept(driver, name, written.files);
+              // Where it is: the stamps of the files this save wrote or removed, as it left them; every
+              // other file's as the index last saw it, so a change made to one meanwhile is still taken in.
+              if (places.has(bundle)) {
+                const stamps = await stampsKept(driver, name);
+                for (const [file, stamp] of written.stamps) {
+                  if (stamp === null) stamps.delete(file);
+                  else stamps.set(file, stamp);
+                }
+                await keepStamps(driver, name, stamps);
+              }
               // Its rows are this device's now, not the archive's (until they're packed into it: packedAs).
               await setMadeFrom(driver, name, null);
               rowWrites.set(bundle, rowWritesOf(bundle) + 1);
               // The edits these files took in are in them.
               await driver.exec(DIRTY);
               await driver.run("delete from _dirtyrows where tbl = ? and seq <= ?", [name, written.marked]);
+              await driver.exec(PENDING);
+              await driver.run("delete from _pending where tbl = ? and seq <= ?", [name, written.marked]);
+              await driver.exec(NOTED);
+              await driver.run("delete from _noted where tbl = ? and hi <= ?", [name, written.marked]);
             }
             await setIndexKey(driver, name, "saved");
             return true;
@@ -730,6 +1386,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       // An edit waits for a build of its bundle; a read is answered between the build's statements.
       rows: (request) => {
         if (request.ask !== "edits") return asked(({ serve }) => serve(request));
+        const inPlaceBundle = places.has(bundle);
         // Counted as it's asked, before its turn: a save under way sees it at once.
         const table = `${bundle}/${request.name}`;
         edited.set(table, (edited.get(table) ?? 0) + 1);
@@ -738,20 +1395,29 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
         return afterBuild(bundle, () =>
           asked(async ({ driver, serve }) => {
             const before = await rowPlaces(driver, request.name, ids);
+            const markedBefore = inPlaceBundle ? await lastMark(driver, request.name) : 0;
             const made = await serve(request);
             const places = new Set([...before, ...(await rowPlaces(driver, request.name, ids))]);
             if (places.size > 0) {
               await driver.exec(DIRTY);
               for (const pos of places) await driver.run("insert into _dirtyrows(tbl, pos) values(?, ?)", [request.name, pos]);
             }
+            if (inPlaceBundle) await notePending(driver, request.name, request.edits, markedBefore);
             return made;
           }),
         );
       },
       search: (name) => inSteps(bundle, (driver) => buildSearchIndex(driver, name, SEARCH_STEP)),
+      checked: (name) => asked(({ driver }) => checkOf(driver, name)),
+      check: async (name, schema, pages) => {
+        let run: IndexCheckRun | null = null;
+        await inSteps(bundle, (driver) => (run ??= indexCheck(driver, { name, schema, ...(pages ? { bodies: pagesOf(pages) } : {}), batchSize: SEARCH_STEP })).step());
+        return asked(({ driver }) => checkOf(driver, name));
+      },
       // One transaction, in one turn, after a build of its bundle.
       alter: (name, from, to, options = {}) => afterBuild(bundle, () => asked(({ driver }) => alterIndex(driver, name, from, to, options))),
       fill: (name, schema) => inSteps(bundle, (driver) => fillIndex(driver, name, schema, SEARCH_STEP)),
+      changedElsewhere: (name) => elsewhere.has(`${bundle}/${name}`),
       heldRows: (name) => {
         const entry = waiting.get(`${bundle}/${name}`);
         if (!entry) return null;
@@ -774,14 +1440,23 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   async function removeFolder(bundle: string): Promise<void> {
     if (held.has(bundle)) await openIndexDatabase(bundle).close();
     for (const key of [...waiting.keys()]) if (key.startsWith(`${bundle}/`)) waiting.delete(key);
+    // A bundle indexed where it is belongs to the person: only its index, in the cache, goes.
+    if (places.has(bundle)) {
+      await fs.remove(indexDir(bundle));
+      places.delete(bundle);
+      return;
+    }
     await fs.remove(bundleDir(bundle));
   }
 
   async function removeAllFolders(): Promise<void> {
     for (const bundle of [...held.keys()]) await openIndexDatabase(bundle).close();
     waiting.clear();
+    // The app's own folders; bundles indexed where they are stay where they are, and only their indexes go.
     await fs.remove(platform.home());
+    for (const bundle of [...places.keys()]) await fs.remove(indexDir(bundle));
+    places.clear();
   }
 
-  return { bundleDir, openZip, openIndexDatabase, removeFolder, removeAllFolders, rowWritesOf, packedAs };
+  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, rowWritesOf, packedAs };
 }

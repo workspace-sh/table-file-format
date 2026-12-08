@@ -2,6 +2,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Adw from "@gtkx/gi/adw";
 import { cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { loadLibrary } from "@workspace.sh/table-app/node";
+import { rawChoices } from "@workspace.sh/table-core";
 import { parseTable } from "@workspace.sh/table-core/parser";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,14 +78,14 @@ describe("fields on Linux", () => {
     add.emit("apply");
     await waitFor(async () => {
       const schema = await schemaOnDisk();
-      expect(schema.fields.find((f) => f.name === "status")?.constraints?.enum).toContain("blocked");
+      expect(rawChoices(schema.fields.find((f) => f.name === "status"))).toContain("blocked");
       expect(schema["schema-version"]).toBe(Number(before) + 1);
     });
   });
 
   it("a choice is moved, labelled and coloured in the editor, and saved as the schema has it", async () => {
     await openTasks();
-    const choicesOnDisk = async () => (await schemaOnDisk()).fields.find((f) => f.name === "status")?.constraints?.enum;
+    const choicesOnDisk = async () => rawChoices((await schemaOnDisk()).fields.find((f) => f.name === "status"));
     await userEvent.click(await screen.findByText("status"));
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Move doing Earlier" }));
     await waitFor(async () => expect(await choicesOnDisk()).toEqual(["doing", "todo", "done"]));
@@ -115,11 +116,11 @@ describe("fields on Linux", () => {
     await userEvent.click(await screen.findByText("status"));
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Remove done" }));
     // Asked first: the file still has it.
-    expect((await schemaOnDisk()).fields.find((f) => f.name === "status")?.constraints?.enum).toContain("done");
+    expect(rawChoices((await schemaOnDisk()).fields.find((f) => f.name === "status"))).toContain("done");
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Remove" }));
     await waitFor(async () => {
       const table = await parseTable(join(bundle, "tables", "tasks"));
-      expect(table.schema.fields.find((f) => f.name === "status")?.constraints?.enum).not.toContain("done");
+      expect(rawChoices(table.schema.fields.find((f) => f.name === "status"))).not.toContain("done");
       expect(table.rows.some((r) => r.status === "done")).toBe(false);
     });
   });

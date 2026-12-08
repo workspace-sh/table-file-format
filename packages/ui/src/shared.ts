@@ -13,6 +13,7 @@ export type { DisplayChoiceRow, DisplaySettingKind, DisplaySettings } from "./Di
 export * from "./viewEdit";
 export type { PlaceMeasure, ViewProps } from "./viewProps";
 export * from "./cards";
+export * from "./chart";
 export { firstDayOfWeek, monthNameLong, rotateWeekdays, weekdayNamesShort } from "./internal/calendarLocale";
 export { cellFormulaDraft, cellFormulaText, FORMULA_PREFIX, commitDraft, currencySymbolOf, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled, type Commit, type EditorKind, type InputKind } from "./cellEdit";
 export { expectsReference, explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaPlaceholder, formulaInputCells, formulaStatus, typeFamily, viewGrid, type FormulaExplained, type FormulaInput, type FormulaStatus } from "./formulaCell";
@@ -23,7 +24,9 @@ export { pageSave, type PageSave } from "./pageEdit";
 export { fieldHint, fieldHintText, type FieldHintFacts } from "./fieldHintFacts";
 export { afterEdit, cellPicks, clampPlace, gridKey, mirroredKey, type EditEnd as GridEditEnd, type GridAction, type GridCell, type GridKey, type GridPlace } from "./gridNav";
 export { inputHints, inputModeOf, type InputHintKind, type InputHints } from "./inputHints";
-export { columnActions, rowActions, type CellProblemProps, type CellProblemSlot, type ChooseManyProps, type ChooseManySlot, type ChooseOneProps, type ChooseOneSlot, type DateInputProps, type DateInputSlot, type FieldAction, type MenuAction, type PlatformControls, type RowAction, type RowActionsProps, type RowActionsSlot, type SelectHandle, type SelectOption, type SelectProps, type SelectSlot, type SettingsFormProps, type SettingsFormSlot, type SettingsRow, type SettingsSection, type SheetProps, type SheetSlot, type ToggleProps, type ToggleSlot } from "./controlSlots";
+export { cellActions, columnActions, columnsActions, rangeActions, rowActions, rowsActions, type CellAction, type CellProblemProps, type CellProblemSlot, type ChooseManyProps, type ChooseManySlot, type ChooseOneProps, type CalendarControlsProps, type PageEditorProps, type ChooseOneSlot, type DateInputProps, type DateInputSlot, type FieldAction, type MenuAction, type PlatformControls, type RowAction, type RowActionsProps, type RowActionsSlot, type SelectHandle, type SelectOption, type SelectProps, type SelectSlot, type SettingsFormProps, type SettingsFormSlot, type SettingsRow, type SettingsSection, type SheetProps, type SheetSlot, type ToggleProps, type ToggleSlot } from "./controlSlots";
+export { CalendarRangeInBar, calendarRange, remember, remembered, setCalendarRange, setViewMemory, tableViewKey, useCalendarRange, type CalendarRangeName, type ViewMemory } from "./viewMemory";
 export { dateOfStored, localDate, storedOfDate, type DateKind } from "./dateEntry";
 export { rowLayout, type RowLayout, type RowMark } from "./rowLayout";
 export { isImmediate, useViewFacts, useViewWindow, VIEW_PAGE, type ViewFacts } from "./useViewRows";
+export { addDays, agendaDays, calendarEntries, daysBetween, dayTimeline, entriesOn, hiddenOnDay, hourWindow, isTimed, moveEntry, resizeEntry, retimeEntry, stepRange, weekDays, weekSegments, type CalendarEntry, type TimedEntry, type WeekSegment } from "./calendar";

@@ -2,9 +2,9 @@
  * Web: the browser's own question, as the web app asks its others. Native
  * has `confirm.ts`.
  */
-import type { ConfirmQuestion } from "./confirm";
+import type { ConfirmQuestion } from "./confirmQuestion";
 
-export type { ConfirmQuestion } from "./confirm";
+export type { ConfirmQuestion };
 
 /** Resolves true when the destructive choice is made. */
 export function confirmDestructive(q: ConfirmQuestion): Promise<boolean> {

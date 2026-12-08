@@ -3,10 +3,11 @@
  * field for a number), and the attributes a phone's browser reads for its
  * keyboard. `inputAttributes.ts` serves React Native.
  */
+import type { InputKind } from "../cellEdit";
 import type { InputHints } from "../inputHints";
 import { inputModeOf } from "../inputHints";
 
-export function inputAttributes(hints: InputHints, type: string) {
+export function inputAttributes(hints: InputHints, type: InputKind) {
   return {
     type,
     inputMode: inputModeOf(hints.kind),

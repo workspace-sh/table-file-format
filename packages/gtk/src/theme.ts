@@ -5,7 +5,7 @@
 import { css } from "@gtkx/css";
 import * as Adw from "@gtkx/gi/adw";
 import { useProperty } from "@gtkx/react";
-import { pillColors } from "@workspace.sh/table-ui/shared";
+import { chartColor, pillColors } from "@workspace.sh/table-ui/shared";
 
 /** Whether libadwaita is drawing dark, followed live as the system switches. */
 export function useDark(): boolean {
@@ -158,6 +158,8 @@ export const styles = {
   /** The cell the keyboard is on. */
   // A cell with a note (D57): a small triangle in its top end corner, as spreadsheets mark one.
   noted: css({ backgroundImage: "linear-gradient(225deg, #e8a33d 9px, transparent 9px)" }),
+  /** A cell that breaks the table's rules: a red line under it, which a selection's ring doesn't hide. */
+  problemCell: css({ backgroundImage: "linear-gradient(to top, @error_color 2px, transparent 2px)" }),
   selectedCell: css({ boxShadow: "inset 0 0 0 2px @accent_bg_color", outline: "none" }),
   /** Cards (board, gallery): the sizes the table's cells have, as on every platform. */
   card: css({ padding: "10px 12px", borderRadius: "8px", fontSize: "13px", fontWeight: "400" }),
@@ -191,7 +193,30 @@ export const styles = {
   calendarToday: css({ color: "@accent_color", fontWeight: "700" }),
   /** A choice's colour, as a dot before it in Field settings. */
   choiceSwatch: css({ minWidth: "14px", minHeight: "14px", borderRadius: "7px" }),
-  calendarChip: css({ fontSize: "smaller", padding: "1px 6px", borderRadius: "4px", backgroundColor: "alpha(@accent_bg_color, 0.15)", color: "@accent_color" }),
+  /** A calendar's month or week, bold, as its heading: a button that opens a date to go to. */
+  calendarHeading: css({ fontSize: "15px", fontWeight: "700" }),
+  calendarOffDay: css({ backgroundColor: "alpha(currentColor, 0.025)" }),
+  /** An entry's bar across the days it covers; square where it carries on from a week before or into the next. */
+  calendarBar: css({ borderRadius: "4px", padding: "0 0 0 4px", fontSize: "12px" }),
+  calendarBarFromBefore: css({ borderTopLeftRadius: "0", borderBottomLeftRadius: "0" }),
+  calendarBarIntoNext: css({ borderTopRightRadius: "0", borderBottomRightRadius: "0" }),
+  calendarBarTitle: css({ fontSize: "12px" }),
+  /** The mark before an entry, in its row's colour. */
+  calendarTick: css({ minWidth: "3px", minHeight: "12px", borderRadius: "2px" }),
+  calendarDot: css({ minWidth: "8px", minHeight: "8px", borderRadius: "4px" }),
+  calendarTime: css({ fontSize: "11px", opacity: 0.7, fontFeatureSettings: '"tnum"' }),
+  calendarMore: css({ fontSize: "11px", padding: "0 4px", minHeight: "18px", opacity: 0.75 }),
+  calendarAllDay: css({ borderBottom: `1px solid ${RULE}` }),
+  calendarAllDayDay: css({ borderRight: `1px solid ${RULE}` }),
+  calendarHours: css({ borderRight: `1px solid ${RULE}` }),
+  calendarHour: css({ borderTop: `1px solid ${RULE}` }),
+  /** A timed entry in a week's grid, as tall as it lasts. */
+  calendarTimed: css({ borderRadius: "4px", padding: "2px 4px" }),
+  /** Now, across today's hours. */
+  calendarNow: css({ backgroundColor: "@error_color", minHeight: "2px" }),
+  chartReadout: css({ fontSize: "13px", fontFeatureSettings: '"tnum"' }),
+  /** A row with no date, as a chip under the calendar. */
+  calendarChip: css({ borderRadius: "6px", padding: "3px 8px" }),
 } as const;
 
 const pillClasses = new Map<string, string>();
@@ -205,6 +230,19 @@ export function pillClass(color: string | undefined, dark: boolean): string {
   if (name === undefined) {
     name = css({ backgroundColor: bg, color: fg });
     pillClasses.set(key, name);
+  }
+  return name;
+}
+
+const swatchClasses = new Map<string, string>();
+
+/** The class that fills a chart's key with its series' colour. */
+export function swatchClass(color: string, dark: boolean): string {
+  const fill = chartColor(color, dark);
+  let name = swatchClasses.get(fill);
+  if (name === undefined) {
+    name = css({ backgroundColor: fill });
+    swatchClasses.set(fill, name);
   }
   return name;
 }

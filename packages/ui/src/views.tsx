@@ -1,8 +1,10 @@
+import { categoriesPatch, displayOf, rawChoices } from "@workspace.sh/table-core";
 import { Fragment, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { focusInput } from "./focusInput";
 import { KeyboardOnShow } from "./keyboardOnShow";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { html, css } from "react-strict-dom";
+import { Tooltip } from "./internal/Tooltip";
 import { Portal } from "./internal/Portal";
 import {
   bodyExcerpt,
@@ -10,6 +12,8 @@ import {
   formulaErrorShow,
   fieldsByName,
   fittedRowHeight,
+  heightForLines,
+  linesNeeded,
   formatValue,
   DEFAULT_ROW_HEIGHT,
   groupLabel,
@@ -20,6 +24,12 @@ import {
   type RelationLink,
   linesFor,
   columnWidths,
+  COLUMN_HAPTIC_POINTS,
+  FIT_READ_ROWS,
+  fittedColumnWidth,
+  longestOf,
+  shownLength,
+  spreadPlaces,
   resizedColumnWidth,
   rowHeightOf,
   snappedRowHeight,
@@ -41,35 +51,64 @@ import {
 } from "./display";
 import type { ViewProps } from "./viewProps";
 import { cellFormulaText, commitDraft, storedAsTyped, currencySymbolOf, FORMULA_PREFIX, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled } from "./cellEdit";
+import { isBlankValue } from "./fieldEdit";
 import { explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaInputCells, viewGrid } from "./formulaCell";
 import { useCellEditor, type CellEditSession } from "./cellEditor";
 import {
   BOARD_GAP,
   boardColumns,
   boardCardMove,
-  canStep,
+  calendarBounds,
+  calendarDate,
   cardFields,
-  CALENDAR_CHIPS_PER_DAY,
   columnOf,
   columnValue,
   dateKey,
+  GALLERY_GAP,
   galleryLayout,
   initialMonth,
   localDay,
   monthGrid,
+  monthGridWeeks,
   orderAfterDrop,
   orderMovedTo,
   orderSwapped,
-  rowsByDay,
   rowTitle,
   columnLabel,
+  slotNear,
 } from "./cards";
+import {
+  agendaDays,
+  calendarEntries,
+  dayTimeline,
+  daysBetween,
+  entriesOn,
+  hiddenOnDay,
+  hourWindow,
+  isTimed,
+  moveEntry,
+  resizeEntry,
+  retimeEntry,
+  stepRange,
+  monthAtPosition,
+  monthPosition,
+  monthsAround,
+  MONTHS_EITHER_SIDE,
+  weekDays,
+  weekSegments,
+  type CalendarEntry,
+  type CalendarRange,
+  type WeekSegment,
+} from "./calendar";
+import { CalendarJump } from "./internal/CalendarJump";
+import { CalendarRangeInBar, setCalendarRange, useCalendarRange } from "./viewMemory";
 import type { CellCheck } from "./cellCheck";
 import { useDirection, useDisplaySettings } from "./DisplaySettings";
 import { useHaptics } from "./Haptics";
 import { fieldHint, fieldHintText } from "./fieldHintFacts";
 import { FieldHint, Hinted } from "./FieldHint";
 import { ErrorMark } from "./internal/ErrorMark";
+import { PictureMark } from "./internal/PictureMark";
 import { isImageFile, useAttachmentUrl } from "./Attachments";
 import { AttachmentImage } from "./internal/AttachmentImage";
 import {
@@ -85,7 +124,6 @@ import {
   hasColorRules,
   memoryViewRows,
   mergedBlocks,
-  mergeOver,
   rowColors,
 } from "@workspace.sh/table-core";
 import { rowLayout, type RowMark } from "./rowLayout";
@@ -122,21 +160,30 @@ const FORMULA_INPUT: InputHints = { kind: "text", autocapitalize: "none", autoco
 import { useContainerWidth } from "./internal/useContainerWidth";
 import { useDropTargets } from "./internal/useDropTargets";
 import { DragHandle, type DragEvent } from "./internal/DragHandle";
+import { edgeSpeed } from "./internal/edgeSpeed";
 import { HScroll } from "./internal/HScroll";
+import { FollowsMonth, MonthPager } from "./internal/MonthPager";
 import { SnapHScroll, type CarouselPager } from "./internal/SnapHScroll";
 import { PageScrollContext } from "./pageScroll";
 import { animateNextLayout } from "./internal/animateNextLayout";
 import { HOVERS, RESIZE_BY_LINES } from "./internal/hovers";
 import { GridKeys, type GridKeysHandle } from "./internal/GridKeys";
 import { Bleed, GutterSpacer } from "./internal/Bleed";
+import { PageGutter } from "./pageGutter";
 import { onWindowResize } from "./internal/onWindowResize";
 import { useCompactSide, useCompactViewport, useViewportWidth } from "./internal/useViewportWidth";
 import { PLATFORM_OS } from "./internal/platformOS";
+import { shownText, tabSeparated } from "./cellCopy";
+
+// iOS and the Mac: each cell has its own menu, about what was pressed (the cell, or the selection
+// it's in), and a header's or a row number's menu is about its column or row (#917). Elsewhere a
+// row's menu is still the row's, until those platforms have whole-row and column selection.
 import { passThrough } from "./internal/passThrough";
 import { PageReveal } from "./pageReveal";
 import { Select, Toggle } from "./PlatformControls";
 import { moveInColumns, moveInGrid, nudge } from "./cardNav";
 import { afterEdit, cellPicks, gridKey, mirroredKey } from "./gridNav";
+import { arrowFrom, blockAt, isOneCell, rangeSpan, snapToBlock, type Place, type Span } from "./cellRange";
 import { BottomSheet } from "./internal/BottomSheet";
 import {
   firstDayOfWeek,
@@ -150,7 +197,7 @@ import { CellLink } from "./internal/CellLink";
 import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
-import { columnActions, rowActions } from "./controlSlots";
+import { cellActions, columnActions, columnsActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
@@ -191,6 +238,16 @@ const CAROUSEL_EMPTY_COLUMN_SHOWN = 120;
 // A dragged card or row's floating copy.
 const GHOST_WIDTH = 240;
 const TOUCH_DRAG_LONGPRESS_MS = 300;
+// A dragged card scrolls the page within this far of its top (under the
+// navigation bar) or bottom (under the toolbar), this far each frame, and
+// the cards are measured again every so many frames.
+const PAGE_EDGE_TOP = 150;
+const PAGE_EDGE_BOTTOM = 130;
+const PAGE_EDGE_STEP = 5;
+const PAGE_EDGE_MEASURE_EVERY = 8;
+// A card held at an edge on a Mac: how often it scrolls, and how many of those between measuring.
+const EDGE_HOLD_MS = 16;
+const EDGE_HOLD_MEASURE_EVERY = 4;
 
 // CELL_LINE_HEIGHT in display.ts, which linesFor divides by. Restated here
 // because StyleX compiles css.create from values in this file only.
@@ -217,6 +274,11 @@ const FROZEN_EDGE = 1;
 /** A board column's width: one width, whatever the board's, so a scroll comes to rest on one (with BOARD_GAP between). */
 const BOARD_COLUMN_WIDTH = 280;
 
+const CELL_MENUS = PLATFORM_OS === "ios" || PLATFORM_OS === "macos";
+
+/** From a row's bottom to the column grip's middle, at least: half the grip (14), the end dot's half with its rim (8), and a gap (6). */
+const COLUMN_GRIP_CLEAR = 28;
+
 const styles = css.create({
   // Table
   tableWithAdd: {
@@ -240,6 +302,11 @@ const styles = css.create({
   cellSelected: {
     boxShadow: "inset 0 0 0 2px #0a84ff",
   },
+  // A cell a fix just changed: the system's green, bright, fading out in steps (FLASH_STEPS).
+  cellFlash0: { backgroundColor: "rgba(48, 209, 88, 0.62)" },
+  cellFlash1: { backgroundColor: "rgba(48, 209, 88, 0.46)" },
+  cellFlash2: { backgroundColor: "rgba(48, 209, 88, 0.3)" },
+  cellFlash3: { backgroundColor: "rgba(48, 209, 88, 0.16)" },
   tableGrow: {
     flex: 1,
     minWidth: 0,
@@ -269,6 +336,27 @@ const styles = css.create({
   measureRow: {
     height: 0,
     overflow: "hidden",
+  },
+  // Where a column's fit is measured: laid out, never seen or touched.
+  fitClip: {
+    position: "absolute",
+    width: 0,
+    height: 0,
+    overflow: "hidden",
+    opacity: 0,
+    pointerEvents: "none",
+  },
+  fitRoom: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    flexShrink: 0,
+    width: 4000,
+  },
+  fitColumn: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
   },
   /** "+ Field" under an edge-to-edge grid. */
   addFieldBelow: {
@@ -454,18 +542,92 @@ const styles = css.create({
     height: 0,
     zIndex: 2,
   },
+  // A block's place: it paints nothing of its own (the cells under it are
+  // blank, with no lines between them), so it sits on whatever the table does.
   mergeBox: {
     position: "absolute",
+  },
+  // The block's cell, at the block's size.
+  blockCell: {
+    height: "100%",
+  },
+  blockSize: (width: number, height: number) => ({
+    width,
+    height,
+  }),
+  // A row a block runs down past: its rule is its cells' (cellLineBelow), so none runs under the block.
+  rowLinesByCells: {
+    borderBottomWidth: 0,
+  },
+  cellLineBelow: {
+    borderBottomWidth: ROW_BORDER,
+    borderBottomStyle: "solid",
+    borderBottomColor: {
+      default: "#e5e5ea",
+      "@media (prefers-color-scheme: dark)": "#26262b",
+    },
+  },
+  // A range of cells selected (cellRange): a ring round it, tinted inside,
+  // as a spreadsheet's selection is. Touches go through it to the cells.
+  // A selected column's header, or a selected row's number: tinted as the range is.
+  lineSelected: {
+    backgroundColor: {
+      default: "rgba(10, 132, 255, 0.14)",
+      "@media (prefers-color-scheme: dark)": "rgba(10, 132, 255, 0.28)",
+    },
+  },
+  rangeRing: {
+    position: "absolute",
     boxSizing: "border-box",
+    borderWidth: 1.5,
+    borderStyle: "solid",
+    borderColor: "#0a84ff",
+    backgroundColor: {
+      default: "rgba(10, 132, 255, 0.05)",
+      "@media (prefers-color-scheme: dark)": "rgba(10, 132, 255, 0.12)",
+    },
+    pointerEvents: "none",
+  },
+  // Where a selected block's grips hang from: its bottom edge (rowGripAnchor's, for a block).
+  blockGripAnchor: (top: number) => ({
+    position: "absolute",
+    top,
+    insetInlineStart: 0,
+    height: 0,
+    zIndex: 3,
+  }),
+  // A corner of the selection, on touch: a dot to drag the range out by, as Numbers has.
+  rangeDotAt: (left: number, top: number) => ({
+    position: "absolute",
+    insetInlineStart: left - 22,
+    top: top - 22,
+    zIndex: 4,
+  }),
+  rangeDotHit: {
+    width: 44,
+    height: 44,
     display: "flex",
     alignItems: "center",
-    paddingInline: 16,
-    overflow: "hidden",
-    fontSize: 13,
-    backgroundColor: {
+    justifyContent: "center",
+  },
+  // Solid, with a rim of the page's colour, so it reads as something to take hold of (as Numbers' does).
+  rangeDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderStyle: "solid",
+    borderColor: {
       default: "#ffffff",
-      "@media (prefers-color-scheme: dark)": "#0e0e10",
+      "@media (prefers-color-scheme: dark)": "#1c1c1e",
     },
+    backgroundColor: "#0a84ff",
+  },
+  // Held: larger, so the finger on it doesn't hide that it's been taken.
+  rangeDotHeld: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
   },
   mergeAt: (left: number, top: number, width: number, height: number) => ({
     insetInlineStart: left,
@@ -475,10 +637,12 @@ const styles = css.create({
   }),
   // The header and a view's frozen rows (D58), over the rows scrolled up
   // under the page's top: a place of no height that stays at the top of
-  // whatever scrolls the table, and the band hung from it.
+  // whatever scrolls the table, and the band hung from it. A page with a bar
+  // of its own over what it scrolls says how tall it is (--page-top), and the
+  // band stays under it.
   bandAnchor: {
     position: "sticky",
-    top: 0,
+    top: "var(--page-top, 0px)",
     height: 0,
     zIndex: 6,
   },
@@ -498,6 +662,23 @@ const styles = css.create({
   bandRow: {
     display: "flex",
     flexDirection: "row",
+  },
+  // Edge to edge on the web, what's over the table's sideways scroller (its
+  // header band): as tall as the table, and as wide as what it shows.
+  edgeHolder: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+  },
+  edgeOver: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    insetInlineStart: 0,
+    insetInlineEnd: 0,
+    pointerEvents: "none",
+    zIndex: 6,
   },
   bandFrozen: {
     flexShrink: 0,
@@ -918,21 +1099,95 @@ const styles = css.create({
   },
 
   // Gallery
+  // One wrapping container, half a gap past each side (each card has half a gap either side of it).
   gallery: {
     display: "flex",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
+    rowGap: 12,
+    marginInline: -6,
   },
-  galleryCard: {
-    // Width applied at use-site via `cellWidth(cardWidth)` — uniform
-    // across the grid regardless of how many cards land on the last
-    // row. The flex:1 + min/maxWidth pattern (Notion / Airtable
-    // default) lets last-row cards stretch wider than the rows above;
-    // explicit container-relative widths avoid that.
-    flexShrink: 0,
-    flexGrow: 0,
+  // A card's share of its row: a percentage (galleryShareOf), less half a gap either side.
+  galleryShare: { paddingInline: 6, boxSizing: "border-box", display: "flex", flexDirection: "column" },
+  galleryShareOf: (width: string) => ({ width }),
+  // Not yet measured, with no gallery's width to go by: not shown, rather than one card to a row.
+  unmeasured: { opacity: 0 },
+  /** A gallery card: no line around it, a soft fill, its picture to its edges. */
+  galleryCardLook: {
+    display: "flex",
+    flexDirection: "column",
+    // As tall as the row's tallest card, so a row's cards line up.
+    flexGrow: 1,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: {
+      default: "#f2f2f7",
+      ":hover": { default: "#e9e9ef", "@media (prefers-color-scheme: dark)": "#27272b" },
+      "@media (prefers-color-scheme: dark)": "#1c1c1f",
+    },
+  },
+  galleryPictureButton: { display: "flex", padding: 0, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
+  galleryPicture: { width: "100%", aspectRatio: "16 / 9", objectFit: "cover" },
+  // Where a card's picture would be when it has none: the same size, so every card's heading starts at one height.
+  // A picture on the web not yet loaded: its mark over the website it would come from.
+  galleryWebPicture: { flexDirection: "column", gap: 6 },
+  galleryLoadChip: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    columnGap: 6,
+    paddingInline: 10,
+    paddingBlock: 5,
+    borderRadius: 8,
+    backgroundColor: {
+      default: "rgba(118, 118, 128, 0.12)",
+      "@media (prefers-color-scheme: dark)": "rgba(118, 118, 128, 0.24)",
+    },
+  },
+  galleryLoadChipText: {
+    fontSize: 15,
+    color: {
+      default: "#3c3c43",
+      "@media (prefers-color-scheme: dark)": "#ebebf5",
+    },
+  },
+  galleryWebHost: {
+    fontSize: 13,
+    color: {
+      default: "#6e6e73",
+      "@media (prefers-color-scheme: dark)": "#8a8a93",
+    },
+  },
+  galleryNoPicture: {
+    width: "100%",
+    aspectRatio: "16 / 9",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingInline: 12,
     boxSizing: "border-box",
+    borderWidth: 0,
+    fontSize: 13,
+    overflow: "hidden",
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8e8e93" },
+    backgroundColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#26262a" },
+  },
+  galleryAddPicture: { cursor: "pointer" },
+  galleryBody: { display: "flex", flexDirection: "column", gap: 3, paddingInline: 12, paddingTop: 10, paddingBottom: 12 },
+  galleryTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  galleryMeta: { display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 2 },
+  galleryMetaDot: { fontSize: 12, color: { default: "#5f5f64", "@media (prefers-color-scheme: dark)": "#a1a1a6" } },
+  galleryMetaItem: { display: "flex", flexDirection: "row", alignItems: "baseline", columnGap: 6, minWidth: 0, flexShrink: 1 },
+  // The values' own colour: plain text in a cell takes its colour from what holds it.
+  galleryMetaValue: { fontSize: 12, minWidth: 0, flexShrink: 1, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#aeaeb2" } },
+  galleryUnavailable: { display: "flex", flexDirection: "row", alignItems: "center", columnGap: 6 },
+  galleryUnavailableText: {
+    fontSize: 15,
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#98989d" },
   },
   galleryCardHero: {
     fontSize: 12,
@@ -1007,58 +1262,8 @@ const styles = css.create({
   },
 
   // Calendar — month grid (7 cols × 6 rows = 42 cells).
-  calendar: {
-    display: "flex",
-    flexDirection: "column",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: {
-      default: "#e5e5ea",
-      "@media (prefers-color-scheme: dark)": "#26262b",
-    },
-    borderRadius: 8,
-    overflow: "hidden",
-  },
-  calendarHeader: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingInline: 12,
-    paddingBlock: 10,
-    backgroundColor: {
-      default: "#f5f5f7",
-      "@media (prefers-color-scheme: dark)": "#17171a",
-    },
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: {
-      default: "#e5e5ea",
-      "@media (prefers-color-scheme: dark)": "#26262b",
-    },
-  },
-  calendarTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: {
-      default: "#1c1c1e",
-      "@media (prefers-color-scheme: dark)": "#f5f5f7",
-    },
-  },
-  calendarNav: {
-    width: 32,
-    height: 32,
-    borderRadius: 6,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    fontSize: 16,
-    fontWeight: "600",
-    cursor: "pointer",
-    color: {
-      default: "#1c1c1e",
-      "@media (prefers-color-scheme: dark)": "#f5f5f7",
-    },
-  },
+  // Calendar: edge to edge on the page, with hairlines and no box.
+  calendar: { display: "flex", flexDirection: "column" },
   calendarNavDisabled: {
     opacity: 0.3,
     cursor: "default",
@@ -1066,153 +1271,18 @@ const styles = css.create({
   calendarWeekdays: {
     display: "flex",
     flexDirection: "row",
-    borderBottomWidth: 1,
+    borderBottomWidth: 0.5,
     borderBottomStyle: "solid",
-    borderBottomColor: {
-      default: "#e5e5ea",
-      "@media (prefers-color-scheme: dark)": "#26262b",
-    },
+    borderBottomColor: { default: "#c6c6c8", "@media (prefers-color-scheme: dark)": "#38383a" },
   },
   calendarWeekday: {
-    // Width applied at use-site via the `dayColWidth(colIndex)` helper.
-    // Container-measured (not viewport-derived) so columns track the
-    // calendar's actual parent — handles sidebar layouts, narrow
-    // panels, orientation changes, browser resize.
-    flexShrink: 0,
-    flexGrow: 0,
     boxSizing: "border-box",
     paddingBlock: 6,
-    fontSize: 10,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-    textAlign: "center",
-    color: {
-      default: "#6e6e73",
-      "@media (prefers-color-scheme: dark)": "#8a8a93",
-    },
-  },
-  calendarGrid: {
-    display: "flex",
-    flexDirection: "column",
-  },
-  calendarWeek: {
-    display: "flex",
-    flexDirection: "row",
-    flexWrap: "nowrap",
-  },
-  calendarDay: {
-    // Same `dayColWidth(n)` applied at use-site as the header cells,
-    // so headers and grid share identical column geometry. It may give a
-    // point or two back when the widths come to more than the row has.
-    flexShrink: 1,
-    minWidth: 0,
-    flexGrow: 0,
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 80,
-    paddingInline: 4,
-    paddingBlock: 4,
-    borderInlineEndWidth: 1,
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: {
-      default: "#e5e5ea",
-      "@media (prefers-color-scheme: dark)": "#26262b",
-    },
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: {
-      default: "#e5e5ea",
-      "@media (prefers-color-scheme: dark)": "#26262b",
-    },
-    gap: 2,
-    overflow: "hidden",
-  },
-  calendarDayOther: {
-    opacity: 0.4,
-  },
-  calendarDayToday: {
-    alignSelf: "flex-start",
-    paddingInline: 6,
-    borderRadius: 999,
-    color: "#ffffff",
-    backgroundColor: {
-      default: "#3478f6",
-      "@media (prefers-color-scheme: dark)": "#0a84ff",
-    },
-  },
-  calendarChips: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 2,
-    marginTop: 4,
-    minWidth: 0,
-  },
-  calendarChip: {
-    fontSize: 11,
-    lineHeight: "16px",
-    maxHeight: 16,
-    lineClamp: 1,
-    overflow: "hidden",
-    paddingInline: 5,
-    borderRadius: 4,
-    cursor: "pointer",
-    color: {
-      default: "#1d4ed8",
-      "@media (prefers-color-scheme: dark)": "#93c5fd",
-    },
-    backgroundColor: {
-      default: "#e8f0fe",
-      ":hover": "#d2e3fc",
-      "@media (prefers-color-scheme: dark)": "#1e2a44",
-    },
-  },
-  calendarChipMore: {
-    fontSize: 10,
-    paddingInline: 5,
-    color: {
-      default: "#6e6e73",
-      "@media (prefers-color-scheme: dark)": "#8a8a93",
-    },
-  },
-  calendarDayNum: {
-    fontSize: 11,
+    paddingInlineEnd: 11,
+    fontSize: 14,
     fontWeight: "500",
-    paddingInline: 2,
-    color: {
-      default: "#1c1c1e",
-      "@media (prefers-color-scheme: dark)": "#f5f5f7",
-    },
-  },
-  calendarRowChip: {
-    fontSize: 10,
-    paddingInline: 4,
-    paddingBlock: 2,
-    borderRadius: 3,
-    borderWidth: 0,
-    cursor: "pointer",
-    textAlign: "start",
-    overflow: "hidden",
-    backgroundColor: {
-      default: "#dbeafe",
-      "@media (prefers-color-scheme: dark)": "#1e293b",
-    },
-    color: {
-      default: "#1e40af",
-      "@media (prefers-color-scheme: dark)": "#93c5fd",
-    },
-  },
-  // Apple / Google Calendar mobile pattern — day cell shows just a
-  // row of small dots indicating event density. Tap the day to open
-  // a sheet with the full event list. Less informative at a glance
-  // but legible at any cell size.
-  calendarDayDots: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    marginTop: 2,
+    textAlign: "end",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
   },
   calendarDayDot: {
     width: 5,
@@ -1222,26 +1292,6 @@ const styles = css.create({
       default: "#3478f6",
       "@media (prefers-color-scheme: dark)": "#0a84ff",
     },
-  },
-  calendarDayMore: {
-    fontSize: 9,
-    color: {
-      default: "#6e6e73",
-      "@media (prefers-color-scheme: dark)": "#8a8a93",
-    },
-  },
-  // Make the day cell tappable — full-bleed pressable area, no extra
-  // affordances; the dots inside hint at content.
-  calendarDayButton: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "stretch",
-    paddingInline: 6,
-    paddingBlock: 4,
-    backgroundColor: "transparent",
-    borderWidth: 0,
-    cursor: "pointer",
-    textAlign: "start",
   },
   // Bottom-sheet event list — one tappable row per event for the
   // selected day.
@@ -1284,6 +1334,176 @@ const styles = css.create({
       default: "#8e8e93",
       "@media (prefers-color-scheme: dark)": "#6e6e73",
     },
+  },
+  // Calendar: on the page as a gallery is, with soft fills and no chrome.
+  calendarPage: { display: "flex", flexDirection: "column", gap: 12, minWidth: 0 },
+  calendarTopBar: { display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  calendarHeading: { fontSize: 28, fontWeight: "700", color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" } },
+  calendarWeekRow: { position: "relative", display: "flex", flexDirection: "row", flexWrap: "nowrap" },
+  calendarWeekHeight: (height: number) => ({ height }),
+  calendarCell: {
+    flexShrink: 1, flexGrow: 0, minWidth: 0, boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center",
+    paddingBlock: 4, paddingInline: 2, cursor: "pointer", textAlign: "center",
+    backgroundColor: "transparent", borderTopWidth: 0, borderInlineStartWidth: 0,
+    borderInlineEndWidth: 1, borderInlineEndStyle: "solid",
+    borderInlineEndColor: { default: "#ececf0", "@media (prefers-color-scheme: dark)": "#242428" },
+    borderBottomWidth: 1, borderBottomStyle: "solid",
+    borderBottomColor: { default: "#ececf0", "@media (prefers-color-scheme: dark)": "#242428" },
+  },
+  calendarCellWide: { alignItems: "flex-end", paddingInline: 5 },
+  calendarCellOther: { backgroundColor: "transparent" },
+  calendarCellChosen: { backgroundColor: { default: "#e8f0fe", "@media (prefers-color-scheme: dark)": "#1e2a44" } },
+  calendarCellDrop: { backgroundColor: { default: "#dbe8ff", "@media (prefers-color-scheme: dark)": "#233a63" } },
+  calendarNumber: {
+    minWidth: 26, height: 26, lineHeight: "26px", paddingInline: 4, boxSizing: "border-box", borderRadius: 13, overflow: "hidden",
+    fontSize: 15, fontWeight: "500", textAlign: "center",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  calendarNumberOther: { color: { default: "#c7c7cc", "@media (prefers-color-scheme: dark)": "#5a5a60" } },
+  calendarNumberToday: {
+    color: "#ffffff", fontWeight: "700",
+    backgroundColor: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" },
+  },
+  calendarMore: { fontSize: 10, marginTop: "auto", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8e8e93" } },
+  calendarBarPlace: { position: "absolute", height: 20, paddingInline: 2, boxSizing: "border-box" },
+  calendarBarAt: (left: string, top: number, width: string) => ({ left, top, width }),
+  calendarBar: {
+    display: "flex", flexDirection: "row", alignItems: "center", gap: 4, width: "100%", height: 20, boxSizing: "border-box",
+    paddingInline: 6, borderRadius: 5, borderWidth: 0, overflow: "hidden", cursor: "pointer", textAlign: "start",
+    backgroundColor: { default: "#e8f0fe", ":hover": "#d2e3fc", "@media (prefers-color-scheme: dark)": "#1e2a44" },
+  },
+  calendarBarFromBefore: { borderStartStartRadius: 0, borderEndStartRadius: 0 },
+  calendarBarIntoNext: { borderStartEndRadius: 0, borderEndEndRadius: 0 },
+  calendarBarTime: { fontSize: 10, flexShrink: 0, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  calendarBarTitle: {
+    fontSize: 11, fontWeight: "500", lineClamp: 1, overflow: "hidden", flexShrink: 1, minWidth: 0,
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  calendarBarEnd: { position: "absolute", top: 0, bottom: 0, insetInlineEnd: 2, width: 8 },
+  calendarBarEndGrip: { width: 8, height: 20, cursor: "col-resize" },
+  calendarColumn: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, boxSizing: "border-box" },
+  calendarGutter: { width: 52, flexShrink: 0, flexGrow: 0, boxSizing: "border-box", alignItems: "flex-end", paddingInlineEnd: 6 },
+  calendarWeekHead: {
+    display: "flex", flexDirection: "row", paddingBlock: 6,
+    borderBottomWidth: 1, borderBottomStyle: "solid",
+    borderBottomColor: { default: "#ececf0", "@media (prefers-color-scheme: dark)": "#242428" },
+  },
+  calendarWeekHeadDay: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  calendarWeekdayInline: { fontSize: 11, fontWeight: "600", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8a8a93" } },
+  calendarAllDay: {
+    display: "flex", flexDirection: "row",
+    borderBottomWidth: 1, borderBottomStyle: "solid",
+    borderBottomColor: { default: "#dcdce2", "@media (prefers-color-scheme: dark)": "#303036" },
+  },
+  calendarAllDayArea: { position: "relative", display: "flex", flexDirection: "row", flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  calendarTimeGrid: { display: "flex", flexDirection: "row" },
+  calendarGridColumn: {
+    position: "relative",
+    borderInlineStartWidth: 1, borderInlineStartStyle: "solid",
+    borderInlineStartColor: { default: "#ececf0", "@media (prefers-color-scheme: dark)": "#242428" },
+  },
+  calendarHourLabel: { fontSize: 10, paddingTop: 2, textAlign: "end", color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#7c7c84" } },
+  calendarHourLine: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: { default: "#f0f0f4", "@media (prefers-color-scheme: dark)": "#222226" } },
+  calendarLineAt: (top: number) => ({ top }),
+  calendarEventPlace: { position: "absolute", paddingInline: 2, boxSizing: "border-box" },
+  calendarEventAt: (top: number, height: number, left: string, width: string) => ({ top, height, left, width }),
+  calendarEvent: {
+    display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%", boxSizing: "border-box", paddingInline: 5, paddingBlock: 2,
+    borderRadius: 5, borderWidth: 0, overflow: "hidden", cursor: "pointer", textAlign: "start",
+    backgroundColor: { default: "#e8f0fe", ":hover": "#d2e3fc", "@media (prefers-color-scheme: dark)": "#1e2a44" },
+  },
+  calendarNow: { position: "absolute", left: 0, right: 0, height: 2, backgroundColor: "#ff3b30" },
+  calendarJump: { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 },
+  calendarJumpTrigger: { display: "flex", flexDirection: "row", alignItems: "center", gap: 9, padding: 0, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
+  // A chevron drawn from two edges of a turned square, centred on the heading.
+  calendarJumpChevron: {
+    width: 7, height: 7, marginTop: -3, transform: "rotate(45deg)",
+    borderRightWidth: 1.75, borderBottomWidth: 1.75, borderRightStyle: "solid", borderBottomStyle: "solid",
+    borderRightColor: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+    borderBottomColor: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  calendarJumpInput: { fontSize: 13 },
+  calendarUndatedList: { display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  calendarUndatedChip: {
+    display: "flex", flexDirection: "row", alignItems: "center", height: 26, maxWidth: 240, paddingInline: 10, borderRadius: 13, borderWidth: 0, cursor: "pointer",
+    backgroundColor: { default: "#f2f2f7", ":hover": "#e9e9ef", "@media (prefers-color-scheme: dark)": "#1c1c1f" },
+  },
+  calendarAgenda: { display: "flex", flexDirection: "column", gap: 16 },
+  calendarAgendaDay: { display: "flex", flexDirection: "column", gap: 4 },
+  calendarAgendaHead: { fontSize: 13, fontWeight: "600", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  calendarAgendaToday: { color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" } },
+  calendarLine: {
+    display: "flex", flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36, boxSizing: "border-box", width: "100%",
+    paddingInline: 10, paddingBlock: 6, borderRadius: 10, borderWidth: 0, cursor: "pointer", textAlign: "start",
+    backgroundColor: { default: "#f2f2f7", ":hover": "#e9e9ef", "@media (prefers-color-scheme: dark)": "#1c1c1f" },
+  },
+  calendarLineTime: { fontSize: 12, flexShrink: 0, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  calendarLineTitle: {
+    fontSize: 14, fontWeight: "500", flexShrink: 1, minWidth: 0, lineClamp: 1, overflow: "hidden",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  calendarDisclosureTitle: { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 },
+  calendarDisclosure: {
+    width: 6, height: 6, transform: "rotate(-45deg)",
+    borderRightWidth: 1.5, borderBottomWidth: 1.5, borderRightStyle: "solid", borderBottomStyle: "solid",
+    borderRightColor: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+    borderBottomColor: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  calendarDisclosureOpen: { transform: "rotate(45deg)" },
+  // A phone's calendar, after the system's: no box, hairlines, and marks.
+  phoneHead: { display: "flex", flexDirection: "column", gap: 10 },
+  phoneTitleRow: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  calendarYear: { fontWeight: "400" },
+  calendarMark: (color: string) => ({ backgroundColor: color }),
+  calendarTick: { width: 3, height: 13, borderRadius: 2, flexShrink: 0 },
+  calendarBarSingle: { backgroundColor: { default: "transparent", ":hover": "#f2f2f7", "@media (prefers-color-scheme: dark)": "transparent" } },
+  calendarEventEdge: (color: string) => ({ borderInlineStartWidth: 3, borderInlineStartStyle: "solid", borderInlineStartColor: color }),
+  calendarCellOffDay: { backgroundColor: { default: "#f8f8fa", "@media (prefers-color-scheme: dark)": "#18181b" } },
+  phoneHeading: { fontSize: 24, fontWeight: "700", color: { default: "#000000", "@media (prefers-color-scheme: dark)": "#ffffff" } },
+  phoneWeekdays: {
+    display: "flex", flexDirection: "row", paddingBottom: 5,
+    borderBottomWidth: 0.5, borderBottomStyle: "solid",
+    borderBottomColor: { default: "#c6c6c8", "@media (prefers-color-scheme: dark)": "#38383a" },
+  },
+  phoneWeekday: { fontSize: 12, fontWeight: "600", textAlign: "center", color: { default: "#000000", "@media (prefers-color-scheme: dark)": "#ffffff" } },
+  phoneOffDay: { color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#8e8e93" } },
+  phoneWeek: { display: "flex", flexDirection: "row", height: 58 },
+  phoneDay: {
+    display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 4, cursor: "pointer", backgroundColor: "transparent",
+    borderTopWidth: 0, borderInlineStartWidth: 0, borderInlineEndWidth: 0,
+    borderBottomWidth: 0.5, borderBottomStyle: "solid",
+    borderBottomColor: { default: "#c6c6c8", "@media (prefers-color-scheme: dark)": "#38383a" },
+  },
+  phoneNumber: {
+    width: 34, height: 34, lineHeight: "34px", borderRadius: 17, overflow: "hidden", textAlign: "center", fontSize: 20, fontWeight: "500",
+    color: { default: "#000000", "@media (prefers-color-scheme: dark)": "#ffffff" },
+  },
+  phoneDayTurned: { flexDirection: "row", justifyContent: "center", gap: 5, paddingTop: 0 },
+  phoneNumberTurned: { width: 28, height: 28, lineHeight: "28px", borderRadius: 14, fontSize: 16 },
+  phoneMarksTurned: { marginTop: 0, maxWidth: "42%" },
+  phoneToday: { fontWeight: "700", color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" } },
+  phoneChosen: {
+    fontWeight: "700",
+    color: { default: "#ffffff", "@media (prefers-color-scheme: dark)": "#000000" },
+    backgroundColor: { default: "#000000", "@media (prefers-color-scheme: dark)": "#ffffff" },
+  },
+  phoneChosenToday: { color: "#ffffff", backgroundColor: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" } },
+  phoneMarks: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "center", height: 8, marginTop: 3, borderRadius: 3, overflow: "hidden", maxWidth: "76%" },
+  phoneDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: { default: "#aebff0", "@media (prefers-color-scheme: dark)": "#4a5f96" } },
+  phoneStripe: { width: 9, height: 6, flexShrink: 1, opacity: 0.55, backgroundColor: { default: "#aebff0", "@media (prefers-color-scheme: dark)": "#4a5f96" } },
+  calendarRow: {
+    display: "flex", flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, width: "100%", boxSizing: "border-box",
+    paddingBlock: 8, borderTopWidth: 0, borderInlineStartWidth: 0, borderInlineEndWidth: 0, cursor: "pointer", textAlign: "start", backgroundColor: "transparent",
+    borderBottomWidth: 0.5, borderBottomStyle: "solid",
+    borderBottomColor: { default: "#c6c6c8", "@media (prefers-color-scheme: dark)": "#38383a" },
+  },
+  calendarRowDot: { width: 12, height: 12, borderRadius: 6, flexShrink: 0, backgroundColor: { default: "#aebff0", "@media (prefers-color-scheme: dark)": "#4a5f96" } },
+  calendarRowTitle: { fontSize: 17, fontWeight: "500", flexGrow: 1 },
+  calendarRowTime: { fontSize: 15, flexShrink: 0, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  calendarUndated: { display: "flex", flexDirection: "column", gap: 4 },
+  calendarUndatedHead: {
+    display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBlock: 6,
+    borderWidth: 0, backgroundColor: "transparent", cursor: "pointer",
   },
   calendarEmpty: {
     padding: 24,
@@ -1454,7 +1674,10 @@ const styles = css.create({
   // the frozen and scrolling panes stay in line).
   groupRow: {
     display: "flex",
-    height: GROUP_ROW_HEIGHT,
+    // It's given a row's width: its padding is inside that, so it ends where the rows do.
+    // Its line is inside too, so the height counts it and the rows below stay where they're measured.
+    boxSizing: "border-box",
+    height: GROUP_ROW_HEIGHT + ROW_BORDER,
     alignItems: "center",
     paddingInline: 16,
     backgroundColor: { default: "#f5f5f7", "@media (prefers-color-scheme: dark)": "#141417" },
@@ -1545,7 +1768,10 @@ const styles = css.create({
   tintPink: { backgroundColor: { default: "#fce1f0", "@media (prefers-color-scheme: dark)": "#4a1f36" } },
   pillList: { display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 },
   // A cell with a note (D57): a small triangle in its top end corner, as spreadsheets mark one.
+  noteCorner: { position: "absolute", top: 0, insetInlineEnd: 0, width: 28, height: 28 },
+  noteCornerButton: { width: 28, height: 28, padding: 0, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
   noted: {
+    position: "relative",
     backgroundImage: {
       default: "linear-gradient(225deg, #e8a33d 9px, transparent 9px)",
       "@media (prefers-color-scheme: dark)": "linear-gradient(225deg, #f5b94f 9px, transparent 9px)",
@@ -1561,9 +1787,8 @@ const styles = css.create({
     textDecorationColor: { default: "rgba(0,0,0,0.25)", "@media (prefers-color-scheme: dark)": "rgba(255,255,255,0.3)" },
     color: { default: "#1d4ed8", "@media (prefers-color-scheme: dark)": "#8ab4ff" },
   },
-  attachment: { display: "flex", flexDirection: "row", alignItems: "center", gap: 6 },
-  attachmentThumb: { width: 20, height: 20, borderRadius: 4, objectFit: "cover" },
-  galleryImage: { width: "100%", height: 120, objectFit: "contain", borderRadius: 6, marginBottom: 6 },
+  attachmentThumb: { width: 28, height: 28, borderRadius: 4, objectFit: "cover" },
+  attachmentAdd: { fontSize: 13, color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#6e6e73" } },
 
   /**
    * Relation cell — looks like a link, opens the target row on click.
@@ -2082,6 +2307,72 @@ function CellValue({ field, value, relatedTables, onOpenRelation, lines, inColum
   }
 }
 
+/**
+ * A column's header and longest values, drawn out of sight on one line
+ * each as the table draws them: the widest is what the column needs. Says
+ * so once, or null if it could not be measured.
+ */
+function ColumnFitMeasure({
+  title,
+  letter,
+  field,
+  values,
+  relatedTables,
+  onMeasured,
+}: {
+  title: string;
+  letter?: string;
+  field: Field | undefined;
+  values: unknown[];
+  relatedTables?: Record<string, ParsedTable>;
+  onMeasured: (width: number | null) => void;
+}) {
+  const said = useRef(onMeasured);
+  said.current = onMeasured;
+  const node = useRef<unknown>(null);
+  useEffect(() => {
+    let stopped = false;
+    let tries = 0;
+    const read = () => {
+      if (stopped) return;
+      void measureAnchor(node.current).then((rect) => {
+        if (stopped) return;
+        if (rect && rect.width > 0) said.current(rect.width);
+        else if (++tries < 8) setTimeout(read, 16);
+        else said.current(null);
+      });
+    };
+    const first = setTimeout(read, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(first);
+    };
+  }, []);
+  return (
+    <html.div aria-hidden={true} style={styles.fitClip}>
+      <html.div style={styles.fitRoom}>
+        <html.div
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          ref={(el: any) => {
+            node.current = el;
+          }}
+          style={styles.fitColumn}
+        >
+          <html.div style={[styles.tableCell, styles.tableHeaderCell]}>
+            {letter !== undefined && <html.span style={[styles.columnLetter, PLATFORM_OS !== "web" && styles.columnLetterStacked]}>{letter}</html.span>}
+            <html.span>{title}</html.span>
+          </html.div>
+          {values.map((value, i) => (
+            <html.div key={i} style={styles.tableCell}>
+              <CellValue field={field} value={value} relatedTables={relatedTables} />
+            </html.div>
+          ))}
+        </html.div>
+      </html.div>
+    </html.div>
+  );
+}
+
 const PILL_COLORS = {
   gray: styles.pillGray,
   brown: styles.pillBrown,
@@ -2163,23 +2454,14 @@ function BoardColumnTitle({ field, value }: { field: Field | undefined; value: s
 function AttachmentValue({ fileName }: { fileName: string }) {
   const url = useAttachmentUrl()(fileName);
   if (!url) return <html.span>{fileName}</html.span>;
+  // An image is shown as itself, its filename only its label: the name is how the file is kept
+  // (SPEC section 6), not something to read. Any other file is its name, which opens it.
+  if (isImageFile(fileName, PLATFORM_OS)) return <AttachmentImage src={url} name={fileName} fit="cover" style={styles.attachmentThumb} />;
   return (
-    <html.span style={styles.attachment}>
-      {isImageFile(fileName) ? <AttachmentImage src={url} name={fileName} fit="cover" style={styles.attachmentThumb} /> : null}
-      <CellLink href={url} external label={`Open ${fileName}`} style={styles.link}>
-        {fileName}
-      </CellLink>
-    </html.span>
+    <CellLink href={url} external label={`Open ${fileName}`} style={styles.link}>
+      {fileName}
+    </CellLink>
   );
-}
-
-/** A gallery card's lead: the image itself when it's an attachment that resolves. */
-function GalleryHero({ field, value }: { field: Field | undefined; value: unknown }) {
-  const url = useAttachmentUrl()(typeof value === "string" ? value : "");
-  if (field?.attachment && typeof value === "string" && url && isImageFile(value)) {
-    return <AttachmentImage src={url} name={value} fit="contain" style={styles.galleryImage} />;
-  }
-  return <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(value)}</html.span>;
 }
 
 function RelationCellValue({
@@ -2325,6 +2607,7 @@ function EditableCell({
   const kind = editorKind(field);
   const readOnly = kind === "readonly";
   const [editing, setEditing] = useState(false);
+  const attachedName = typeof value === "string" ? value : "";
   const [draft, setDraft] = useState<string>("");
   // Editing the cell's own formula (D52): its `=` is drawn before the box, not in it, and put back on saving.
   const [asFormula, setAsFormula] = useState(false);
@@ -2498,6 +2781,23 @@ function EditableCell({
       <html.div onClick={idleClick} style={[styles.cellEditableIdle, PLATFORM_OS === "web" && styles.cellIdleCursor, cellAlignStyle(align ?? "start")]}>
         <html.span dir="auto" style={styles.cellOutsideDraft}>{outsideDraft}</html.span>
       </html.div>
+    );
+  }
+
+  // An attachment a file can be chosen for: the file itself, or where one goes.
+  if (kind === "attachment" && onAttach) {
+    return (
+      <>
+        <html.div onClick={idleClick} style={[styles.cellEditableIdle, PLATFORM_OS === "web" && styles.cellIdleCursor, cellAlignStyle(align ?? "start")]}>
+          {attachedName !== "" ? (
+            <CellValue field={field} value={value} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={lines} />
+          ) : (
+            <html.span aria-label="Add a file" style={styles.attachmentAdd}>
+              {selected ? "+ Add file" : "+"}
+            </html.span>
+          )}
+        </html.div>
+      </>
     );
   }
 
@@ -2699,7 +2999,7 @@ function EditableCell({
   // Long text: the cell shows its value as it stands, and the writing is
   // done in a box over it. Enter is a new line, as in a row's page;
   // ⌘/Ctrl+Enter saves and moves down; Escape cancels; clicking away saves.
-  if (field?.format === "markdown" && kind === "text") {
+  if (field && displayOf(field) === "markdown" && kind === "text") {
     return (
       <>
         <html.span
@@ -3085,6 +3385,30 @@ function DragGhost({
   );
 }
 
+/**
+ * The corner of a cell with a note (D57): hover shows the note where there's
+ * a pointer, and a click or tap opens it, as a touch screen has no hover.
+ */
+/** A touch held this long reads the cell rather than opening it for typing. */
+const LONG_PRESS_MS = 400;
+
+function NoteCorner({ note, onOpen }: { note: string; onOpen?: () => void }) {
+  return (
+    <html.div style={styles.noteCorner}>
+      <Tooltip text={note}>
+        <html.button
+          aria-label={`Note: ${note}`}
+          style={styles.noteCornerButton}
+          onClick={(event: { stopPropagation?: () => void }) => {
+            event?.stopPropagation?.();
+            onOpen?.();
+          }}
+        />
+      </Tooltip>
+    </html.div>
+  );
+}
+
 function BodyBadge({ onClick, besideTitle }: { onClick?: () => void; besideTitle?: boolean }) {
   // A mark (the platform's or the host's: PlatformControls.PageMark) alone, with no chip around it; else the word.
   const { PageMark } = usePlatformControls();
@@ -3114,17 +3438,64 @@ function BodyBadge({ onClick, besideTitle }: { onClick?: () => void; besideTitle
  * margins to the screen's edges, starting and ending in line with the
  * page. Off: as it is.
  */
-function EdgeToEdge({ on, fill, children, snapTo }: { on: boolean; fill?: boolean; children: ReactNode; snapTo?: readonly number[] }) {
+/** The flash of a changed cell, brightest first (styles.cellFlash0…3). */
+const FLASH_STEPS = [0, 1, 2, 3].map((n) => (styles as unknown as Record<string, unknown>)[`cellFlash${n}`]) as unknown as (typeof styles)["cellFlash0"][];
+
+function EdgeToEdge({
+  on,
+  fill,
+  children,
+  snapTo,
+  scroll,
+  over,
+}: {
+  on: boolean;
+  fill?: boolean;
+  children: ReactNode;
+  /**
+   * Drawn over the scroller rather than in it, as tall as it (the web's header band): a box
+   * that scrolls sideways is one a sticky band inside it keeps to, never reaching the page's top.
+   */
+  over?: ReactNode;
+  snapTo?: readonly number[];
+  /** Where it's scrolled to, and its scroller, for a selection to be brought into view (as PaneScroll's). */
+  scroll?: { ref: { current: unknown }; x: { current: number } };
+}) {
   if (!on) return <>{children}</>;
-  return (
-    <Bleed>
-      <HScroll snapTo={snapTo} scrollProps={fill ? { contentContainerStyle: PANE_CONTENT } : undefined}>
+  const scroller = (
+      <HScroll
+        snapTo={snapTo}
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        scrollProps={
+          {
+            ...(fill ? { contentContainerStyle: PANE_CONTENT } : {}),
+            ...(scroll
+              ? {
+                  ref: scroll.ref,
+                  onScroll: (e: { nativeEvent: { contentOffset: { x: number } } }) => void (scroll.x.current = e.nativeEvent.contentOffset.x),
+                  scrollEventThrottle: 16,
+                }
+              : {}),
+          } as any
+        }
+      >
         <html.div style={[styles.bleedRow, fill && styles.fitGrow]}>
           <GutterSpacer />
           {children}
           <GutterSpacer />
         </html.div>
       </HScroll>
+  );
+  return (
+    <Bleed>
+      {over ? (
+        <html.div style={styles.edgeHolder}>
+          {scroller}
+          <html.div style={styles.edgeOver}>{over}</html.div>
+        </html.div>
+      ) : (
+        scroller
+      )}
     </Bleed>
   );
 }
@@ -3132,8 +3503,16 @@ function EdgeToEdge({ on, fill, children, snapTo }: { on: boolean; fill?: boolea
 const PANE_CONTENT = { flexGrow: 1 };
 
 /** A board's columns, side by side: a sideways scroller of their own on React Native; the web's board scrolls itself. */
-function BoardScroll({ children, snapTo }: { children: ReactNode; snapTo?: readonly number[] }) {
-  return PLATFORM_OS === "web" ? <>{children}</> : <HScroll snapTo={snapTo}>{children}</HScroll>;
+function BoardScroll({
+  children,
+  snapTo,
+  scrollProps,
+}: {
+  children: ReactNode;
+  snapTo?: readonly number[];
+  scrollProps?: ComponentProps<typeof HScroll>["scrollProps"];
+}) {
+  return PLATFORM_OS === "web" ? <>{children}</> : <HScroll snapTo={snapTo} scrollProps={scrollProps}>{children}</HScroll>;
 }
 
 /** The columns beside a pinned one scroll inside the frame (`on`); edge to edge, the frame scrolls instead. */
@@ -3234,6 +3613,9 @@ export function TableView({
   newFieldRequest,
   onAddRow,
   onDeleteRow,
+  onDeleteRows,
+  onDeleteFields,
+  onCopyText,
   onOpenBody,
   onOpenRelation,
   onUpdateView,
@@ -3245,13 +3627,16 @@ export function TableView({
   onAttachFile,
   onPlace,
   restorePlace,
+  onTypeAhead,
   onPlaceMeasure,
   cells,
   onSetCellFormula,
   onSetIteration,
   onAskCellNote,
   onAskMerge,
+  onMergeCells,
   onUnmerge,
+  grid: mergeGrid,
 }: ViewProps) {
   // Every prop as given, to tell a drawing the screen asked for from one
   // only the index's window caused (drawKey, below).
@@ -3267,6 +3652,9 @@ export function TableView({
   // Resizing: live values while a handle is dragged, committed to the
   // view (columnWidths / rowHeights, SPEC section 4) when it's let go.
   const [liveWidths, setLiveWidths] = useState<Record<string, number>>({});
+  // The column being fitted, and the values read to measure it.
+  const [fitting, setFitting] = useState<{ name: string; values: unknown[] } | null>(null);
+  const fitAsked = useRef(false);
   const [liveRow, setLiveRow] = useState<{ rowId: string; h: number; by: "grip" | "line" } | null>(null);
   const resizeStart = useRef<{ at: number; size: number } | null>(null);
   // Each row's own height, else the view's default; the row being
@@ -3297,6 +3685,9 @@ export function TableView({
   // native. measureAnchor() handles the platform-specific measurement.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const headerButtonRefs = useRef<Record<string, any>>({});
+  // Each column's header slot, as laid out: where the merged blocks and the range are drawn from.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const headerSlotRefs = useRef<Record<string, any>>({});
   const schemaEditable = !!(onUpdateField && onAddEnumValue && onMoveField);
   // A formula cell opened to see how it was worked out: which row and
   // column, and where to anchor the panel. While it's open, the column is
@@ -3311,9 +3702,20 @@ export function TableView({
   const settingsApart = !!SheetControl.presentsSettings;
   // Each row as last drawn, by id: what a key or a menu on a selected cell reads its note from (D57).
   const drawnRows = useRef(new Map<string, Row>());
+  // When a touch on a cell began, to tell a long press from a tap. Cleared as
+  // it's read, so a later click from a mouse is never taken for a long press.
+  const pressedAt = useRef(0);
+  const wasHeld = () => {
+    const at = pressedAt.current;
+    pressedAt.current = 0;
+    return at !== 0 && Date.now() - at >= LONG_PRESS_MS;
+  };
   const noteFor = (rowId: string, name: string) => ownNote(cells, rowId, name, drawnRows.current.get(rowId));
-  const actionsFor = (rowId: string) =>
-    rowActions(rowId, {
+  const actionsFor = (rowId: string) => {
+    // On iOS and the Mac each cell has its own menu (cellMenu), about what was pressed (#917).
+    if (CELL_MENUS) return [];
+    const spread = rangeMenu(rowId);
+    return spread ?? rowActions(rowId, {
       onOpenBody,
       hasBody: bodies?.[rowId] !== undefined,
       onInsertRow,
@@ -3326,13 +3728,35 @@ export function TableView({
         ? { onCellFormula: () => void openCell(rowId, sel.name, undefined, ownFormula(cells, rowId, sel.name, drawnRows.current.get(rowId)) === undefined) }
         : {}),
       ...(onUpdateView ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {}),
-      // In a Sheet view, from the selected cell: merge a block, or show a merged one's cells again (D58).
-      ...(coords && sel?.rowId === rowId && sheet && onAskMerge && onUnmerge
-        ? mergeOver(view, sel.name, rowId, fields, sheet.order) !== -1
-          ? { onUnmergeCells: () => onUnmerge(rowId, sel.name) }
-          : { onMergeCells: () => onAskMerge(rowId, sel.name) }
-        : {}),
+      // Merged cells (D58): a range selected merges, from any of its rows; a selected block shows
+      // its cells again; in a Sheet view, a block can be typed from the selected cell (B2:C4).
+      ...mergeActions(rowId),
     });
+  };
+  // A range of cells selected, more than one cell or block, and the menu opened from a row in it:
+  // about that range and nothing wider (#917). (Where each cell has its own menu, selectionMenu.)
+  const rangeMenu = (rowId: string) => {
+    const r = rowAtId.get(rowId);
+    if (!range || isOneCell(range, merges) || r === undefined || r < range.row || r >= range.row + range.rows) return null;
+    return selectionMenu();
+  };
+  const mergeActions = (rowId: string) => {
+    const r = rowAtId.get(rowId);
+    if (range && rangeMerges && onMergeCells && r !== undefined && r >= range.row && r < range.row + range.rows) {
+      const from = cellAt({ row: range.row, col: range.col });
+      const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
+      return {
+        onMergeRange: () => {
+          onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
+          setSel(from);
+        },
+      };
+    }
+    if (sel?.rowId !== rowId) return {};
+    if (selBlock && onUnmerge) return { onUnmergeCells: () => onUnmerge(rowId, sel.name) };
+    if (coords && sheet && onAskMerge) return { onMergeCells: () => onAskMerge(rowId, sel.name) };
+    return {};
+  };
   // The totals footer (SPEC section 4, `totals`), like Notion's Calculate.
   const [totalsMenu, setTotalsMenu] = useState<{ name: string; x: number; y: number } | null>(null);
   // The phone turned or the window resized: a menu or panel placed over a
@@ -3358,7 +3782,21 @@ export function TableView({
   const [focusRowId, setFocusRowId] = useState<string | null>(null);
   // The selected cell, as a spreadsheet has one: arrows move it, Enter or
   // typing edits it (#85). Cleared when focus leaves the table.
-  const [sel, setSel] = useState<{ rowId: string; name: string } | null>(null);
+  const [sel, setSelOnly] = useState<{ rowId: string; name: string } | null>(null);
+  // A range of cells (cellRange): from the selected cell to this one. A new
+  // selection starts without one; a corner dragged moves the selected cell
+  // too (setSelOnly), keeping the range.
+  const [rangeTo, setRangeTo] = useState<{ rowId: string; name: string } | null>(null);
+  // The corner dot being dragged, drawn larger while it's held.
+  const [heldDot, setHeldDot] = useState<"start" | "end" | null>(null);
+  // The range is whole rows or whole columns (#917): chosen from a row's number or a column's
+  // header (or Select Row, Select Column), and its menu is theirs. Anything else is cells.
+  const [selWhole, setSelWhole] = useState<"rows" | "columns" | null>(null);
+  const setSel = (next: { rowId: string; name: string } | null) => {
+    setSelOnly(next);
+    setRangeTo(null);
+    setSelWhole(null);
+  };
   // A cell asked to open for editing (Enter, or a key typed on it). It clears
   // once the cell has heard it (`onEditHeard`), so the cell doesn't open
   // again when its row is scrolled away and drawn anew.
@@ -3398,6 +3836,7 @@ export function TableView({
     // A cell with its own formula shows that formula, as it's edited: the "=" apart, then the text
     // in the reader's syntax (the stored form untouched). Its value is in the cell itself.
     const own = ownFormula(cells, sel.rowId, sel.name, row);
+    const selectedNote = ownNote(cells, sel.rowId, sel.name, row);
     editor.select({
       rowId: sel.rowId,
       name: sel.name,
@@ -3415,16 +3854,23 @@ export function TableView({
               const ids = Array.isArray(row[sel.name]) ? listItems(row[sel.name]) : row[sel.name] ? [String(row[sel.name])] : [];
               return ids.map((id) => names.get(id) ?? id).join(", ");
             })()
-          : formatCellValue(field, row[sel.name]),
+          : formatCellValue(field, row[sel.name], display),
       formula: own === undefined && field.computed !== undefined,
-      ...(field.description ? { description: field.description } : {}),
+      // A cell's note first (D57): on a touch screen, selecting the cell is how it's read.
+      ...(selectedNote !== undefined
+        ? { description: `Note: ${selectedNote}` }
+        : field.description
+          ? { description: field.description }
+          : {}),
       // What the web's header hover says, for a platform with no hover.
       facts: (() => {
         const hint = fieldHint({ field, name: sel.name, schema, editable: false, formulaSyntax });
         // A formula that failed: what's wrong first, as a hover says it on the web (#685).
         const value = row[sel.name];
         const problem = value instanceof FormulaError ? formulaErrorShow(value, field, formulaSyntax).explanation : undefined;
-        return [problem, hint.facts.join(" · "), hint.description, hint.formula, hint.storedAs].filter(Boolean).join("\n\n");
+        return [selectedNote !== undefined ? `Note: ${selectedNote}` : undefined, problem, hint.facts.join(" · "), hint.description, hint.formula, hint.storedAs]
+          .filter(Boolean)
+          .join("\n\n");
       })(),
     });
   });
@@ -3640,6 +4086,9 @@ export function TableView({
   // The columns beside the frozen one, when they scroll sideways in their own pane, and how far.
   const paneScroll = { ref: useRef<unknown>(null), x: useRef(0) };
   const pageReveal = useContext(PageReveal);
+  // A cell just changed from outside it (a fix), washed green for a moment.
+  const [flashed, setFlashed] = useState<{ key: string; step: number } | null>(null);
+  const gutter = useContext(PageGutter);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
   // Typed and shown against the grid as saved, so =C3 means the same row
   // whatever this reader's sort or search (D41).
@@ -3680,6 +4129,19 @@ export function TableView({
   const addField = (field: Field) => {
     onAddField?.(field, fieldAsk?.place);
     setAddedField(field.name);
+  };
+  // A field's settings, at its header: from the header's menu (Field Settings…), or a tap where a
+  // tap doesn't select the column.
+  const openFieldSettings = async (name: string) => {
+    if (settingsApart) {
+      setEditingFieldName(name);
+      const rect = await measureAnchor(headerButtonRefs.current[name]);
+      if (rect) setAnchorRect(rect);
+    } else {
+      const rect = await measureAnchor(headerButtonRefs.current[name]);
+      if (rect) setAnchorRect(rect);
+      setEditingFieldName(name);
+    }
   };
   const insertField = async (name: string, side: "before" | "after") => {
     const anchor = (await measureAnchor(headerButtonRefs.current[name])) ?? undefined;
@@ -3852,17 +4314,64 @@ export function TableView({
   // layout that's the left, so dragging leftwards widens it.
   const widen = (start: { at: number }, pageX: number) => (rtl ? start.at - pageX : pageX - start.at);
   // Back to an even share of the width: what a dragged column had before.
-  const resetWidth = (name: string) => {
-    if (!onUpdateView || view.columnWidths?.[name] === undefined) return;
+  const dropWidth = (name: string) => {
+    if (!onUpdateView || view.columnWidths?.[name] === undefined) return false;
     const { [name]: _gone, ...rest } = view.columnWidths;
     onUpdateView({ columnWidths: Object.keys(rest).length > 0 ? rest : undefined });
+    return true;
+  };
+  const resetWidth = (name: string) => {
+    if (dropWidth(name)) haptics.step?.();
+  };
+  // The rows a fit looks through: spread across the table, so a long value
+  // anywhere in it is likely seen, without reading all of a large one.
+  const rowsToFit = async (): Promise<Row[]> => {
+    if (!indexed) return spreadPlaces(total).flatMap((at) => (inMemory[at] ? [inMemory[at]!.row] : []));
+    const slices = 5;
+    const size = Math.floor(FIT_READ_ROWS / slices);
+    const starts = spreadPlaces(Math.max(1, total - size + 1), slices);
+    const read = await Promise.all(starts.map((at) => given.rows(at, Math.min(total, at + size))));
+    return [...new Map(read.flat().map((row) => [row.id, row])).values()];
+  };
+  // A double tap on a column's edge: fits it to what it holds, and on a
+  // column already fitted, puts it back to its share.
+  const fitOrResetWidth = (name: string) => {
+    if (!onUpdateView || fitAsked.current) return;
+    fitAsked.current = true;
+    haptics.step?.();
+    const field = fieldMap.get(name);
+    void rowsToFit().then(
+      (found) => {
+        const values = longestOf(found, (row) => shownLength(describeCell(field, row[name], display, relatedTables))).map((row) => row[name]);
+        setFitting({ name, values });
+      },
+      () => {
+        fitAsked.current = false;
+      },
+    );
+  };
+  const finishFit = (name: string, measured: number | null) => {
+    setFitting(null);
+    fitAsked.current = false;
+    if (measured === null || !onUpdateView) return;
+    // The column's line is inside its width.
+    const fitted = fittedColumnWidth(measured + 1, containerWidth, byLines);
+    const set = view.columnWidths?.[name];
+    if (set === fitted) dropWidth(name);
+    else if (set !== undefined || fitted !== colWidth(name)) onUpdateView({ columnWidths: { ...(view.columnWidths ?? {}), [name]: fitted } });
+  };
+  // A column has no lines to pass, so a drag is felt every so many points of width.
+  const feelColumnWidth = (width: number) => {
+    const step = Math.floor(width / COLUMN_HAPTIC_POINTS);
+    if (step !== lastStep.current) haptics.step?.();
+    lastStep.current = step;
   };
   // With a pointer, a column resizes from its line anywhere down the table
   // (columnLines), as in Numbers or Sheets; on touch, from the header's edge.
   const byLines = RESIZE_BY_LINES && !!onUpdateView;
   // The lines of `names`' columns, as strips over a pane, each at the end of
   // its column: it shows a line on hover, drags to resize, and a double
-  // click puts the column back to its share. In a row laid out as the
+  // click fits the column, a second putting it back to its share. In a row laid out as the
   // pane's rows are (`from` before the columns, `end` after them), whose
   // clicks pass through, so only the strips take the pointer.
   const columnLines = (names: string[], from: number, end: number) => {
@@ -3884,15 +4393,17 @@ export function TableView({
       <DragHandle
         edge="end"
         straddle={straddle}
-        // A double click on the edge puts the column back to its share.
-        onDoubleTap={() => resetWidth(name)}
+        // A double click on the edge fits the column, and a second puts it back.
+        onDoubleTap={() => fitOrResetWidth(name)}
         onDragStart={(e) => {
           resizeStart.current = { at: e.pageX, size: colWidth(name) };
+          lastStep.current = Math.floor(colWidth(name) / COLUMN_HAPTIC_POINTS);
         }}
         onDragMove={(e) => {
           const start = resizeStart.current;
           if (!start) return;
           const w = resizedColumnWidth(start.size, widen(start, e.pageX));
+          feelColumnWidth(w);
           setLiveWidths((prev) => ({ ...prev, [name]: w }));
         }}
         onDragEnd={(e) => {
@@ -3910,13 +4421,27 @@ export function TableView({
     if (h !== rowHeightOf(view, rowId)) onUpdateView?.({ rowHeights: { ...(view.rowHeights ?? {}), [rowId]: h } });
   };
   // A row's height for what it holds: each cell's text in its column's width.
-  const fittedHeightOf = (row: Row) =>
-    fittedRowHeight(
-      fields.map((name) => ({
-        show: describeCell(fieldMap.get(name), row[name], display, relatedTables),
-        width: colWidth(name),
-      })),
-    );
+  // A merged block's cells (D58): those it covers are blank, so they ask for nothing; its own
+  // value, at the block's top-left, wraps across the block's width and down all its rows, so
+  // this row needs only what the block's other rows don't already give it.
+  const fittedHeightOf = (row: Row) => {
+    let blockNeeds = 0;
+    const cells = fields.flatMap((name) => {
+      const show = describeCell(fieldMap.get(name), row[name], display, relatedTables);
+      const block = blockOf(row.id, name);
+      if (!block) return [{ show, width: colWidth(name) }];
+      if (block.rowId !== row.id || block.field !== name) return [];
+      const width = colsWidth(frozenNames.includes(name) ? "frozen" : "rest", block.column, block.columns);
+      let others = 0;
+      for (let r = block.row; r < block.row + block.rows; r++) {
+        const id = mergedShown[r];
+        if (id !== undefined && id !== row.id) others += heightOf(id);
+      }
+      blockNeeds = Math.max(blockNeeds, heightForLines(linesNeeded(show, width)) - others);
+      return [];
+    });
+    return Math.max(fittedRowHeight(cells), blockNeeds);
+  };
   // From the row's menu: fit it, or put it back to the view's height.
   const fitRow = (rowId: string) => {
     const row = rowOf(rowId);
@@ -4012,21 +4537,27 @@ export function TableView({
   // A selected cell's column grip, on touch: the row's grip turned on its
   // side, on the cell's end edge at the middle of the row. Dragging resizes
   // the column, as dragging a header's edge does with a pointer (where a
-  // column's lines do it, there's no grip: columnLines); a double tap puts
-  // the column back to its share.
+  // column's lines do it, there's no grip: columnLines); a double tap fits
+  // it to what it holds, and a second puts it back to its share.
   const columnGrip = (name: string, cellEnd: number, rowHeight: number) => {
     if (byLines || !onUpdateView) return null;
+    // At the row's middle, but no lower than leaves the selection's end dot, at the cell's
+    // bottom corner, clear of it: in a short row the two met (COLUMN_GRIP_CLEAR).
+    const middle = Math.min(rowHeight / 2, rowHeight - COLUMN_GRIP_CLEAR);
     return (
-      <html.div style={[styles.columnGripSlot, styles.columnGripAt(cellEnd - 19, rowHeight / 2 - 24)]}>
+      <html.div style={[styles.columnGripSlot, styles.columnGripAt(cellEnd - 19, rowHeight - middle - 24)]}>
         <DragHandle
           grabOnTouch
           onDragStart={(e) => {
             resizeStart.current = { at: e.pageX, size: colWidth(name) };
+            lastStep.current = Math.floor(colWidth(name) / COLUMN_HAPTIC_POINTS);
           }}
           onDragMove={(e) => {
             const start = resizeStart.current;
             if (!start) return;
-            setLiveWidths((prev) => ({ ...prev, [name]: resizedColumnWidth(start.size, widen(start, e.pageX)) }));
+            const w = resizedColumnWidth(start.size, widen(start, e.pageX));
+            feelColumnWidth(w);
+            setLiveWidths((prev) => ({ ...prev, [name]: w }));
           }}
           onDragEnd={(e) => {
             const start = resizeStart.current;
@@ -4035,7 +4566,7 @@ export function TableView({
             onUpdateView({ columnWidths: { ...(view.columnWidths ?? {}), [name]: resizedColumnWidth(start.size, widen(start, e.pageX)) } });
             setLiveWidths({});
           }}
-          onDoubleTap={() => resetWidth(name)}
+          onDoubleTap={() => fitOrResetWidth(name)}
         >
           <html.div role="button" aria-label="Resize column" style={styles.columnGripHit}>
             {grabbers ? (
@@ -4167,14 +4698,14 @@ export function TableView({
     }
     // Right-click the header (touch and hold on a phone) to insert a field
     // beside it, put back a width that was dragged, or delete it.
-    const menu = columnActions(name, {
+    const menu = CELL_MENUS ? headerMenu(name) : columnActions(name, {
       onInsertField: canAddField ? (n, side) => void insertField(n, side) : undefined,
       onResetWidth: onUpdateView && view.columnWidths?.[name] !== undefined ? resetWidth : undefined,
       onDeleteField,
       rtl,
     });
     return (
-      <RowActions key={name} actions={menu}>
+      <RowActions key={name} actions={menu} onOpen={CELL_MENUS && rangesHere ? () => openingHeader(name) : undefined}>
       <Hinted
         box
         hint={isEditing ? null : hint}
@@ -4183,6 +4714,8 @@ export function TableView({
           styles.headerCellWrapper,
           styles.slotFill,
           (!isLast || closes(name)) && styles.tableCellSeparator,
+          // Its column selected, whole (#917).
+          wholeKind === "columns" && range !== null && inSelection(mergedShown[range.row] ?? "", name) && styles.lineSelected,
           // Its settings open: the header is selected, as a cell is.
           isEditing && styles.cellSelected,
         ]}
@@ -4192,17 +4725,19 @@ export function TableView({
           ref={(el: any) => {
             headerButtonRefs.current[name] = el;
           }}
-          onClick={async () => {
+          onTouchStart={() => {
+            pressedAt.current = Date.now();
+          }}
+          onClick={async (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => {
+            // The click a touch and hold ends in: the hold was for the header's menu.
+            if (CELL_MENUS && wasHeld()) return;
             if (isEditing) {
               setEditingFieldName(null);
-            } else if (settingsApart) {
-              setEditingFieldName(name);
-              const rect = await measureAnchor(headerButtonRefs.current[name]);
-              if (rect) setAnchorRect(rect);
+            } else if (CELL_MENUS && rangesHere) {
+              // A tap selects the column (#917); its settings are in its menu.
+              clickColumn(name, !!(e?.shiftKey || e?.nativeEvent?.shiftKey));
             } else {
-              const rect = await measureAnchor(headerButtonRefs.current[name]);
-              if (rect) setAnchorRect(rect);
-              setEditingFieldName(name);
+              await openFieldSettings(name);
             }
           }}
           style={[
@@ -4260,6 +4795,13 @@ export function TableView({
             }
             fields={schema.fields}
             grid={grid}
+            // Every row known (not read from an index) and none holding a value, nor a cell's own formula.
+            empty={
+              !indexed &&
+              allRows !== undefined &&
+              allRows.every((r) => isBlankValue(r[name])) &&
+              !(cells ?? []).some((c) => c.field === name)
+            }
             onClose={() => {
               setEditingFieldName(null);
               setAnchorRect(null);
@@ -4275,7 +4817,14 @@ export function TableView({
   // wraps a header (its right-click menu, its tooltip) are views of their
   // own on a Mac, and a width given inside them never reached the row.
   const headerCell = (name: string, idxInPane: number, paneLen: number) => (
-    <html.div key={name} style={[styles.headerSlot, columnStyle(name)]}>
+    <html.div
+      key={name}
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ref={(el: any) => {
+        if (el) headerSlotRefs.current[name] = el;
+      }}
+      style={[styles.headerSlot, columnStyle(name)]}
+    >
       {renderHeaderCell(name, idxInPane, paneLen)}
     </html.div>
   );
@@ -4351,12 +4900,84 @@ export function TableView({
   // A view's colour rules (D53), worked out once per row as it's drawn.
   const colorsOf = useRowColors(view, schema);
 
+  // A cell under a merged block: blank, with a line only at the block's end
+  // and under the block, and a tap on it is a tap on the block (its top-left cell).
+  const coveredCell = (row: Row, name: string, block: { row: number; column: number; columns: number; rows: number }, idxInPane: number, paneLen: number) => {
+    const top = cellAt({ row: block.row, col: block.column });
+    const atEnd = fields.indexOf(name) === block.column + block.columns - 1;
+    return (
+      <html.div
+        key={name}
+        onTouchStart={() => {
+          pressedAt.current = Date.now();
+        }}
+        onClick={(e: unknown) => {
+          if (extendTo(e, top.rowId, top.name)) return;
+          if (sel?.rowId === top.rowId && sel.name === top.name && !wasHeld()) void openCell(top.rowId, top.name);
+          else {
+            setSel(top);
+            keysRef.current?.focus();
+          }
+        }}
+        style={[
+          styles.tableCell,
+          columnStyle(name),
+          atEnd && (idxInPane !== paneLen - 1 || closes(name)) && styles.tableCellSeparator,
+          splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
+        ]}
+      />
+    );
+  };
+  // A click with Shift held, a cell already selected: the range runs to this cell.
+  const extendTo = (e: unknown, rowId: string, name: string) => {
+    const ev = e as { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } } | undefined;
+    if (!(ev?.shiftKey || ev?.nativeEvent?.shiftKey) || !sel || !rangesHere) return false;
+    setRangeTo({ rowId, name });
+    keysRef.current?.focus();
+    return true;
+  };
+  /**
+   * Move the range's far corner one cell with an arrow: out past the edge
+   * it points at, or back in from the far side, a block at a time.
+   */
+  const extendRangeBy = (key: string): boolean => {
+    const anchor = selPlace;
+    if (!anchor) return false;
+    const corner = toPlace ?? anchor;
+    const span = range ?? rangeSpan(anchor, anchor, merges);
+    let { row, col } = corner;
+    if (key === "ArrowRight") col = corner.col < anchor.col ? span.col + 1 : span.col + span.cols;
+    else if (key === "ArrowLeft") col = corner.col > anchor.col ? span.col + span.cols - 2 : span.col - 1;
+    else if (key === "ArrowDown") row = corner.row < anchor.row ? span.row + 1 : span.row + span.rows;
+    else if (key === "ArrowUp") row = corner.row > anchor.row ? span.row + span.rows - 2 : span.row - 1;
+    else return false;
+    const to = { row: Math.max(0, Math.min(mergedShown.length - 1, row)), col: Math.max(0, Math.min(fields.length - 1, col)) };
+    setRangeTo(to.row === anchor.row && to.col === anchor.col ? null : cellAt(to));
+    return true;
+  };
+  const shiftOr = (rowId: string, name: string, then: () => unknown) => (e: unknown) => {
+    // On a phone a touch and hold still ends in a click. Where the cell has its own menu, that
+    // hold was for the menu, which selects what it's about itself (openingOn): the click is
+    // dropped, or it took a cell inside the selection for a tap and left the selection behind.
+    if (CELL_MENUS && pressedAt.current !== 0 && Date.now() - pressedAt.current >= LONG_PRESS_MS) {
+      pressedAt.current = 0;
+      return;
+    }
+    if (!extendTo(e, rowId, name)) void then();
+  };
   const renderBodyCell = (
     row: Row,
     name: string,
     idxInPane: number,
     paneLen: number,
+    // Drawn as a merged block (mergeLayer): its width and height, over the cells it covers.
+    asBlock?: { width: number; height: number },
   ) => {
+    // A cell under a merged block is blank: the block (mergeLayer) is the cell.
+    if (!asBlock) {
+      const block = blockOf(row.id, name);
+      if (block) return coveredCell(row, name, block, idxInPane, paneLen);
+    }
     const field = fieldMap.get(name);
     const align = effectiveAlign(field);
     const isLast = idxInPane === paneLen - 1;
@@ -4396,6 +5017,8 @@ export function TableView({
     };
     const isInputCell = inputCells.has(cellKey);
     const isSelected = sel?.rowId === row.id && sel.name === name;
+    // Under a range of cells, the ring round the range is the selection: no second one round its first cell.
+    const ringed = isSelected && !(range && !isOneCell(range, merges));
     drawnRows.current.set(row.id, row);
     // A note on the cell (D57): a mark in its corner, and the note itself on hover.
     const note = ownNote(cells, row.id, name, row);
@@ -4403,18 +5026,28 @@ export function TableView({
     // clicksFromCell); a checkbox keeps its own.
     const cellClicks = !!onUpdateRow && field?.type !== "boolean";
     const request = editReq?.rowId === row.id && editReq.name === name ? editReq.req : undefined;
-    return (
+    // On iOS and the Mac the cell has its own menu (#917), in a slot of its column's width.
+    const slotted = CELL_MENUS && !asBlock;
+    // Slotted, the cell is as tall as its row: the menu's own wrapper (iOS) is only as tall as
+    // what's in it, so the cell can't simply stretch, and its selection ring would stop short.
+    // The row's line is drawn below its height, not within it, so the cell takes the whole height.
+    const drawnCell = (
       <html.div
         key={name}
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ref={(el: any) => {
           cellRefs.current[cellKey] = el;
         }}
-        onClick={
+        onTouchStart={() => {
+          pressedAt.current = Date.now();
+        }}
+        onClick={shiftOr(
+          row.id,
+          name,
           isFormula && editor
             ? () => {
                 // With an outside editor the formula opens there, on a second tap.
-                if (isSelected && !barFormula) beginBar(row.id, name);
+                if (isSelected && !barFormula && !wasHeld()) beginBar(row.id, name);
                 else select();
               }
             : isFormula
@@ -4430,28 +5063,32 @@ export function TableView({
               }
             : cellClicks
             ? () => {
-                // Selected, a click edits it, as a key does (openCell).
-                if (isSelected) void openCell(row.id, name);
+                // Selected, a click edits it, as a key does (openCell). A long
+                // press is for reading it (its note, its value in the bar).
+                if (isSelected && !wasHeld()) void openCell(row.id, name);
                 else select();
               }
-            : select
-        }
+            : select,
+        )}
         style={[
           styles.tableCell,
-          columnStyle(name),
+          asBlock || slotted ? false : columnStyle(name),
+          slotted && [styles.slotFill, styles.rowHeight(heightOf(row.id))],
           cellAlignStyle(align),
-          (!isLast || closes(name)) && styles.tableCellSeparator,
+          asBlock ? [styles.cellWidth(asBlock.width), styles.blockCell] : (!isLast || closes(name)) && styles.tableCellSeparator,
+          !asBlock && splitRow(row.id) && lineUnder(row.id, name) && styles.cellLineBelow,
           isFormula && styles.formulaCellClickable,
           inOpenColumn && styles.formulaColumnTint,
           isInputCell && styles.formulaInputCell,
           isOpenCell && styles.formulaCellActive,
           tintOf(colorsOf(row).cells[name]),
           note !== undefined && styles.noted,
-          isSelected && styles.cellSelected,
+          ringed && styles.cellSelected,
+          flashed?.key === cellKey && FLASH_STEPS[flashed.step],
         ]}
         {...(note !== undefined ? { title: note } : {})}
       >
-        <CellWidth.Provider value={colWidth(name) - CELL_PADDING_INLINE * 2}>
+        <CellWidth.Provider value={(asBlock?.width ?? colWidth(name)) - CELL_PADDING_INLINE * 2}>
         {onUpdateRow ? (
           <EditableCell
             rowKey={row.id}
@@ -4460,13 +5097,13 @@ export function TableView({
             onCommit={(next) => onUpdateRow(row.id, name, next)}
             relatedTables={relatedTables}
             onOpenRelation={onOpenRelation}
-            lines={linesFor(heightOf(row.id))}
+            lines={linesFor(asBlock?.height ?? heightOf(row.id))}
             align={align}
             autoEdit={row.id === focusRowId && name === fields[0]}
             selected={isSelected}
             onSelect={select}
             clicksFromCell={cellClicks}
-            onAttach={onAttachFile && field?.attachment ? () => onAttachFile(row.id, name) : undefined}
+            onAttach={onAttachFile && field?.attachment ? () => onAttachFile(row.id, name, typeof shownValue === "string" && shownValue !== "" ? shownValue : undefined) : undefined}
             editRequest={request}
             onEditHeard={editHeard}
             onEditEnd={endEdit(row.id, name)}
@@ -4494,13 +5131,63 @@ export function TableView({
             value={shownValue}
             relatedTables={relatedTables}
             onOpenRelation={onOpenRelation}
-            lines={linesFor(heightOf(row.id))}
+            lines={linesFor(asBlock?.height ?? heightOf(row.id))}
           />
         )}
         </CellWidth.Provider>
         {name === titleField && bodies?.[row.id] ? (
           <BodyBadge onClick={onOpenBody ? () => onOpenBody(row.id) : undefined} />
         ) : null}
+        {note !== undefined ? (
+          <NoteCorner note={note} onOpen={onAskCellNote ? () => onAskCellNote(row.id, name, note) : undefined} />
+        ) : null}
+      </html.div>
+    );
+    if (!slotted) return drawnCell;
+    return (
+      <html.div key={name} style={[styles.headerSlot, columnStyle(name)]}>
+        <RowActions
+          fill
+          actions={cellMenu(row.id, name)}
+          onOpen={() => openingOn(row.id, name)}
+          {...(inSelection(row.id, name) ? { lift: selectionLift(row.id, name) } : {})}
+          title={titleField ? formatValue(row[titleField]) : undefined}
+        >
+          {drawnCell}
+        </RowActions>
+      </html.div>
+    );
+  };
+
+  // A row's number (a Sheet view's, or with row numbers on): a click selects the row, Shift-click
+  // the rows from the one selected (#917), and its menu is the row's, or the selected rows'.
+  const rowNumberCell = (rowId: string, n: number | string | undefined) => {
+    const rowSelected = wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0]);
+    const number = (
+      <html.div
+        onTouchStart={() => {
+          pressedAt.current = Date.now();
+        }}
+        onClick={
+          CELL_MENUS && rangesHere
+            ? (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => {
+                // The click a touch and hold ends in: the hold was for the row's menu.
+                if (wasHeld()) return;
+                clickRow(rowId, !!(e?.shiftKey || e?.nativeEvent?.shiftKey));
+              }
+            : undefined
+        }
+        style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(rowId) && styles.cellLineBelow, rowSelected && styles.lineSelected, CELL_MENUS && styles.slotFill]}
+      >
+        <html.span>{n}</html.span>
+      </html.div>
+    );
+    if (!CELL_MENUS || !rangesHere) return number;
+    return (
+      <html.div style={[styles.headerSlot, styles.rowNumberWide(numberWidth)]}>
+        <RowActions fill actions={rowNumberMenu(rowId)} onOpen={() => openingRowNumber(rowId)}>
+          {number}
+        </RowActions>
       </html.div>
     );
   };
@@ -4517,14 +5204,33 @@ export function TableView({
     placeReport.current?.(sel ? { rowId: sel.rowId, field: sel.name } : {});
     // Again for a new view: the app starts each view's place afresh.
   }, [sel?.rowId, sel?.name, view.id]);
+  // A place whose row isn't here yet (an index still being connected to): kept until it is.
+  const pendingPlace = useRef<number | null>(null);
   useEffect(() => {
     const p = restorePlace?.place;
     if (!p) return;
-    if (p.rowId && p.field && (indexed || placeOfId(p.rowId) >= 0) && fields.includes(p.field)) setSel({ rowId: p.rowId, name: p.field });
-    else setSel(null);
-    // Each place once, as it arrives.
+    const found = !!p.rowId && (indexed || placeOfId(p.rowId) >= 0);
+    if (p.rowId && p.field && !found && fields.includes(p.field)) {
+      pendingPlace.current = restorePlace?.n ?? null;
+      return;
+    }
+    pendingPlace.current = null;
+    if (p.rowId && p.field && found && fields.includes(p.field)) {
+      setSel({ rowId: p.rowId, name: p.field });
+      // Its edit started, with what was typed on it before this view had it (a preview's, #914).
+      if ((restorePlace?.edit || restorePlace?.text !== undefined) && editable(p.field)) void openCell(p.rowId, p.field, restorePlace.text);
+      if (restorePlace?.flash) {
+        const key = `${p.rowId}\u0000${p.field}`;
+        // Bright as the table settles on it (0.7 s), then fading out in steps (0.9 s); a new flash takes its place.
+        setFlashed({ key, step: 0 });
+        FLASH_STEPS.forEach((_, i) =>
+          setTimeout(() => setFlashed((was) => (was?.key === key ? (i + 1 < FLASH_STEPS.length ? { key, step: i + 1 } : null) : was)), 700 + i * 220),
+        );
+      }
+    } else setSel(null);
+    // Each place once, as it arrives, and again once its row is here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restorePlace?.n]);
+  }, [restorePlace?.n, pendingPlace.current !== null && (indexed || total)]);
   // How far down, as a row and an offset. Where the rows are a windowed list
   // (the web), a row's top is the list's top plus the heights before it, so
   // a row that isn't drawn has a place too. Elsewhere it's measured from the
@@ -4586,8 +5292,11 @@ export function TableView({
   /** Select the cell at a place, wherever it is: a row of an index that isn't here yet is gone to, and selected as it arrives. */
   const selectAt = (r: number, c: number) => {
     const place = Math.max(0, Math.min(lastRow, r));
-    const name = fields[Math.max(0, Math.min(lastCol, c))]!;
-    const rowId = idAt(place);
+    const col = Math.max(0, Math.min(lastCol, c));
+    // A cell in a merged block is selected as the block (D58).
+    const at = merges.length > 0 ? snapToBlock(merges, { row: place, col }) : { row: place, col };
+    const name = fields[at.col]!;
+    const rowId = idAt(at.row);
     if (rowId !== undefined) return setSel({ rowId, name });
     if (!indexed || total === 0) return;
     selectWhenHere.current = { place, name };
@@ -4646,20 +5355,20 @@ export function TableView({
             const open = (t.match(/\(/g) ?? []).length - (t.match(/\)/g) ?? []).length;
             return { error: { message: ex.status.message, fix: open > 0 ? ")" : undefined } };
           }
-          return { result: formatCellValue(field, ex.preview ? ex.preview.value : row[name]) };
+          return { result: formatCellValue(field, ex.preview ? ex.preview.value : row[name], display) };
         },
         // The web panel's working, as text: each input as its cell shows it.
         details: (t) => {
           const ex = explain(t);
           const shown = (i: { field: string; value: unknown }) => {
             const f = fieldMap.get(i.field);
-            return f ? formatCellValue(f, i.value) : i.value == null ? "" : String(i.value);
+            return f ? formatCellValue(f, i.value, display) : i.value == null ? "" : String(i.value);
           };
           return {
             thisRow: ex.thisRow.map((i) => ({ label: i.label, shown: shown(i) })),
             otherRows: ex.otherRows.map((i) => ({ label: i.label, shown: shown(i) })),
-            result: formatCellValue(field, row[name]),
-            ...(ex.changed && ex.preview ? { after: formatCellValue(field, ex.preview.value) } : {}),
+            result: formatCellValue(field, row[name], display),
+            ...(ex.changed && ex.preview ? { after: formatCellValue(field, ex.preview.value, display) } : {}),
           };
         },
         save: (t) => {
@@ -4716,7 +5425,7 @@ export function TableView({
       if (kind === "text" && !dated) setBarDraft({ rowId, name, text: initial });
       session = {
         key, rowId, name, label, rowLabel, initial,
-        mode: field.format === "markdown" ? "text" : "line",
+        mode: displayOf(field) === "markdown" ? "text" : "line",
         // The keyboard the field wants, as a cell's own input has (inputHints); on Android a cell's own formula is typed as a formula.
         keyboard: asFormula && PLATFORM_OS === "android" ? "default" : (BAR_KEYBOARD[hints.kind] ?? "default"),
         suggestions: asFormula && PLATFORM_OS === "android" ? false : hints.autocorrect,
@@ -4740,7 +5449,7 @@ export function TableView({
                       if (!value) return;
                       if (!enumOptions(field).some((o) => o.value === value)) onAddEnumValue(name, value);
                       if (many) {
-                        current = listToggled({ ...field, constraints: { ...field.constraints, enum: [...(field.constraints?.enum ?? []), value] } }, current, value);
+                        current = listToggled({ ...field, ...categoriesPatch(field, [...(rawChoices(field) ?? []), value]) }, current, value);
                         onUpdateRow!(rowId, name, current);
                       } else onUpdateRow!(rowId, name, value);
                     },
@@ -4777,7 +5486,7 @@ export function TableView({
               date: {
                 value: dateOfDraft(draftOf(row[name]), hints.kind),
                 components: hints.kind === "date" ? ["date" as const] : hints.kind === "time" ? ["hourAndMinute" as const] : ["date" as const, "hourAndMinute" as const],
-                shown: formatCellValue(field, row[name]),
+                shown: formatCellValue(field, row[name], display),
                 pick: (d: Date) => {
                   const r = commitDraft(field, current, draftOfDate(d, hints.kind), "key", null);
                   if (r.kind === "problem") return { ok: false as const, error: { message: r.check.message } };
@@ -4785,7 +5494,7 @@ export function TableView({
                     current = r.value;
                     onUpdateRow!(rowId, name, r.value);
                   }
-                  return { ok: true as const, shown: formatCellValue(field, current) };
+                  return { ok: true as const, shown: formatCellValue(field, current, display) };
                 },
               },
             }
@@ -4906,13 +5615,39 @@ export function TableView({
     const cur = sel && placeOfId(sel.rowId) >= 0 && fields.includes(sel.name) ? sel : null;
     const field = cur ? fieldMap.get(cur.name) : undefined;
     // What the key does is table-ui/shared's gridKey, as table-gtk's grid has it.
-    const pressed = { key: e.key, shift: e.shiftKey, jump: e.metaKey || e.ctrlKey, alt: e.altKey };
+    const typed = { key: e.key, shift: e.shiftKey, jump: e.metaKey || e.ctrlKey, alt: e.altKey };
+    // Right to left, Left and Right are where they are on screen.
+    const pressed = rtl ? mirroredKey(typed) : typed;
+    // ⌘C copies what's selected, as shown; ⌘A selects every cell (#917).
+    if (pressed.jump && !pressed.shift && !pressed.alt && (pressed.key === "c" || pressed.key === "C") && cur && onCopyText) {
+      copySelection();
+      e.preventDefault?.();
+      return;
+    }
+    if (pressed.jump && !pressed.shift && !pressed.alt && (pressed.key === "a" || pressed.key === "A") && rangesHere) {
+      selectAll();
+      e.preventDefault?.();
+      return;
+    }
+    // Shift and an arrow moves the range's far corner (D58).
+    if (cur && pressed.shift && !pressed.jump && !pressed.alt && /^Arrow/.test(pressed.key) && extendRangeBy(pressed.key)) {
+      e.preventDefault?.();
+      return;
+    }
+    // A cell that can't be edited here, as a preview's: a character or Backspace typed on it is kept
+    // for the table that takes its place (#914).
+    if (cur && onTypeAhead && !onUpdateRow && !pressed.jump && !pressed.alt && ([...pressed.key].length === 1 || pressed.key === "Backspace")) {
+      onTypeAhead(pressed.key);
+      e.preventDefault?.();
+      return;
+    }
+    const at = cur ? { row: placeOfId(cur.rowId), col: fields.indexOf(cur.name) } : null;
     const action = gridKey(
-      cur ? { row: placeOfId(cur.rowId), col: fields.indexOf(cur.name) } : null,
+      // An arrow leaves a merged block from the edge it points at.
+      at && merges.length > 0 ? arrowFrom(merges, at, pressed.key) : at,
       total,
       fields.length,
-      // Right to left, Left and Right are where they are on screen.
-      rtl ? mirroredKey(pressed) : pressed,
+      pressed,
       { editable: !!cur && editable(cur.name), boolean: field?.type === "boolean", picks: cellPicks(field), computed: !!field?.computed },
     );
     if (!action || action.kind === "leave") return;
@@ -4941,6 +5676,29 @@ export function TableView({
     const cell = cellRefs.current[`${sel.rowId}\u0000${sel.name}`];
     if (cell?.scrollIntoView) {
       cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
+    // Native, a column off to the side may not be drawn, so has no cell to measure: the pane
+    // scrolls to where it starts (its width summed from the columns before it), seen as it moves,
+    // then the cell, drawn by then, is brought into the page's view.
+    const column = frozenNames.includes(sel.name) ? -1 : restNames.indexOf(sel.name);
+    if (!cell && column >= 0 && placeOfId(sel.rowId) >= 0) {
+      void measureAnchor(paneScroll.ref.current).then((pane) => {
+        if (!pane) return;
+        const widths = widthsKey.split(",").map(Number);
+        // Edge to edge, the scroller starts at the screen's edge, the page's margin before the first column.
+        const left = (columnStarts[column] ?? 0) + (edgeToEdge ? gutter : 0);
+        const right = left + (widths[column] ?? 0);
+        const x = paneScroll.x.current;
+        const to = left < x ? left - 8 : right > x + pane.width ? right - pane.width + 8 : x;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if (to !== x) (paneScroll.ref.current as any)?.scrollTo?.({ x: Math.max(0, to), animated: true });
+        setTimeout(() => {
+          const drawn = cellRefs.current[`${sel.rowId}\u0000${sel.name}`];
+          if (drawn) void measureAnchor(drawn).then((rect) => rect && pageReveal?.(rect));
+          else paneRows.current?.scrollIndexIntoView(placeOfId(sel.rowId));
+        }, 320);
+      });
       return;
     }
     if (cell) {
@@ -5019,7 +5777,7 @@ export function TableView({
   // that was nearly all the table's drawing. The selection and a row's
   // dragged height are a row's own too (rowStamp). Anything else changed (a prop, the table's own state,
   // its settings, the editor) draws every row again, as before.
-  const drawSeen = useRef<{ key: number; range: unknown; win: unknown; sel: unknown; live: unknown; rest: unknown[] } | null>(null);
+  const drawSeen = useRef<{ key: number; range: unknown; win: unknown; sel: unknown; to: unknown; live: unknown; rest: unknown[] } | null>(null);
   const drawRest: unknown[] = [
     ...Object.values(tableProps),
     liveWidths,
@@ -5047,11 +5805,11 @@ export function TableView({
   const drawWas = drawSeen.current;
   const windowOnly =
     !!drawWas &&
-    (drawWas.range !== shownRange || drawWas.win !== windowRows || drawWas.sel !== sel || drawWas.live !== liveRow) &&
+    (drawWas.range !== shownRange || drawWas.win !== windowRows || drawWas.sel !== sel || drawWas.to !== rangeTo || drawWas.live !== liveRow) &&
     drawWas.rest.length === drawRest.length &&
     drawWas.rest.every((v, i) => samePart(v, drawRest[i]));
   const drawKey = windowOnly ? drawWas.key : (drawWas?.key ?? 0) + 1;
-  drawSeen.current = { key: drawKey, range: shownRange, win: windowRows, sel, live: liveRow, rest: drawRest };
+  drawSeen.current = { key: drawKey, range: shownRange, win: windowRows, sel, to: rangeTo, live: liveRow, rest: drawRest };
   // A row's own part of what it draws: its row, the group it starts, the
   // cell selected in it, and its height while it's dragged. Those are the
   // row's, not the table's: selecting a cell draws again the row it left
@@ -5061,7 +5819,12 @@ export function TableView({
     const entry = entryAt(place);
     const selected = entry && sel?.rowId === entry.row.id ? sel.name : null;
     const dragged = entry && liveRow?.rowId === entry.row.id ? liveRow : null;
-    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged];
+    // A cell of it flashing after a fix, and how far it has faded: each step draws the row again.
+    const flashing = entry && flashed?.key.startsWith(`${entry.row.id}\u0000`) ? flashed.step : null;
+    // The range selected, in a row it reaches: its menu offers Merge Cells (D58).
+    const r = entry ? rowAtId.get(entry.row.id) : undefined;
+    const ranged = range && r !== undefined && r >= range.row && r < range.row + range.rows ? `${range.row},${range.col},${range.rows},${range.cols},${rangeMerges},${selWhole}` : null;
+    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged, flashing, ranged];
   };
 
   // The header and the view's frozen rows (D58), over the top of whatever scrolls the page once the
@@ -5072,8 +5835,14 @@ export function TableView({
   const [banded, setBanded] = useState(false);
   const bandTop = useRef<HTMLDivElement | null>(null);
   const bandBox = useRef<HTMLDivElement | null>(null);
+  const bandAnchor = useRef<HTMLDivElement | null>(null);
   // How far the columns' pane is scrolled sideways, which the band's columns follow.
   const bandAcross = useRef(0);
+  // Edge to edge, the whole table scrolls sideways (EdgeToEdge), and the band
+  // is drawn above that scroller rather than in it: a box that scrolls
+  // sideways scrolls up and down too, as far as a sticky band is concerned,
+  // so one inside it would never stay at the page's top.
+  const bandAcrossBox = useRef<HTMLElement | null>(null);
   const followAcross = () => {
     bandBox.current?.querySelectorAll<HTMLElement>("[data-band-rest]").forEach((rest) => {
       rest.style.transform = `translateX(${-bandAcross.current}px)`;
@@ -5083,11 +5852,20 @@ export function TableView({
     const top = bandTop.current;
     const table = top?.parentElement;
     if (PLATFORM_OS !== "web" || !top || !table) return;
+    let acrossBox: HTMLElement | null = null;
+    for (let node: HTMLElement | null = edgeToEdge ? (gridRef.current?.parentElement ?? null) : null; node !== null && node !== table; node = node.parentElement) {
+      if (getComputedStyle(node).overflowX === "auto") {
+        acrossBox = node;
+        break;
+      }
+    }
+    bandAcrossBox.current = acrossBox;
+    bandAcross.current = acrossBox?.scrollLeft ?? 0;
     // Whatever scrolled: the page or a pane the table is in, up and down; the table's own pane, across.
     let asked = 0;
     const onScroll = (event: Event) => {
       const by = event.target;
-      if (by instanceof Element && by !== table && table.contains(by)) {
+      if (by instanceof Element && (by === acrossBox || (!edgeToEdge && by !== table && table.contains(by)))) {
         bandAcross.current = by.scrollLeft;
         followAcross();
         return;
@@ -5096,7 +5874,8 @@ export function TableView({
       if (!isPage && !(by instanceof Element && by.contains(top))) return;
       cancelAnimationFrame(asked);
       asked = requestAnimationFrame(() => {
-        const edge = isPage ? 0 : (by as Element).getBoundingClientRect().top;
+        const under = bandAnchor.current ? parseFloat(getComputedStyle(bandAnchor.current).top) || 0 : 0;
+        const edge = (isPage ? 0 : (by as Element).getBoundingClientRect().top) + under;
         setBanded(top.getBoundingClientRect().top < edge - 1);
       });
     };
@@ -5105,10 +5884,13 @@ export function TableView({
       cancelAnimationFrame(asked);
       document.removeEventListener("scroll", onScroll, { capture: true });
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edgeToEdge]);
   // Drawn, it starts where the pane is.
   useEffect(() => {
-    if (banded) followAcross();
+    if (!banded) return;
+    if (bandAcrossBox.current) bandAcross.current = bandAcrossBox.current.scrollLeft;
+    followAcross();
   }, [banded]);
   const bandCell = (name: string, idx: number, len: number, height: number | null, content: ReactNode, extra?: unknown) => (
     <html.div
@@ -5157,6 +5939,7 @@ export function TableView({
       {frozenOn && <html.div style={[styles.bandRow, styles.bandFrozen, styles.frozenEdge]}>{frozenPart}</html.div>}
       <html.div style={styles.bandRest}>
         <html.div data-band-rest={true} style={styles.bandRow}>
+          {edgeToEdge && <GutterSpacer />}
           {restPart}
         </html.div>
       </html.div>
@@ -5169,7 +5952,7 @@ export function TableView({
     PLATFORM_OS === "web" ? (
       <>
         <html.div ref={bandTop} style={{ height: 0 } as never} />
-        <html.div style={styles.bandAnchor}>
+        <html.div ref={bandAnchor} style={styles.bandAnchor}>
           {banded && (
             <html.div ref={bandBox} data-testid="frozen-band" style={styles.band}>
               {bandLine(
@@ -5205,54 +5988,449 @@ export function TableView({
       </>
     ) : null;
 
-  // A Sheet view's merged cells (D58), over the rows as they're shown, in memory and not grouped (a
-  // group's heading would come between its rows): each block a box over its cells, with its top-left
-  // cell's value; a tap on it is a tap on that cell. A block is drawn in the pane its columns are in.
-  const mergedShown = coords && view.merged?.length && !indexed && !view.group ? inMemory.map((d) => d.row.id) : [];
-  const merges = mergedShown.length > 0 ? mergedBlocks(view, fields, mergedShown, sheet?.order ?? mergedShown, frozenNames.length) : [];
-  const mergeTop = merges.length > 0 ? layoutOf() : null;
+  // Merged cells (D58), over the rows as they're shown, in memory and not grouped (a group's
+  // heading would come between its rows): each block one cell, drawn over the cells it covers
+  // (which are blank, with no lines between them), with its top-left cell's value. A block is
+  // drawn in the pane its columns are in. A range of cells (cellRange) is selected where blocks
+  // can be: from it, the cells are merged.
+  const rangesHere = !indexed && !view.group && total > 0;
+  const mergedShown = rangesHere ? inMemory.map((d) => d.row.id) : [];
+  const merges = view.merged?.length && mergedShown.length > 0 ? mergedBlocks(view, fields, mergedShown, sheet?.order ?? mergeGrid ?? mergedShown, frozenNames.length) : [];
+  const rowAtId = new Map(mergedShown.map((id, i) => [id, i] as const));
+  const placeIn = (rowId: string, name: string): Place | null => {
+    const row = rowAtId.get(rowId);
+    const col = fields.indexOf(name);
+    return row === undefined || col < 0 ? null : { row, col };
+  };
+  const cellAt = (p: Place) => ({ rowId: mergedShown[p.row]!, name: fields[p.col]! });
+  const blockOf = (rowId: string, name: string) => {
+    const p = merges.length > 0 ? placeIn(rowId, name) : null;
+    return p ? blockAt(merges, p) : undefined;
+  };
+  // The selected block, if the selected cell is one's top-left.
+  const selBlock = sel ? blockOf(sel.rowId, sel.name) : undefined;
+  // The range selected, from the selected cell to `rangeTo`, grown to whole blocks.
+  const selPlace = sel && rangesHere ? placeIn(sel.rowId, sel.name) : null;
+  const toPlace = rangeTo && rangesHere ? placeIn(rangeTo.rowId, rangeTo.name) : null;
+  const range: Span | null = selPlace && toPlace ? rangeSpan(selPlace, toPlace, merges) : null;
+  const rangeMerges = range !== null && !isOneCell(range, merges) && !(frozenNames.length > 0 && range.col < frozenNames.length && range.col + range.cols > frozenNames.length);
+  // Whole rows or whole columns, while the range still is them (an arrow or a Shift-click since
+  // makes it cells again).
+  const wholeKind: "rows" | "columns" | null =
+    range && selWhole === "columns" && range.row === 0 && range.rows === mergedShown.length
+      ? "columns"
+      : range && selWhole === "rows" && range.col === 0 && range.cols === fields.length
+        ? "rows"
+        : null;
+  // What a menu opened on a cell is about: the selection, when the cell is in one wider than itself.
+  const wideSelection = range !== null && (wholeKind !== null || !isOneCell(range, merges));
+  const inSelection = (rowId: string, name: string) => {
+    if (!range || !wideSelection) return false;
+    const p = placeIn(rowId, name);
+    return !!p && p.row >= range.row && p.row < range.row + range.rows && p.col >= range.col && p.col < range.col + range.cols;
+  };
+  // Whole columns or rows selected, from `from` to `to` (#917): every row of them, or every field.
+  const selectColumns = (from: string, to = from) => {
+    const first = mergedShown[0];
+    const last = mergedShown[mergedShown.length - 1];
+    if (!rangesHere || first === undefined || last === undefined) return;
+    setSelOnly({ rowId: first, name: from });
+    setRangeTo({ rowId: last, name: to });
+    setSelWhole("columns");
+    keysRef.current?.focus();
+  };
+  const selectRows = (from: string, to = from) => {
+    const first = fields[0];
+    const last = fields[fields.length - 1];
+    if (!rangesHere || first === undefined || last === undefined) return;
+    setSelOnly({ rowId: from, name: first });
+    setRangeTo({ rowId: to, name: last });
+    setSelWhole("rows");
+    keysRef.current?.focus();
+  };
+  const selectAll = () => {
+    const firstRow = mergedShown[0];
+    const lastRow = mergedShown[mergedShown.length - 1];
+    const firstField = fields[0];
+    const lastField = fields[fields.length - 1];
+    if (!rangesHere || firstRow === undefined || lastRow === undefined || firstField === undefined || lastField === undefined) return;
+    setSelOnly({ rowId: firstRow, name: firstField });
+    setRangeTo({ rowId: lastRow, name: lastField });
+    setSelWhole(null);
+  };
+  // A header clicked (Shift: from the column selected to this one), or a row's number.
+  const clickColumn = (name: string, shift: boolean) => {
+    if (shift && wholeKind === "columns" && sel) selectColumns(sel.name, name);
+    else selectColumns(name);
+  };
+  const clickRow = (rowId: string, shift: boolean) => {
+    if (shift && wholeKind === "rows" && sel) selectRows(sel.rowId, rowId);
+    else selectRows(rowId);
+  };
+  // The cells of a span as shown, as tab-separated rows, onto the clipboard (#917). A cell a
+  // merged block covers is empty; the block's value is in its top-left cell, as spreadsheets copy it.
+  const copySpan = (span: Span) => {
+    if (!onCopyText) return;
+    const lines: string[][] = [];
+    for (let r = span.row; r < span.row + span.rows; r++) {
+      const row = rowOf(mergedShown[r] ?? "");
+      const line: string[] = [];
+      for (let c = span.col; c < span.col + span.cols; c++) {
+        const name = fields[c]!;
+        const block = row ? blockOf(row.id, name) : undefined;
+        const covered = block && (block.rowId !== row!.id || block.field !== name);
+        line.push(!row || covered ? "" : shownText(describeCell(fieldMap.get(name), row[name], display, relatedTables)));
+      }
+      lines.push(line);
+    }
+    onCopyText(tabSeparated(lines));
+    haptics.step?.();
+  };
+  const copyCell = (rowId: string, name: string) => {
+    const row = rowOf(rowId);
+    if (!onCopyText || !row) return;
+    onCopyText(shownText(describeCell(fieldMap.get(name), row[name], display, relatedTables)));
+    haptics.step?.();
+  };
+  // What's selected, onto the clipboard: the range, or the one cell (⌘C on a Mac).
+  const copySelection = () => {
+    if (range) copySpan(range);
+    else if (sel) {
+      const block = blockOf(sel.rowId, sel.name);
+      if (block) copySpan({ row: block.row, col: block.column, rows: 1, cols: 1 });
+      else copyCell(sel.rowId, sel.name);
+    }
+  };
+  const resetWidths = (names: string[]) => {
+    const rest = { ...(view.columnWidths ?? {}) };
+    for (const n of names) delete rest[n];
+    onUpdateView?.({ columnWidths: Object.keys(rest).length > 0 ? rest : undefined });
+  };
+  // The menu of what's selected, from anywhere in it (#917): whole rows', whole columns', or a range of cells'.
+  // Rows' menu, and columns' (#917): from their numbers and headers, or from inside them selected.
+  const rowsMenu = (ids: string[], onCopy?: () => void) =>
+      rowsActions(ids, {
+        onCopy,
+        onOpenBody,
+        hasBody: ids.length === 1 && bodies?.[ids[0]!] !== undefined,
+        onInsertRow,
+        ...(onUpdateView
+          ? {
+              onHideRows: (hide: string[]) => {
+                setSel(null);
+                onUpdateView({ hidden: [...new Set([...(view.hidden ?? []), ...hide])] });
+              },
+              onFitRows: (fit: string[]) => {
+                const heights = { ...(view.rowHeights ?? {}) };
+                for (const id of fit) {
+                  const row = rowOf(id);
+                  if (row) heights[id] = fittedHeightOf(row);
+                }
+                onUpdateView({ rowHeights: heights });
+              },
+            }
+          : {}),
+        ...(onUpdateView && ids.some((id) => view.rowHeights?.[id] !== undefined)
+          ? {
+              onResetRowHeights: (reset: string[]) => {
+                const heights = { ...(view.rowHeights ?? {}) };
+                for (const id of reset) delete heights[id];
+                onUpdateView({ rowHeights: Object.keys(heights).length > 0 ? heights : undefined });
+              },
+            }
+          : {}),
+        onDeleteRows: onDeleteRows ?? (onDeleteRow && ids.length === 1 ? (one: string[]) => onDeleteRow(one[0]!) : undefined),
+      });
+  const columnsMenu = (names: string[], onCopy?: () => void) =>
+      columnsActions(names, {
+        onCopy,
+        ...(canAddField ? { onInsertField: (n: string, side: "before" | "after") => void insertField(n, side) } : {}),
+        ...(onUpdateView && names.some((n) => view.columnWidths?.[n] !== undefined) ? { onResetWidths: resetWidths } : {}),
+        ...(schemaEditable ? { onFieldSettings: (n: string) => void openFieldSettings(n) } : {}),
+        onDeleteFields: onDeleteFields ?? (onDeleteField && names.length === 1 ? (one: string[]) => onDeleteField(one[0]!) : undefined),
+        rtl,
+      });
+  const selectionMenu = () => {
+    if (!range) return [];
+    const onCopy = onCopyText ? () => copySpan(range) : undefined;
+    if (wholeKind === "rows") return rowsMenu(mergedShown.slice(range.row, range.row + range.rows), onCopy);
+    if (wholeKind === "columns") return columnsMenu(fields.slice(range.col, range.col + range.cols), onCopy);
+    const from = cellAt({ row: range.row, col: range.col });
+    return rangeActions({
+      onCopy,
+      ...(rangeMerges && onMergeCells
+        ? {
+            onMergeRange: () => {
+              const to = cellAt({ row: range.row + range.rows - 1, col: range.col + range.cols - 1 });
+              onMergeCells({ rowId: from.rowId, field: from.name }, { rowId: to.rowId, field: to.name });
+              setSel(from);
+            },
+          }
+        : {}),
+    });
+  };
+  // A cell's menu (#917): the selection's, when the cell is in it; else what acts on that cell, and
+  // the way to its row and its column.
+  const cellMenu = (rowId: string, name: string) => {
+    if (inSelection(rowId, name)) return selectionMenu();
+    const block = blockOf(rowId, name);
+    return cellActions({
+      ...(onCopyText ? { onCopy: () => (block ? copySpan({ row: block.row, col: block.column, rows: 1, cols: 1 }) : copyCell(rowId, name)) } : {}),
+      ...(onOpenBody ? { onOpenBody: () => onOpenBody(rowId), hasBody: bodies?.[rowId] !== undefined } : {}),
+      ...(PLATFORM_OS === "android" && onSetCellFormula && editable(name) && takesCellFormula(fieldMap.get(name))
+        ? { onCellFormula: () => void openCell(rowId, name, undefined, ownFormula(cells, rowId, name, drawnRows.current.get(rowId)) === undefined) }
+        : {}),
+      ...(onAskCellNote ? { onCellNote: () => onAskCellNote(rowId, name, noteFor(rowId, name)) } : {}),
+      ...(block && onUnmerge ? { onUnmergeCells: () => onUnmerge(rowId, name) } : {}),
+      ...(!block && coords && sheet && onAskMerge ? { onMergeCells: () => onAskMerge(rowId, name) } : {}),
+      ...(rangesHere ? { onSelectRow: () => selectRows(rowId), onSelectColumn: () => selectColumns(name) } : {}),
+    });
+  };
+  // What lifts as a selection's menu opens (iOS, #917): the selection itself, as it's drawn, from
+  // the cell held: where it is from that cell's corner, and how big. Within the cell's pane.
+  const selectionLift = (rowId: string, name: string) => {
+    const at = placeIn(rowId, name);
+    if (!range || !at || !mergeTop) return undefined;
+    const pane = frozenNames.includes(name) ? "frozen" : "rest";
+    const first = pane === "frozen" ? 0 : frozenNames.length;
+    const last = pane === "frozen" ? frozenNames.length : fields.length;
+    const from = Math.max(range.col, first);
+    const to = Math.min(range.col + range.cols, last);
+    if (from >= to) return undefined;
+    const top = mergeTop.topOf(range.row);
+    const end = range.row + range.rows - 1;
+    return {
+      x: colLeftIn(pane, from) - colLeftIn(pane, at.col),
+      y: top - mergeTop.topOf(at.row),
+      width: colsWidth(pane, from, to - from),
+      height: mergeTop.topOf(end) + mergeTop.heightOf(end) - top,
+    };
+  };
+  // As a cell's menu opens: a cell outside the selection is selected, so the menu and what's
+  // selected agree (#917). Inside it, the selection stays.
+  const openingOn = (rowId: string, name: string) => {
+    if (inSelection(rowId, name)) return;
+    if (sel?.rowId !== rowId || sel.name !== name || range) setSel({ rowId, name });
+  };
+  // A header's menu: the selected columns', when it's one of them; else its own column's.
+  const headerMenu = (name: string) => {
+    if (wholeKind === "columns" && inSelection(mergedShown[range!.row] ?? "", name)) return selectionMenu();
+    const col = fields.indexOf(name);
+    return columnsMenu([name], onCopyText && rangesHere && mergedShown.length > 0 ? () => copySpan({ row: 0, col, rows: mergedShown.length, cols: 1 }) : undefined);
+  };
+  const openingHeader = (name: string) => {
+    if (!(wholeKind === "columns" && range && inSelection(mergedShown[range.row] ?? "", name))) selectColumns(name);
+  };
+  // A row number's menu: the selected rows', when it's one of them; else its own row's.
+  const rowNumberMenu = (rowId: string) => {
+    if (wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0])) return selectionMenu();
+    const r = rowAtId.get(rowId);
+    return rowsMenu([rowId], onCopyText && r !== undefined ? () => copySpan({ row: r, col: 0, rows: 1, cols: fields.length }) : undefined);
+  };
+  const openingRowNumber = (rowId: string) => {
+    if (!(wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0]))) selectRows(rowId);
+  };
+  // A row a block runs down past: its rule is drawn by its cells, but not under the block.
+  const splits = new Map<number, typeof merges>();
+  for (const b of merges) for (let r = b.row; r < b.row + b.rows - 1; r++) splits.set(r, [...(splits.get(r) ?? []), b]);
+  const splitRow = (rowId: string) => {
+    const r = rowAtId.get(rowId);
+    return r !== undefined && splits.has(r);
+  };
+  const lineUnder = (rowId: string, name: string) => {
+    const r = rowAtId.get(rowId);
+    const c = fields.indexOf(name);
+    return r !== undefined && !(splits.get(r) ?? []).some((b) => c >= b.column && c < b.column + b.columns);
+  };
+  const mergeTop = merges.length > 0 || range !== null || selPlace !== null ? layoutOf() : null;
+  // Where a dragged corner of the selection started: the layer's place on
+  // screen, its pane, and the corner that stays put.
+  const rangeDrag = useRef<{ x: number; y: number; pane: "frozen" | "rest"; fixed: Place; at?: Place } | null>(null);
+  const layerRefs = useRef<{ frozen?: unknown; rest?: unknown }>({});
+  // Where each column is, as laid out, from the layer's start: its header's place and width. On a
+  // wide screen the columns share the width in the layout (columnShare), so `colWidth`, worked out
+  // here, is only near it; a block, the range's ring and its dots go by these once they're measured,
+  // and so follow a window resized, a column dragged wider or fitted, and a field added.
+  const [colBoxes, setColBoxes] = useState<Record<string, { x: number; w: number }>>({});
+  const geometryKey = `${containerWidth}|${fields.join("\u0000")}|${JSON.stringify(setWidths)}|${frozenNames.length}|${coords}|${mergeTop !== null}`;
+  useEffect(() => {
+    if (!mergeTop) return;
+    type Measurable = { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void };
+    const at = (node: unknown) =>
+      new Promise<{ x: number; w: number } | null>((done) => {
+        const m = (node as Measurable | undefined)?.measureInWindow;
+        if (!m) return done(null);
+        m.call(node, (x, _y, w) => done({ x, w }));
+      });
+    let live = true;
+    void (async () => {
+      const next: Record<string, { x: number; w: number }> = {};
+      for (const pane of ["frozen", "rest"] as const) {
+        const layer = await at(layerRefs.current[pane]);
+        if (!layer) continue;
+        const names = pane === "frozen" ? frozenNames : fields.slice(frozenNames.length);
+        const boxes = await Promise.all(names.map((name) => at(headerSlotRefs.current[name])));
+        names.forEach((name, i) => {
+          const box = boxes[i];
+          if (box && box.w > 0) next[name] = { x: box.x - layer.x, w: box.w };
+        });
+      }
+      if (!live) return;
+      setColBoxes((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    })();
+    return () => {
+      live = false;
+    };
+    // The places change with the layout's inputs, not with each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geometryKey]);
+  // A column's start and width from the layer's start: as laid out where measured, else as worked out.
+  const colLeftIn = (pane: "frozen" | "rest", col: number) => {
+    const box = colBoxes[fields[col]!];
+    if (box) return box.x;
+    const start = pane === "frozen" ? 0 : frozenNames.length;
+    let x = coords && (pane === "frozen" || !frozenOn) ? numberWidth : 0;
+    for (let c = start; c < col; c++) x += colWidth(fields[c]!);
+    return x;
+  };
+  const colsWidth = (pane: "frozen" | "rest", col: number, cols: number) => {
+    const first = colBoxes[fields[col]!];
+    const last = colBoxes[fields[col + cols - 1]!];
+    if (first && last) return last.x + last.w - first.x;
+    let w = 0;
+    for (let c = col; c < col + cols; c++) w += colWidth(fields[c]!);
+    return w;
+  };
+  // The cell under a finger dragging a corner: by the columns' widths and the rows' places.
+  const placeUnder = (pane: "frozen" | "rest", x: number, y: number): Place | null => {
+    if (!mergeTop) return null;
+    const start = pane === "frozen" ? 0 : frozenNames.length;
+    const end = pane === "frozen" ? frozenNames.length : fields.length;
+    let col = end - 1;
+    for (let c = start; c < end; c++) {
+      if (x < colLeftIn(pane, c) + colsWidth(pane, c, 1)) {
+        col = c;
+        break;
+      }
+    }
+    let row = mergedShown.length - 1;
+    for (let r = 0; r < mergedShown.length; r++) {
+      if (y < mergeTop.topOf(r) + mergeTop.heightOf(r)) {
+        row = r;
+        break;
+      }
+    }
+    return { row: Math.max(0, row), col: Math.max(start, col) };
+  };
   const mergeLayer = (pane: "frozen" | "rest") => {
     if (!mergeTop) return null;
-    const names = pane === "frozen" ? frozenNames : restNames;
-    const offset = pane === "frozen" ? 0 : frozenNames.length;
-    const gutter = coords && (pane === "frozen" || !frozenOn) ? numberWidth : 0;
-    const boxes = merges.filter((b) => (pane === "frozen" ? b.column < offset : b.column >= offset));
-    if (boxes.length === 0) return null;
+    const start = pane === "frozen" ? 0 : frozenNames.length;
+    const end = pane === "frozen" ? frozenNames.length : fields.length;
+    const leftOf = (col: number) => colLeftIn(pane, col);
+    const widthOf = (col: number, cols: number) => colsWidth(pane, col, cols);
+    const topAt = (r: number) => mergeTop.topOf(r);
+    const bottomAt = (r: number) => mergeTop.topOf(r) + mergeTop.heightOf(r);
+    const here = (col: number) => col >= start && col < end;
+    const boxes = merges.filter((b) => here(b.column));
+    // The selection's corners, on touch: the range's, or the selected cell's (or block's).
+    const sp: Span | null = range ?? (selBlock ? { row: selBlock.row, col: selBlock.column, rows: selBlock.rows, cols: selBlock.columns } : selPlace ? { ...selPlace, rows: 1, cols: 1 } : null);
+    const dots = sp && onMergeCells && rangesHere && !RESIZE_BY_LINES && !barSession.current;
+    const dot = (corner: "start" | "end") => {
+      if (!sp) return null;
+      const col = corner === "start" ? sp.col : sp.col + sp.cols - 1;
+      if (!here(col)) return null;
+      // Kept inside the pane, whose edge would cut a dot on the table's own edge in half.
+      const paneEnd = leftOf(end - 1) + widthOf(end - 1, 1);
+      const x = Math.min(paneEnd - 9, Math.max(9, corner === "start" ? leftOf(sp.col) : leftOf(col) + widthOf(col, 1)));
+      const y = corner === "start" ? topAt(sp.row) : bottomAt(sp.row + sp.rows - 1);
+      const fixed = corner === "start" ? { row: sp.row + sp.rows - 1, col: sp.col + sp.cols - 1 } : { row: sp.row, col: sp.col };
+      return (
+        <html.div key={corner} style={styles.rangeDotAt(x, y)}>
+          <DragHandle
+            grabOnTouch
+            onDragStart={() => {
+              const layer = layerRefs.current[pane] as { measureInWindow?: (cb: (x: number, y: number) => void) => void } | undefined;
+              layer?.measureInWindow?.((lx, ly) => {
+                rangeDrag.current = { x: lx, y: ly, pane, fixed };
+              });
+              haptics.range?.();
+              setHeldDot(corner);
+            }}
+            onDragMove={(e) => {
+              const drag = rangeDrag.current;
+              if (!drag) return;
+              const at = placeUnder(drag.pane, e.pageX - drag.x, e.pageY - drag.y);
+              if (!at) return;
+              // Felt each time the range takes in, or lets go of, a cell.
+              const was = drag.at;
+              if (was && (was.row !== at.row || was.col !== at.col)) haptics.range?.();
+              drag.at = at;
+              setSelOnly(cellAt(drag.fixed));
+              setRangeTo(cellAt(at));
+            }}
+            onDragEnd={() => {
+              rangeDrag.current = null;
+              setHeldDot(null);
+            }}
+          >
+            <html.div role="button" aria-label={corner === "start" ? "Selection start" : "Selection end"} style={styles.rangeDotHit}>
+              <html.div style={[styles.rangeDot, heldDot === corner && styles.rangeDotHeld]} />
+            </html.div>
+          </DragHandle>
+        </html.div>
+      );
+    };
+    // The range, as far as it's in this pane.
+    const ringFrom = range ? Math.max(range.col, start) : 0;
+    const ringTo = range ? Math.min(range.col + range.cols, end) : 0;
     return (
-      <html.div style={styles.mergeLayer}>
+      <html.div
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ref={(el: any) => {
+          layerRefs.current[pane] = el;
+        }}
+        style={styles.mergeLayer}
+      >
         {boxes.map((block) => {
-          let left = gutter;
-          for (let c = offset; c < block.column; c++) left += colWidth(names[c - offset]!);
-          let width = -ROW_BORDER;
-          for (let c = block.column; c < block.column + block.columns; c++) width += colWidth(fields[c]!);
+          const left = leftOf(block.column);
+          const width = widthOf(block.column, block.columns) - ROW_BORDER;
           const last = block.row + block.rows - 1;
-          const top = mergeTop.topOf(block.row);
-          const height = mergeTop.topOf(last) + mergeTop.heightOf(last) - top - ROW_BORDER;
+          const top = topAt(block.row);
+          const height = bottomAt(last) - top - ROW_BORDER;
           const entry = inMemory[block.row];
-          const field = fieldMap.get(block.field);
-          const selected = sel?.rowId === block.rowId && sel.name === block.field;
+          if (!entry) return null;
           return (
-            <html.div
-              key={`${block.field}\u0000${block.rowId}`}
-              data-testid="merged-cells"
-              style={[
-                styles.mergeBox,
-                styles.mergeAt(left, top, width, height),
-                cellAlignStyle(effectiveAlign(field)),
-                entry && tintOf(colorsOf(entry.row).cells[block.field] ?? colorsOf(entry.row).row),
-                selected && styles.cellSelected,
-              ]}
-              onClick={() => {
-                setSel({ rowId: block.rowId, name: block.field });
-                keysRef.current?.focus();
-              }}
-            >
-              <CellWidth.Provider value={width - 32}>
-                <CellValue field={field} value={entry?.row[block.field]} relatedTables={relatedTables} lines={1} />
-              </CellWidth.Provider>
+            <html.div key={`${block.field}\u0000${block.rowId}`} data-testid="merged-cells" style={[styles.mergeBox, styles.mergeAt(left, top, width, height)]}>
+              <RowActions
+                actions={CELL_MENUS ? cellMenu(block.rowId, block.field) : actionsFor(block.rowId)}
+                onOpen={CELL_MENUS ? () => openingOn(block.rowId, block.field) : undefined}
+                title={titleField ? formatValue(entry.row[titleField]) : undefined}
+              >
+                <html.div style={styles.blockSize(width, height)}>{renderBodyCell(entry.row, block.field, 0, 1, { width, height })}</html.div>
+              </RowActions>
             </html.div>
           );
         })}
+        {selBlock && !range && here(selBlock.column) && inMemory[selBlock.row + selBlock.rows - 1] && (
+          <html.div style={styles.blockGripAnchor(bottomAt(selBlock.row + selBlock.rows - 1))}>
+            {rowGrip(inMemory[selBlock.row + selBlock.rows - 1]!.row, leftOf(selBlock.column), widthOf(selBlock.column, selBlock.columns))}
+            {columnGrip(
+              fields[selBlock.column + selBlock.columns - 1]!,
+              leftOf(selBlock.column) + widthOf(selBlock.column, selBlock.columns),
+              bottomAt(selBlock.row + selBlock.rows - 1) - topAt(selBlock.row),
+            )}
+          </html.div>
+        )}
+        {range && ringFrom < ringTo && (
+          <html.div
+            style={[
+              styles.rangeRing,
+              styles.mergeAt(leftOf(ringFrom), topAt(range.row), widthOf(ringFrom, ringTo - ringFrom), bottomAt(range.row + range.rows - 1) - topAt(range.row)),
+            ]}
+          />
+        )}
+        {dots && dot("start")}
+        {dots && dot("end")}
       </html.div>
     );
   };
@@ -5267,7 +6445,18 @@ export function TableView({
         <html.div {...measureProps} style={styles.tableGrow} />
       </html.div>
     )}
-    <EdgeToEdge on={edgeToEdge} fill={fills} snapTo={columnStarts}>
+    {fitting && (
+      <ColumnFitMeasure
+        key={fitting.name}
+        title={fieldMap.get(fitting.name)?.title ?? fitting.name}
+        letter={coords ? columnLetter(fields.indexOf(fitting.name)) : undefined}
+        field={fieldMap.get(fitting.name)}
+        values={fitting.values}
+        relatedTables={relatedTables}
+        onMeasured={(width) => finishFit(fitting.name, width)}
+      />
+    )}
+    <EdgeToEdge on={edgeToEdge} fill={fills} snapTo={columnStarts} scroll={paneScroll} over={band}>
     <GridKeys ref={keysRef} onKeyDown={onGridKey} grow={fills} most={wide && !fillWidth ? frameMostWidth : undefined}>
     <html.div
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -5284,7 +6473,7 @@ export function TableView({
       style={[styles.tableWithAdd, edgeToEdge && styles.tableFit, fills && styles.fitGrow, wide && !fillWidth && frameMost]}
     >
     <html.div {...(edgeToEdge ? {} : measureProps)} style={[styles.table, PLATFORM_OS === "web" && styles.tableClips, edgeToEdge ? styles.tableFit : styles.tableGrow, fills && styles.fitGrow, wide && !fillWidth && frameMost]}>
-      {band}
+      {!edgeToEdge && band}
       <html.div style={styles.tablePanes}>
         {/* Frozen pane: primary (title) field — header + one cell per row,
             stacked vertically. The primary stays put while the user pans
@@ -5333,15 +6522,16 @@ export function TableView({
                         styles.positioned,
                         styles.frozenEdge,
                         i === total - 1 && !onAddRow && styles.tableRowLast,
+                        splitRow(row.id) && styles.rowLinesByCells,
                         tintOf(colorsOf(row).row),
                       ]}
                     >
-                      {coords && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth)]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
+                      {coords && rowNumberCell(row.id, rowNumber(sheet?.position, row.id, i))}
                       {frozenNames.map((name, idx) => renderBodyCell(row, name, idx, frozenNames.length))}
                       {rowLine(row, true)}
                     </html.div>
                   </RowActions>
-                  {sel?.rowId === row.id && frozenNames.includes(sel.name) && (
+                  {sel?.rowId === row.id && frozenNames.includes(sel.name) && !selBlock && !range && (
                     <html.div style={styles.rowGripAnchor}>
                       {rowGrip(row, cellStartIn(frozenNames, sel.name, !!coords), colWidth(sel.name))}
                       {columnGrip(sel.name, cellStartIn(frozenNames, sel.name, !!coords) + colWidth(sel.name), heightOf(row.id))}
@@ -5413,17 +6603,18 @@ export function TableView({
                           styles.positioned,
                           restRowWidth(),
                           i === total - 1 && !onAddRow && styles.tableRowLast,
+                          splitRow(row.id) && styles.rowLinesByCells,
                           tintOf(colorsOf(row).row),
                         ]}
                       >
-                        {coords && !frozenOn && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth)]}><html.span>{rowNumber(sheet?.position, row.id, i)}</html.span></html.div>}
+                        {coords && !frozenOn && rowNumberCell(row.id, rowNumber(sheet?.position, row.id, i))}
                         {restNames.map((name, idx) =>
                           renderBodyCell(row, name, idx, restNames.length),
                         )}
                         {rowLine(row, !frozenOn)}
                       </html.div>
                     </RowActions>
-                    {sel?.rowId === row.id && !frozenNames.includes(sel.name) && (
+                    {sel?.rowId === row.id && !frozenNames.includes(sel.name) && !selBlock && !range && (
                       <html.div style={styles.rowGripAnchor}>
                         {rowGrip(row, cellStartIn(restNames, sel.name, !!coords && !frozenOn), colWidth(sel.name))}
                         {columnGrip(sel.name, cellStartIn(restNames, sel.name, !!coords && !frozenOn) + colWidth(sel.name), heightOf(row.id))}
@@ -5638,6 +6829,9 @@ export function BoardView({
   const groupField = board.field;
   const fields = cardFields(view, schema, groupField);
   const fieldMap = fieldsByName(schema);
+  const haptics = useHaptics();
+  // Where a dragged card would land, so it's felt only when that changes.
+  const feltSpot = useRef<string | null>(null);
   const [draggedRowId, setDraggedRowId] = useState<string | null>(null);
   const [hoveredColumn, setHoveredColumn] = useState<string | null>(null);
   const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
@@ -5670,14 +6864,36 @@ export function BoardView({
 
   /** The card slot under the pointer, if it's in `column` and isn't the dragged card. */
   const slotAt = (x: number, y: number, column: string | null, dragged: string) => {
-    if (!column) return null;
-    const id = hitTestCard(x, y);
-    if (!id || id === dragged) return null;
-    const target = rows.find((r) => r.id === id);
-    const key = target ? columnOf(target, groupField) : null;
-    if (key !== column) return null;
-    const r = cardRect(id);
-    return { id, after: r ? y > r.y + r.height / 2 : false };
+    if (!column || hitTestCard(x, y) === dragged) return null;
+    const others = (board.groups[column] ?? []).flatMap((r) => {
+      const at = r.id === dragged ? null : cardRect(r.id);
+      return at ? [{ id: r.id, y: at.y, height: at.height }] : [];
+    });
+    return slotNear(others, y);
+  };
+
+  // The column at (x, y), or the one above or below it: a column can end
+  // above the finger, and a card let go under its last card belongs at its end.
+  const columnAt = (x: number, y: number) =>
+    hitTest(x, y) ??
+    columnKeys.find((key) => {
+      const r = columnRect(key);
+      return r !== null && x >= r.x && x <= r.x + r.width;
+    }) ??
+    null;
+  const feelPlace = () => (haptics.place ?? haptics.step)?.();
+  /** Show where a card held at (x, y) would land, felt when that changes. Returns the column it's over. */
+  const markDrop = (x: number, y: number, dragged: string) => {
+    const hit = columnAt(x, y);
+    setHoveredColumn((prev) => (prev === hit ? prev : hit));
+    const slot = slotAt(x, y, hit, dragged);
+    if (hit !== null) {
+      const spot = `${hit}\n${slot?.id ?? ""}\n${slot?.after ?? ""}`;
+      if (feltSpot.current !== null && spot !== feltSpot.current) feelPlace();
+      feltSpot.current = spot;
+    }
+    setDropSlot((prev) => (prev?.id === slot?.id && prev?.after === slot?.after ? prev : slot));
+    return hit;
   };
 
   /** The whole view's row order with `dragged` moved into `column` at `slot`. */
@@ -5712,6 +6928,37 @@ export function BoardView({
     edgePaging.current = { direction: 0, timer: null };
   };
   useEffect(() => stopEdgePaging, []);
+  // A card held near the page's top or bottom scrolls it, so a place in a
+  // column longer than the screen can be reached though the page is held.
+  const edgeScroll = useRef<{ direction: -1 | 0 | 1; timer: ReturnType<typeof setInterval> | null }>({ direction: 0, timer: null });
+  const stopEdgeScroll = () => {
+    if (edgeScroll.current.timer) clearInterval(edgeScroll.current.timer);
+    edgeScroll.current = { direction: 0, timer: null };
+  };
+  useEffect(() => stopEdgeScroll, []);
+  const scrollAtEdge = (y: number) => {
+    if (!pageScroll || !isTouchViewport || PLATFORM_OS === "web") return;
+    const { offset, height } = pageScroll.now();
+    const top = pageScroll.windowTop() + offset;
+    const direction = y > top + height - PAGE_EDGE_BOTTOM ? 1 : y < top + PAGE_EDGE_TOP ? -1 : 0;
+    if (direction === edgeScroll.current.direction) return;
+    stopEdgeScroll();
+    if (direction === 0) return;
+    let ticks = 0;
+    const timer = setInterval(() => {
+      pageScroll.scrollBy(direction * PAGE_EDGE_STEP);
+      if (++ticks % PAGE_EDGE_MEASURE_EVERY !== 0) return;
+      // Where the cards are now, then what's under the finger.
+      remeasureColumns();
+      remeasureCards();
+      setTimeout(() => {
+        const at = lastPointer.current;
+        const dragged = draggedRef.current;
+        if (at && dragged) markDrop(at.x, at.y, dragged);
+      }, CAROUSEL_MEASURED_MS);
+    }, 16);
+    edgeScroll.current = { direction, timer };
+  };
   /**
    * A page turned to a column shorter than the one it left, with the page
    * scrolled down, showed an empty column: its cards were above what's on
@@ -5753,10 +7000,7 @@ export function BoardView({
             const at = lastPointer.current;
             const dragged = draggedRef.current;
             if (!at || !dragged) return;
-            const hit = hitTest(at.x, at.y);
-            setHoveredColumn((prev) => (prev === hit ? prev : hit));
-            const slot = slotAt(at.x, at.y, hit, dragged);
-            setDropSlot((prev) => (prev?.id === slot?.id && prev?.after === slot?.after ? prev : slot));
+            const hit = markDrop(at.x, at.y, dragged);
             if (hit && bringColumnIntoView(hit, dragged)) {
               // Scrolled: where everything is now, and what's under the finger.
               setTimeout(() => {
@@ -5765,10 +7009,7 @@ export function BoardView({
                 setTimeout(() => {
                   const now = lastPointer.current;
                   if (!now || !draggedRef.current) return;
-                  const over = hitTest(now.x, now.y);
-                  setHoveredColumn((prev) => (prev === over ? prev : over));
-                  const gap = slotAt(now.x, now.y, over, draggedRef.current);
-                  setDropSlot((prev) => (prev?.id === gap?.id && prev?.after === gap?.after ? prev : gap));
+                  markDrop(now.x, now.y, draggedRef.current);
                 }, CAROUSEL_MEASURED_MS);
               }, CAROUSEL_SETTLE_MS);
             }
@@ -5779,6 +7020,66 @@ export function BoardView({
     };
     after(CAROUSEL_PAGE_FIRST_MS);
   };
+  // On a Mac, a card held near the edge of what's showing scrolls the page or
+  // the columns, as the web's board does (edgeSpeed).
+  const boardScroller = useRef<{
+    scrollTo(to: { x: number; animated: boolean }): void;
+    measure(done: (x: number, y: number, width: number, height: number, pageX: number) => void): void;
+  } | null>(null);
+  const boardAt = useRef({ x: 0, left: 0, width: 0, content: 0 });
+  const edgeHold = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopEdgeHold = () => {
+    if (edgeHold.current) clearInterval(edgeHold.current);
+    edgeHold.current = null;
+  };
+  useEffect(() => stopEdgeHold, []);
+  const startEdgeHold = () => {
+    if (PLATFORM_OS !== "macos" || isTouchViewport || edgeHold.current) return;
+    const frame = boardAt.current;
+    boardScroller.current?.measure((_x, _y, width, _height, pageX) => {
+      frame.left = pageX;
+      frame.width = width;
+    });
+    let ticks = 0;
+    edgeHold.current = setInterval(() => {
+      const at = lastPointer.current;
+      const dragged = draggedRef.current;
+      if (!at || !dragged) return;
+      if (pageScroll) {
+        const { offset, height, inset = 0 } = pageScroll.now();
+        const top = pageScroll.windowTop() + offset;
+        const dy = (edgeSpeed(at.y, top + inset, top + height) * EDGE_HOLD_MS) / 1000;
+        if (dy !== 0) pageScroll.scrollBy(dy);
+      }
+      const dx = (edgeSpeed(at.x, frame.left, frame.left + frame.width) * EDGE_HOLD_MS) / 1000;
+      const x = Math.min(Math.max(0, frame.content - frame.width), Math.max(0, frame.x + dx));
+      if (x !== frame.x) {
+        frame.x = x;
+        boardScroller.current?.scrollTo({ x, animated: false });
+      }
+      if (++ticks % EDGE_HOLD_MEASURE_EVERY !== 0) return;
+      remeasureColumns();
+      remeasureCards();
+      setTimeout(() => {
+        const now = lastPointer.current;
+        if (now && draggedRef.current) markDrop(now.x, now.y, draggedRef.current);
+      }, EDGE_HOLD_MS);
+    }, EDGE_HOLD_MS);
+  };
+  const boardScrollProps = {
+    ref: boardScroller,
+    scrollEventThrottle: 16,
+    onScroll: (e: { nativeEvent: { contentOffset: { x: number }; contentSize: { width: number } } }) => {
+      boardAt.current.x = e.nativeEvent.contentOffset.x;
+      boardAt.current.content = e.nativeEvent.contentSize.width;
+    },
+    onContentSizeChange: (width: number) => {
+      boardAt.current.content = width;
+    },
+    // HScroll spreads these onto its ScrollView, ref included (its type leaves the ref out).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any;
+
   // Carousel column width: the screen's shorter side (as the layout is
   // chosen, so a turned phone keeps its columns' width and shows more of
   // them, rather than one column as wide as the screen) minus 16pt side
@@ -5821,6 +7122,25 @@ export function BoardView({
     },
   });
 
+  // One ref for each card, kept between renders. A new one each render made
+  // React detach the old, which dropped the card's measured place until it was
+  // measured again, so a drop right after a move missed it and went to the column's end.
+  const cardRefNow = useRef({ cardRef: cards.cardRef, canDrag });
+  cardRefNow.current = { cardRef: cards.cardRef, canDrag };
+  const cardRefs = useRef(new Map<string, (el: unknown) => void>());
+  const cardRefOf = (id: string) => {
+    let ref = cardRefs.current.get(id);
+    if (!ref) {
+      ref = (el: unknown) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        cardRefNow.current.cardRef(id)(el as any);
+        if (cardRefNow.current.canDrag) registerCard(id).ref(el);
+      };
+      cardRefs.current.set(id, ref);
+    }
+    return ref;
+  };
+
   const columnsContent = columnKeys.map((key) => {
     const groupRows = groups[key] ?? [];
     const dropReg = canDrag ? registerColumn(key) : undefined;
@@ -5845,10 +7165,14 @@ export function BoardView({
             onDragStart={
               canDrag
                 ? (e: DragEvent) => {
+                    feelPlace();
+                    feltSpot.current = null;
                     setDraggedRowId(row.id);
                     setHoveredColumn(key);
                     setPointerPos({ x: e.pageX, y: e.pageY });
                     remeasureColumns();
+                    remeasureCards();
+                    startEdgeHold();
                   }
                 : undefined
             }
@@ -5857,12 +7181,8 @@ export function BoardView({
                 ? (e: DragEvent) => {
                     setPointerPos({ x: e.pageX, y: e.pageY });
                     pageAtEdge(e.pageX);
-                    const hit = hitTest(e.pageX, e.pageY);
-                    setHoveredColumn((prev) => (prev === hit ? prev : hit));
-                    const slot = slotAt(e.pageX, e.pageY, hit, row.id);
-                    setDropSlot((prev) =>
-                      prev?.id === slot?.id && prev?.after === slot?.after ? prev : slot,
-                    );
+                    scrollAtEdge(e.pageY);
+                    markDrop(e.pageX, e.pageY, row.id);
                   }
                 : undefined
             }
@@ -5870,12 +7190,18 @@ export function BoardView({
               canDrag
                 ? (e: DragEvent) => {
                     stopEdgePaging();
-                    const target = hitTest(e.pageX, e.pageY);
+                    stopEdgeScroll();
+                    stopEdgeHold();
+                    const target = columnAt(e.pageX, e.pageY);
                     // Let go over itself, the card goes back where it was: a long
                     // press that didn't move (it starts a drag on a phone) moved
                     // it to the end of its column, as a drop on no card does.
                     const backWhereItWas = hitTestCard(e.pageX, e.pageY) === row.id;
                     if (target && onUpdateRow && !backWhereItWas) {
+                      // Felt only if it's somewhere new: a drop in the gap it came from isn't.
+                      const here = (groups[target] ?? []).map((r) => r.id);
+                      const order = onUpdateView ? orderAfterDropHere(row.id, target, slotAt(e.pageX, e.pageY, target, row.id)) : null;
+                      if (columnOf(row, groupField) !== target || order?.filter((id) => here.includes(id)).join("\n") !== here.join("\n")) feelPlace();
                       // The card slides into its place and the columns to their heights.
                       animateNextLayout();
                       const source = rows.find((r) => r.id === row.id);
@@ -5898,11 +7224,7 @@ export function BoardView({
             }
           >
             <html.div
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              ref={(el: any) => {
-                cards.cardRef(row.id)(el);
-                if (canDrag) registerCard(row.id).ref(el);
-              }}
+              ref={cardRefOf(row.id)}
               onClick={() => {
                 cards.setFocusId(row.id);
                 onOpenBody?.(row.id);
@@ -5979,7 +7301,7 @@ export function BoardView({
     <>
       <Bleed>
         {/* The web's board scrolls itself (overflowX); React Native's needs a scroller. */}
-        <BoardScroll snapTo={columnKeys.map((_, i) => i * (BOARD_COLUMN_WIDTH + BOARD_GAP))}>
+        <BoardScroll snapTo={columnKeys.map((_, i) => i * (BOARD_COLUMN_WIDTH + BOARD_GAP))} scrollProps={boardScrollProps}>
           <html.div {...cards.containerProps} style={styles.board}>
             <GutterSpacer gap={BOARD_GAP} />
             {columnsContent}
@@ -5993,6 +7315,31 @@ export function BoardView({
 }
 
 
+/**
+ * Asks for the system's layout animation as it's drawn, when `pending` says
+ * so: drawn after what's to ease, so the update the easing goes to is theirs.
+ */
+function EaseNextUpdate({ pending }: { pending: { current: boolean } }): null {
+  if (pending.current) {
+    pending.current = false;
+    animateNextLayout();
+  }
+  return null;
+}
+
+
+/** The width the last gallery was measured at: a new one starts there until it is measured itself. */
+let lastGalleryWidth = 0;
+
+/** Plain text longer than this is a sentence, and takes a line of its own on a card. */
+const GALLERY_INLINE_CHARS = 28;
+
+/** The site a picture's address would fetch from, for asking about it. */
+function webHost(url: string): string {
+  const m = /^https?:\/\/(?:[^@/?#]*@)?([^/:?#]+)/i.exec(url.trim());
+  return m?.[1]?.toLowerCase() ?? url;
+}
+
 export function GalleryView({
   view,
   cut,
@@ -6002,23 +7349,59 @@ export function GalleryView({
   onOpenBody,
   relatedTables,
   onOpenRelation,
+  onAttachFile,
+  remoteImages,
 }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
+  const attachmentUrl = useAttachmentUrl();
   const galleryField = view.gallery_field;
+  // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
+  const [, setAsked] = useState(0);
+  // Pictures that couldn't be fetched or read (a site gone, a file that isn't an image):
+  // their places say so, rather than standing empty.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const failedPicture = (src: string) => setFailed((f) => (f.has(src) ? f : new Set(f).add(src)));
+  // Every picture on the web the gallery's cards lead with: what its Web Images sheet counts.
+  const webPictures = galleryField
+    ? rows.flatMap((r) => {
+        const v = r[galleryField];
+        return typeof v === "string" && /^https?:\/\//i.test(v.trim()) ? [v.trim()] : [];
+      })
+    : [];
+  // Each card's picture place, measured to point the question at it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const picturePlaces = useRef<Record<string, any>>({});
   const fields = cardFields(view, schema, galleryField);
+  const [titleField, ...metaFields] = fields;
   const fieldMap = fieldsByName(schema);
 
-  // Container-relative uniform card widths. Standard flex:1 + min/maxWidth
-  // grid (Notion / Airtable default) lets last-row cards stretch wider
-  // than the rows above them; explicit calc avoids that.
-  //
-  //   cardsPerRow = floor((container + gap) / (minCard + gap))
-  //   cardWidth   = (container - (cardsPerRow - 1) * gap) / cardsPerRow
-  //
-  // The +gap / -gap dance accounts for the (N-1) gaps that sit BETWEEN
-  // cards (not trailing the last one in a row).
-  const { measureProps, width: containerWidth } = useContainerWidth();
-  const { perRow: cardsPerRow, cardWidth } = galleryLayout(containerWidth);
+  // As many cards to a row as fit (galleryLayout), each a share of the
+  // row's width (a percentage, which the layout resolves), all in one
+  // wrapping container. A window being resized, or a sidebar opening, is
+  // followed by the layout alone: the cards are drawn again only when the
+  // number in a row changes, and then they ease to their new places. The
+  // container reaches half a gap past each side, so every card can have
+  // half a gap either side of it. Until it's measured, the last gallery's
+  // width is used, so it doesn't open one card to a row.
+  const perRowOf = (w: number) => galleryLayout(w - GALLERY_GAP).perRow;
+  // When the number in a row changes, the cards ease to their new places:
+  // the system's layout animation, which eases whatever update comes next.
+  // The cards take a while to draw again (a tenth of a second for a hundred),
+  // and an update that lands in that time (a window being resized, another
+  // part of it drawn) would take the easing, the cards then jumping. So it's
+  // asked for as the cards' drawing ends (EaseNextUpdate, drawn after them),
+  // just before their own update.
+  const easeNext = useRef(false);
+  const { measureProps, width: measured } = useContainerWidth(
+    (from, to) => perRowOf(from) === perRowOf(to),
+    (from, to) => {
+      if (from <= 0 || perRowOf(from) === perRowOf(to)) return;
+      easeNext.current = true;
+    },
+  );
+  if (measured > 0) lastGalleryWidth = measured;
+  const containerWidth = measured || lastGalleryWidth;
+  const cardsPerRow = perRowOf(containerWidth);
 
   // Cut (`cut`), only the first cards are drawn.
   const drawn = cut === undefined ? rows : rows.slice(0, cut);
@@ -6038,50 +7421,145 @@ export function GalleryView({
         cards.containerProps.ref(el);
         measureProps.ref?.(el);
       }}
-      style={styles.gallery}
+      style={[styles.gallery, containerWidth === 0 && styles.unmeasured]}
     >
       {drawn.map((row) => {
-        const excerpt = bodyExcerpt(bodies?.[row.id]);
+        const excerpt = bodyExcerpt(bodies?.[row.id], titleField ? rowTitle(row, titleField) : undefined);
         const hasBody = !!bodies?.[row.id];
+        // The lead field's picture: an attached image whose file is found.
+        const lead = galleryField ? row[galleryField] : undefined;
+        const pictureName = typeof lead === "string" ? lead : "";
+        // A gallery led by a file field: every card keeps a place for its picture.
+        const pictureField = galleryField && fieldMap.get(galleryField)?.attachment ? galleryField : undefined;
+        // Or a picture on the web: the lead field holds its address. It's fetched only from a site
+        // the reader has agreed to (`remoteImages`): fetching tells that site who looked, and when.
+        const webPicture = !pictureField && galleryField && /^https?:\/\//i.test(pictureName.trim()) ? pictureName.trim() : undefined;
+        const webAllowed = !!webPicture && !!remoteImages?.mayLoad(webPicture);
+        const wanted = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : webAllowed ? webPicture : undefined;
+        const picture = wanted && !failed.has(wanted) ? wanted : undefined;
         return (
+          <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
           <html.div
-            key={row.id}
             ref={cards.cardRef(row.id)}
             onClick={() => cards.setFocusId(row.id)}
             style={[
-              styles.card,
-              styles.galleryCard,
-              styles.cellWidth(cardWidth),
+              styles.galleryCardLook,
               tintOf(colorsOf(row).row),
               cards.focusId === row.id && styles.cardFocused,
             ]}
           >
-            {galleryField && (
-              <GalleryHero field={fieldMap.get(galleryField)} value={row[galleryField]} />
-            )}
-            <CardBody
-              row={row}
-              fields={fields}
-              fieldMap={fieldMap}
-              relatedTables={relatedTables}
-              onOpenRelation={onOpenRelation}
-              hideTitle={!!galleryField}
-            />
-            {excerpt && (
-              hasBody && onOpenBody ? (
-                <html.button
-                  onClick={() => onOpenBody(row.id)}
-                  style={[styles.bodyExcerpt, styles.bodyExcerptButton]}
-                >
-                  {excerpt}
+            {picture ? (
+              // The picture fills the card's head. Where files can be attached it opens as the cell's does.
+              onAttachFile && galleryField ? (
+                <html.button aria-label={`Open ${pictureName}`} style={styles.galleryPictureButton} onClick={() => onAttachFile(row.id, galleryField, pictureName)}>
+                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
                 </html.button>
               ) : (
-                <html.span style={styles.bodyExcerpt}>{excerpt}</html.span>
+                <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
               )
-            )}
+            ) : wanted ? (
+              // Asked for and not drawn: the site is gone, or what came back isn't a picture.
+              <html.div role="img" aria-label="Picture unavailable" style={[styles.galleryNoPicture, styles.galleryWebPicture]}>
+                <html.div style={styles.galleryUnavailable}>
+                  <PictureMark />
+                  <html.span style={styles.galleryUnavailableText}>Picture Unavailable</html.span>
+                </html.div>
+              </html.div>
+            ) : webPicture ? (
+              // A picture on the web not yet allowed: its place kept, and a way to ask. Never its address as text.
+              remoteImages?.ask ? (
+                <html.button
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  ref={(el: any) => {
+                    picturePlaces.current[row.id] = el;
+                  }}
+                  aria-label={`Load picture from ${webHost(webPicture)}`}
+                  style={[styles.galleryNoPicture, styles.galleryAddPicture, styles.galleryWebPicture]}
+                  onClick={async () => {
+                    const at = (await measureAnchor(picturePlaces.current[row.id])) ?? undefined;
+                    const yes = await remoteImages.ask!(webPicture, at, webPictures);
+                    if (yes) setAsked((n) => n + 1);
+                  }}
+                >
+                  {/* As a document's web image waits: a chip saying what a tap does, and where from. */}
+                  {/* A row (div), not text (span): inside text the icon's gap and centring are ignored. */}
+                  <html.div style={styles.galleryLoadChip}>
+                    <PictureMark />
+                    <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? rowTitle(row, titleField) : "picture"}`}</html.span>
+                  </html.div>
+                </html.button>
+              ) : (
+                <html.div style={styles.galleryNoPicture} />
+              )
+            ) : pictureField ? (
+              // No picture to draw: its place kept, holding the file's name when it isn't an image
+              // (or isn't found), or, empty where files can be attached, a way to add one.
+              onAttachFile ? (
+                <html.button
+                  style={[styles.galleryNoPicture, styles.galleryAddPicture]}
+                  onClick={() => onAttachFile(row.id, pictureField, pictureName || undefined)}
+                >
+                  {pictureName ? <html.span dir="auto">{pictureName}</html.span> : "+ Add picture"}
+                </html.button>
+              ) : (
+                <html.div style={styles.galleryNoPicture}>{pictureName ? <html.span dir="auto">{pictureName}</html.span> : null}</html.div>
+              )
+            ) : null}
+            <html.div style={styles.galleryBody}>
+              {galleryField && !pictureField && !webPicture ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
+              {/* The first field is the card's heading; the rest sit under it on a quiet line, each as its cell shows it. */}
+              {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{rowTitle(row, titleField)}</html.span> : null}
+              {(() => {
+                // Short values share a line, a dot between each; a sentence (a long piece of
+                // plain text) takes a line of its own, with no dot to lead it. Empty ones are left out.
+                const filled = metaFields.filter((name) => row[name] !== undefined && row[name] !== null && row[name] !== "");
+                const isSentence = (name: string) => {
+                  const v = row[name];
+                  return typeof v === "string" && !fieldMap.get(name)?.format && v.length > GALLERY_INLINE_CHARS;
+                };
+                const inline = filled.filter((name) => !isSentence(name));
+                const own = filled.filter(isSentence);
+                const value = (name: string) => (
+                  <html.div style={styles.galleryMetaValue}>
+                    <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
+                  </html.div>
+                );
+                return (
+                  <>
+                    {inline.length > 0 ? (
+                      <html.div style={styles.galleryMeta}>
+                        {inline.map((name, i) => (
+                          <html.div key={name} style={styles.galleryMetaItem}>
+                            {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
+                            {value(name)}
+                          </html.div>
+                        ))}
+                      </html.div>
+                    ) : null}
+                    {own.map((name) => (
+                      <Fragment key={name}>{value(name)}</Fragment>
+                    ))}
+                  </>
+                );
+              })()}
+              {excerpt && (
+                hasBody && onOpenBody ? (
+                  <html.button
+                    onClick={() => onOpenBody(row.id)}
+                    style={[styles.bodyExcerpt, styles.bodyExcerptButton]}
+                  >
+                    {excerpt}
+                  </html.button>
+                ) : (
+                  <html.span style={styles.bodyExcerpt}>{excerpt}</html.span>
+                )
+              )}
+            </html.div>
+          </html.div>
           </html.div>
         );
       })}
+      <EaseNextUpdate pending={easeNext} />
     </html.div>
   );
 }
@@ -6268,279 +7746,758 @@ export function ListView({
  * calendar opens on, came out a day early there.
  */
 
+/** Each choice colour at full strength, for the small marks a calendar draws. */
+const CALENDAR_MARKS: Record<EnumColor, string> = {
+  gray: "#8e8e93", brown: "#a2845e", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", lime: "#9fc92d", green: "#34c759",
+  mint: "#00c7be", teal: "#30b0c7", cyan: "#32ade6", blue: "#007aff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55",
+};
+
+/** A month's week row: the day's number, then its bars. */
+const CALENDAR_DAY_HEAD = 34;
+const CALENDAR_LANE = 22;
+const CALENDAR_MORE = 18;
+const CALENDAR_HOUR = 44;
+
 /**
- * Minimal calendar view — month grid. Anchors rows on their
- * `view.calendar_field` (date string). Days outside the current month
- * render dimmed. Prev / next month navigation; "today" highlight is
- * deferred for now.
- *
- * Date parsing: tolerant of `YYYY-MM-DD` strings (the .table format's
- * `date` type) and full ISO datetime strings (extracts the date
- * portion). Non-string / invalid values are skipped silently.
- *
- * Layout: 7 columns × 6 rows. Day cells size via `dayColWidth(colIndex)`,
- * which divides the measured container by 7 and distributes the
- * remainder pixel-by-pixel across the leftmost columns so the grid
- * fills the available width exactly with no right-edge gap.
+ * The calendar: a month of bars, a week of days, or an agenda, with what has
+ * no date under it. What goes where is calendar.ts's. On a phone the month is
+ * a compact grid over the chosen day's entries, as the system's Calendar has
+ * it. Where the table can be edited, an entry drags to another day, its end
+ * drags to change its length, and a double click adds a row on a day.
  */
-export function CalendarView({
-  view,
-  rows,
-  schema,
-  bodies,
-  onOpenBody,
-}: ViewProps) {
+export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
   const calField = view.calendar_field;
-  const range = view.calendar_range;
-
-  // Day cell tap opens a sheet listing that day's rows — Apple /
-  // Google Calendar pattern. On a phone the cells show dots; wider,
-  // they show each entry's title, and clicking a title opens it.
-  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
-  // A day's rows: the Mac's popover pointing at the day (ChooseOne), else a sheet.
-  const { ChooseOne } = usePlatformControls();
+  const { ChooseOne, CalendarControls, DateInput: DateInputControl } = usePlatformControls();
+  const searching = !!searchQuery;
+  // A phone on its side keeps the grid clear of the Dynamic Island: the page's margin holds the safe area.
+  const turned = useViewportWidth() > useCompactSide();
   const dayAnchor = `day-${useId()}`;
-  const isTouchViewport = useCompactViewport(TOUCH_VIEWPORT_MAX);
-  // A title chip sits inside its day's button. The chip's click marks
-  // itself handled so the day's click doesn't also open the sheet —
-  // this works whether or not a platform lets a click stop propagating.
-  const chipClicked = useRef(false);
-
-  // Measure the calendar's own container — viewport width would be
-  // wrong on web layouts with a sidebar (calendar's parent is the
-  // main pane, narrower than the window). 7 columns means every cell
-  // is `floor(containerWidth / 7)`; until the first layout pass
-  // completes width is 0, so we guard with a tiny fallback that
-  // doesn't visibly flash.
+  const isCompact = useCompactViewport(TOUCH_VIEWPORT_MAX);
   const { measureProps, width: containerWidth } = useContainerWidth();
-  // 7 columns. `floor(width / 7)` alone leaves up to 6px of dead space
-  // on the right (the grid's border floating away from the cells); the
-  // remainder is spread one pixel at a time across the leftmost
-  // columns so weekdays + day cells fill the width exactly and line up
-  // vertically (each row keys its width on `colIndex`, not position).
-  // `− 2` accounts for the calendar's own 1px left/right border.
-  const calAvailable = Math.max(0, containerWidth - 2);
-  const baseDayWidth = containerWidth > 0 ? Math.floor(calAvailable / 7) : 0;
-  const dayRemainder = containerWidth > 0 ? calAvailable - baseDayWidth * 7 : 0;
-  const dayColWidth = (colIndex: number) =>
-    baseDayWidth + (colIndex < dayRemainder ? 1 : 0);
-
-  // Opens on the earliest dated row's month, inside `calendar_range`.
-  const [cursor, setCursor] = useState(() => initialMonth(view, rows));
+  const range: CalendarRange = useCalendarRange(view.id) ?? "month";
+  const setRange = (next: CalendarRange) => setCalendarRange(view.id, next);
+  const rangeInBar = useContext(CalendarRangeInBar);
+  const [cursor, setCursor] = useState(() => dateKey(initialMonth(view, rows)));
+  // The middle of the months a swipe can reach, moved when a date beyond them is chosen.
+  const [pagerCentre, setPagerCentre] = useState(() => monthPosition(cursor));
+  if (Math.abs(monthPosition(cursor) - pagerCentre) >= MONTHS_EITHER_SIDE) setPagerCentre(monthPosition(cursor));
+  // How far what's under a phone's month has moved, from the pager, once it's measured.
+  const [belowShift, setBelowShift] = useState<unknown>(null);
+  const todayKey = dateKey(new Date());
+  const [chosenDay, setChosenDay] = useState<string>(todayKey);
+  const [listedDay, setListedDay] = useState<string | null>(null);
+  const [showUndated, setShowUndated] = useState(false);
+  const [dragged, setDragged] = useState<{ id: string; end: boolean } | null>(null);
+  const [hoverDay, setHoverDay] = useState<string | null>(null);
+  const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
+  const { register: registerDay, hitTest: dayAt, remeasure, rectOf: dayRect } = useDropTargets<string>();
+  const lastClick = useRef<{ day: string; at: number } | null>(null);
+  const barClicked = useRef(false);
+  // The page's height, so a month or a week fits the window as it changes.
+  const pageScroll = useContext(PageScrollContext);
+  const [pageHeight, setPageHeight] = useState(() => pageScroll?.now().height ?? 0);
+  useEffect(() => {
+    if (!pageScroll) return;
+    const read = () => setPageHeight(pageScroll.now().height);
+    read();
+    return pageScroll.subscribe((what) => {
+      if (what === "resize") read();
+    });
+  }, [pageScroll]);
+  useEffect(() => remeasure(), [rows, cursor, range, containerWidth, pageHeight, showUndated, remeasure]);
 
   if (!calField) {
     return (
       <html.div style={styles.calendarEmpty}>
-        <html.span>
-          No `calendar_field` configured on this view.
-        </html.span>
+        <html.span>Choose which date field this calendar uses in View Settings.</html.span>
       </html.div>
     );
   }
 
-  const year = cursor.getFullYear();
-  const month = cursor.getMonth();
-  const monthName = monthNameLong(cursor);
-  // Locale-aware: weekday labels + first-day-of-week. Sunday-first in
-  // US/CA/JP/etc., Monday-first across most of Europe + ISO, Saturday-
-  // first in parts of the Middle East. `Intl.Locale.getWeekInfo()`
-  // figures this out from the runtime's locale; falls back to Sunday.
-  const weekStart = firstDayOfWeek();
-  const orderedWeekdayNames = rotateWeekdays(weekdayNamesShort(), weekStart);
-  // 6 weeks × 7 days, padded with the neighbouring months, whatever
-  // day of the week the 1st falls on in this locale.
-  const cells = monthGrid(cursor, weekStart);
-
-  const rowsByDate = rowsByDay(rows, calField);
-
+  const { entries, undated } = calendarEntries(view, rows);
+  const canEdit = !!onUpdateRow;
   const titleField = schema.fields[0]?.name;
   const labelOf = (row: Row) => rowTitle(row, titleField);
-  const today = new Date();
+  const markOf = (row: Row) => CALENDAR_MARKS[colorsOf(row).row ?? "blue"] ?? CALENDAR_MARKS.blue;
+  const weekStart = firstDayOfWeek();
+  const offDay = (column: number) => (column + weekStart) % 7 === 0 || (column + weekStart) % 7 === 6;
+  const weekdayNames = rotateWeekdays(weekdayNamesShort(), weekStart);
+  const cursorDate = localDay(cursor)!;
+  const firstOfCursor = `${cursor.slice(0, 7)}-01`;
+  const lastOfCursor = dateKey(calendarDate(cursorDate.getFullYear(), cursorDate.getMonth() + 1, 0));
+  const thisWeek = weekDays(cursor, weekStart);
+  const { start: minMonth, end: maxMonth } = calendarBounds(view);
+  const inBounds = (key: string) => {
+    const month = localDay(`${key.slice(0, 7)}-01`)!;
+    return (!minMonth || month >= minMonth) && (!maxMonth || month <= maxMonth);
+  };
+  const canGo = (by: number) => {
+    const from = range === "week" ? cursor : firstOfCursor;
+    const next = stepRange(range, from, by);
+    return next !== from && inBounds(next);
+  };
+  const go = (by: number) => {
+    if (canGo(by)) setCursor(stepRange(range, range === "week" ? cursor : firstOfCursor, by));
+  };
+  const goToday = () => {
+    if (!inBounds(todayKey)) return;
+    setCursor(todayKey);
+    setChosenDay(todayKey);
+  };
+  const chosenInView = range === "week" ? cursor : chosenDay.slice(0, 7) === cursor.slice(0, 7) ? chosenDay : cursor;
+  const jumpTo = (value: string) => {
+    const day = value.slice(0, 10);
+    if (!localDay(day) || !inBounds(day)) return;
+    setCursor(day);
+    setChosenDay(day);
+  };
+  // A phone's week, short enough to sit beside its controls: "16–22 Nov", "26 Oct–1 Nov".
+  const weekFrom = localDay(thisWeek[0]!)!;
+  const weekTo = localDay(thisWeek[6]!)!;
+  const dayMonth = (d: Date) => d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const shortWeek = `${weekFrom.getMonth() === weekTo.getMonth() ? weekFrom.getDate() : dayMonth(weekFrom)}–${dayMonth(weekTo)}`;
+  const heading =
+    range === "week"
+      ? isCompact
+        ? `${shortWeek} ${weekTo.getFullYear()}`
+        : `${dayMonth(weekFrom)} – ${weekTo.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
+      : `${monthNameLong(cursorDate)} ${cursorDate.getFullYear()}`;
+  // The month in bold and its year beside it, on both the Mac and a phone.
+  const headingLine = (style: typeof styles.phoneHeading | typeof styles.calendarHeading) =>
+    range === "week" ? (
+      <html.span style={style}>{heading}</html.span>
+    ) : (
+      <html.span style={style}>
+        {monthNameLong(cursorDate)} <html.span style={styles.calendarYear}>{cursorDate.getFullYear()}</html.span>
+      </html.span>
+    );
+  const longDay = (key: string) =>
+    localDay(key)!.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
-  // Range-aware navigation. When prev/next would step outside the
-  // bounds (if any), the button disables visually + functionally.
-  const { prev: canGoPrev, next: canGoNext } = canStep(view, cursor);
+  // Seven equal columns, by proportion rather than a measured width, so
+  // they follow the pane the moment it changes (a sidebar closing). The
+  // measure only sets how tall a week is.
+  const dayWidth = containerWidth > 0 ? Math.floor((containerWidth - 2) / 7) : 0;
+  const share = (days: number) => `${(days / 7) * 100}%`;
+  const hours = hourWindow(entries, thisWeek);
+  const hourHeight =
+    pageHeight > 0
+      ? Math.max(28, Math.min(CALENDAR_HOUR, Math.floor((pageHeight - (turned ? 170 : 290)) / (hours.last - hours.first))))
+      : CALENDAR_HOUR;
+  const isDatetime = schema.fields.find((f) => f.name === calField)?.type === "datetime";
+  // What's above and below the grid: the title, the controls, the weekdays,
+  // the page's margin, and No Date (with its chips when it's open).
+  const aroundGrid = 186 + (undated.length > 0 ? 40 : 0) + (undated.length > 0 && showUndated ? 40 : 0);
+  const weeksShown = monthGrid(cursorDate, weekStart)[35]!.inMonth ? 6 : 5;
+  // A phone on its side: the month's rows share the height there is.
+  const phoneRowFor = (weeks: number) => (turned && pageHeight > 0 ? Math.max(36, Math.min(58, Math.floor((pageHeight - 176) / weeks))) : 58);
+  const GridEdges = turned ? Fragment : Bleed;
+  const weekHeight =
+    pageHeight > 0
+      ? Math.max(88, Math.min(190, Math.floor((pageHeight - aroundGrid) / weeksShown)))
+      : Math.max(104, Math.min(136, Math.round(dayWidth * 0.72)));
+  const maxLanes = Math.max(1, Math.floor((weekHeight - CALENDAR_DAY_HEAD - CALENDAR_MORE) / CALENDAR_LANE));
 
-  return (
-    <html.div {...measureProps} style={styles.calendar}>
-      <html.div style={styles.calendarHeader}>
-        <html.button
-          onClick={
-            canGoPrev
-              ? () => setCursor(new Date(year, month - 1, 1))
-              : undefined
-          }
-          disabled={!canGoPrev}
-          style={[styles.calendarNav, !canGoPrev && styles.calendarNavDisabled]}
-        >
-          ‹
-        </html.button>
-        <html.span style={styles.calendarTitle}>
-          {monthName} {year}
+  const valueOn = (day: string) => {
+    const type = schema.fields.find((f) => f.name === calField)?.type;
+    return type === "datetime" ? `${day}T09:00:00` : day;
+  };
+  const addOn = (day: string) => {
+    if (!onAddRow || !onUpdateRow || schema.fields.find((f) => f.name === calField)?.computed) return;
+    const id = onAddRow();
+    if (typeof id === "string") onUpdateRow(id, calField, valueOn(day));
+  };
+  const drop = (id: string, end: boolean, day: string, minutes?: number) => {
+    if (!onUpdateRow) return;
+    const entry = entries.find((e) => e.row.id === id);
+    const at = minutes !== undefined && isDatetime ? minutes : undefined;
+    const clock = at === undefined ? "" : `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+    const patch = entry
+      ? end
+        ? resizeEntry(view, entry, day)
+        : at !== undefined
+          ? retimeEntry(view, entry, day, at)
+          : entry.start === day
+            ? null
+            : moveEntry(view, entry, day)
+      : { [calField]: at !== undefined ? `${day}T${clock}:00` : valueOn(day) };
+    if (!patch) return;
+    animateNextLayout();
+    for (const [field, value] of Object.entries(patch)) onUpdateRow(id, field, value);
+  };
+  // A date worked out by a formula isn't moved, and a value that isn't a
+  // real date (in No Date) isn't overwritten by a drag: its text is kept.
+  const worksOut = (id: string, field: string | undefined) =>
+    !!field &&
+    (!!schema.fields.find((f) => f.name === field)?.computed || !!cells?.some((c) => c.id === id && c.field === field && c.expr));
+  const canDrag = (id: string, end: boolean) => {
+    if (!canEdit) return false;
+    const row = rows.find((r) => r.id === id);
+    if (!row) return false;
+    const held = row[calField];
+    const dated = entries.some((e) => e.row.id === id);
+    if (!dated && held !== undefined && held !== null && held !== "") return false;
+    if (end) return !worksOut(id, view.calendar_end_field);
+    return !worksOut(id, calField) && !(dated && row[view.calendar_end_field ?? ""] && worksOut(id, view.calendar_end_field));
+  };
+  const dragProps = (id: string, end = false) =>
+    canDrag(id, end)
+      ? {
+          longPressMs: isCompact ? 300 : undefined,
+          onDragStart: (e: DragEvent) => {
+            remeasure();
+            setDragged({ id, end });
+            setPointerPos({ x: e.pageX, y: e.pageY });
+          },
+          onDragMove: (e: DragEvent) => {
+            setPointerPos({ x: e.pageX, y: e.pageY });
+            const hit = dayAt(e.pageX, e.pageY);
+            setHoverDay((was) => (was === hit ? was : hit));
+          },
+          onDragEnd: (e: DragEvent) => {
+            const hit = dayAt(e.pageX, e.pageY);
+            if (hit?.startsWith("t:")) {
+              const rect = dayRect(hit);
+              const raw = rect ? hours.first * 60 + ((e.pageY - rect.y) / hourHeight) * 60 : hours.first * 60;
+              drop(id, end, hit.slice(2), Math.max(0, Math.min(1425, Math.round(raw / 15) * 15)));
+            } else if (hit) drop(id, end, hit);
+            setDragged(null);
+            setHoverDay(null);
+            setPointerPos(null);
+          },
+        }
+      : {};
+
+  const clickDay = (day: string, hidden: number) => {
+    if (barClicked.current) {
+      barClicked.current = false;
+      return;
+    }
+    const now = Date.now();
+    const again = lastClick.current?.day === day && now - lastClick.current.at < 400;
+    lastClick.current = { day, at: now };
+    setChosenDay(day);
+    if (again && !isCompact) {
+      addOn(day);
+      return;
+    }
+    if (hidden > 0) setListedDay(day);
+  };
+
+  /** An entry on its own line, in a day's list or the agenda. */
+  const entryLine = (entry: CalendarEntry, day: string) => (
+    <DragHandle key={`${entry.row.id}-${day}`} {...dragProps(entry.row.id)}>
+      <html.button
+        onClick={() => onOpenBody?.(entry.row.id)}
+        style={[styles.calendarRow, dragged?.id === entry.row.id && styles.cardDragging]}
+      >
+        <html.span style={[styles.calendarRowDot, styles.calendarMark(markOf(entry.row))]} />
+        <html.span dir="auto" style={[styles.calendarLineTitle, styles.calendarRowTitle]}>{labelOf(entry.row)}</html.span>
+        {bodies?.[entry.row.id] ? <BodyBadge /> : null}
+        <html.span style={styles.calendarRowTime}>
+          {entry.start !== entry.end ? `Day ${daysBetween(entry.start, day) + 1} of ${daysBetween(entry.start, entry.end) + 1}` : (entry.time ?? "all-day")}
         </html.span>
-        <html.button
-          onClick={
-            canGoNext
-              ? () => setCursor(new Date(year, month + 1, 1))
-              : undefined
-          }
-          disabled={!canGoNext}
-          style={[styles.calendarNav, !canGoNext && styles.calendarNavDisabled]}
-        >
-          ›
-        </html.button>
-      </html.div>
-      <html.div style={styles.calendarWeekdays}>
-        {orderedWeekdayNames.map((d, i) => (
-          <html.span
-            // Use index as key — `d` (the localized name) can theoretically
-            // duplicate across exotic locales / ICU configurations, and we
-            // always render exactly 7 in stable order.
-            key={i}
-            style={[styles.calendarWeekday, styles.cellWidth(dayColWidth(i))]}
-          >
-            {d}
-          </html.span>
-        ))}
-      </html.div>
-      <html.div style={styles.calendarGrid}>
-        {/* A week to a row, seven to a row whatever their widths come to: one
-            wrapping row of days put a week's last day at the start of the next
-            line, under the wrong weekday, when the widths came to more than the
-            calendar measured. */}
-        {Array.from({ length: Math.ceil(cells.length / 7) }, (_, week) => (
-          <html.div key={week} style={styles.calendarWeek}>
-            {cells.slice(week * 7, week * 7 + 7).map((cell, j) => {
-              const i = week * 7 + j;
-              const key = dateKey(cell.date);
-              const dayRows = rowsByDate.get(key) ?? [];
-              const dotsToShow = Math.min(dayRows.length, 3);
-              const overflowCount = dayRows.length - dotsToShow;
-              const isToday = key === dateKey(today);
-              const chips = dayRows.slice(0, CALENDAR_CHIPS_PER_DAY);
-              const moreCount = dayRows.length - chips.length;
-              return (
+      </html.button>
+    </DragHandle>
+  );
+
+  const weekdayRow = (
+    <html.div style={styles.calendarWeekdays}>
+      {weekdayNames.map((name, i) => (
+        <html.span key={i} style={[styles.calendarWeekday, styles.calendarColumn, offDay(i) && styles.phoneOffDay]}>{name}</html.span>
+      ))}
+    </html.div>
+  );
+
+  const barOf = (s: WeekSegment, top: number) => (
+            <html.div
+              key={s.entry.row.id}
+              style={[
+                styles.calendarBarPlace,
+                styles.calendarBarAt(share(s.column), top + s.lane * CALENDAR_LANE, share(s.span)),
+              ]}
+            >
+              <DragHandle {...dragProps(s.entry.row.id)}>
                 <html.button
-                  key={i}
                   onClick={() => {
-                    if (chipClicked.current) {
-                      chipClicked.current = false;
-                      return;
-                    }
-                    setSelectedDateKey(key);
+                    barClicked.current = false;
+                    onOpenBody?.(s.entry.row.id);
                   }}
-                  id={`${dayAnchor}-${key}`}
                   style={[
-                    styles.calendarDay,
-                    styles.calendarDayButton,
-                    styles.cellWidth(dayColWidth(i % 7)),
-                    // The calendar's own border is the outer edge; the last
-                    // column and last week don't draw a second one.
-                    i % 7 === 6 && styles.noRightBorder,
-                    i >= cells.length - 7 && styles.noBottomBorder,
-                    !cell.inMonth && styles.calendarDayOther,
+                    styles.calendarBar,
+                    s.span === 1 && !s.continuesBefore && !s.continuesAfter ? styles.calendarBarSingle : tintOf(colorsOf(s.entry.row).row),
+                    s.continuesBefore && styles.calendarBarFromBefore,
+                    s.continuesAfter && styles.calendarBarIntoNext,
+                    dragged?.id === s.entry.row.id && styles.cardDragging,
                   ]}
                 >
-                  <html.span style={[styles.calendarDayNum, isToday && styles.calendarDayToday]}>
-                    {cell.date.getDate()}
-                  </html.span>
-                  {!isTouchViewport && chips.length > 0 && (
-                    <html.div style={styles.calendarChips}>
-                      {chips.map((row) => (
-                        <html.span
-                          key={row.id}
-                          onClick={() => {
-                            chipClicked.current = true;
-                            onOpenBody?.(row.id);
-                          }}
-                          style={[styles.calendarChip, tintOf(colorsOf(row).row)]}
-                        >
-                          {labelOf(row)}
-                        </html.span>
-                      ))}
-                      {moreCount > 0 && (
-                        <html.span style={styles.calendarChipMore}>+{moreCount} more</html.span>
-                      )}
-                    </html.div>
-                  )}
-                  {isTouchViewport && dayRows.length > 0 && (
-                    <html.div style={styles.calendarDayDots}>
-                      {Array.from({ length: dotsToShow }).map((_, j) => (
-                        <html.span key={j} style={styles.calendarDayDot} />
-                      ))}
-                      {overflowCount > 0 && (
-                        <html.span style={styles.calendarDayMore}>
-                          +{overflowCount}
-                        </html.span>
-                      )}
-                    </html.div>
-                  )}
+                  <html.span style={[styles.calendarTick, styles.calendarMark(markOf(s.entry.row))]} />
+                  <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(s.entry.row)}</html.span>
+                  {s.entry.time ? <html.span style={styles.calendarBarTime}>{s.entry.time}</html.span> : null}
                 </html.button>
+              </DragHandle>
+              {canEdit && view.calendar_end_field && !s.continuesAfter ? (
+                <html.div style={styles.calendarBarEnd}>
+                  <DragHandle {...dragProps(s.entry.row.id, true)}>
+                    <html.div style={styles.calendarBarEndGrip} />
+                  </DragHandle>
+                </html.div>
+              ) : null}
+            </html.div>
+  );
+
+  // A phone's month, as the system's Calendar lays one out: edge to edge with
+  // no box, only the month's own days, and a mark under each for what's on it.
+  const phoneWeeksIn = (position: number) => monthGridWeeks(localDay(monthAtPosition(position))!, weekStart);
+  const phoneMonthHeight = (position: number) => phoneWeeksIn(position) * phoneRowFor(phoneWeeksIn(position));
+  const phoneTallest = Math.max(5 * phoneRowFor(5), 6 * phoneRowFor(6));
+  /** One month's weeks on a phone. */
+  const phoneWeeks = (position: number) => {
+    const cells = monthGrid(localDay(monthAtPosition(position))!, weekStart);
+    const weeks = phoneWeeksIn(position);
+    const row = phoneRowFor(weeks);
+    const live = position === monthPosition(cursor);
+    return (
+      <>
+        {Array.from({ length: weeks }, (_, week) => (
+      <html.div key={week} style={[styles.phoneWeek, styles.calendarWeekHeight(row)]}>
+        {cells.slice(week * 7, week * 7 + 7).map((cell, column) => {
+          const key = dateKey(cell.date);
+          if (!cell.inMonth) return <html.div key={key} style={styles.calendarColumn} />;
+          const on = entriesOn(entries, key);
+          // Only the month at rest takes a dragged row.
+          const target = canEdit && live ? registerDay(key) : undefined;
+          const isToday = key === todayKey;
+          const isChosen = key === chosenInView;
+          return (
+            <html.button
+              key={key}
+              ref={target?.ref}
+              aria-label={longDay(key)}
+              onClick={() => clickDay(key, 0)}
+              style={[styles.calendarColumn, styles.phoneDay, turned && styles.phoneDayTurned, hoverDay === key && styles.calendarCellDrop]}
+            >
+              <html.span
+                style={[
+                  styles.phoneNumber,
+                  turned && styles.phoneNumberTurned,
+                  offDay(column) && styles.phoneOffDay,
+                  isToday && styles.phoneToday,
+                  isChosen && styles.phoneChosen,
+                  isChosen && isToday && styles.phoneChosenToday,
+                ]}
+              >
+                {cell.date.getDate()}
+              </html.span>
+              <html.div style={[styles.phoneMarks, turned && styles.phoneMarksTurned]}>
+                {on.slice(0, 5).map((entry) => (
+                  <html.span key={entry.row.id} style={[on.length === 1 ? styles.phoneDot : styles.phoneStripe, styles.calendarMark(markOf(entry.row))]} />
+                ))}
+              </html.div>
+            </html.button>
+          );
+        })}
+      </html.div>
+    ))}
+      </>
+    );
+  };
+
+  const phoneMonth = () => {
+    const letters = rotateWeekdays(
+      Array.from({ length: 7 }, (_, i) => calendarDate(1970, 0, 4 + i).toLocaleDateString(undefined, { weekday: "narrow" })),
+      weekStart,
+    );
+    const PhoneEdges = turned ? Fragment : Bleed;
+    return (
+      <PhoneEdges>
+        <html.div style={styles.phoneWeekdays}>
+          {letters.map((letter, i) => (
+            <html.span key={i} style={[styles.phoneWeekday, styles.calendarColumn, offDay(i) && styles.phoneOffDay]}>{letter}</html.span>
+          ))}
+        </html.div>
+        <MonthPager
+          month={monthPosition(cursor)}
+          {...monthsAround(pagerCentre, minMonth ? monthPosition(dateKey(minMonth)) : undefined, maxMonth ? monthPosition(dateKey(maxMonth)) : undefined)}
+          heightOf={phoneMonthHeight}
+          tallest={phoneTallest}
+          onShift={setBelowShift}
+          renderMonth={phoneWeeks}
+          onMonth={(position) => setCursor(monthAtPosition(position))}
+        />
+      </PhoneEdges>
+    );
+  };
+
+  const monthWeeks = () => {
+    const cells = monthGrid(cursorDate, weekStart);
+    // Five weeks when the month fits: a sixth would hold only the next month.
+    const weeks = cells[35]!.inMonth ? 6 : 5;
+    return Array.from({ length: weeks }, (_, week) => {
+      const days = cells.slice(week * 7, week * 7 + 7);
+      const keys = days.map((c) => dateKey(c.date));
+      const segments = isCompact ? [] : weekSegments(entries, keys);
+      return (
+        <html.div key={week} style={[styles.calendarWeekRow, styles.calendarWeekHeight(isCompact ? 50 : weekHeight)]}>
+          {days.map((cell, column) => {
+            const key = keys[column]!;
+            const count = isCompact ? entriesOn(entries, key).length : 0;
+            const hidden = isCompact ? 0 : hiddenOnDay(segments, column, maxLanes);
+            const target = canEdit ? registerDay(key) : undefined;
+            return (
+              <html.button
+                key={key}
+                ref={target?.ref}
+                id={`${dayAnchor}-${key}`}
+                onClick={() => clickDay(key, hidden)}
+                style={[
+                  styles.calendarCell,
+                  styles.calendarColumn,
+                  column === 6 && styles.noRightBorder,
+                  week === weeks - 1 && styles.noBottomBorder,
+                  !isCompact && styles.calendarCellWide,
+                  offDay(column) && styles.calendarCellOffDay,
+                  !cell.inMonth && styles.calendarCellOther,
+                  isCompact && chosenInView === key && styles.calendarCellChosen,
+                  hoverDay === key && styles.calendarCellDrop,
+                ]}
+              >
+                <html.span style={[styles.calendarNumber, !cell.inMonth && styles.calendarNumberOther, key === todayKey && styles.calendarNumberToday]}>
+                  {cell.date.getDate() === 1 ? cell.date.toLocaleDateString(undefined, { day: "numeric", month: "short" }) : cell.date.getDate()}
+                </html.span>
+                {isCompact && count > 0 ? <html.span style={styles.calendarDayDot} /> : null}
+                {hidden > 0 ? <html.span style={styles.calendarMore}>{`+${hidden} more`}</html.span> : null}
+              </html.button>
+            );
+          })}
+          {segments.filter((s) => s.lane < maxLanes).map((s) => barOf(s, CALENDAR_DAY_HEAD))}
+        </html.div>
+      );
+    });
+  };
+
+  const agendaOf = (from: string, to: string) => {
+    const days = agendaDays(entries, from, to);
+    if (days.length === 0) return <html.div style={styles.calendarEmpty}><html.span>Nothing in this period.</html.span></html.div>;
+    return days.map(({ day, entries: on }) => (
+      <html.div key={day} style={styles.calendarAgendaDay}>
+        <html.span style={[styles.calendarAgendaHead, day === todayKey && styles.calendarAgendaToday]}>{longDay(day)}</html.span>
+        {on.map((entry) => entryLine(entry, day))}
+      </html.div>
+    ));
+  };
+
+  const weekColumns = () => {
+    const allDay = entries.filter((e) => !isTimed(e));
+    const segments = weekSegments(allDay, thisWeek);
+    const lanes = segments.reduce((most, s) => Math.max(most, s.lane + 1), 0);
+    const hourList = Array.from({ length: hours.last - hours.first }, (_, i) => hours.first + i);
+    const now = new Date();
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    return (
+      <>
+        <html.div style={styles.calendarWeekHead}>
+          <html.div style={styles.calendarGutter} />
+          {thisWeek.map((day, column) => (
+            <html.div key={day} style={[styles.calendarColumn, styles.calendarWeekHeadDay]}>
+              <html.span style={styles.calendarWeekdayInline}>{weekdayNames[column]}</html.span>
+              <html.span style={[styles.calendarNumber, day === todayKey && styles.calendarNumberToday]}>{localDay(day)!.getDate()}</html.span>
+            </html.div>
+          ))}
+        </html.div>
+        <html.div style={styles.calendarAllDay}>
+          <html.div style={styles.calendarGutter}>
+            <html.span style={styles.calendarHourLabel}>all-day</html.span>
+          </html.div>
+          <html.div style={[styles.calendarAllDayArea, styles.calendarWeekHeight(Math.max(30, lanes * CALENDAR_LANE + 6))]}>
+            {thisWeek.map((day, column) => {
+              const target = canEdit ? registerDay(day) : undefined;
+              return (
+                <html.div
+                  key={day}
+                  ref={target?.ref}
+                  onClick={() => clickDay(day, 0)}
+                  style={[styles.calendarColumn, styles.calendarGridColumn, column === 6 && styles.noRightBorder, hoverDay === day && styles.calendarCellDrop]}
+                />
               );
             })}
+            {segments.map((s) => barOf(s, 3))}
+          </html.div>
+        </html.div>
+        <html.div style={styles.calendarTimeGrid}>
+          <html.div style={styles.calendarGutter}>
+            {hourList.map((hour) => (
+              <html.div key={hour} style={styles.calendarWeekHeight(hourHeight)}>
+                <html.span style={styles.calendarHourLabel}>{`${String(hour).padStart(2, "0")}:00`}</html.span>
+              </html.div>
+            ))}
+          </html.div>
+          {thisWeek.map((day, column) => {
+            const key = `t:${day}`;
+            const target = canEdit ? registerDay(key) : undefined;
+            return (
+              <html.div
+                key={day}
+                ref={target?.ref}
+                onClick={() => clickDay(day, 0)}
+                style={[styles.calendarColumn, styles.calendarGridColumn, styles.calendarWeekHeight(hourList.length * hourHeight), column === 6 && styles.noRightBorder, offDay(column) && styles.calendarCellOffDay, hoverDay === key && styles.calendarCellDrop]}
+              >
+                {hourList.map((hour, i) => (
+                  <html.div key={hour} style={[styles.calendarHourLine, styles.calendarLineAt(i * hourHeight)]} />
+                ))}
+                {dayTimeline(entries, day).map((t) => {
+                  const top = ((Math.max(t.from, hours.first * 60) - hours.first * 60) / 60) * hourHeight;
+                  const height = Math.max(22, ((t.to - t.from) / 60) * hourHeight - 2);
+                  return (
+                    <html.div key={t.entry.row.id} style={[styles.calendarEventPlace, styles.calendarEventAt(top, height, `${(t.column / t.columns) * 100}%`, `${100 / t.columns}%`)]}>
+                      <DragHandle {...dragProps(t.entry.row.id)}>
+                        <html.button
+                          onClick={() => onOpenBody?.(t.entry.row.id)}
+                          style={[styles.calendarEvent, styles.calendarWeekHeight(height), tintOf(colorsOf(t.entry.row).row), styles.calendarEventEdge(markOf(t.entry.row)), dragged?.id === t.entry.row.id && styles.cardDragging]}
+                        >
+                          <html.span style={styles.calendarBarTime}>{t.entry.time}</html.span>
+                          <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(t.entry.row)}</html.span>
+                        </html.button>
+                      </DragHandle>
+                    </html.div>
+                  );
+                })}
+                {day === todayKey && nowMinutes >= hours.first * 60 && nowMinutes < hours.last * 60 ? (
+                  <html.div style={[styles.calendarNow, styles.calendarLineAt(((nowMinutes - hours.first * 60) / 60) * hourHeight)]} />
+                ) : null}
+              </html.div>
+            );
+          })}
+        </html.div>
+      </>
+    );
+  };
+
+  // Searching: what it found, wherever it is in time, each once, under its day.
+  const searchResults = () => {
+    if (entries.length === 0 && undated.length === 0) {
+      return <html.div style={styles.calendarEmpty}><html.span>No matches.</html.span></html.div>;
+    }
+    const days = [...new Set(entries.map((e) => e.start))];
+    return (
+      <html.div style={styles.calendarAgenda}>
+        {days.map((day) => (
+          <html.div key={day} style={styles.calendarAgendaDay}>
+            <html.span style={[styles.calendarAgendaHead, day === todayKey && styles.calendarAgendaToday]}>
+              {localDay(day)!.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+            </html.span>
+            {entries.filter((e) => e.start === day).map((entry) => entryLine(entry, day))}
           </html.div>
         ))}
+        {undated.length > 0 ? (
+          <html.div style={styles.calendarAgendaDay}>
+            <html.span style={styles.calendarAgendaHead}>No Date</html.span>
+            {undated.map((row) => (
+              <html.button key={row.id} onClick={() => onOpenBody?.(row.id)} style={styles.calendarRow}>
+                <html.span style={[styles.calendarRowDot, styles.calendarMark(markOf(row))]} />
+                <html.span dir="auto" style={[styles.calendarLineTitle, styles.calendarRowTitle]}>{labelOf(row)}</html.span>
+              </html.button>
+            ))}
+          </html.div>
+        ) : null}
       </html.div>
-      {(() => {
-        // Day-detail sheet — renders the selected day's rows as a
-        // tappable list. Tap-through opens the row's body if it has
-        // one (same affordance as the calendar row chips had).
-        const dayRows = selectedDateKey
-          ? rowsByDate.get(selectedDateKey) ?? []
-          : [];
-        const sheetTitle = selectedDateKey
-          ? localDay(selectedDateKey)!.toLocaleDateString(undefined, {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              year: "numeric",
-            })
-          : "";
-        if (ChooseOne) {
-          return selectedDateKey && dayRows.length > 0 ? (
-            <ChooseOne
-              key={selectedDateKey}
-              options={dayRows.map((row) => ({ value: row.id, label: labelOf(row) }))}
-              anchor={`${dayAnchor}-${selectedDateKey}`}
-              onPick={(id) => {
-                setSelectedDateKey(null);
-                onOpenBody?.(id);
-              }}
-              onClose={() => setSelectedDateKey(null)}
-            />
-          ) : null;
-        }
-        return (
-          <BottomSheet
-            visible={selectedDateKey !== null}
-            onDismiss={() => setSelectedDateKey(null)}
-            title={sheetTitle}
-          >
-            {dayRows.length === 0 ? (
-              <html.span style={styles.daySheetEmpty}>
-                No items on this day.
-              </html.span>
-            ) : (
-              dayRows.map((row) => {
-                return (
-                  <html.button
-                    key={row.id}
-                    onClick={() => {
-                      setSelectedDateKey(null);
-                      onOpenBody?.(row.id);
-                    }}
-                    style={styles.daySheetItem}
-                  >
-                    {labelOf(row)}
-                    {bodies?.[row.id] ? <BodyBadge /> : null}
+    );
+  };
+
+  const listedRows = listedDay ? entriesOn(entries, listedDay) : [];
+  const draggedRow = dragged ? rows.find((r) => r.id === dragged.id) : undefined;
+
+  const undatedSection = () => (
+        <html.div style={styles.calendarUndated}>
+          <html.button onClick={() => setShowUndated((shown) => !shown)} style={styles.calendarUndatedHead}>
+            <html.div style={styles.calendarDisclosureTitle}>
+              <html.div style={[styles.calendarDisclosure, showUndated && styles.calendarDisclosureOpen]} />
+              <html.span style={styles.calendarAgendaHead}>No Date</html.span>
+            </html.div>
+            <html.span style={styles.calendarMore}>{undated.length}</html.span>
+          </html.button>
+          {showUndated ? (
+            <html.div style={styles.calendarUndatedList}>
+              {undated.map((row) => (
+                <DragHandle key={row.id} {...dragProps(row.id)}>
+                  <html.button onClick={() => onOpenBody?.(row.id)} style={[styles.calendarUndatedChip, tintOf(colorsOf(row).row), dragged?.id === row.id && styles.cardDragging]}>
+                    <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(row)}</html.span>
                   </html.button>
-                );
-              })
+                </DragHandle>
+              ))}
+            </html.div>
+          ) : null}
+        </html.div>
+  );
+
+  return (
+    <html.div {...measureProps} style={styles.calendarPage}>
+      {isCompact ? (
+        <html.div style={styles.phoneHead}>
+          <html.div style={styles.phoneTitleRow}>
+            {PLATFORM_OS === "ios" ? (
+              <CalendarJump
+                title={range === "week" ? shortWeek : monthNameLong(cursorDate)}
+                detail={String(range === "week" ? weekTo.getFullYear() : cursorDate.getFullYear())}
+                small={range === "week"}
+                value={chosenInView}
+                onChange={jumpTo}
+              />
+            ) : DateInputControl.available ? (
+              <DateInputControl
+                kind="date"
+                fit
+                label="Go to date"
+                value={chosenInView}
+                onChange={jumpTo}
+                trigger={
+                  <html.div style={styles.calendarJumpTrigger}>
+                    {headingLine(styles.phoneHeading)}
+                    <html.div style={styles.calendarJumpChevron} />
+                  </html.div>
+                }
+              />
+            ) : (
+              headingLine(styles.phoneHeading)
             )}
-          </BottomSheet>
-        );
-      })()}
+            <CalendarControls
+              part="navigate"
+              range={range}
+              onRange={setRange}
+              canPrevious={canGo(-1)}
+              canNext={canGo(1)}
+              canToday={inBounds(todayKey)}
+              onPrevious={() => go(-1)}
+              onNext={() => go(1)}
+              onToday={goToday}
+            />
+          </html.div>
+          {rangeInBar ? null : (
+            <CalendarControls
+              part="range"
+              range={range}
+              onRange={setRange}
+              canPrevious={canGo(-1)}
+              canNext={canGo(1)}
+              canToday={inBounds(todayKey)}
+              onPrevious={() => go(-1)}
+              onNext={() => go(1)}
+              onToday={goToday}
+            />
+          )}
+        </html.div>
+      ) : (
+      <html.div style={styles.calendarTopBar}>
+        {DateInputControl.available ? (
+          <html.div style={styles.calendarJump}>
+            {PLATFORM_OS === "ios" ? headingLine(styles.calendarHeading) : null}
+            <DateInputControl
+              kind="date"
+              fit
+              label="Go to date"
+              value={chosenInView}
+              onChange={jumpTo}
+              trigger={
+                <html.div style={styles.calendarJumpTrigger}>
+                  {headingLine(styles.calendarHeading)}
+                  <html.div style={styles.calendarJumpChevron} />
+                </html.div>
+              }
+            />
+          </html.div>
+        ) : (
+          <html.div style={styles.calendarJump}>
+            {headingLine(styles.calendarHeading)}
+            <html.input type="date" aria-label="Go to date" value={chosenInView} onChange={(e: { target: { value: string } }) => jumpTo(e.target.value)} style={styles.calendarJumpInput} />
+          </html.div>
+        )}
+        <CalendarControls
+          range={range}
+          onRange={setRange}
+          canPrevious={canGo(-1)}
+          canNext={canGo(1)}
+          canToday={inBounds(todayKey)}
+          onPrevious={() => go(-1)}
+          onNext={() => go(1)}
+          onToday={goToday}
+        />
+      </html.div>
+      )}
+
+      {searching ? searchResults() : range === "agenda" || (range === "week" && isCompact && !turned) ? (
+        <html.div style={styles.calendarAgenda}>
+          {range === "week" ? agendaOf(thisWeek[0]!, thisWeek[6]!) : agendaOf(firstOfCursor, lastOfCursor)}
+        </html.div>
+      ) : isCompact && range === "month" ? (
+        phoneMonth()
+      ) : (
+        <GridEdges>
+          <html.div style={styles.calendar}>
+            {range === "week" ? weekColumns() : weekdayRow}
+            {range === "week" ? null : monthWeeks()}
+          </html.div>
+        </GridEdges>
+      )}
+
+      {!searching && range === "month" && isCompact ? (
+        <FollowsMonth shift={belowShift ?? phoneMonthHeight(monthPosition(cursor)) - phoneTallest}>
+        <html.div style={styles.calendarAgendaDay}>
+          <html.span style={styles.calendarAgendaHead}>{longDay(chosenInView)}</html.span>
+          {entriesOn(entries, chosenInView).length === 0 ? (
+            <html.span style={styles.daySheetEmpty}>Nothing on this day.</html.span>
+          ) : (
+            entriesOn(entries, chosenInView).map((entry) => entryLine(entry, chosenInView))
+          )}
+        </html.div>
+        </FollowsMonth>
+      ) : null}
+
+      {!searching && undated.length > 0 ? (
+        range === "month" && isCompact ? (
+          <FollowsMonth shift={belowShift ?? phoneMonthHeight(monthPosition(cursor)) - phoneTallest}>{undatedSection()}</FollowsMonth>
+        ) : (
+          undatedSection()
+        )
+      ) : null}
+
+      {draggedRow && pointerPos ? (
+        <DragGhost pointerPos={pointerPos}>
+          <html.div style={[styles.calendarBar, tintOf(colorsOf(draggedRow).row)]}>
+            <html.span style={styles.calendarBarTitle}>{labelOf(draggedRow)}</html.span>
+          </html.div>
+        </DragGhost>
+      ) : null}
+
+      {listedDay && listedRows.length > 0 && ChooseOne ? (
+        <ChooseOne
+          key={listedDay}
+          options={listedRows.map((e) => ({ value: e.row.id, label: labelOf(e.row) }))}
+          anchor={`${dayAnchor}-${listedDay}`}
+          onPick={(id) => {
+            setListedDay(null);
+            onOpenBody?.(id);
+          }}
+          onClose={() => setListedDay(null)}
+        />
+      ) : null}
+      {!ChooseOne ? (
+        <BottomSheet visible={listedDay !== null} onDismiss={() => setListedDay(null)} title={listedDay ? longDay(listedDay) : ""}>
+          {listedRows.map((e) => (
+            <html.button
+              key={e.row.id}
+              onClick={() => {
+                setListedDay(null);
+                onOpenBody?.(e.row.id);
+              }}
+              style={styles.daySheetItem}
+            >
+              {labelOf(e.row)}
+              {bodies?.[e.row.id] ? <BodyBadge /> : null}
+            </html.button>
+          ))}
+        </BottomSheet>
+      ) : null}
     </html.div>
   );
 }

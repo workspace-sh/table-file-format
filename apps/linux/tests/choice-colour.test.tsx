@@ -1,6 +1,7 @@
 import * as Gtk from "@gtkx/gi/gtk";
 import { cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { loadLibrary } from "@workspace.sh/table-app/node";
+import { enumOptions } from "@workspace.sh/table-core";
 import { parseTable } from "@workspace.sh/table-core/parser";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,7 +80,7 @@ describe("choices on Linux", () => {
     await waitFor(async () => {
       const deals = await parseTable(join(bundle, "tables", "deals"));
       const stage = deals.schema.fields.find((f) => f.name === "stage")!;
-      expect(JSON.stringify(stage.constraints?.enum)).toContain('"On hold"');
+      expect(enumOptions(stage).map((o) => o.value)).toContain("On hold");
       expect(deals.rows.filter((r) => r.stage === "On hold")).toHaveLength(1);
     });
     expect(await screen.findAllByText("On hold")).not.toHaveLength(0);

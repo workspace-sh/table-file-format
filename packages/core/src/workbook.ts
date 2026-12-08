@@ -12,6 +12,9 @@ import { applyFilters } from "./arrange.js";
 import type { GridGroup } from "./grid.js";
 import type { CellFormula, Field, ParsedTable, Row, TableSchema, ValidationError, View } from "./types.js";
 import { cellFormulas } from "./cells.js";
+import { formulaEngine } from "./engine.js";
+
+export { formulaEngineSet, setFormulaEngine } from "./engine.js";
 
 /** What computing a table can see beyond its own rows (D36). */
 export interface ComputeOptions {
@@ -31,6 +34,8 @@ export interface ComputeOptions {
   cells?: CellFormula[];
   /** What `today` and `now` read (D55): one moment for the whole computation. Absent: the time it's asked. */
   now?: Date;
+  /** The IANA time zone whose date `today` is (D55), for a reader elsewhere than this device. Absent: the device's own. */
+  zone?: string;
   /** Where `rand` draws from (D55): the same seed, the same draws. Absent: a seed of the core's choosing. */
   seed?: number;
   /** Loops worked out by iteration (D60), as the table's meta asks. Absent: its meta's in `tables`, if it's there; else a loop is #REF!. */
@@ -39,28 +44,30 @@ export interface ComputeOptions {
 
 type EngineTable = { schema: TableSchema; rows: readonly Row[]; views?: readonly View[]; cells?: readonly CellFormula[]; meta?: { iteration?: unknown } };
 
-/** The evaluator: the EDN core, as `@workspace.sh/edn`'s `computeTables` and `computeGrids` give it. */
+/**
+ * The engine: the Rust core (edn/), as `@workspace.sh/edn`'s engine gives it. It works out
+ * formulas (`computeTables`, `computeGrids`) and answers the `.table` operations that have
+ * moved to Rust (`call`, `callCheck`, `callNumber`, through engine.ts).
+ */
 export interface FormulaEngine {
-  computeTables(tables: Record<string, EngineTable>, clock?: { now?: Date; seed?: number }, only?: readonly string[]): Record<string, Record<string, unknown[]> | "host">;
+  computeTables(tables: Record<string, EngineTable>, clock?: { now?: Date; zone?: string; seed?: number }, only?: readonly string[]): Record<string, Record<string, unknown[]> | "host">;
   /** A Sheet view's grid, and with `columns` the table's formula columns in the same pass (as sheetGrid). */
   computeGrids(
     tables: Record<string, EngineTable>,
     table: string,
     views: readonly string[],
-    options?: { now?: Date; seed?: number; columns?: boolean },
+    options?: { now?: Date; zone?: string; seed?: number; columns?: boolean },
   ): { fields: Record<string, unknown[]>; grids: Record<string, { order: number[]; groups: GridGroup[]; loop: boolean } | null> } | "host";
-}
-
-let engine: FormulaEngine | null = null;
-
-/** The evaluator formulas are worked out by from now on; null, none (formulas stay empty, and say why). */
-export function setFormulaEngine(next: FormulaEngine | null): void {
-  engine = next;
-}
-
-/** Whether an evaluator is set, so formulas are worked out. */
-export function formulaEngineSet(): boolean {
-  return engine !== null;
+  /** A `.table` operation (`module.function`): its input and answer JSON text, `{"value": …}` or `{"error": "…"}`. */
+  call(op: string, input: string): string;
+  /** A `.table` check of one text, with no JSON either way, for checks asked once per cell. Undefined (or null) when `op` isn't one. */
+  callCheck(op: string, text: string): boolean | undefined | null;
+  /** A `.table` number from one text (NaN included), with no JSON either way. Undefined (or null) when `op` isn't one. */
+  callNumber(op: string, text: string): number | undefined | null;
+  /** A `.table` operation that takes a file's bytes beside its input: JSON answered as `call` answers. */
+  callBytes(op: string, input: string, bytes: Uint8Array): string;
+  /** A `.table` operation that gives rows, as typed arrays (`RowsWindow` in engineRows.ts). */
+  callWindow(op: string, input: string): { entries: Uint16Array; kinds: Uint8Array; numbers: Float64Array; texts: string; ends: Uint32Array };
 }
 
 /** Said once of a table whose formulas wait for the core: the app hasn't loaded it (yet). */
@@ -101,8 +108,12 @@ function formulaDiagnostics(schema: TableSchema, rows: Row[], cells?: CellFormul
   return diagnostics;
 }
 
-/** The moment and the seed the core is given. */
-const clockOf = (options: ComputeOptions) => ({ ...(options.now ? { now: options.now } : {}), ...(options.seed !== undefined ? { seed: options.seed } : {}) });
+/** The moment, the zone and the seed the core is given. */
+const clockOf = (options: ComputeOptions) => ({
+  ...(options.now ? { now: options.now } : {}),
+  ...(options.zone !== undefined ? { zone: options.zone } : {}),
+  ...(options.seed !== undefined ? { seed: options.seed } : {}),
+});
 
 /**
  * Rows with their computed fields filled in, for display and querying.
@@ -123,6 +134,7 @@ export function computeRows(
   const ownFields = withCells ? new Set(cells.map((c) => c.field)) : undefined;
   const computed = schema.fields.filter((f) => f.computed || ownFields?.has(f.name));
   if (computed.length === 0) return { rows, diagnostics: [] };
+  const engine = formulaEngine();
   if (!engine) return { rows, diagnostics: [NO_ENGINE, ...formulaDiagnostics(schema, rows, cells)] };
   const iterating = (iterationOf(options)?.max ?? 0) > 0;
   // Those that read only their own row keep a memo, so an edit computes one row.
@@ -245,6 +257,23 @@ export function rowLocal(schema: TableSchema, computed: Field[]): boolean {
   return local;
 }
 
+/** What a formula reads that isn't in its own table's files: the clock, a random draw, or another table. */
+const OUTSIDE_TABLE = new Set(["today", "now", "rand", "related", "linked"]);
+
+/**
+ * Whether every formula of `computed` reads only its own table's rows: what
+ * it gives is then decided by the table's files alone, and stays as it is
+ * until they change.
+ */
+export function readsOnlyItsTable(computed: Field[]): boolean {
+  const outside = (e: Expr): boolean => e.kind === "call" && (OUTSIDE_TABLE.has(e.fn) || e.args.some(outside));
+  return computed.every((f) => {
+    if (f.computed!.dialect !== "table-expr-v1") return true;
+    const r = parseExpr(f.computed!.expr);
+    return !r.ok || !outside(r.expr);
+  });
+}
+
 /** A Sheet view as its grid (SPEC section 4, "Sheet views"; D41). */
 export interface SheetGrid {
   /** The view's id. */
@@ -300,6 +329,7 @@ function engineTables(table: ParsedTable, options: ComputeOptions, self: string)
 function gridByEngine(table: ParsedTable, viewId: string, options: ComputeOptions, fill: true): SheetGrid | null | undefined;
 function gridByEngine(table: ParsedTable, viewId: string, options: ComputeOptions, fill: false): { ids: string[]; loop: boolean } | null | undefined;
 function gridByEngine(table: ParsedTable, viewId: string, options: ComputeOptions, fill: boolean): SheetGrid | { ids: string[]; loop: boolean } | null | undefined {
+  const engine = formulaEngine();
   if (!engine) return undefined;
   const self = options.self ?? "";
   const got = engine.computeGrids(engineTables(table, options, self), self, [viewId], { ...clockOf(options), columns: fill });

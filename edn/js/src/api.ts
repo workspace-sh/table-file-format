@@ -46,7 +46,7 @@ export interface Edn {
    * Sheet view's places is the host's, and so is every table related to it:
    * they come back as "host", for `.table`'s own workbook to compute.
    */
-  computeTables(tables: Record<string, TableIn>, clock?: { now?: Date; seed?: number }, only?: readonly string[]): Record<string, Record<string, FormulaResult[]> | "host">;
+  computeTables(tables: Record<string, TableIn>, clock?: Clock, only?: readonly string[]): Record<string, Record<string, FormulaResult[]> | "host">;
   /**
    * A Sheet view's grid (D41), as an app numbers its rows by: each view's
    * order (file indexes, row 1 first), groups and whether it's sorted by its
@@ -58,8 +58,22 @@ export interface Edn {
     tables: Record<string, TableIn>,
     table: string,
     views: readonly string[],
-    options?: { now?: Date; seed?: number; columns?: boolean },
+    options?: Clock & { columns?: boolean },
   ): { fields: Record<string, FormulaResult[]>; grids: Record<string, SheetGridOut | null> } | "host";
+  /**
+   * A `.table` engine operation (`module.function`, edn/crates/table): its input and answer
+   * JSON text, the answer `{"value": …}` or `{"error": "…"}`. Never throws for a mistake in the
+   * input. table-core's wrappers ask it (engine.ts).
+   */
+  call(op: string, input: string): string;
+  /** A `.table` check of one text, with no JSON either way: the shape for checks asked once per cell. Undefined (or null) when `op` isn't one. */
+  callCheck(op: string, text: string): boolean | undefined | null;
+  /** A `.table` number from one text (NaN included), with no JSON either way. Undefined (or null) when `op` isn't one. */
+  callNumber(op: string, text: string): number | undefined | null;
+  /** A `.table` operation that takes a file's bytes beside its input (`rows.read`): JSON answered as `call` answers. */
+  callBytes(op: string, input: string, bytes: Uint8Array): string;
+  /** A `.table` operation that gives rows (`rows.window`), as typed arrays; throws `{"error": "…"}` as JSON. */
+  callWindow(op: string, input: string): RowsWindow;
   /** Which binding is answering: the native library, or WebAssembly. */
   readonly binding: "native" | "wasm";
 }
@@ -98,14 +112,62 @@ export interface TableIn {
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** The four calls a binding answers. */
+/**
+ * What `today`, `now` and `rand` read (D55). `now`: one moment for the whole computation (absent: the
+ * time it's asked). `zone`: the IANA time zone whose date `today` is at that moment, for a reader in
+ * another zone than the device's (absent: the device's own). `seed`: where `rand` draws from.
+ */
+export interface Clock {
+  now?: Date;
+  zone?: string;
+  seed?: number;
+}
+
+/** The date at `now` in `zone` (absent: the device's zone), `YYYY-MM-DD`. A zone that isn't one throws a RangeError. */
+export function dateIn(now: Date, zone?: string): string {
+  if (zone === undefined) return `${String(now.getFullYear()).padStart(4, "0")}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  return `${part("year").padStart(4, "0")}-${part("month")}-${part("day")}`;
+}
+
+/** The calls a binding answers. */
 export type Calls = {
   read(text: string): string;
   canonical(text: string): string;
   formula(text: string): string;
   computeWorkbook(json: string, numbers: Float64Array): ColumnResults;
+  /** These three are absent from a native module built before it had them. */
+  call?(op: string, input: string): string;
+  callCheck?(op: string, text: string): boolean | undefined | null;
+  callNumber?(op: string, text: string): number | undefined | null;
+  callBytes?(op: string, input: string, bytes: Uint8Array): string;
+  callWindow?(op: string, input: string): RowsWindow;
 };
 
+/**
+ * Rows as they cross back from the engine (edn/crates/table/src/held.rs, `Window`): per row, its
+ * keys in the order its line writes them, each with its kind, and its value from the stream that
+ * kind reads.
+ */
+export interface RowsWindow {
+  /** Per row: how many keys, then each key (a field's index, 0xfffe the id, 0xffff a key the schema doesn't name, whose name is the next text). */
+  entries: Uint16Array;
+  /** Per key: 1 null, 2 number, 3 text, 4 escaped text, 5 true, 6 false, 7 an array or object as written. */
+  kinds: Uint8Array;
+  numbers: Float64Array;
+  /** Every text, one after another; `ends` says where each ends, in UTF-16 code units. */
+  texts: string;
+  ends: Uint32Array;
+}
+
+/** A binding's call, or one that says the binding was built before it had it. */
+function present<F>(f: F | undefined, name: string, binding: string): F {
+  if (f) return f;
+  return (() => {
+    throw new Error(`this build's ${binding} engine has no ${name}: rebuild it (edn/README.md, "Building and testing")`);
+  }) as F;
+}
 
 export const engineFrom = (c: Calls, binding: "native" | "wasm"): Edn => ({
   read: (text) => JSON.parse(call(c.read, text)) as EdnValue,
@@ -121,6 +183,11 @@ export const engineFrom = (c: Calls, binding: "native" | "wasm"): Edn => ({
     if (!got || got === "host") return "host";
     return { fields: got.fields, grids: got.grids ?? {} };
   },
+  call: present(c.call, "call", binding),
+  callCheck: present(c.callCheck, "callCheck", binding),
+  callNumber: present(c.callNumber, "callNumber", binding),
+  callBytes: present(c.callBytes, "callBytes", binding),
+  callWindow: present(c.callWindow, "callWindow", binding),
   binding,
 });
 
@@ -128,7 +195,7 @@ export const engineFrom = (c: Calls, binding: "native" | "wasm"): Edn => ({
 function run(
   c: Calls,
   tables: Record<string, TableIn>,
-  clock: { now?: Date; seed?: number },
+  clock: Clock,
   extra: { only?: readonly string[]; grids?: Record<string, readonly string[]>; columns?: boolean },
 ): { out: Record<string, { fields: Record<string, FormulaResult[]>; grids?: Record<string, SheetGridOut | null> } | "host"> } {
     const parts: Float64Array[] = [];
@@ -137,7 +204,7 @@ function run(
     const json = {
       ...extra,
       clock: {
-        today: `${String(now.getFullYear()).padStart(4, "0")}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
+        today: dateIn(now, clock.zone),
         now: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
         seed: clock.seed ?? Math.floor(Math.random() * 2 ** 53),
       },

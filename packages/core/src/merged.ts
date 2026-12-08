@@ -1,4 +1,4 @@
-// A Sheet view's merged cells (SPEC section 4, D58): which of the view's
+// A table view's merged cells (SPEC section 4, D58): which of the view's
 // `merged` blocks can be drawn as one, and where, in the columns and rows
 // as they're shown.
 
@@ -22,20 +22,21 @@ export interface MergedBlock {
  * in order) and `rows` (the row ids shown, in order). A block is drawn
  * when its corners are both shown, it is more than one cell, the rows
  * between its corners are the ones the sheet's grid has between them
- * (`grid`, the grid's order: a reader's own sort or search that pulls
- * them apart leaves the cells as they are), and it doesn't overlap one
+ * (`grid`, the view's own order, a Sheet view's grid: a reader's own sort
+ * or search that pulls them apart leaves the cells as they are), and it
+ * doesn't overlap one
  * drawn before it. Its corners may be given either way round. `split`,
  * where columns stop staying put and start to scroll: a block across it
  * isn't drawn, as a spreadsheet won't merge frozen and scrolling cells.
  */
 export function mergedBlocks(
-  view: Pick<View, "merged" | "coordinates">,
+  view: Pick<View, "merged">,
   columns: readonly string[],
   rows: readonly string[],
   grid: readonly string[] = rows,
   split = 0,
 ): MergedBlock[] {
-  if (view.coordinates !== true || !view.merged?.length) return [];
+  if (!view.merged?.length) return [];
   const columnAt = new Map(columns.map((name, i) => [name, i]));
   const rowAt = new Map(rows.map((id, i) => [id, i]));
   const gridAt = new Map(grid.map((id, i) => [id, i]));
@@ -97,11 +98,11 @@ export function mergeOfRange(text: string, columns: readonly string[], rows: rea
  * A view's `merged` with `merge` added (D58): the blocks it overlaps go,
  * as a spreadsheet's do, placed against `columns` and `rows` (the grid).
  */
-export function withMerge(view: Pick<View, "merged" | "coordinates">, merge: ViewMerge, columns: readonly string[], rows: readonly string[]): ViewMerge[] {
-  const [added] = mergedBlocks({ coordinates: true, merged: [merge] }, columns, rows);
+export function withMerge(view: Pick<View, "merged">, merge: ViewMerge, columns: readonly string[], rows: readonly string[]): ViewMerge[] {
+  const [added] = mergedBlocks({ merged: [merge] }, columns, rows);
   if (!added) return view.merged ?? [];
   const overlaps = new Set(
-    mergedBlocks({ ...view, coordinates: true }, columns, rows)
+    mergedBlocks(view, columns, rows)
       .filter((b) => b.column < added.column + added.columns && added.column < b.column + b.columns && b.row < added.row + added.rows && added.row < b.row + b.rows)
       .map((b) => b.index),
   );
@@ -109,7 +110,7 @@ export function withMerge(view: Pick<View, "merged" | "coordinates">, merge: Vie
 }
 
 /** The view's merge drawn over a cell, by its place in `merged`; -1 when none is. */
-export function mergeOver(view: Pick<View, "merged" | "coordinates">, field: string, rowId: string, columns: readonly string[], rows: readonly string[]): number {
+export function mergeOver(view: Pick<View, "merged">, field: string, rowId: string, columns: readonly string[], rows: readonly string[]): number {
   const c = columns.indexOf(field);
   const r = rows.indexOf(rowId);
   const block = mergedBlocks(view, columns, rows).find((b) => c >= b.column && c < b.column + b.columns && r >= b.row && r < b.row + b.rows);

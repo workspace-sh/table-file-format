@@ -652,6 +652,87 @@ What the numbers taught:
 - **A browser must grant the space.** The 1M index is 700 MB, and Firefox's per-site quota is a fraction of free disk: on a profile in a 3.9 GB tmpfs the build failed with `SQLITE_IOERR`. A build that runs out of space rejects with the SQLite error, and the caller should fall back to memory; `WebDatabase.persistent` says only whether OPFS was available at all.
 - Filters still scan (0.8 s at 1M, against 160 ms in Node's in-memory database); a first search at 1M is half a second. Phase 1's list should treat a window as arriving late.
 
+## Rows read by the engine (#867, step 1, 27 Nov 2026)
+
+The engine reads a table's rows files from their bytes, still compressed, and holds them as read (`edn/crates/table/src/rows.rs`). `edn/bench/engine-rows.mts` times it against the TypeScript reader. Apple M1, Node 22.23.2, medians of 3 runs, each in a fresh process.
+
+| `big-1000000.table` | WebAssembly | Native (N-API) |
+| --- | --- | --- |
+| `readTableArchive` today | 2,853 ms, 896 MB peak | 2,822 ms, 902 MB peak |
+| The engine reads and holds the rows | 1,492 ms, 308 MB held, 480 MB peak | 996 ms, 308 MB held, 245 MB peak |
+| `readTableArchive` with the switch on (the engine reads, the rows rebuilt as objects) | 2,744 ms | 2,154 ms |
+| 200 rows from the middle, crossing back and made rows | 0.13 ms | 0.12 ms |
+
+| `big-50000.table` | WebAssembly | Native |
+| --- | --- | --- |
+| `readTableArchive` today | 147 ms | 146 ms |
+| The engine reads and holds the rows | 146 ms | 47 ms |
+| `readTableArchive` with the switch on | 207 ms | 109 ms |
+
+- **Held, the rows read faster and take less memory on both.** The JavaScript heap holds 507 MB for the same million rows.
+- **Rebuilding every row as an object costs what the engine saved.** On WebAssembly a small table is slower that way. So the switch stays off until a table is shown through the handle, as an indexed one is (#867, step 2).
+- **A window costs about 0.13 ms**, against 4 to 35 ms for 200 rows from the SQLite index (Phase B above).
+
+## Views of a table the engine holds (#867, step 2, 27 Nov 2026)
+
+A view of a held table is worked out by the engine (`edn/crates/table/src/view.rs`, through `heldViewRows`): it answers what it can promise is what memory gives, as the index does, or says it can't. `edn/bench/engine-views.mts` times each view from asking to having its window of 200 rows from the middle, its totals and its groups, against the same view worked out in memory (`applyView`, `searchRows`, `memoryViewRows`). Apple M1, Node 22.23.2, each view the median of 5. The table's formula field (`weighted`) is left out on both sides: a held table doesn't work formulas out yet.
+
+| View, ms: memory → engine | big-50000, WebAssembly | big-50000, native | big-1000000, WebAssembly | big-1000000, native |
+|---|---|---|---|---|
+| File order | 0 → 0.3 | 0 → 0.2 | 0 → 0.3 | 0 → 0.2 |
+| Sort by amount, descending | 10.4 → 6.5 | 9.5 → 4.6 | 209 → 140 | 205 → 109 |
+| Sort by title | 20.7 → 15.4 | 20.5 → 7.9 | 519 → 474 | 508 → 262 |
+| Won, by close date | 5.2 → 3.5 | 4.8 → 2.5 | 140 → 84 | 130 → 59 |
+| Grouped by stage, with totals | 21.1 → 11.1 | 20.9 → 8.8 | 552 → 323 | 532 → 272 |
+| Search | 10.3 → 7.7 | 10.0 → 5.2 | 203 → 151 | 204 → 105 |
+| Amount over 10,000, won or lost | 3.7 → 3.4 | 3.6 → 2.5 | 77 → 64 | 76 → 49 |
+
+- **Every view that works over the rows is faster:** 1.1× to 2.6×.
+- **File order costs the window crossing:** 0.2 to 0.3 ms. In memory, a view in file order is the rows already there, so there's nothing to do. A held table's 200 rows cross to JavaScript, which is step 1's window cost.
+
+## Problems of a table the engine holds (#867, step 2b, 27 Nov 2026)
+
+A held table's problems are found by the engine (`edn/crates/table/src/problems.rs`) and said in TypeScript (`heldProblems`, `problemOf`): how many of each kind at once, with no row read, then any window of them made into Problems. `edn/bench/engine-problems.mts` times it against `problemsOf` in memory, which makes every problem. Apple M1, Node 22.23.2, medians of 3 runs, each in a fresh process. "Strict" adds constraints most rows break: amount at most 50,000, a unique title, a note of at most 10 characters.
+
+| | Problems | Memory: every problem | Engine: how many of each kind | Engine: the first 200 made |
+|---|---|---|---|---|
+| big-50000, WebAssembly | 0 | 210 ms | 27 ms | 0.1 ms |
+| big-50000, native | 0 | 202 ms | 15 ms | 0 ms |
+| big-50000, strict, WebAssembly | 66,523 | 349 ms | 44 ms | 1.4 ms |
+| big-50000, strict, native | 66,523 | 346 ms | 29 ms | 1.0 ms |
+| big-1000000, WebAssembly | 0 | 4,135 ms | 483 ms | 0.1 ms |
+| big-1000000, native | 0 | 4,321 ms | 326 ms | 0 ms |
+| big-1000000, strict, WebAssembly | 1,330,274 | 7,765 ms | 1,011 ms | 1.1 ms |
+| big-1000000, strict, native | 1,330,274 | 7,704 ms | 767 ms | 1.0 ms |
+
+## Large tables checked once their index is made (#867, step 2c, 27 Nov 2026)
+
+An indexed table used to read as "not checked". Now its rows are checked once its index is made, the way the search's own index is made: after the build, a step at a time, off the way to showing the table (`indexCheck`). The build itself is as it was.
+
+The check reads the rows back out of the index, a few thousand at a time, so a file opened again with its index kept, and a check stopped part-way, are checked the same way without a build. The engine (`check.*` in `edn/crates/table/src/problems.rs`) checks whole lines a few megabytes at a time and lets them go, keeping only what crosses rows: the values a unique field or key has met, and which pages, choices and attachments some row holds. The first 200 problems are said in full as they're found, with the lines of their rows (what their fixes read).
+
+What it finds is what `problemsOf` finds of the same rows in memory, in the same order and words (`engineCheck.test.ts`), with one exception. A relation isn't followed: its target's rows are another table's, which the check doesn't read, just as `problemsOf` doesn't follow a relation to a table that isn't in memory. A check of a table with relation fields names them (`links`), and the table says its links weren't checked.
+
+- **Kept with the index.** The check is kept in `_checks`; `checkOf` reads it back. A check stopped part-way keeps nothing, so the next open makes it again.
+- **Two stamps.** A check carries the engine's version of the rules (`RULES`) and a stamp of what it was checked against (the schema's rules and which rows have pages). A check from other rules reads as not checked. An index from before checks has no `_checks` table and reads the same way, with no error and no rebuild.
+- **After an edit.** An edit to the rows (`putRows`, `removeRows`, `alterIndex`), or one made while the check runs, marks the check stale; it isn't deleted. So does a change of schema rules or pages. The table then says it "hasn't been checked since it was edited", with no counts.
+- **Four states.** Checked (its problems, the first 200 in full), checking, not checked since edited, and not checked.
+- **In the apps.** Each host (iOS and the Mac's `openIndexDatabase`, the web's worker, Linux's index worker) has `checked(name)` and `check(name, schema, pages)`, the second a step at a time behind whatever the screen asks, as the search's own index is. `useIndexedTables` says "checking" as a table is ready, and its kept check in place of that when it's of its rows as they are; otherwise it makes the check, before the search's own index. Taking turns with that index (a step of it is about 190 ms at a million rows in the browser, one of the check's about 27 ms), the check took 49 s to land there; first, 11 s. An edit landing leaves it as from before the edit until the file is next opened, when it's made again. A check says where each row it names is among the table's rows, so its problems say "row 8" as the table in memory does.
+- **Never fails anything.** A row `JSON.parse` reads and the engine doesn't (a key that's a lone surrogate), or any engine error, leaves the index as it is and the table not checked, and the reason is said to the console.
+
+`edn/bench/engine-check.mts` makes the index of big-1000000 from its archive as an app does (the rows files inflated a piece at a time, into a new SQLite file), then checks it. Each build was timed alongside develop's (a worktree of it, with its own packages), the two taking turns. Apple M1, Node 22.23.2, node:sqlite, medians of 3 runs, each in a fresh process; peak memory is the process's `maxRSS` after the build and after the check. "Strict" adds the constraints of step 2b's bench (a unique title among them), giving 1,330,274 problems.
+
+| big-1000000 | Build, develop | Build, now | The check, after it | Peak: after the build → after the check |
+|---|---|---|---|---|
+| native | 14.95 s | 14.90 s | 2.9 s | 297 → 331 MB |
+| WebAssembly | 15.16 s | 15.09 s | 3.3 s | 323 → 333 MB |
+| strict, native | 14.83 s | 14.83 s | 3.4 s | 294 → 498 MB |
+| strict, WebAssembly | 15.04 s | 15.08 s | 3.9 s | 320 → 449 MB |
+
+The build is level with develop's. Of the check's time, the engine's own part is 0.95 s natively and 1.3 s in WebAssembly (1.4 s and 1.8 s strict); the rest is reading the rows back out of SQLite. Its memory comes after the build's, not on top of it: a few tens of MB for the rows in hand, and in the strict table every title met (a unique field keeps each value it has). What's kept with the index is small: 102 bytes for a table with no problems, 55 KB for the strict table's first 200 and their rows.
+
+The engine checks in batches, using one buffer for all of them. Measured with the check fed from the build, holding a whole 25 MB rows file added 200 MB at peak natively, and a new buffer for each batch 95 MB.
+
 ## Open questions for the large-tables discussion
 
 - Will people keep `.table` files in git and on GitHub, or mainly in Workspace? D31 says Workspace doesn't sync `.table` through git. The answer decides how much the git findings above matter.

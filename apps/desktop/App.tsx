@@ -12,6 +12,7 @@ import { bundles as fixtureBundles } from "@workspace.sh/table-fixtures";
 import {
   BoardView,
   CalendarView,
+  ChartView,
   GalleryView,
   ListView,
   AttachmentsProvider,
@@ -239,6 +240,14 @@ const styles = css.create({
       "@media (prefers-color-scheme: dark)": "#7ee08a",
     },
   },
+  // Not yet known (a large table not checked, or being checked): as the row count is, not green.
+  validityUnknown: {
+    fontSize: 12,
+    color: {
+      default: "#6e6e73",
+      "@media (prefers-color-scheme: dark)": "#8a8a93",
+    },
+  },
   validityBad: {
     fontSize: 12,
     color: {
@@ -394,6 +403,8 @@ function renderView(
       return <ListView {...common} onOpenBody={cb.onOpenBody} onUpdateView={cb.onUpdateView} />;
     case "calendar":
       return <CalendarView {...common} onOpenBody={cb.onOpenBody} />;
+    case "chart":
+      return <ChartView {...common} />;
     default:
       return (
         <TableView
@@ -1511,7 +1522,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
                 {!indexed.building && <html.span>·</html.span>}
                 {/* Hover for the errors, or the rule they'd break: the system tooltip. */}
                 {!indexed.building && (
-                  <Hinted hint={summary.validityHint} style={summary.valid ? styles.validityOk : styles.validityBad}>
+                  <Hinted hint={summary.validityHint} style={summary.standing === "valid" ? styles.validityOk : summary.standing === "invalid" ? styles.validityBad : styles.validityUnknown}>
                     {summary.validity}
                   </Hinted>
                 )}
@@ -1572,7 +1583,8 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
                           tableKey: tableNameOf(activeTablePath),
                           sheet,
                           onInsertRow: isSheet(view) && canInsertAt(view) ? callbacks.onInsertRow : undefined,
-                          onAttachFile: attachFile,
+                          // The file a cell already names is replaced the same way: asked for in the panel.
+                          onAttachFile: (rowId: string, fieldName: string) => void attachFile(rowId, fieldName),
                           newFieldRequest: newFieldAsk,
                           ...(table.indexed
                             ? {

@@ -11,12 +11,12 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import type { ParsedTable, View } from "@workspace.sh/table-core";
+import { textDirection, type ParsedTable, type View } from "@workspace.sh/table-core";
 import { BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
 
 import { bundleOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
-import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedFileAddress, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
+import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { useEmbeddedTable } from "./react.ts";
 import { derive } from "./appState.ts";
 import type { Row } from "@workspace.sh/table-core";
@@ -24,9 +24,13 @@ import { useIndexedTables, type IndexedTablesDatabase } from "./useIndexedTables
 import { LayoutView } from "./layoutView.tsx";
 import { rowTitleFor } from "./edits.ts";
 import { askName } from "./askName";
+import { viewerLocale, withViewerLocale } from "./displaySettings.ts";
+import { previewLinkAddress, previewLinked, previewRows, type EmbedPreviewed } from "./embedPreviewRead.ts";
+import { usePreviewHandover, type Place } from "./embedHandover.ts";
 
 export { EMBED_MAX_HEIGHT };
 
+import type { ViewProps } from "@workspace.sh/table-ui/shared";
 const ROW_HEIGHT = EMBED_ROW_HEIGHT;
 
 
@@ -37,7 +41,10 @@ export interface TableEmbedProps {
   files: EmbeddedTableFiles;
   /** Shown above it, as its title: the link's title. */
   caption?: string;
-  /** The tallest the view is, in points; past it, it scrolls within itself. */
+  /**
+   * The tallest the view is, in points; past it, it scrolls within itself. `Infinity` on the
+   * web: no box of its own, it scrolls with the page.
+   */
   maxHeight?: number;
   /** The reader's locale, for dates, numbers and which way it reads. The system's, when not given. */
   locale?: string;
@@ -70,6 +77,17 @@ export interface TableEmbedProps {
    * reader then passes `readsIndex`. Absent: a large table says it can't be shown.
    */
   index?: EmbedIndex;
+  /**
+   * What it last drew (readEmbedPreview, useEmbedPreview), drawn while `read`
+   * is null: to look at, without the rest of its table. Touched, scrolled or
+   * pressed, it asks the host for the table (`onWanted`), which takes its
+   * place once it has drawn, with the cell chosen in the preview chosen in it.
+   */
+  preview?: EmbedPreviewed | null;
+  /** The table behind the preview is wanted: the host reads it and gives it as `read`. */
+  onWanted?: () => void;
+  /** Pictures on the web, a gallery's: the host's consent to load from a site, and its way to ask (ViewProps). */
+  remoteImages?: ViewProps["remoteImages"];
 }
 
 /** How an embed reads a large table: through the host's index (TableFileView's index, or the web's worker). */
@@ -84,8 +102,99 @@ const noIndex = (): IndexedTablesDatabase => {
   throw new Error("this embed's host reads no index");
 };
 
+export interface EmbedFrameProps {
+  limit: number;
+  children: ReactNode;
+  /** Touched, clicked or scrolled: for a preview, which gives way to its table. */
+  onTouched?: () => void;
+  /** What it holds has drawn and stopped changing size. */
+  onSettled?: () => void;
+}
+
 /** What scrolls an embedded view, as tall as what it holds up to `limit`. */
-export type EmbedFrame = (props: { limit: number; children: ReactNode }) => ReactNode;
+export type EmbedFrame = (props: EmbedFrameProps) => ReactNode;
+
+const NO_ROWS: Row[] = [];
+const nothing = () => {};
+
+/**
+ * A table drawn from its preview: to look at until it's touched, when the
+ * table behind it is asked for (`onWanted`) and takes its place. Drawn as the
+ * table is, with what it offers; none of it does anything here but that.
+ */
+function Preview({
+  previewed: { preview, path, tableName, size },
+  maxHeight,
+  locale,
+  readOnly,
+  onOpenLink,
+  Frame,
+  onWanted,
+  onPlace,
+  onTypeAhead,
+  onWidest,
+}: {
+  previewed: EmbedPreviewed;
+  maxHeight: number;
+  locale: string | undefined;
+  readOnly: boolean;
+  onOpenLink: ((address: string) => void) | undefined;
+  Frame: EmbedFrame;
+  onWanted: (how?: { more?: boolean }) => void;
+  onPlace: (place: Place) => void;
+  /** A key typed on its chosen cell: its cells have no editors, so what's typed is kept for the table (#914). */
+  onTypeAhead: (key: string) => void;
+  onWidest: (width: number | null) => void;
+}) {
+  const source = useMemo(() => previewRows(preview), [preview]);
+  const related = useMemo(() => previewLinked(preview), [preview]);
+  const bodies = useMemo(() => Object.fromEntries(preview.pages.map((id) => [id, ""])), [preview]);
+  const display = useMemo(() => ({ ...withViewerLocale({}, locale), direction: textDirection(viewerLocale({}, locale)) }), [locale]);
+  const { view } = preview;
+  // As the table that takes its place is drawn (Shown): cut to the link's count, or as tall as its rows.
+  const count = embedCount(size, view.layout);
+  const cut = size.rest === "more" && count !== undefined;
+  const left = cut ? Math.max(0, preview.count - count) : 0;
+  const limit =
+    !cut && size.rows !== undefined && (view.layout === "table" || view.layout === "list") ? Math.min(maxHeight, ROW_HEIGHT + size.rows * (view.rowHeight ?? ROW_HEIGHT)) : maxHeight;
+  const offered = readOnly
+    ? {}
+    : { onTypeAhead, onAddField: nothing, onUpdateField: nothing, onAddEnumValue: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(left > 0 ? {} : { onAddRow: nothing }) };
+  const follow = (address: string) => {
+    const link = previewLinkAddress(path, address);
+    if (link) onOpenLink?.(link);
+  };
+  return (
+    <DisplaySettingsProvider value={display}>
+      <KeyboardOnShow.Provider value={false}>
+        <Frame limit={limit} onTouched={onWanted}>
+          <LayoutView
+            layout={view.layout}
+            view={view}
+            // A table's rows are as many as the view shows, of which the preview holds the first.
+            {...(view.layout === "table" ? { rows: NO_ROWS, source } : { rows: preview.rows })}
+            {...(cut ? { cut: count } : {})}
+            {...(size.width === "full" ? { fillWidth: true } : {})}
+            {...(view.layout === "table" || view.layout === "board" ? { onWidest } : {})}
+            schema={preview.schema}
+            bodies={bodies}
+            relatedTables={related}
+            allRows={preview.rows}
+            tableKey={tableName}
+            {...offered}
+            onPlace={onPlace}
+            {...(onOpenLink ? { onOpenRelation: follow } : {})}
+          />
+        </Frame>
+      </KeyboardOnShow.Provider>
+      {left > 0 ? (
+        <html.button style={styles.more} onClick={() => onWanted({ more: true })}>
+          <html.span style={styles.moreText}>{embedMoreText(left, view.layout)}</html.span>
+        </html.button>
+      ) : null}
+    </DisplaySettingsProvider>
+  );
+}
 
 
 function Shown({
@@ -99,8 +208,18 @@ function Shown({
   Frame,
   onWidest,
   index,
+  more = false,
+  restorePlace = null,
+  onSettled,
+  remoteImages,
 }: {
+  remoteImages: ViewProps["remoteImages"];
   index: EmbedIndex | undefined;
+  /** Opened past its count from the start: its preview's "more" was pressed. */
+  more?: boolean;
+  /** The cell chosen in its preview, chosen here. */
+  restorePlace?: { place: Place; n: number; edit?: boolean; text?: string } | null;
+  onSettled?: () => void;
   shown: EmbedShown;
   files: EmbeddedTableFiles;
   maxHeight: number;
@@ -115,7 +234,7 @@ function Shown({
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>) => Promise<boolean>) | null>(null);
   const writing = useMemo(
     () =>
-      index
+      index || files.written
         ? {
             ...files,
             write: async (...args: Parameters<EmbeddedTableFiles["write"]>) => {
@@ -149,7 +268,7 @@ function Shown({
   // count (`rest=more`), only the counted rows or cards are drawn, each column's first on a
   // board, until the line beneath is pressed; from then on it is the whole view.
   const count = embedCount(shown.size, view.layout);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(more);
   const cut = shown.size.rest === "more" && count !== undefined && !opened;
   const allShown = derived.shown.rows;
   // Read through the index, a table or a list leaves out what is past the count of all its rows; a board isn't cut there.
@@ -181,9 +300,10 @@ function Shown({
     <DisplaySettingsProvider value={display}>
       {/* In a document, a table comes into view as the page scrolls: it doesn't take the keyboard until it's clicked. */}
       <KeyboardOnShow.Provider value={false}>
-      <Frame limit={limit}>
+      <Frame limit={limit} {...(onSettled ? { onSettled } : {})}>
         <LayoutView
           key={view.id}
+          {...(restorePlace ? { restorePlace } : {})}
           layout={view.layout}
           view={derived.shown.view}
           rows={allShown}
@@ -195,8 +315,10 @@ function Shown({
           bodies={table.bodies}
           relatedTables={related}
           allRows={table.rows}
+          {...(remoteImages ? { remoteImages } : {})}
           tableKey={tableName}
           sheet={derived.shown.sheet}
+          grid={derived.shown.grid}
           // A large table's rows: from its index, or as many as are read so far while it's made.
           {...(rowsSource ? { source: rowsSource } : {})}
           {...(readOnly ? {} : callbacks)}
@@ -235,14 +357,16 @@ function Shown({
 
 /** The drop-in, given a platform's frame and its default dialog. */
 export function TableEmbedWith(
-  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index }: TableEmbedProps,
+  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages }: TableEmbedProps,
   Frame: EmbedFrame,
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
-  const room = read === null ? embedRoom(address, maxHeight, ROW_HEIGHT) : null;
+  // Drawn from its preview until the table is wanted, read and settled under it (embedHandover.ts).
+  const { previewing, openAt: drawnAt, want, onPlace, typeAhead, more, restore, onSettled } = usePreviewHandover(read, preview, onWanted);
+  const room = read === null && preview === null ? embedRoom(address, maxHeight, ROW_HEIGHT) : null;
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
-  const openAt = onOpen && read?.kind === "shown" ? embedFileAddress(read) : null;
-  const captioned = caption && (read || room !== null);
+  const openAt = onOpen ? drawnAt : null;
+  const captioned = caption && (read || preview || room !== null);
   // As wide as the table grows, the title line ends where it does, not the page's.
   const [widest, setWidest] = useState<number | null>(null);
   // The title: the embed's own name, above it, and nothing else, as other
@@ -251,7 +375,7 @@ export function TableEmbedWith(
   // here (#704): the host says that when the embed itself is selected.
   const head =
     captioned || openAt ? (
-      <html.div style={[styles.head, widest !== null && read?.kind === "shown" && styles.headMost(widest)]}>
+      <html.div style={[styles.head, widest !== null && (read?.kind === "shown" || previewing) && styles.headMost(widest)]}>
         {captioned ? (
           openAt ? (
             <html.button aria-label={`${caption}, open as a document`} style={styles.titleButton} onClick={() => onOpen?.(openAt)}>
@@ -272,7 +396,24 @@ export function TableEmbedWith(
     <html.div style={styles.embed}>
       {head}
       {room !== null ? <html.div aria-hidden={true} style={styles.room(room)} /> : null}
+      <html.div style={styles.body}>
+      {previewing && preview ? (
+        <Preview
+          previewed={preview}
+          maxHeight={maxHeight}
+          locale={locale}
+          readOnly={readOnly}
+          onOpenLink={onOpenLink}
+          Frame={Frame}
+          onWanted={want}
+          onPlace={onPlace}
+          onTypeAhead={typeAhead}
+          onWidest={setWidest}
+        />
+      ) : null}
       {read?.kind === "shown" ? (
+        // Over the preview, until it has drawn.
+        <html.div style={previewing ? styles.over : styles.under}>
         <Shown
           key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`}
           shown={read}
@@ -285,8 +426,14 @@ export function TableEmbedWith(
           Frame={Frame}
           onWidest={setWidest}
           index={index}
+          more={more}
+          restorePlace={restore}
+          {...(onSettled ? { onSettled } : {})}
+          remoteImages={remoteImages}
         />
+        </html.div>
       ) : null}
+      </html.div>
       {read?.kind === "problem" ? (
         <html.div style={styles.problem}>
           <html.span style={styles.problemText}>{read.text}</html.span>
@@ -304,7 +451,11 @@ export function TableEmbedWith(
 const dim = { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8a8a93" };
 
 const styles = css.create({
-  embed: { display: "flex", flexDirection: "column", gap: 6, alignSelf: "stretch" },
+  embed: { display: "flex", flexDirection: "column", gap: 6, alignSelf: "stretch", position: "relative" },
+  // The table, drawn over its preview while it settles; then in its place.
+  body: { display: "flex", flexDirection: "column", gap: 6, position: "relative" },
+  over: { position: "absolute", top: 0, insetInline: 0 },
+  under: { display: "flex", flexDirection: "column", gap: 6 },
   problem: {
     paddingBlock: 12,
     paddingInline: 14,

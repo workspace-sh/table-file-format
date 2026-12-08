@@ -27,6 +27,11 @@ export type GlassBarState =
        */
       facts?: string;
       factsTitle?: string;
+      /**
+       * The cell breaks its table's rules: what's wrong, said under its value,
+       * and a button to put it right ("Make It 0", or "Fix…" to choose).
+       */
+      fix?: { problem: string; label: string; onPress: () => void };
     }
   /** The editor. */
   | GlassBarEditing
@@ -117,7 +122,11 @@ export type GlassBarSpan = { start: number; end: number; kind: "ref" | "fn" | "s
 export type GlassBarDetails = {
   title: string;
   subtitle?: string;
-  rows: { label: string; value: string }[];
+  /**
+   * `full`: the whole of a value shortened in its row (a file's path): a tap shows it there, wrapped,
+   * and a touch and hold offers Copy (`onCopy`).
+   */
+  rows: { label: string; value: string; full?: string; onCopy?: () => void }[];
   /** A second list under a line: the last few changes, say. */
   recent?: { label: string; value: string }[];
   more?: { label: string; onPress: () => void };
@@ -186,6 +195,17 @@ export type GlassBarProps = {
    * Edit a Copy). Tapped, the notice calls `onPress`; the lead still calls `onFilter`.
    */
   restNotice?: { title: string; detail?: string; onPress?: () => void };
+  /**
+   * At rest, a choice between the lead and Search: a capsule saying what's
+   * chosen, opening the system's menu (a calendar's Month, Week or Agenda).
+   */
+  restChoice?: { label: string; options: { id: string; label: string; symbol: string; on: boolean }[]; onChoose: (id: string) => void };
+  /**
+   * At rest, the lead and Search are shown but can't be used: drawn dimmed and
+   * disabled, More still working (a file that couldn't be read, which has no
+   * view to set and nothing to search). iOS.
+   */
+  restDisabled?: boolean;
   onMore?: () => void;
   /** Rest: Search tapped. Absent: there is no search, and the bar at rest is its two buttons. */
   onSearch?: () => void;

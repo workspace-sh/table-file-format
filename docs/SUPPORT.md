@@ -74,7 +74,7 @@ What a cell shows, and whether it can be typed in.
 | Relations: shown, picked, followed | Yes | Yes | Yes | Yes | A dangling one is marked in its cell. |
 | Relations: create one | No | No | No | No | #572 |
 | Deprecated | Partly | Partly | Partly | Partly | Can be set; still shown in views that list no fields. |
-| Attachments | Partly | Partly | Yes | Yes | Web and iOS show them for the example tables and can't attach (#574). `attachment: true` can't be set (#572). |
+| Attachments | Partly | Partly | Yes | Yes | Web and iOS show them for the example tables and can't attach (#574). A new field can be made one (Image or file). |
 | Icon | No | No | No | No | #33 |
 | Primary key | No | No | No | No | Checked if set; can't be set (#572). |
 | Delete a field | Yes | Yes | Yes | Yes | Undoable, values included, on large tables too (#566). |
@@ -135,11 +135,12 @@ form (SPEC section 2). Typed as in a spreadsheet on every platform.
 | Manual row order | Partly | Partly | Partly | Partly | By dragging in board and list views; not table or gallery (#573). |
 | Column widths, single rows' heights | Yes | Yes | Yes | Yes | |
 | A view's default row height, a calendar's range | Partly | Partly | Partly | Partly | Honoured; can't be set (#573). |
+| A calendar's end date (`calendar_end_field`) | Yes | Yes | Yes | Partly | Set in View Settings. Linux has the setting; its calendar doesn't draw spans yet (#849). |
 | Personal arrangements, Save for Everyone | Yes | Yes | Yes | Yes | |
 | Hidden rows (`hidden`, D58) | Yes | Yes | Yes | Yes | Hide Row in a row's menu; View Settings shows them all again. A Sheet view keeps their numbers. Hidden columns are a view's columns. |
 | Frozen columns (`frozen.columns`, D58) | Yes | Yes | Yes | Yes | A view's first `frozen.columns` stay put on a wide window (the title alone when it doesn't say; never all of them). View Settings sets it: Freeze Columns. Seen on Linux and the web. iOS and the Mac draw a table edge to edge, with nothing frozen, and don't offer the setting. #674 |
 | Frozen rows (`frozen.rows`, D58) | Yes | No | No | Yes | Scrolled down, the header and the view's first `frozen.rows` rows stay at the top of what scrolls (the header alone when the view doesn't say). On the web, a wide window only: narrow, the table scrolls sideways edge to edge and the band can't stay. Not in a Linux embed. View Settings sets it: Freeze Rows. iOS and the Mac: the app scrolls the page, out of the table's reach. #658 |
-| Merged cells (`merged`, D58) | Yes | Yes | Yes | Yes | In a Sheet view, a block is drawn as one box with its top-left cell's value; a click selects that cell. Not drawn: a block across frozen and scrolling columns (as a spreadsheet won't merge them), one whose rows a reader's sort or search pulls apart, one in a grouped view. A selected cell's row menu offers Merge Cells… (a range, as B2:C4, from that cell; a block it overlaps goes) or, in a block, Unmerge Cells. Seen on Linux and the web; iOS and the Mac share the web's code, not yet seen. #658 |
+| Merged cells (`merged`, D58) | Yes | Yes | Yes | Yes | In any table view, a block is drawn as one cell with its top-left cell's value: the cells under it are blank, no lines run inside it, and a click, the arrow keys and the selection's grips treat it as one cell. Not drawn: a block across frozen and scrolling columns (as a spreadsheet won't merge them), one whose rows a reader's sort or search pulls apart, one in a grouped view. A range is selected by Shift-click or Shift and the arrows, or on a touch screen by dragging the selection's corner dots; its row menu offers Merge Cells. A Sheet view's selected cell also offers Merge Cells… (a range typed, as B2:C4, from that cell; a block it overlaps goes), and a selected block Unmerge Cells. Linux draws blocks and merges by Merge Cells…; it has no range selection yet. #658 |
 | Colour rules (`colors`, D53) | Yes | Yes | Yes | Yes | A row or one cell, in every layout; set in View Settings, one condition each (a rule with more, from another app, keeps the rest). iOS and the Mac share the web's code, not yet seen on either. |
 
 ## Rows and pages

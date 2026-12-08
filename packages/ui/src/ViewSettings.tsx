@@ -9,7 +9,7 @@ import { useState } from "react";
 import type React from "react";
 import { html, css } from "react-strict-dom";
 import { Select, Toggle, usePlatformControls } from "./PlatformControls";
-import type { Field, FilterOperator, TableSchema, View, ViewFilter, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
+import type { ChartBucket, ChartType, Field, FilterOperator, TableSchema, View, ViewFilter, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
 import { TOTAL_NAMES, totalKindsFor } from "./display";
 import type { SelectOption, SettingsRow, SettingsSection } from "./controlSlots";
 import { enumOptions } from "@workspace.sh/table-core";
@@ -51,7 +51,13 @@ import {
   newColorRule,
   withColorRule,
   withFirstCondition,
+  CHART_BUCKET_LABELS,
+  CHART_TOTALS,
+  CHART_TYPE_LABELS,
+  chartFields,
+  chartYPatch,
 } from "./viewEdit";
+import { CHART_BUCKETS, CHART_TYPES, chartBucket, chartType } from "./chart";
 
 export type { ViewSettingsProps } from "./viewEdit";
 import type { ViewSettingsProps } from "./viewEdit";
@@ -91,6 +97,9 @@ export function ViewSettings({
   };
 
   const dateFields = choices.date;
+  const chartable = chartFields(live);
+  const chartX = live.find((f) => f.name === view.chart_x);
+  const chartDated = chartX?.type === "date" || chartX?.type === "datetime";
   const boardFields = choices.board;
 
   const body = (
@@ -124,6 +133,39 @@ export function ViewSettings({
           <FieldRow label="Dates from">
             <FieldSelect fields={dateFields} value={view.calendar_field} onChange={(f) => onChange({ calendar_field: f })} />
           </FieldRow>
+        )}
+        {view.layout === "calendar" && (
+          <FieldRow label="Ends on">
+            <FieldSelect fields={dateFields} value={view.calendar_end_field} none="Nothing" onChange={(f) => onChange({ calendar_end_field: f || undefined })} />
+          </FieldRow>
+        )}
+        {view.layout === "chart" && (
+          <>
+            <FieldRow label="Chart">
+              <Select value={chartType(view)} options={CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] }))} onChange={(t) => onChange({ chart_type: t as ChartType })} style={styles.input} />
+            </FieldRow>
+            <FieldRow label="Categories from">
+              <FieldSelect fields={chartable.x} value={view.chart_x} onChange={(f) => onChange({ chart_x: f })} />
+            </FieldRow>
+            {chartDated && (
+              <FieldRow label="Dates by">
+                <Select value={chartBucket(view)} options={CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] }))} onChange={(b) => onChange({ chart_bucket: b as ChartBucket })} style={styles.input} />
+              </FieldRow>
+            )}
+            <FieldRow label="Measure">
+              <FieldSelect fields={chartable.y} value={view.chart_y?.field} none="Number of rows" onChange={(f) => onChange(chartYPatch(view, f || undefined))} />
+            </FieldRow>
+            {view.chart_y && (
+              <FieldRow label="Total">
+                <Select value={view.chart_y.total} options={CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] }))} onChange={(t) => onChange(chartYPatch(view, view.chart_y!.field, t as ViewTotal))} style={styles.input} />
+              </FieldRow>
+            )}
+            {chartType(view) !== "pie" && (
+              <FieldRow label="Series from">
+                <FieldSelect fields={chartable.series} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f || undefined })} />
+              </FieldRow>
+            )}
+          </>
         )}
         {view.layout === "gallery" && (
           <FieldRow label="Card lead">
@@ -495,6 +537,23 @@ function viewSettingsSections({
   }
   if (view.layout === "calendar") {
     viewRows.push(choice("calendar", "Dates from", view.calendar_field, fieldOptions(choices.date), (f) => onChange({ calendar_field: f || undefined })));
+    viewRows.push(choice("calendar-end", "Ends on", view.calendar_end_field, fieldOptions(choices.date, "Nothing"), (f) => onChange({ calendar_end_field: f || undefined })));
+  }
+  if (view.layout === "chart") {
+    const chartable = chartFields(live);
+    const x = live.find((f) => f.name === view.chart_x);
+    viewRows.push(choice("chart-type", "Chart", chartType(view), CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] })), (t) => onChange({ chart_type: t as ChartType })));
+    viewRows.push(choice("chart-x", "Categories from", view.chart_x, fieldOptions(chartable.x), (f) => onChange({ chart_x: f || undefined })));
+    if (x?.type === "date" || x?.type === "datetime") {
+      viewRows.push(choice("chart-bucket", "Dates by", chartBucket(view), CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] })), (b) => onChange({ chart_bucket: b as ChartBucket })));
+    }
+    viewRows.push(choice("chart-y", "Measure", view.chart_y?.field, fieldOptions(chartable.y, "Number of rows"), (f) => onChange(chartYPatch(view, f || undefined))));
+    if (view.chart_y) {
+      viewRows.push(choice("chart-total", "Total", view.chart_y.total, CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] })), (t) => onChange(chartYPatch(view, view.chart_y!.field, t as ViewTotal))));
+    }
+    if (chartType(view) !== "pie") {
+      viewRows.push(choice("chart-series", "Series from", view.chart_series, fieldOptions(chartable.series, "Nothing"), (f) => onChange({ chart_series: f || undefined })));
+    }
   }
   if (view.layout === "gallery") {
     viewRows.push(choice("gallery", "Card lead", view.gallery_field, fieldOptions(live, "Nothing"), (f) => onChange({ gallery_field: f || undefined })));

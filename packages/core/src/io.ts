@@ -6,8 +6,11 @@
 
 import type { BundleMeta, CellFormula, ParsedBundle, ParsedTable, Row, TableMeta, TableSchema, UnreadLine, ValidationError, View } from "./types.js";
 import { CELLS_DIR, cellDiagnostics, layoutCells, parseCellsText } from "./cells.js";
-import { parseOptionalJsonText, parseRowsText } from "./parse-text.js";
-import { withFieldIds } from "./fieldIds.js";
+import { parseOptionalJsonText, parseRowsText, parseSchemaText, UnreadableSchemaError } from "./parse-text.js";
+import { rowsThroughEngine } from "./engine.js";
+import { readRowsThroughEngine, rowsFilesThroughEngine, rowsSaved, type RowsFileBytes } from "./engineRows.js";
+import { repeatedFieldIds, withFieldIds } from "./fieldIds.js";
+import { canonicalSchema } from "./fieldForm.js";
 import { normaliseBody, pretty, rowLine, stampMeta, tableMetaOnly } from "./serialize.js";
 import { isTableName, tableOrder } from "./bundle.js";
 import { BundleEntry, TableEntry, bodyFileName, rowIdOfBodyFile, rowTitleIn, tablePath } from "./layout.js";
@@ -46,6 +49,10 @@ export interface TableFs {
   size?(path: string): Promise<number | null>;
   /** A file's first `bytes` bytes (fewer when it's shorter), or null when there's no such file. */
   readHead?(path: string, bytes: number): Promise<Uint8Array | null>;
+  /** `bytes` bytes of a file from byte `start`, fewer only where it ends (none at or past its end), or null when there's no such file: for reading a large one a piece at a time. */
+  readRange?(path: string, start: number, bytes: number): Promise<Uint8Array | null>;
+  /** What a file is now, as text that's different once its content has been changed (its size and when it was last changed, say), or null when there's no such file. */
+  stamp?(path: string): Promise<string | null>;
 }
 
 /** `/`-joined path parts, without doubled separators. */
@@ -121,6 +128,8 @@ export function memoryFs(): TableFs & { files: Map<string, string>; bytes: Map<s
   return fs;
 }
 
+export { readRowsInPieces, ROWS_PIECE_BYTES } from "./rowPieces.js";
+
 // ─── Reading ───────────────────────────────────────────────────────────
 
 /**
@@ -148,6 +157,8 @@ export interface ReadOptions {
    * are read after, by `readTableRows`.
    */
   rows?: "later";
+  /** "none": the tables' pages aren't read, for a caller that draws none of them. */
+  pages?: "none";
 }
 
 export async function readBundle(fs: TableFs, dir: string, options: ReadOptions = {}): Promise<ParsedBundle> {
@@ -163,7 +174,7 @@ export async function readBundle(fs: TableFs, dir: string, options: ReadOptions 
     const listed = (await fs.list(tableDir)) ?? [];
     const has = (name: string, directory: boolean) => listed.some((e) => e.name === name && e.directory === directory);
     if (!has(TableEntry.schema, false) || !(has(ROWS_DIR, true) || has(LEGACY_ROWS_FILE, false))) {
-      diagnostics.push({ rowIndex: -1, message: `${tablePath(entry.name)} isn't a table: it needs ${TableEntry.schema} and ${ROWS_DIR}/` });
+      diagnostics.push({ rowIndex: -1, code: "bundle.not-a-table", file: tablePath(entry.name), message: `${tablePath(entry.name)} isn't a table: it needs ${TableEntry.schema} and ${ROWS_DIR}/` });
       continue;
     }
     tables[entry.name] = await readTable(fs, tableDir, options);
@@ -193,18 +204,20 @@ export async function readTable(fs: TableFs, dir: string, options: ReadOptions =
   // Fatal by design — do not wrap.
   const schemaPath = joinPath(dir, TableEntry.schema);
   const schemaRaw = await fs.readText(schemaPath);
-  if (schemaRaw === null) throw new Error(`${schemaPath}: no ${TableEntry.schema}, so this isn't a table`);
+  if (schemaRaw === null) throw new UnreadableSchemaError(schemaPath, `there's no ${TableEntry.schema}`);
+  const written = parseSchemaText<TableSchema>(schemaPath, schemaRaw);
+  diagnostics.push(...repeatedFieldIds(written));
   // Every field has its id (D62): one written without takes the id its name derives.
-  const schema = withFieldIds(JSON.parse(schemaRaw) as TableSchema);
+  const schema = canonicalSchema(withFieldIds(written));
 
   const later = options.rows === "later";
   const elsewhere = !later && (await options.rowsElsewhere?.(dir)) === true;
   const unread: UnreadLine[] = [];
-  const read = elsewhere || later ? { rows: [], rowFiles: [] } : await readRowsFiles(fs, dir, diagnostics, unread);
+  const read = elsewhere || later ? { rows: [], rowFiles: [] } : await readRowsFiles(fs, dir, diagnostics, unread, undefined, schema.fields.map((f) => f.name));
   const rows = read.rows;
   const views = parseOptionalJsonText<View[]>(TableEntry.views, (await fs.readText(joinPath(dir, TableEntry.views))) ?? undefined, diagnostics) ?? [];
   const meta = parseOptionalJsonText<TableMeta>(TableEntry.meta, (await fs.readText(joinPath(dir, TableEntry.meta))) ?? undefined, diagnostics) ?? {};
-  const bodies = await readBodies(fs, joinPath(dir, TableEntry.bodies));
+  const bodies = options.pages === "none" ? undefined : await readBodies(fs, joinPath(dir, TableEntry.bodies));
   // Cells' own formulas (D52): read whole, however the rows are; what doesn't apply is kept and said.
   const unreadCells: string[] = [];
   const cells = await readCellsFiles(fs, dir, diagnostics, unreadCells);
@@ -282,7 +295,28 @@ async function readRowsFiles(
   diagnostics: ValidationError[],
   unread: UnreadLine[],
   onRows?: (rows: Row[]) => void,
+  /** The schema's fields, when it's known: the engine keeps their cells as columns (#867). */
+  fields: readonly string[] = [],
 ): Promise<{ rows: Row[]; rowFiles: { name: string; ids: string[] }[] }> {
+  if (rowsThroughEngine()) {
+    // Read as text, as the TypeScript reader reads it, then handed over as its bytes: the engine
+    // reads the same characters, whatever this file system does with a byte order mark.
+    const encoder = new TextEncoder();
+    const files: RowsFileBytes[] = [];
+    for (const file of await rowsFilesOf(fs, dir)) {
+      const label = file.path.endsWith(LEGACY_ROWS_FILE) ? LEGACY_ROWS_FILE : `${ROWS_DIR}/${file.name}`;
+      files.push({ name: file.name, label, bytes: encoder.encode((await fs.readText(file.path)) ?? ""), stripBom: false });
+    }
+    const read = readRowsThroughEngine(fields, files, diagnostics, unread);
+    if (onRows) {
+      let at = 0;
+      for (const f of read.rowFiles) {
+        onRows(read.rows.slice(at, at + f.ids.length));
+        at += f.ids.length;
+      }
+    }
+    return read;
+  }
   const rows: Row[] = [];
   const rowFiles: { name: string; ids: string[] }[] = [];
   const seen = new Map<string, Row>();
@@ -334,6 +368,15 @@ export interface WriteTableInput {
   unreadCells?: string[];
   /** Which rows each rows file held (ParsedTable.rowFiles): written back to the same files. */
   rowFiles?: { name: string; ids: string[] }[];
+  /**
+   * The table's rows held by the engine (#867, step 3c), and the names of the rows files they were
+   * read from, in order: the rows files are written by the engine, each row as its line as read or
+   * as an edit wrote it, and a file whose lines are all as read isn't written (nor read to compare).
+   * That holds only in the folder the engine knows: the handle was held with the `rows/` it was read
+   * from (holdRowsFiles's `place`, as `joinPath(dir, "rows")`), and a save anywhere else compares every
+   * file. `rows` are still the table's rows, for its cells and its pages.
+   */
+  held?: { handle: number; names: readonly string[] };
   /**
    * The table's edit history as text (SPEC section 14), for a table that
    * arrived with one (from an archive). Written only when the table has
@@ -398,25 +441,37 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   let rowsWritten: { name: string; text: string }[] | null = null;
   const cellsDir = joinPath(dir, CELLS_DIR);
   let cellsWritten: { name: string; text: string }[] | null = null;
-  const stage = async (target: string, content: string) => {
-    if ((await fs.readText(target)) === content) return;
+  // The engine's save, if its rows are held: said to it once the files are written, or once writing them fails.
+  const held = "held" in input ? input.held : undefined;
+  let save: number | null = null;
+  // `differs`: known to differ from the file there, so it isn't read to compare.
+  const stage = async (target: string, content: string, differs = false) => {
+    if (!differs && (await fs.readText(target)) === content) return;
     const tmp = target + ".tmp";
     await fs.writeText(tmp, content);
     staged.push({ tmp, target });
   };
 
   try {
-    await stage(joinPath(dir, TableEntry.schema), pretty(withFieldIds(input.schema)));
+    await stage(joinPath(dir, TableEntry.schema), pretty(canonicalSchema(withFieldIds(input.schema))));
     // Rows held in the index aren't here to write: whoever holds them saves them.
     // Rows not read yet (`loading`) aren't here to write either.
     if (!("indexed" in input && input.indexed) && !("loading" in input && input.loading)) {
       // Each row back in its file, and only the files that changed (D51).
-      rowsWritten = layoutRows(input.rows, rowLine(input.schema), {
-        ...(input.rowFiles ? { files: input.rowFiles } : {}),
-        ...(input.unread ? { unread: input.unread } : {}),
-      });
       await fs.mkdir(rowsDir);
-      for (const file of rowsWritten) await stage(joinPath(rowsDir, file.name), file.text);
+      if (held) {
+        // The engine's: a file it gives no text for is the file on disk.
+        const out = rowsFilesThroughEngine(held, { names: held.names, computed: input.schema.fields.filter((f) => f.computed).map((f) => f.name), place: rowsDir });
+        save = out.save;
+        rowsWritten = out.files.map((f) => ({ name: f.name, text: f.text ?? "" }));
+        for (const file of out.files) if (file.text !== undefined) await stage(joinPath(rowsDir, file.name), file.text, !file.compare);
+      } else {
+        rowsWritten = layoutRows(input.rows, rowLine(input.schema), {
+          ...(input.rowFiles ? { files: input.rowFiles } : {}),
+          ...(input.unread ? { unread: input.unread } : {}),
+        });
+        for (const file of rowsWritten) await stage(joinPath(rowsDir, file.name), file.text);
+      }
       // Cells' own formulas, beside the rows they follow (D52).
       cellsWritten = layoutCells(input.schema, input.rows, input.cells, input.unreadCells);
       if (cellsWritten.length > 0) await fs.mkdir(cellsDir);
@@ -450,22 +505,31 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
     // the directory returns to exactly its pre-call state, then
     // surface the original error. Cleanup failures are swallowed —
     // stray temps are inert by the reader contract.
+    // Nothing on disk changed: what the engine knows is there still is.
+    if (held && save !== null) rowsSaved(held, save, "untouched");
     await Promise.allSettled(staged.map((s) => fs.remove(s.tmp)));
     throw err;
   }
 
-  // ---- Commit: atomic per-file renames. No content writes happen here.
-  for (const { tmp, target } of staged) {
-    await fs.rename(tmp, target);
-  }
+  try {
+    // ---- Commit: atomic per-file renames. No content writes happen here.
+    for (const { tmp, target } of staged) {
+      await fs.rename(tmp, target);
+    }
 
-  // ---- Trim: deletions strictly after every rename has landed.
-  if (rowsWritten) {
-    // Rows files no longer holding rows, and formatVersion 1's rows.ndjson, now in rows/.
-    const kept = new Set(rowsWritten.map((f) => f.name));
-    for (const name of rowsFileOrder(((await fs.list(rowsDir)) ?? []).map((e) => e.name))) if (!kept.has(name)) await fs.remove(joinPath(rowsDir, name));
-    await fs.remove(joinPath(dir, LEGACY_ROWS_FILE));
+    // ---- Trim: deletions strictly after every rename has landed.
+    if (rowsWritten) {
+      // Rows files no longer holding rows, and formatVersion 1's rows.ndjson, now in rows/.
+      const kept = new Set(rowsWritten.map((f) => f.name));
+      for (const name of rowsFileOrder(((await fs.list(rowsDir)) ?? []).map((e) => e.name))) if (!kept.has(name)) await fs.remove(joinPath(rowsDir, name));
+      await fs.remove(joinPath(dir, LEGACY_ROWS_FILE));
+    }
+  } catch (err) {
+    // Some renamed, some not: the engine compares every file with what's there next time.
+    if (held && save !== null) rowsSaved(held, save, false);
+    throw err;
   }
+  if (held && save !== null) rowsSaved(held, save, true);
   if (cellsWritten) {
     const kept = new Set(cellsWritten.map((f) => f.name));
     for (const entry of (await fs.list(cellsDir)) ?? []) if (!entry.directory && !kept.has(entry.name)) await fs.remove(joinPath(cellsDir, entry.name));

@@ -4,6 +4,12 @@
 // the same thing, and bumps the schema version the same way, everywhere.
 
 import type { Field, ParsedTable, Row, TableSchema, View } from "@workspace.sh/table-core";
+import { categoriesPatch, rawChoices } from "@workspace.sh/table-core";
+
+/** A field with its `undefined` keys removed, as a written patch leaves it. */
+function withoutUndefined(field: Field): Field {
+  return Object.fromEntries(Object.entries(field).filter(([, v]) => v !== undefined)) as Field;
+}
 import { isSheet, newFieldId, renameProblem, renamesInIndex } from "@workspace.sh/table-core";
 import { insertRowAt, sheetDependents } from "@workspace.sh/table-ui/shared";
 
@@ -113,7 +119,7 @@ export function withoutRow(table: ParsedTable, rowId: string): ParsedTable {
  */
 export function withFieldPatch(table: ParsedTable, name: string, patch: Partial<Field>): ParsedTable {
   const fields = table.schema.fields.map((f) => (f.name === name ? { ...f, ...patch } : f));
-  const structural = "constraints" in patch || "deprecated" in patch || "relation" in patch || "computed" in patch;
+  const structural = "type" in patch || "constraints" in patch || "deprecated" in patch || "relation" in patch || "computed" in patch;
   const schema = { ...table.schema, fields };
   return { ...table, schema: structural ? bumpSchemaVersion(schema) : schema };
 }
@@ -121,11 +127,9 @@ export function withFieldPatch(table: ParsedTable, name: string, patch: Partial<
 /** A new choice for a field. Unchanged when it already has it. */
 export function withChoice(table: ParsedTable, name: string, value: string): ParsedTable {
   const field = table.schema.fields.find((f) => f.name === name);
-  const existing = field?.constraints?.enum ?? [];
+  const existing = rawChoices(field) ?? [];
   if (!field || existing.some((o) => (typeof o === "string" ? o : o.value) === value)) return table;
-  const fields = table.schema.fields.map((f) =>
-    f.name === name ? { ...f, constraints: { ...(f.constraints ?? {}), enum: [...existing, value] } } : f,
-  );
+  const fields = table.schema.fields.map((f) => (f.name === name ? withoutUndefined({ ...f, ...categoriesPatch(f, [...existing, value]) }) : f));
   return { ...table, schema: bumpSchemaVersion({ ...table.schema, fields }) };
 }
 
@@ -135,10 +139,10 @@ export function withChoice(table: ParsedTable, name: string, value: string): Par
  */
 export function withoutChoice(table: ParsedTable, name: string, value: string): ParsedTable {
   const field = table.schema.fields.find((f) => f.name === name);
-  const existing = field?.constraints?.enum ?? [];
+  const existing = rawChoices(field) ?? [];
   const kept = existing.filter((o) => (typeof o === "string" ? o : o.value) !== value);
   if (!field || kept.length === existing.length) return table;
-  const fields = table.schema.fields.map((f) => (f.name === name ? { ...f, constraints: { ...(f.constraints ?? {}), enum: kept } } : f));
+  const fields = table.schema.fields.map((f) => (f.name === name ? withoutUndefined({ ...f, ...categoriesPatch(f, kept) }) : f));
   const rows = table.rows.map((r) => {
     const held = r[name];
     if (held === value) return withoutKey(r, name);
@@ -204,7 +208,7 @@ function viewWithoutField(view: View, name: string): View {
     if (merged.length > 0) next.merged = merged;
     else delete next.merged;
   }
-  for (const k of ["board_field", "gallery_field", "calendar_field"] as const) if (view[k] === name) delete next[k];
+  for (const k of ["board_field", "gallery_field", "calendar_field", "calendar_end_field"] as const) if (view[k] === name) delete next[k];
   return next;
 }
 
@@ -238,7 +242,7 @@ function withoutKey<T extends Record<string, unknown>>(obj: T, key: string): T {
 }
 
 function enumLabel(field: Field | undefined, value: string): string {
-  const o = (field?.constraints?.enum ?? []).find((e) => (typeof e === "string" ? e : e.value) === value);
+  const o = (rawChoices(field) ?? []).find((e) => (typeof e === "string" ? e : e.value) === value);
   return typeof o === "object" && o?.label ? o.label : value;
 }
 
@@ -306,15 +310,20 @@ export function withoutView(table: ParsedTable, viewId: string): ParsedTable {
 
 /** A row as a person would name it: its first text field, else its id. For confirmations. */
 export function rowTitleFor(table: ParsedTable, rowId: string): string {
+  return rowNameFor(table, rowId) ?? rowId;
+}
+
+/** A row's first text field, or null when it has none: an id is no name a person would know it by. */
+export function rowNameFor(table: ParsedTable, rowId: string): string | null {
   const row: Row | undefined = table.rows.find((r) => r.id === rowId);
-  if (!row) return rowId;
+  if (!row) return null;
   for (const field of table.schema.fields) {
     if (field.type === "string") {
       const v = row[field.name];
       if (typeof v === "string" && v.length > 0) return v;
     }
   }
-  return rowId;
+  return null;
 }
 
 /** How many formulas read view `view` of table `key` by place (D41): none unless it's a Sheet view. */
@@ -383,13 +392,37 @@ export function deletingView(
  */
 export function deletingRow(table: ParsedTable, rowId: string, openBody: string | null): { prompt: Confirm; closeBody: boolean } {
   const hasBody = table.bodies?.[rowId] !== undefined;
+  const name = rowNameFor(table, rowId);
+  // The heading names the row as a person knows it; its id, which they don't, is in the body only.
   return {
     prompt: {
-      heading: `Delete “${rowTitleFor(table, rowId)}”?`,
-      body: hasBody ? "The row and its page are removed from the file." : "The row is removed from the file.",
+      heading: name === null ? "Delete this row?" : `Delete “${name}”?`,
+      body: `${hasBody ? "The row and its page are removed from the file." : "The row is removed from the file."}\nRow ID: ${rowId}`,
       responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
     },
     closeBody: openBody === rowId,
+  };
+}
+
+/** Several rows at once, from a range of cells selected: one question for them all. */
+export function deletingRows(table: ParsedTable, rowIds: string[]): Confirm {
+  if (rowIds.length === 1) return deletingRow(table, rowIds[0]!, null).prompt;
+  const pages = rowIds.filter((id) => table.bodies?.[id] !== undefined).length;
+  return {
+    heading: `Delete ${rowIds.length} rows?`,
+    body: pages > 0 ? `The rows and ${pages === 1 ? "a page" : `${pages} pages`} are removed from the file.` : "The rows are removed from the file.",
+    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
+  };
+}
+
+/** Several fields at once, from a range of cells selected: one question for them all. */
+export function deletingFields(table: ParsedTable, names: string[]): Confirm {
+  if (names.length === 1) return deletingField(table, names[0]!);
+  const titles = names.map((n) => `“${table.schema.fields.find((f) => f.name === n)?.title ?? n}”`);
+  return {
+    heading: `Delete ${names.length} fields?`,
+    body: `${titles.join(", ")} and their values are removed from the file.`,
+    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
   };
 }
 

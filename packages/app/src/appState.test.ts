@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import type { BundleMeta, ParsedTable } from "@workspace.sh/table-core";
+import { checkStamp, type BundleMeta, type IndexCheck, type ParsedTable } from "@workspace.sh/table-core";
 import { bundles as fixtures } from "@workspace.sh/table-fixtures";
 
 import { derive, initialAppState, isEditable, tableApp, viewCallbacks, viewIdOf, type AppAction, type AppState } from "./appState.ts";
@@ -194,6 +194,14 @@ test("history: a reset starts it again", () => {
   assert.deepEqual(s.history, { back: [], at: { address: viewAddress("projects/projects", "juycicwios88m") }, forward: [] });
 });
 
+test("history: the address a table is opened at starts it; one followed later is a step", () => {
+  const opened = run(start(), { type: "follow", target: { key: "crm/deals", openBody: null }, start: true });
+  assert.deepEqual(opened.history, { back: [], at: { address: viewAddress("crm/deals", "6dc54nqbzhf64") }, forward: [] });
+  assert.equal(derive(opened).canGoBack, false);
+  const later = run(opened, { type: "follow", target: { key: "projects/projects", openBody: null } });
+  assert.equal(derive(later).canGoBack, true);
+});
+
 // Rule 3: the file on screen unfolds
 
 test("file unfold: showing a table in a folded file unfolds it; folding it again is the viewer's", () => {
@@ -317,6 +325,28 @@ test("deleteRow asks first; cancel keeps the row, delete removes it and closes i
 test("deleteRow leaves another row's page open", () => {
   const s = run(start(), { type: "openPage", rowId: "jqujockyrs4yw6k6uue9h97tp1" }, { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, { type: "answer", response: "delete" });
   assert.equal(s.openPage, "jqujockyrs4yw6k6uue9h97tp1");
+});
+
+test("deleteRows asks once for them all, and one undo puts them all back", () => {
+  const ids = ["ryumw55g4nqi7ytmzrudb7fyru", "xsdxifzn73ohismzm8q5uri8fe"];
+  const asked = run(start(), { type: "deleteRows", rowIds: ids });
+  assert.equal(asked.asking?.kind, "confirm");
+  assert.match(asked.asking!.kind === "confirm" ? asked.asking.confirm.heading : "", /Delete 2 rows\?/);
+  assert.ok(ids.every((id) => rowIds(asked).includes(id)), "nothing changes before the answer");
+  const gone = run(asked, { type: "answer", response: "delete" });
+  assert.ok(ids.every((id) => !rowIds(gone).includes(id)));
+  const back = run(gone, { type: "undo" });
+  assert.ok(ids.every((id) => rowIds(back).includes(id)));
+});
+
+test("deleteFields asks once, naming them, and removes every one", () => {
+  const table = start().tables[start().active]!;
+  const names = table.schema.fields.slice(-2).map((f) => f.name);
+  const asked = run(start(), { type: "deleteFields", names });
+  assert.match(asked.asking?.kind === "confirm" ? asked.asking.confirm.heading : "", /Delete 2 fields\?/);
+  const gone = run(asked, { type: "answer", response: "delete" });
+  const left = gone.tables[gone.active]!.schema.fields.map((f) => f.name);
+  assert.ok(names.every((n) => !left.includes(n)));
 });
 
 test("an answer that isn't one of the question's responses does nothing", () => {
@@ -731,6 +761,32 @@ test("an indexed table's summary counts what the index holds, and says its rows 
   assert.deepEqual(derive(s).shown.rows, []);
 });
 
+test("an indexed table's rows checked: said while checking, then its problems; an edit landing leaves the check as from before it", () => {
+  const key = "projects/projects";
+  const s = indexedStart();
+  const table = s.tables[key]!;
+  const checking = run(s, { type: "checked", key, checked: "checking" });
+  assert.equal(derive(checking).summary.validity, "checking");
+  // Not known yet: drawn as the row count is, not green.
+  assert.equal(derive(checking).summary.standing, "unchecked");
+  const check: IndexCheck = { rules: 1, stamp: checkStamp(table), rows: 17, total: 0, counts: {}, found: [], lines: [] };
+  const checked = run(checking, { type: "checked", key, checked: check });
+  assert.equal(derive(checked).summary.validity, "schema valid");
+  assert.equal(derive(checked).summary.standing, "valid");
+  // Its errors counted as the rows are, with the same formatter.
+  const many = run(checking, { type: "checked", key, checked: { ...check, total: 1_330_274, counts: { "value.maximum": 1_330_274 } } });
+  assert.equal(derive(many).summary.validity, `${(1_330_274).toLocaleString()} validation errors`);
+  assert.equal(derive(many).summary.standing, "invalid");
+  // A build's count (or a fill's) keeps it as it is.
+  assert.deepEqual(run(checked, { type: "indexed", key, count: 17 }).tables[key]!.indexed!.checked, check);
+  // An edit landing: from before it.
+  const edited = run(checked, { type: "indexed", key, count: 17, done: 1 });
+  assert.equal(derive(edited).summary.validity, "not checked since edited");
+  assert.equal(derive(edited).summary.standing, "unchecked");
+  // None to go by: not checked.
+  assert.equal(derive(run(checked, { type: "checked", key, checked: null })).summary.validity, "not checked");
+});
+
 // Undo and redo
 
 const titleOf = (s: AppState, rowId: string) => s.tables["crm/deals"]!.rows.find((r) => r.id === rowId)?.title;
@@ -1100,4 +1156,22 @@ test("a table opened without its rows can't be edited until they're read; then i
   // A table whose rows are being read into its index can't be edited yet either.
   assert.equal(isEditable(read.tables[key], true), false);
   assert.equal(isEditable(undefined), false);
+});
+
+test("fixes chosen together are one edit, undone at once, named as chosen", () => {
+  const before = run(start(), { type: "showTable", key: "crm/deals" });
+  const id = "jddy8scd44w9r1kqur3j4meoii";
+  const fixed = run(before, {
+    type: "applyFixes",
+    name: "Make It 0",
+    fixes: [
+      { kind: "set-value", row: id, field: "title", value: "Fixed", label: "Make it Fixed", changesSchema: false },
+      { kind: "clear-value", row: "dl-none", field: "title", label: "Clear it", changesSchema: false },
+    ],
+  });
+  assert.equal(titleOf(fixed, id), "Fixed");
+  assert.equal(derive(fixed).undoName, "Make It 0");
+  assert.equal(fixed.dirty.includes("crm"), true);
+  const undone = run(fixed, { type: "undo" });
+  assert.equal(undone.tables["crm/deals"], before.tables["crm/deals"]);
 });

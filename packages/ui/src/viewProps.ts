@@ -38,6 +38,8 @@ export interface ViewProps {
    * A view that can't read a source draws from `rows`.
    */
   source?: ViewRows;
+  /** What the reader is searching for, when they are: `rows` are already what it found. */
+  searchQuery?: string;
   schema: TableSchema;
   bodies?: Record<string, string>;
   /**
@@ -57,6 +59,8 @@ export interface ViewProps {
   onSetIteration?: (iteration: { max: number; change: number } | null) => void;
   /** Ask which block of a Sheet view's cells to merge, from a cell (D58). Absent: cells can't be merged. */
   onAskMerge?: (rowId: string, fieldName: string) => void;
+  /** Merge the block of cells between two corners, as selected (D58). Absent: a selection of cells offers no Merge. */
+  onMergeCells?: (from: { rowId: string; field: string }, to: { rowId: string; field: string }) => void;
   /** Show the merged block over a cell as its cells again (D58). */
   onUnmerge?: (rowId: string, fieldName: string) => void;
   /** Ask for a cell's note, starting from `note`, the one it has (D57). Absent: notes can't be edited. */
@@ -69,6 +73,8 @@ export interface ViewProps {
   onRemoveEnumValue?: (fieldName: string, value: string) => void;
   /** Delete a field from the table: its values and every view's use of it (the host asks first). */
   onDeleteField?: (fieldName: string) => void;
+  /** Delete several fields at once, from whole columns selected (the host asks once, first). */
+  onDeleteFields?: (fieldNames: string[]) => void;
   onMoveField?: (fieldName: string, delta: -1 | 1) => void;
   /**
    * Put the table's schema back as it was: a field's settings, cancelled.
@@ -90,13 +96,33 @@ export interface ViewProps {
   onAddRow?: () => string | void;
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
+  /**
+   * Pictures on the web (a gallery led by a picture's address): whether the reader has agreed to
+   * load from its site, and how to ask them. Fetching tells that site who looked, and when, so
+   * nothing is fetched without it. Absent, such a picture's place stays empty.
+   */
+  remoteImages?: {
+    mayLoad: (url: string) => boolean;
+    /** Asked from a tap on the picture's place: `at` is where it is in the window, `all` every picture on the web in the view. `null` is "not now". */
+    ask?: (url: string, at?: { top: number; left: number; width: number; height: number }, all?: string[]) => Promise<boolean | null>;
+  };
+  /**
+   * Put text on the system's clipboard: cells copied, as shown, tab-separated (#917). Absent,
+   * nothing offers Copy.
+   */
+  onCopyText?: (text: string) => void;
+  /** Delete several rows at once, from whole rows selected (the host asks once, first). */
+  onDeleteRows?: (rowIds: string[]) => void;
   onOpenBody?: (rowId: string) => void;
   /**
-   * Choose a file for an attachment cell (SPEC section 6). The app asks
-   * for one, copies it into the table's attachments/ folder and sets the
-   * cell to its filename. Absent: an attachment's name is typed.
+   * An attachment cell is edited (SPEC section 6): the app's to answer in
+   * its platform's way. With nothing in the cell it asks for a file, copies
+   * it into the table's attachments/ folder and sets the cell to its
+   * filename; with `current` (the file the cell names) it shows that file,
+   * and offers to replace it or take it out. Absent: an attachment's name
+   * is typed.
    */
-  onAttachFile?: (rowId: string, fieldName: string) => void;
+  onAttachFile?: (rowId: string, fieldName: string, current?: string) => void;
   onUpdateView?: (patch: Partial<View>) => void;
   /**
    * Called when a relation cell is clicked. Address takes the form
@@ -117,12 +143,27 @@ export interface ViewProps {
    * and formulas follow it, whatever this reader's own sort or search.
    */
   sheet?: { order: string[]; position: Map<string, number>; sheets: SheetRef[] };
+  /**
+   * A view with merged cells (D58): its rows' ids in its own order, which a
+   * merge's rows are between, whatever this reader's own sort or search.
+   */
+  grid?: readonly string[];
   /** Add a row above or below another. Absent where a sort decides where rows go. */
   onInsertRow?: (anchor: string, where: "above" | "below") => void;
   /** Where you are in the view, reported as it changes: the cell selected. For history, which keeps it. */
   onPlace?: (place: { rowId?: string; field?: string }) => void;
-  /** A place to put back, going back to the view: the cell selected again. `n` counts each, so the same one twice is news. */
-  restorePlace?: { place: { rowId?: string; field?: string }; n: number } | null;
+  /**
+   * A place to put back, going back to the view: the cell selected again. `n` counts each, so the same one twice is news.
+   * `flash`: it was just changed from outside the cell (a fix chosen elsewhere), and is washed green for a moment so it's seen.
+   */
+  restorePlace?: { place: { rowId?: string; field?: string }; n: number; flash?: boolean; edit?: boolean; text?: string } | null;
+  /**
+   * A key typed on a cell this view can't edit, as a preview of a table is
+   * drawn: a character, or "Backspace". Given, a press on such a cell
+   * chooses it, and what's typed is kept for the table that takes the
+   * preview's place, which starts its edit with it (`restorePlace.text`).
+   */
+  onTypeAhead?: (key: string) => void;
   /**
    * For the app that scrolls the view: which row is at a point on screen,
    * and where a row is now, in window coordinates. How far down is kept

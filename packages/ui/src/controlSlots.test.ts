@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
-import { columnActions, rowActions } from "./controlSlots.ts";
+import { cellActions, columnActions, columnsActions, rangeActions, rowActions, rowsActions } from "./controlSlots.ts";
 
 test("a row's actions: page, inserts, then delete last and destructive", () => {
   const done: string[] = [];
@@ -101,6 +101,11 @@ test("a Sheet view's selected cell offers Merge Cells…, or Unmerge Cells when 
   assert.deepEqual(ids({ onMergeCells: () => {}, onUnmergeCells: () => {} }), ["unmerge-cells"]);
 });
 
+test("a range of cells selected offers Merge Cells, taking the place of the others (D58)", () => {
+  const ids = (can: Parameters<typeof rowActions>[1]) => rowActions("r1", can).map((a) => a.id);
+  assert.deepEqual(ids({ onMergeRange: () => {}, onMergeCells: () => {}, onUnmergeCells: () => {} }), ["merge-range"]);
+});
+
 test("a cell's formula is offered where asked, before its note, with its symbols", () => {
   const started: string[] = [];
   const actions = rowActions("r1", { onCellFormula: () => started.push("formula"), onCellNote: () => {}, onDeleteRow: () => {} });
@@ -110,4 +115,66 @@ test("a cell's formula is offered where asked, before its note, with its symbols
   actions[0]!.onSelect();
   assert.deepEqual(started, ["formula"]);
   assert.ok(!rowActions("r1", { onCellNote: () => {} }).some((a) => a.id === "cell-formula"));
+});
+
+test("a cell's menu: Copy first, what acts on the cell, then the way to its row and column (#917)", () => {
+  const done: string[] = [];
+  const actions = cellActions({
+    onCopy: () => done.push("copy"),
+    onOpenBody: () => done.push("page"),
+    hasBody: false,
+    onCellNote: () => done.push("note"),
+    onUnmergeCells: () => done.push("unmerge"),
+    onMergeCells: () => done.push("merge"),
+    onSelectRow: () => done.push("row"),
+    onSelectColumn: () => done.push("column"),
+  });
+  assert.deepEqual(actions.map((a) => a.label), ["Copy", "Add Page", "Cell Note…", "Unmerge Cells", "Select Row", "Select Column"]);
+  assert.ok(!actions.some((a) => a.destructive), "nothing on a cell deletes its row or field");
+  for (const a of actions) a.onSelect();
+  assert.deepEqual(done, ["copy", "page", "note", "unmerge", "row", "column"]);
+  assert.deepEqual(cellActions({}), []);
+});
+
+test("a range's menu is about the range alone: Copy and Merge Cells", () => {
+  assert.deepEqual(rangeActions({ onCopy: () => {}, onMergeRange: () => {} }).map((a) => a.label), ["Copy", "Merge Cells"]);
+  assert.deepEqual(rangeActions({ onCopy: () => {} }).map((a) => a.id), ["copy"]);
+});
+
+test("whole rows' menu: Copy, inserts beside them, what applies to them all with their count, delete last", () => {
+  const done: string[] = [];
+  const actions = rowsActions(["r1", "r2", "r3"], {
+    onCopy: () => done.push("copy"),
+    onOpenBody: () => done.push("page"),
+    onInsertRow: (id, where) => done.push(`${where} ${id}`),
+    onHideRows: (ids) => done.push(`hide ${ids.join()}`),
+    onFitRows: (ids) => done.push(`fit ${ids.join()}`),
+    onResetRowHeights: (ids) => done.push(`reset ${ids.join()}`),
+    onDeleteRows: (ids) => done.push(`delete ${ids.join()}`),
+  });
+  assert.deepEqual(actions.map((a) => a.label), ["Copy", "Insert Row Above", "Insert Row Below", "Hide 3 Rows", "Fit 3 Rows to Content", "Reset Row Heights", "Delete 3 Rows"]);
+  for (const a of actions) a.onSelect();
+  assert.deepEqual(done, ["copy", "above r1", "below r3", "hide r1,r2,r3", "fit r1,r2,r3", "reset r1,r2,r3", "delete r1,r2,r3"]);
+  const one = rowsActions(["r1"], { onOpenBody: () => {}, hasBody: true, onDeleteRows: () => {} }).map((a) => a.label);
+  assert.deepEqual(one, ["Open Page", "Delete Row"], "one row: its page, and singular labels");
+  assert.deepEqual(rowsActions([], { onDeleteRows: () => {} }), []);
+});
+
+test("whole columns' menu: Copy, inserts beside them as seen, one field's settings, delete last", () => {
+  const done: string[] = [];
+  const actions = columnsActions(["a", "b"], {
+    onCopy: () => done.push("copy"),
+    onInsertField: (n, side) => done.push(`${side} ${n}`),
+    onResetWidths: (ns) => done.push(`widths ${ns.join()}`),
+    onFieldSettings: (n) => done.push(`settings ${n}`),
+    onDeleteFields: (ns) => done.push(`delete ${ns.join()}`),
+  });
+  assert.deepEqual(actions.map((a) => a.label), ["Copy", "Insert Field Left", "Insert Field Right", "Reset Column Widths", "Delete 2 Fields"], "settings are one field's");
+  for (const a of actions) a.onSelect();
+  assert.deepEqual(done, ["copy", "before a", "after b", "widths a,b", "delete a,b"]);
+  const one = columnsActions(["a"], { onFieldSettings: () => {}, onDeleteFields: () => {}, onResetWidths: () => {} }).map((a) => a.label);
+  assert.deepEqual(one, ["Reset Column Width", "Field Settings…", "Delete Field"]);
+  const rtl: string[] = [];
+  for (const a of columnsActions(["a", "b"], { onInsertField: (n, side) => rtl.push(`${side} ${n}`), rtl: true })) a.onSelect();
+  assert.deepEqual(rtl, ["after b", "before a"], "right to left, Left is after the last as seen");
 });

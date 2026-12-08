@@ -6,6 +6,7 @@
 // renderer, no storage. Each app draws what `derive` gives it, shows
 // `asking` and `telling` its own way, and writes the bundles in `dirty`.
 
+import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
 import { coordinateOf, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View } from "@workspace.sh/table-core";
 import { canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
@@ -20,8 +21,10 @@ import { viewerLocale, viewerOrder, withDisplayChoice } from "./displaySettings.
 import {
   bumpSchemaVersion,
   deletingField,
+  deletingFields,
   fieldRenameProblem,
   deletingRow,
+  deletingRows,
   deletingView,
   removingChoice,
   withoutChoice,
@@ -70,6 +73,8 @@ export interface ShownFile {
 export type Pending =
   | { type: "deleteRow"; key: string; rowId: string }
   | { type: "deleteField"; key: string; name: string }
+  | { type: "deleteRows"; key: string; rowIds: string[] }
+  | { type: "deleteFields"; key: string; names: string[] }
   | { type: "removeChoice"; key: string; name: string; value: string }
   | { type: "deleteView"; key: string; viewId: string; nextViewId: string }
   | { type: "updateView"; key: string; viewId: string; patch: Partial<View> }
@@ -213,7 +218,8 @@ export type AppAction =
   // Where you are
   | { type: "showTable"; key: string }
   | { type: "showView"; key: string; viewId: string }
-  | { type: "follow"; target: AddressTarget }
+  /** Go to an address. `start`: where the table was opened at, so its Back history starts there. */
+  | { type: "follow"; target: AddressTarget; start?: boolean }
   | { type: "back" }
   | { type: "forward" }
   | { type: "openPage"; rowId: string | null }
@@ -226,6 +232,8 @@ export type AppAction =
   | { type: "settings"; open: boolean; revert?: boolean }
   // Edits to the view on screen: ViewProps' callbacks, one to one
   | { type: "updateRow"; rowId: string; field: string; value: unknown }
+  /** Fixes a person chose for the table's problems (table-core's problemsOf), made as one edit called `name`. */
+  | { type: "applyFixes"; fixes: Fix[]; name: string }
   /** A cell given its own formula (D52), in the stored form; null takes it away. */
   | { type: "setCellFormula"; rowId: string; field: string; expr: string | null }
   /** A cell's note (D57); empty takes it away. */
@@ -234,6 +242,8 @@ export type AppAction =
   | { type: "setIteration"; iteration: { max: number; change: number } | null }
   /** Ask which block of a Sheet view's cells to merge, starting from a cell (D58). */
   | { type: "askMerge"; rowId: string; field: string }
+  /** Merge a block of a table view's cells, from one corner to the other, as selected (D58). */
+  | { type: "mergeCells"; from: { rowId: string; field: string }; to: { rowId: string; field: string } }
   /** Show the merged block over a cell as its cells again (D58). */
   | { type: "unmerge"; rowId: string; field: string }
   /** Ask for a cell's note, starting from the one it has (D57). */
@@ -241,6 +251,8 @@ export type AppAction =
   | { type: "addRow"; id: string }
   | { type: "insertRow"; anchor: string; where: "above" | "below"; id: string }
   | { type: "deleteRow"; rowId: string }
+  // Several, from a range of cells selected: asked once, undone as one.
+  | { type: "deleteRows"; rowIds: string[] }
   // `table`: the table it's in, when that may no longer be the one on
   // screen (a page saved as it's typed, its last save landing after a move).
   | { type: "updateBody"; rowId: string; content: string; table?: string }
@@ -258,6 +270,7 @@ export type AppAction =
   | { type: "addChoice"; name: string; value: string }
   | { type: "removeChoice"; name: string; value: string }
   | { type: "deleteField"; name: string }
+  | { type: "deleteFields"; names: string[] }
   | { type: "updateView"; patch: Partial<View> }
   | { type: "addView"; id: string }
   | { type: "deleteView" }
@@ -282,6 +295,13 @@ export type AppAction =
    * it now is.
    */
   | { type: "replaced"; library: Library }
+  /**
+   * Changes made somewhere else (`diffBundle`), applied to what's on screen:
+   * only what they reach is drawn again. What's being edited here stays, and
+   * is still to write. Undo for those tables starts again, as it holds whole
+   * tables and would take the other side's edit back with it.
+   */
+  | { type: "changesApplied"; bundle: string; changes: BundleChange[] }
   /**
    * Close a file: asks first, then it leaves what's held and is marked to
    * write (closing.ts). `fromFolder` is for an app that knows better than
@@ -314,6 +334,8 @@ export type AppAction =
    * table (its summary), not as an alert.
    */
   | { type: "reloaded"; key: string; table: ParsedTable; held?: string }
+  /** An indexed table's rows as checked (#867, step 2c): being checked, the check kept, or none to go by (null). */
+  | { type: "checked"; key: string; checked: IndexCheck | "checking" | null }
   /**
    * A table opened without its rows (`loading`, a reader's rows: "later")
    * has them now, with what the reader said of them: it can be edited.
@@ -452,7 +474,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
   if (next.editLog.on) {
     const open = next.openPage !== null ? { key: next.active, rowId: next.openPage } : null;
     // (Deleting a row asks first: its answer is the edit.)
-    const edits = ROW_EDITS.has(action.type) || (action.type === "answer" && (prev.asking?.on.type === "deleteRow" || prev.asking?.on.type === "note"));
+    const edits = ROW_EDITS.has(action.type) || (action.type === "answer" && (prev.asking?.on.type === "deleteRow" || prev.asking?.on.type === "deleteRows" || prev.asking?.on.type === "note"));
     let editLog = next.tables === prev.tables ? next.editLog : pruned(next.editLog, next.tables);
     // The examples put back as they shipped: their files are new, and what was edited before is no part of them.
     if (action.type === "answer" && prev.asking?.on.type === "reset" && next.tables !== prev.tables) editLog = { ...NO_EDIT_LOG, on: true };
@@ -470,7 +492,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
  * a file opened or read again, rows moved into the index, the examples
  * reset, a field's change and what it does to the rows.
  */
-const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["updateRow", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
+const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["updateRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
 
 /** Where you are in the view on screen, all of it: what history keeps as it's left. */
 function placeOf(state: AppState): Place {
@@ -602,7 +624,7 @@ function stepBack(state: AppState, from: "past" | "future"): AppState {
   // Fields that come back come back with their values, which the index kept hidden (#562).
   const restore = step.table.schema.fields.filter((f) => !now.schema.fields.some((g) => g.name === f.name)).map((f) => f.name);
   const table = now.indexed
-    ? { ...now, views: step.table.views, schema: step.table.schema, indexed: { count: now.indexed.count, version: now.indexed.version, ...(restore.length > 0 ? { restore } : {}) } }
+    ? { ...now, views: step.table.views, schema: step.table.schema, indexed: { count: now.indexed.count, version: now.indexed.version, ...(restore.length > 0 ? { restore } : {}), ...(now.indexed.checked ? { checked: now.indexed.checked } : {}) } }
     : step.table;
   // Other tables the edit changed with this one go back (or forward) with it, and are kept as they are now for the way back.
   const others = step.others ? Object.fromEntries(Object.keys(step.others).flatMap((k) => (state.tables[k] ? [[k, state.tables[k]!]] : []))) : undefined;
@@ -717,6 +739,18 @@ function sheetGridOf(state: AppState, key: string, view: View): { columns: strin
   return order ? { columns: visibleFields(view, table.schema), rows: order } : undefined;
 }
 
+/**
+ * The columns and rows a view's merges are placed against (D58): a Sheet
+ * view's grid, or any other view's rows in its own order.
+ */
+function mergeGridOf(state: AppState, key: string, view: View): { columns: string[]; rows: string[] } | undefined {
+  const sheet = sheetGridOf(state, key, view);
+  if (sheet) return sheet;
+  const table = state.tables[key];
+  if (!table || table.indexed) return undefined;
+  return { columns: visibleFields(view, table.schema), rows: showView(state.tables, key, view).rows.map((r) => r.id) };
+}
+
 function currentView(state: AppState): View | undefined {
   const id = viewIdOf(state, state.active);
   return state.tables[state.active]?.views.find((v) => v.id === id);
@@ -742,7 +776,8 @@ function step(state: AppState, action: AppAction): AppState {
       if (!state.tables[action.key]?.views.some((v) => v.id === action.viewId)) return state;
       return { ...state, active: action.key, viewIds: { ...state.viewIds, [action.key]: action.viewId }, openPage: null };
     case "follow":
-      return state.tables[action.target.key] ? follow(state, action.target) : state;
+      if (!state.tables[action.target.key]) return state;
+      return action.start ? { ...follow(state, action.target), history: NO_HISTORY } : follow(state, action.target);
     case "back":
       return moved(state, goBack(state.history, (a) => addressLive(a, state.tables, state.bundles), placeOf(state)));
     case "forward":
@@ -800,9 +835,17 @@ function step(state: AppState, action: AppAction): AppState {
         },
       };
     }
+    case "mergeCells": {
+      const view = currentView(state);
+      const grid = view && mergeGridOf(state, state.active, view);
+      if (!view || !grid) return state;
+      const merge = { from: { field: action.from.field, row: action.from.rowId }, to: { field: action.to.field, row: action.to.rowId } };
+      if (merge.from.field === merge.to.field && merge.from.row === merge.to.row) return state;
+      return edit(state, "Merge Cells", (t) => withViewPatch(t, view.id, { merged: withMerge(view, merge, grid.columns, grid.rows) }));
+    }
     case "unmerge": {
       const view = currentView(state);
-      const grid = view && sheetGridOf(state, state.active, view);
+      const grid = view && mergeGridOf(state, state.active, view);
       if (!view || !grid) return state;
       const at = mergeOver(view, action.field, action.rowId, grid.columns, grid.rows);
       if (at === -1) return state;
@@ -847,6 +890,14 @@ function step(state: AppState, action: AppAction): AppState {
       const { prompt } = deletingRow(table, action.rowId, state.openPage);
       return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "deleteRow", key: state.active, rowId: action.rowId } } };
     }
+    case "deleteRows": {
+      const table = state.tables[state.active];
+      // Only tables held in memory: a range of cells is never selected in an indexed one.
+      if (!table || table.indexed) return state;
+      const rowIds = action.rowIds.filter((id) => table.rows.some((r) => r.id === id));
+      if (rowIds.length === 0) return state;
+      return { ...state, asking: { kind: "confirm", confirm: deletingRows(table, rowIds), on: { type: "deleteRows", key: state.active, rowIds } } };
+    }
     case "updateBody": {
       const key = action.table ?? state.active;
       if (state.tables[key]?.indexed) {
@@ -890,6 +941,10 @@ function step(state: AppState, action: AppAction): AppState {
       return edit(state, "Add Field", (t) => withField(t, action.field, viewIdOf(state, state.active), action.place));
     case "moveField":
       return edit(state, "Move Field", (t) => withFieldMoved(t, action.name, action.delta));
+    case "applyFixes":
+      // A table held in the index isn't checked row by row, so it has no fixes to make.
+      if (state.tables[state.active]?.indexed) return state;
+      return edit(state, action.name, (t) => applyFixes(t, action.fixes));
     case "restoreSchema":
       return edit(state, "Change Fields", (t) => (t.schema === action.schema ? t : { ...t, schema: action.schema }));
     case "addChoice":
@@ -906,6 +961,12 @@ function step(state: AppState, action: AppAction): AppState {
       const table = state.tables[state.active];
       if (!table?.schema.fields.some((f) => f.name === action.name)) return state;
       return { ...state, asking: { kind: "confirm", confirm: deletingField(table, action.name), on: { type: "deleteField", key: state.active, name: action.name } } };
+    }
+    case "deleteFields": {
+      const table = state.tables[state.active];
+      const names = action.names.filter((n) => table?.schema.fields.some((f) => f.name === n));
+      if (!table || names.length === 0) return state;
+      return { ...state, asking: { kind: "confirm", confirm: deletingFields(table, names), on: { type: "deleteFields", key: state.active, names } } };
     }
     case "updateView": {
       const view = currentView(state);
@@ -1022,6 +1083,28 @@ function step(state: AppState, action: AppAction): AppState {
       return { ...state, telling: action.message };
     case "told":
       return state.telling ? { ...state, telling: null } : state;
+    case "changesApplied": {
+      const prefix = `${action.bundle}/`;
+      const keys = Object.keys(state.tables).filter((k) => bundleOf(k) === action.bundle);
+      if (keys.length === 0 || action.changes.length === 0) return state;
+      const held = Object.fromEntries(keys.map((k) => [k.slice(prefix.length), state.tables[k]!]));
+      let next: ParsedBundle;
+      try {
+        next = applyChanges({ path: action.bundle, meta: state.bundles[action.bundle] ?? {}, tables: held }, action.changes);
+      } catch {
+        // Its rows aren't in memory (a large table's index): the host reads it again.
+        return state;
+      }
+      const tables = { ...state.tables };
+      const changed: string[] = [];
+      for (const k of keys) {
+        const table = next.tables[k.slice(prefix.length)];
+        if (table === undefined || table === tables[k]) continue;
+        tables[k] = table;
+        changed.push(k);
+      }
+      return { ...state, tables, bundles: { ...state.bundles, [action.bundle]: next.meta }, undo: without(state.undo, changed) };
+    }
     case "written": {
       // A bundle edited again while it was being written stays to write.
       const since = action.tables;
@@ -1079,11 +1162,20 @@ function step(state: AppState, action: AppAction): AppState {
       return stepBack(state, "past");
     case "redo":
       return stepBack(state, "future");
+    case "checked": {
+      const table = state.tables[action.key];
+      if (!table?.indexed) return state;
+      const { checked: _was, ...indexed } = table.indexed;
+      return { ...state, tables: { ...state.tables, [action.key]: { ...table, indexed: { ...indexed, ...(action.checked ? { checked: action.checked } : {}) } } } };
+    }
     case "indexed": {
       const table = state.tables[action.key];
       if (!table) return state;
       // What an undo brought back stays said until the app has changed the index for it (a later edit to the fields clears it).
-      const indexed = { count: action.count, version: (table.indexed?.version ?? 0) + 1, ...(table.indexed?.restore ? { restore: table.indexed.restore } : {}) };
+      // Its rows' check stays too: from before this edit, once an edit has landed.
+      const was = table.indexed?.checked;
+      const checked = was && was !== "checking" && action.done !== undefined && !was.stale ? { ...was, stale: true as const } : was;
+      const indexed = { count: action.count, version: (table.indexed?.version ?? 0) + 1, ...(table.indexed?.restore ? { restore: table.indexed.restore } : {}), ...(checked ? { checked } : {}) };
       const tables = { ...state.tables, [action.key]: { ...table, indexed } };
       // Its rows have just gone to the index: the steps kept list them as they were here.
       if (action.done === undefined) return { ...state, tables, undo: table.indexed ? state.undo : without(state.undo, [action.key]) };
@@ -1140,6 +1232,10 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
       return edit(state, "Delete Row", (t) => withoutRow(t, on.rowId), on.key);
     case "deleteField":
       return edit(state, "Delete Field", (t) => withoutField(t, on.name), on.key);
+    case "deleteRows":
+      return edit(state, "Delete Rows", (t) => on.rowIds.reduce((acc, id) => withoutRow(acc, id), t), on.key);
+    case "deleteFields":
+      return edit(state, "Delete Fields", (t) => on.names.reduce((acc, name) => withoutField(acc, name), t), on.key);
     case "removeChoice":
       return edit(state, "Remove Choice", (t) => withoutChoice(t, on.name, on.value), on.key);
     case "deleteView": {
@@ -1388,17 +1484,20 @@ export type ViewCallbacks = Required<
     | "onSetCellFormula"
     | "onSetIteration"
     | "onAskMerge"
+    | "onMergeCells"
     | "onUnmerge"
     | "onAskCellNote"
     | "onUpdateField"
     | "onAddEnumValue"
     | "onRemoveEnumValue"
     | "onDeleteField"
+    | "onDeleteFields"
     | "onMoveField"
     | "onRestoreSchema"
     | "onAddField"
     | "onAddRow"
     | "onDeleteRow"
+    | "onDeleteRows"
     | "onOpenBody"
     | "onUpdateView"
     | "onOpenRelation"
@@ -1419,6 +1518,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
     onSetCellFormula: (rowId, field, expr) => dispatch({ type: "setCellFormula", rowId, field, expr }),
     onSetIteration: (iteration) => dispatch({ type: "setIteration", iteration }),
     onAskMerge: (rowId, field) => dispatch({ type: "askMerge", rowId, field }),
+    onMergeCells: (from, to) => dispatch({ type: "mergeCells", from, to }),
     onUnmerge: (rowId, field) => dispatch({ type: "unmerge", rowId, field }),
     onAskCellNote: (rowId, field, note) => dispatch({ type: "askCellNote", rowId, field, ...(note !== undefined ? { note } : {}) }),
     onUpdateField: (name, patch) => dispatch({ type: "updateField", name, patch }),
@@ -1426,6 +1526,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
     onAddEnumValue: (name, value) => dispatch({ type: "addChoice", name, value }),
     onRemoveEnumValue: (name, value) => dispatch({ type: "removeChoice", name, value }),
     onDeleteField: (name) => dispatch({ type: "deleteField", name }),
+    onDeleteFields: (names) => dispatch({ type: "deleteFields", names }),
     onMoveField: (name, delta) => dispatch({ type: "moveField", name, delta }),
     onRestoreSchema: (schema) => dispatch({ type: "restoreSchema", schema }),
     onAddField: (field, place) => dispatch({ type: "addField", field, place }),
@@ -1435,6 +1536,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
       return id;
     },
     onDeleteRow: (rowId) => dispatch({ type: "deleteRow", rowId }),
+    onDeleteRows: (rowIds) => dispatch({ type: "deleteRows", rowIds }),
     onOpenBody: (rowId) => dispatch({ type: "openPage", rowId }),
     onUpdateView: (patch) => dispatch({ type: "updateView", patch }),
     onOpenRelation: (address) => {

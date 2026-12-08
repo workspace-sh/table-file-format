@@ -17,6 +17,8 @@ import { enumValues } from "./types.js";
 import type { RowGroup, ViewRows } from "./row-source.js";
 import { exactSum } from "./query.js";
 import { computeRows, rowLocal } from "./workbook.js";
+import type { IndexCheck } from "./problems.js";
+import { checkRules, startCheck } from "./engineCheck.js";
 
 export type SqlValue = string | number | null;
 
@@ -95,6 +97,16 @@ export interface BuildOptions {
 }
 
 export const INDEX_FORMAT = 1;
+
+/**
+ * Rows' places in the file order are spaced this far apart when built, so
+ * rows put in between (a sync's) take free places and move no other row:
+ * a row's place is also its search entry's, which costs to move.
+ */
+export const PLACE_GAP = 1024;
+
+/** The place a build gives its `k`th row (from 1), and so the first of each rows file. */
+export const builtPlace = (k: number): number => k * PLACE_GAP;
 
 const SEP = "\u0001";
 const BATCH = 5000;
@@ -256,10 +268,17 @@ async function setCellLines(db: SqlDriver, n: number, cells: readonly CellFormul
 async function cellLinesOf(db: SqlDriver, n: number, ids?: readonly string[]): Promise<CellFormula[]> {
   await cellsTable(db);
   if (ids && ids.length === 0) return [];
-  const found = ids
-    ? await db.all(`select line from _cells where n = ? and id in (${ids.map(() => "?").join(", ")}) order by seq`, [n, ...ids])
-    : await db.all("select line from _cells where n = ? order by seq", [n]);
-  return found.map((r) => JSON.parse(r.line as string) as CellFormula);
+  if (!ids) return (await db.all("select line from _cells where n = ? order by seq", [n])).map((r) => JSON.parse(r.line as string) as CellFormula);
+  if (!(await hasCells(db, n))) return [];
+  // A few hundred ids a statement: SQLite takes only so many values in one.
+  const found: { seq: number; line: string }[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    const some = ids.slice(i, i + 500);
+    for (const r of await db.all(`select seq, line from _cells where n = ? and id in (${some.map(() => "?").join(", ")})`, [n, ...some])) {
+      found.push({ seq: num(r.seq), line: r.line as string });
+    }
+  }
+  return found.sort((a, b) => a.seq - b.seq).map((r) => JSON.parse(r.line) as CellFormula);
 }
 
 /** Whether a table has any cells' own formulas, so reads put their results back (D52). */
@@ -426,6 +445,116 @@ async function dropTables(db: SqlDriver, n: number): Promise<void> {
   await setHidden(db, n, []);
   await cellsTable(db);
   await db.run("delete from _cells where n = ?", [n]);
+  await checksTable(db);
+  await db.run("delete from _checks where n = ?", [n]);
+}
+
+// ---- Checks (#867, step 2c): a table's rows checked once its index is made, off the way to showing it
+
+/** Every index from before checks has no such table: it's made when first asked for, and a table in none reads as not checked. */
+async function checksTable(db: SqlDriver): Promise<void> {
+  await db.exec("create table if not exists _checks(n integer primary key, rules integer not null, stale integer not null default 0, result text not null)");
+}
+
+/** A table's rows have changed since their check: it's kept, and said to be from before. */
+async function checkStale(db: SqlDriver, n: number): Promise<void> {
+  await checksTable(db);
+  await db.run("update _checks set stale = 1 where n = ?", [n]);
+}
+
+/**
+ * A table's rows as checked once its index was made: with `stale` once they've been edited since.
+ * Null when there's none to go by: an index made without one (every index from before checks),
+ * one made by another version of the checks than this engine's (`check.rules`), or no engine.
+ */
+export async function checkOf(db: SqlDriver, name: string): Promise<IndexCheck | null> {
+  const n = await tableNumber(db, name, false);
+  if (n === null || (await indexKey(db, name)) === null) return null;
+  const rules = checkRules();
+  if (rules === null) return null;
+  await checksTable(db);
+  const found = (await db.all("select rules, stale, result from _checks where n = ?", [n]))[0];
+  if (!found || found.rules !== rules) return null;
+  try {
+    const check = JSON.parse(found.result as string) as IndexCheck;
+    return found.stale ? { ...check, stale: true } : check;
+  } catch {
+    return null;
+  }
+}
+
+/** A check of an indexed table's rows under way, a step at a time (`indexCheck`). */
+export interface IndexCheckRun {
+  /** Checks the next rows; false once there are none left, and the check is kept (or there was none to make). */
+  step(): Promise<boolean>;
+  /** Stops it, keeping nothing: the next open makes it again. */
+  stop(): void;
+}
+
+/**
+ * A check of table `name`'s rows, read back out of its index a batch at a time, for a host to run
+ * the way it makes the search's own index (`buildSearchIndex`): after the build, off the way to
+ * showing the table. Kept in `_checks` when done, in place of one from before an edit or from other
+ * rules. Nothing to do when the index has a check of its rows as they are, or the engine can't make one. A rows edit made while it runs leaves the check it
+ * makes from before that edit. Its failing fails nothing: the table reads as not checked, and why
+ * is said to the console.
+ */
+export function indexCheck(
+  db: SqlDriver,
+  options: { name: string; schema: TableSchema; bodies?: Record<string, string>; attachments?: readonly string[]; batchSize?: number },
+): IndexCheckRun {
+  const { name, schema } = options;
+  let run: { check: NonNullable<ReturnType<typeof startCheck>>; lines: AsyncIterator<{ pos: number; line: string }[]>; key: string | null; n: number } | null = null;
+  let over = false;
+  const encoder = new TextEncoder();
+  const end = () => {
+    over = true;
+    run?.check.free();
+    run = null;
+  };
+  return {
+    stop: end,
+    async step() {
+      if (over) return false;
+      try {
+        if (!run) {
+          const n = await tableNumber(db, name, false);
+          const key = n === null ? null : await indexKey(db, name);
+          const rules = checkRules();
+          if (n === null || key === null || rules === null) return (end(), false);
+          await checksTable(db);
+          // Checked already, as the rows are now: nothing to do. One from before an edit, or from other rules, is made again.
+          const had = (await db.all("select rules, stale from _checks where n = ?", [n]))[0];
+          if (had && had.rules === rules && !had.stale) return (end(), false);
+          const cells = await indexedCells(db, name);
+          const check = startCheck({ schema, bodies: options.bodies, cells }, options.attachments ? { attachments: options.attachments } : {});
+          if (!check) return (end(), false);
+          check.beginFile("rows");
+          run = { check, lines: storedRowLines(db, { name, schema, batchSize: options.batchSize ?? 5_000 })[Symbol.asyncIterator](), key, n };
+        }
+        const next = await run.lines.next();
+        if (!next.done) {
+          run.check.piece(encoder.encode(next.value.map((r) => r.line).join("\n") + "\n"));
+          if (run.check.failed === undefined) return true;
+        } else run.check.endFile("rows");
+        const found = run.check.finish();
+        if (!found) console.warn(`${name}: its rows weren't checked (${run.check.failed ?? "no answer"})`);
+        else {
+          const links = schema.fields.filter((f) => f.relation).map((f) => f.name);
+          const result: IndexCheck = { ...found, ...(links.length > 0 ? { links } : {}) };
+          // Edited meanwhile: what it found is from before the edit.
+          const edited = (await indexKey(db, name)) !== run.key;
+          await db.run("insert or replace into _checks(n, rules, stale, result) values(?, ?, ?, ?)", [run.n, result.rules, edited ? 1 : 0, JSON.stringify(result)]);
+        }
+        end();
+        return false;
+      } catch (error) {
+        console.warn(`${name}: its rows weren't checked (${error instanceof Error ? error.message : String(error)})`);
+        end();
+        return false;
+      }
+    },
+  };
 }
 
 /**
@@ -515,7 +644,8 @@ export async function buildIndex(db: SqlDriver, options: BuildOptions): Promise<
     const size = options.batchSize ?? BATCH;
     const bad = new Map<number, number>();
     for (const f of plan.never) bad.set(f, NEVER);
-    const sql = `insert into r${n}(id, j, s, ${plan.columns.join(", ")}) values(?, ?, ?, ${plan.columns.map(() => "?").join(", ")})`;
+    const sql = `insert into r${n}(pos, id, j, s, ${plan.columns.join(", ")}) values(?, ?, ?, ?, ${plan.columns.map(() => "?").join(", ")})`;
+    let placed = 0;
     const flush = async (chunk: Row[]) => {
       if (chunk.length === 0) return;
       const mine = cellsByRow.size > 0 ? chunk.flatMap((r) => cellsByRow.get(r.id) ?? []) : [];
@@ -523,7 +653,7 @@ export async function buildIndex(db: SqlDriver, options: BuildOptions): Promise<
       const lists = shown.map((row, x) => {
         const e = encode(plan, row, bodies?.[row.id]);
         for (const f of e.bad) bad.set(f, (bad.get(f) ?? 0) + 1);
-        return [String(row.id), JSON.stringify(kept[x]), e.search, ...e.values] as SqlValue[];
+        return [builtPlace(++placed), String(row.id), JSON.stringify(kept[x]), e.search, ...e.values] as SqlValue[];
       });
       try {
         if (db.batch) await db.batch(sql, lists);
@@ -811,6 +941,7 @@ export async function alterIndex(db: SqlDriver, name: string, from: TableSchema,
       await setFill(db, n, null);
     }
     await db.run("update _tables set sig = ? where n = ?", [signature(to), n]);
+    await checkStale(db, n);
     await db.exec("commit");
   } catch (error) {
     await db.exec("rollback").catch(() => {});
@@ -999,8 +1130,9 @@ export async function putRows(
       } else {
         const wanted = at?.[row.id];
         const free = wanted !== undefined && (await db.all(`select 1 from r${n} where pos = ?`, [wanted])).length === 0;
+        // Else at the end, a gap after the last: rows put after it later take places in between.
         await db.run(
-          `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(?, ?, ?, ?, ${cols.map(() => "?").join(", ")})`,
+          `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(coalesce(?, (select coalesce(max(pos), 0) + ${PLACE_GAP} from r${n})), ?, ?, ?, ${cols.map(() => "?").join(", ")})`,
           [free ? wanted : null, String(row.id), JSON.stringify(keep), e.search, ...e.values],
         );
         const pos = (await db.all(`select pos from r${n} where id = ?`, [String(row.id)]))[0]!.pos as number;
@@ -1011,6 +1143,7 @@ export async function putRows(
       await shiftBad(db, n, counted(e.bad, old.pos as number), 1);
     }
     await db.run("update _tables set key = ?, built_at = ? where n = ?", [key, new Date().toISOString(), n]);
+    await checkStale(db, n);
     await db.exec("commit");
   } catch (error) {
     await db.exec("rollback").catch(() => {});
@@ -1052,12 +1185,266 @@ export async function removeRows(
       await db.run(`delete from r${n} where pos = ?`, [old.pos as number]);
     }
     await db.run("update _tables set key = ?, built_at = ? where n = ?", [key, new Date().toISOString(), n]);
+    await checkStale(db, n);
     await db.exec("commit");
   } catch (error) {
     await db.exec("rollback").catch(() => {});
     throw error;
   }
   return removed;
+}
+
+/** Rows of a table's file order, from position `from` up to (not including) `before`; null: to the end. */
+export interface RowRange {
+  from: number;
+  before: number | null;
+  /** What the range holds now, in order: its rows as the file has them. */
+  rows: Row[];
+  /**
+   * The pages of its rows (SPEC section 7), by id: one given is the row's
+   * page now ("" for none); a row without an entry keeps the page it had.
+   * A page changed elsewhere, with no change to its row, is a range of that
+   * one row with its page.
+   */
+  bodies?: Record<string, string>;
+}
+
+/**
+ * Replace ranges of a table's rows with rows as a file now has them (a rows
+ * file changed elsewhere, by sync): in one transaction, so what's asked
+ * meanwhile sees the rows before or after, never some of each. `ranges` are
+ * in file order and don't overlap. A range's rows take places spread out
+ * between `from` and `before`, changing nothing outside it while they fit
+ * (a build leaves PLACE_GAP between rows). When they don't, the rows after
+ * it are placed again with them, as few as leaves the whole half full, with
+ * their search entries and where a search index or a fill being made has
+ * got to. `within` runs in the same transaction, given `placeOf`: where a
+ * place from before the call is now (a row's goes with it; one between rows,
+ * as where a rows file starts, goes to the next row's), for what else the
+ * caller keeps by place. A row keeps its hidden fields'
+ * values, and its page unless the range gives one, when its id stays. A
+ * change that would take out and put back most of the search's entries
+ * makes the search's own index again whole instead, as a build does.
+ * Throws, changing nothing, when a formula reads other rows (they'd all
+ * change): build the index again.
+ */
+export async function replaceRowRanges(
+  db: SqlDriver,
+  options: {
+    name: string;
+    schema: TableSchema;
+    ranges: readonly RowRange[];
+    key: string;
+    within?: (placeOf: (old: number) => number) => Promise<void>;
+    /** Rows per statement; 5,000 by default. */
+    batchSize?: number;
+  },
+): Promise<void> {
+  const { name, schema, ranges, key } = options;
+  const plan = planOf(schema);
+  const n = await tableNumber(db, name, false);
+  if (n === null || (await indexKey(db, name)) === null) throw new Error(`no index for ${name}`);
+  if (plan.never.size > 0) throw new Error("formulas that read other rows can't be changed in place: rebuild the index");
+  const sig = (await db.all("select sig from _tables where n = ?", [n]))[0]?.sig;
+  if (sig !== signature(schema)) throw new Error("the schema changed: rebuild the index");
+  for (let k = 0; k < ranges.length; k++) {
+    const { from, before } = ranges[k]!;
+    const next = ranges[k + 1];
+    if ((before !== null && before < from) || (next && (before === null || before > next.from))) {
+      throw new Error("ranges must be in file order and not overlap");
+    }
+  }
+  const computed = schema.fields.some((f) => f.computed);
+  const cols = plan.columns;
+  const size = options.batchSize ?? BATCH;
+  const hidden = await hiddenOf(db, n);
+  let upto = await searchUpTo(db, n);
+  let fill = await fillOf(db, n);
+  const cellsOf = new Map<string, CellFormula[]>();
+  for (const c of await cellLinesOf(db, n, ranges.flatMap((r) => r.rows.map((row) => String(row.id))))) {
+    const mine = cellsOf.get(c.id);
+    if (mine) mine.push(c);
+    else cellsOf.set(c.id, [c]);
+  }
+  // Rows placed again to make room, each set as a map from where things were to where they are now.
+  const windows: ((p: number) => number)[] = [];
+  const placeOf = (p: number) => windows.reduce((at, g) => g(at), p);
+  let churn = 0;
+  let total = 0;
+  const within = (from: number, before: number | null) =>
+    before === null ? { sql: "pos >= ?", params: [from] } : { sql: "pos >= ? and pos < ?", params: [from, before] };
+  // Search entries only up to where a search index being made has got to: it takes in the rest as it gets to them.
+  // None at all when the search's own index is to be made again whole, at the end (`remake`).
+  let remake = false;
+  const searchedIn = (from: number, before: number | null) => {
+    const w = within(from, before);
+    return upto === null ? w : { sql: `${w.sql} and pos <= ?`, params: [...w.params, upto] };
+  };
+  const unsearch = async (from: number, before: number | null) => {
+    if (remake) return;
+    const f = searchedIn(from, before);
+    await db.run(`insert into x${n}(x${n}, rowid, s) select 'delete', pos, s from r${n} where ${f.sql}`, f.params);
+  };
+  const search = async (from: number, before: number | null) => {
+    if (remake) return;
+    const f = searchedIn(from, before);
+    await db.run(`insert into x${n}(rowid, s) select pos, s from r${n} where ${f.sql}`, f.params);
+  };
+  // What each row kept that the file doesn't hold: its page, and its hidden fields' values.
+  const was = new Map<string, { j: Row; s: string }>();
+  const out = new Map<number, number>();
+  const into = new Map<number, number>();
+  const count = (to: Map<number, number>, fields: number[]) => {
+    for (const f of fields) to.set(f, (to.get(f) ?? 0) + 1);
+  };
+  const sql = `insert into r${n}(pos, id, j, s, ${cols.join(", ")}) values(?, ?, ?, ?, ${cols.map(() => "?").join(", ")})`;
+  await db.exec("begin");
+  try {
+    // A search entry taken out and put back costs more than one made in a whole rebuild of
+    // the search's own index: a change that would do that for most rows remakes it instead.
+    if (upto === null) {
+      const rowsOf = async (from: number, before: number | null) => {
+        const w = within(from, before);
+        return num((await db.all(`select count(*) as c from r${n} where ${w.sql}`, w.params))[0]!.c);
+      };
+      for (const { from, before, rows } of ranges) churn += (await rowsOf(from, before)) + rows.length;
+      total = await rowsOf(Number.MIN_SAFE_INTEGER, null);
+      remake = churn > total / 2;
+    }
+    // Every range's old rows out first, so a row that moved from one range to another is no clash.
+    const counted = countedAt(fill);
+    for (const { from, before } of ranges) {
+      const w = within(from, before);
+      const old = await db.all(`select pos, id, j, s from r${n} where ${w.sql}`, w.params);
+      if (old.length === 0) continue;
+      for (const r of old) {
+        const j = JSON.parse(r.j as string) as Row;
+        was.set(r.id as string, { j, s: r.s as string });
+        count(out, counted(encode(plan, j, undefined).bad, num(r.pos)));
+      }
+      await unsearch(from, before);
+      await db.run(`delete from r${n} where ${w.sql}`, w.params);
+    }
+    await addBad(db, n, out, -1);
+    // Then each range's rows in, last range first: moving the rows after one moves only ranges already done.
+    for (let k = ranges.length - 1; k >= 0; k--) {
+      const { from, before, rows, bodies } = ranges[k]!;
+      // Each row a place of its own between `from` and `before`, spread out so rows put among them later find room.
+      const len = rows.length;
+      const room = before === null ? Infinity : before - from;
+      let places: number[];
+      if (len <= room) {
+        places = rows.map((_, i) => (before === null ? from + i * PLACE_GAP : from + Math.floor(((i + 1) * room) / (len + 1))));
+      } else {
+        // No room: the rows after it are placed again along with these, over as few of them as leaves
+        // the whole at most half full (to the end, if need be). No row past them moves.
+        const at = before!;
+        const last = num((await db.all(`select coalesce(max(pos), ?) as m from r${n}`, [at - 1]))[0]!.m);
+        let hi = at;
+        let count = 0;
+        let tail = false;
+        for (let w = Math.max(2 * PLACE_GAP, 4 * len); ; w *= 2) {
+          hi = from + w;
+          if (hi > last) {
+            tail = true;
+            hi = last + 1;
+          }
+          count = num((await db.all(`select count(*) as c from r${n} where pos >= ? and pos < ?`, [at, hi]))[0]!.c);
+          if (tail || 2 * (len + count) <= hi - from) break;
+        }
+        const all = len + count;
+        const span = tail ? all * PLACE_GAP : hi - from;
+        // Spread out with room before the first as after the last: the next row put in the same gap finds some.
+        const place = (i: number) => from + Math.floor(((i + 1) * span) / (all + 1));
+        const moving = await db.all(`select pos from r${n} where pos >= ? and pos < ? order by pos`, [at, hi]);
+        const pre = moving.map((r) => num(r.pos));
+        const post = pre.map((_, j) => place(len + j));
+        churn += 2 * pre.length;
+        // Most of the search's entries out and back: cheaper made again whole.
+        if (upto === null && !remake && churn > total / 2) remake = true;
+        // Their search entries go with them: out at the old place, in at the new.
+        await unsearch(at, hi);
+        // Through negatives, so no row lands on one not yet moved.
+        const move = `update r${n} set pos = ? where pos = ?`;
+        const lists = pre.map((p, j) => [-post[j]!, p] as SqlValue[]);
+        if (db.batch) await db.batch(move, lists);
+        else for (const l of lists) await db.run(move, l);
+        await db.run(`update r${n} set pos = -pos where pos < 0`, []);
+        const end = from + span;
+        const g = placedAgain(at, hi, pre, post, tail ? end : hi);
+        windows.push(g);
+        // Where the search index and a fill being made have got to: after the same rows as before.
+        if (upto !== null && upto >= at) upto = g(upto + 1) - 1;
+        if (fill !== null && fill.upto >= at) fill = { ...fill, upto: g(fill.upto + 1) - 1 };
+        if (post.length > 0) await search(post[0]!, tail ? null : hi);
+        places = rows.map((_, i) => place(i));
+      }
+      const counted = countedAt(fill);
+      for (let i = 0; i < rows.length; i += size) {
+        const chunk = rows.slice(i, i + size);
+        const mine = cellsOf.size > 0 ? chunk.flatMap((r) => cellsOf.get(String(r.id)) ?? []) : [];
+        const own = withOwnCells(schema, chunk, mine, computed);
+        const lists = own.shown.map((row, x) => {
+          const id = String(row.id);
+          const prior = was.get(id);
+          const body = bodies && id in bodies ? bodies[id]! : prior ? bodyOf(prior.s) : "";
+          const e = encode(plan, row, body === "" ? undefined : body);
+          const pos = places[i + x]!;
+          count(into, counted(e.bad, pos));
+          return [pos, id, JSON.stringify({ ...own.kept[x]!, ...(prior ? hiddenValues(hidden, prior.j) : {}) }), e.search, ...e.values] as SqlValue[];
+        });
+        try {
+          if (db.batch) await db.batch(sql, lists);
+          else for (const params of lists) await db.run(sql, params);
+        } catch (error) {
+          // An id on two lines (D54), or a row come from outside every range: as a build, it can't be held.
+          if (/unique/i.test(error instanceof Error ? error.message : String(error))) throw new Error("two of its rows have the same id");
+          throw error;
+        }
+      }
+      if (len > 0) await search(places[0]!, places[len - 1]! + 1);
+    }
+    if (remake) await db.exec(`insert into x${n}(x${n}) values('rebuild');`);
+    await addBad(db, n, into, 1);
+    if (upto !== null) await db.run("update _fts set upto = ? where n = ?", [upto, n]);
+    if (fill !== null) await setFill(db, n, fill);
+    await options.within?.(placeOf);
+    await db.run("update _tables set key = ?, built_at = ? where n = ?", [key, new Date().toISOString(), n]);
+    await checkStale(db, n);
+    await db.exec("commit");
+  } catch (error) {
+    await db.exec("rollback").catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Where a place is after the rows at `pre` (in order, all those from `at` up
+ * to `hi`) were placed again at `post`: a row's own place goes with it; a
+ * place between rows, as where a rows file starts, goes to the next row's;
+ * one past them all to `end`, and those from `hi` on along with it.
+ */
+function placedAgain(at: number, hi: number, pre: readonly number[], post: readonly number[], end: number): (p: number) => number {
+  return (p) => {
+    if (p < at) return p;
+    if (p >= hi) return p + (end - hi);
+    let lo = 0;
+    let top = pre.length;
+    while (lo < top) {
+      const mid = (lo + top) >> 1;
+      if (pre[mid]! < p) lo = mid + 1;
+      else top = mid;
+    }
+    return lo < pre.length ? post[lo]! : end;
+  };
+}
+
+/** Counts of rows holding wrong values, by field, taken from (-1) or added to (1) the table's. */
+async function addBad(db: SqlDriver, n: number, counts: Map<number, number>, sign: 1 | -1): Promise<void> {
+  for (const [fld, by] of counts) {
+    await db.run("insert or ignore into _bad(n, fld, bad) values(?, ?, 0)", [n, fld]);
+    await db.run("update _bad set bad = max(bad + ?, 0) where n = ? and fld = ?", [sign * by, n, fld]);
+  }
 }
 
 /**
@@ -1625,8 +2012,8 @@ export async function queryIndex(
  * Rows of a table whose index is being built, in file order, from those in
  * so far: for showing a large table as it is read. Asked on the connection
  * that is building, it sees the rows the build has put in and not yet
- * committed. `start` and `end` are places among the rows in, which for a
- * build are their positions. Empty when there is no such table yet.
+ * committed. `start` and `end` are places among the rows in, counted in
+ * file order. Empty when there is no such table yet.
  */
 export async function rowsBeingBuilt(db: SqlDriver, name: string, start: number, end: number): Promise<Row[]> {
   const from = Math.max(0, start);
@@ -1634,7 +2021,7 @@ export async function rowsBeingBuilt(db: SqlDriver, name: string, start: number,
   const n = await tableNumber(db, name, false);
   if (n === null) return [];
   try {
-    const found = await db.all(`select j from r${n} where pos > ? order by pos limit ?`, [from, end - from]);
+    const found = await db.all(`select j from r${n} order by pos limit ? offset ?`, [end - from, from]);
     return found.map((r) => JSON.parse(r.j as string) as Row);
   } catch {
     // Its table isn't made yet.
@@ -1708,6 +2095,27 @@ export async function* storedRowLines(
       return { pos: r.pos as number, line: JSON.stringify(row) };
     });
   }
+}
+
+/** Where a table's last row is in the file order (its place), or its last before the place `before`; null when there's none. */
+export async function lastRowPlace(db: SqlDriver, name: string, before?: number): Promise<number | null> {
+  const n = await tableNumber(db, name, false);
+  if (n === null) return null;
+  const last = (await db.all(`select max(pos) as pos from r${n}${before === undefined ? "" : " where pos < ?"}`, before === undefined ? [] : [before]))[0]?.pos;
+  return last === null || last === undefined ? null : Number(last);
+}
+
+/**
+ * Whether row `id`'s page in the index reads as `text` does (folded, as the
+ * index keeps it for search: a page differing only in case reads the same).
+ * "" for no page. Undefined when the index has no such row.
+ */
+export async function pageReadsAs(db: SqlDriver, name: string, id: string, text: string): Promise<boolean | undefined> {
+  const n = await tableNumber(db, name, false);
+  if (n === null) return undefined;
+  const found = (await db.all(`select s from r${n} where id = ?`, [id]))[0];
+  if (!found) return undefined;
+  return bodyOf(found.s as string) === (text === "" ? "" : clean(text.toLowerCase()));
 }
 
 /** Where rows are in the file order (their places), by id: those the index has. */

@@ -1,7 +1,9 @@
 export * from "./types.js";
+export { applyChanges, diffBundle, RowsNotLoadedError, type BundleChange, type TableContent } from "./changes.js";
 export { sourceOf } from "./source.js";
 export { newId, newFieldId, idNumber, ID_ALPHABET, ID_LENGTH, FIELD_ID_LENGTH, newViewId, VIEW_ID_LENGTH } from "./id.js";
-export { withFieldIds, addressedField, derivedFieldId } from "./fieldIds.js";
+export { withFieldIds, addressedField, derivedFieldId, repeatedFieldIds } from "./fieldIds.js";
+export { canonicalField, canonicalSchema, categoriesPatch, displayOf, displayPatch, hasChoices, rawChoices } from "./fieldForm.js";
 export { renameField, renameProblem } from "./renameField.js";
 export { newTable, newBundle } from "./new-table.js";
 export { isTableName, tableOrder, orderedTables } from "./bundle.js";
@@ -25,7 +27,7 @@ export {
   tablePath,
 } from "./layout.js";
 export { FIRST_ROWS_FILE, LEGACY_ROWS_FILE, ROWS_DIR, ROWS_FILE_BYTES, estimateRows, isRowsFileName, layoutRows, nameAfter, nameBetween, rowsFileOrder, utf8Length, type RowFile } from "./rowFiles.js";
-export { validate, validateBodies } from "./validator.js";
+export { validate, validateBodies, valueProblems, type ValueProblem } from "./validator.js";
 export {
   isDate,
   isDateTime,
@@ -37,13 +39,15 @@ export {
   completeSeconds,
 } from "./encoding.js";
 export { applyFilters, applySort, applyGroup, applyView, applyOrder, searchRows, viewTotal, exactSum } from "./query.js";
+export { topRows, topRowsOfAll, type TopRows, type TopRowsReader } from "./topRows.js";
 export { formatValue, stringFormatKind, tryIntl, type DisplayOptions } from "./format.js";
 export { textDirection, type TextDirection } from "./direction.js";
 export { compareText, type TextOrder } from "./collate.js";
 export { readTableArchive, writeTableArchive, bundleFiles, type BundleFile, type ReadArchiveOptions } from "./archive.js";
-export { filesOfFolder, packTableFileFrom, readTableDocument, tableFormOf, unpackTableFileTo, writeTableFileTo, type TableDocument, type TableForm } from "./document.js";
+export { filesOfFolder, packTableFileFrom, readTableDocument, tableFormOf, unpackPlan, unpackTableFileTo, writeTableFileTo, type TableDocument, type TableForm } from "./document.js";
 export type { LazyZipEntry } from "./zip.js";
 export { archiveStamp } from "./zip.js";
+export { archiveFs, ARCHIVE_WHOLE_AT_MOST } from "./archiveFs.js";
 export {
   buildIndex,
   queryIndex,
@@ -58,11 +62,20 @@ export {
   storedRows,
   storedRowLines,
   rowPlaces,
+  lastRowPlace,
+  pageReadsAs,
   isIndexStale,
   dropIndex,
   indexKey,
+  checkOf,
+  indexCheck,
+  type IndexCheckRun,
   putRows,
   removeRows,
+  replaceRowRanges,
+  builtPlace,
+  PLACE_GAP,
+  type RowRange,
   OWN_FORMULAS,
   CELL_NOTES,
   cellsRowLocal,
@@ -100,7 +113,10 @@ export {
   type Address,
   type TableLookup,
 } from "./address.js";
-export { parseRowsText } from "./parse-text.js";
+export { parseRowsText, UnreadableSchemaError } from "./parse-text.js";
+export { schemaRepair, type SchemaRepair } from "./schema-repair.js";
+export { applyFix, applyFixes, canApplyFix } from "./fixes.js";
+export { tableProblems, problemsOf, checkStamp, checkState, checkErrors, type IndexCheck, type Found, type Problem, type ProblemCode, type ProblemContext, type Severity, type ProblemPlace, type Fix } from "./problems.js";
 export { serializeRows } from "./serialize.js";
 export {
   parseExpr,
@@ -113,7 +129,11 @@ export {
   type Place,
   type PlaceRow,
 } from "./expr.js";
-export { computeRows, rowLocal, setFormulaEngine, sheetGrid, sheetOrder, type ComputeOptions, type FormulaEngine, type SheetGrid } from "./workbook.js";
+export { setRowsThroughEngine } from "./engine.js";
+export { startCheck, checkRules, CHECK_WINDOW, type RowsCheck } from "./engineCheck.js";
+export { holdRows, freeRows, type HeldRows } from "./engineViews.js";
+export { applyToHeld, applyChangesThroughEngine, heldRowsAll, isRowChange, dropSteps, undoDepth, undoHeld, type HeldApplied, type ProblemsChanged, type RowChange, type UndoDepth } from "./engineEdits.js";
+export { computeRows, readsOnlyItsTable, rowLocal, setFormulaEngine, sheetGrid, sheetOrder, type ComputeOptions, type FormulaEngine, type SheetGrid } from "./workbook.js";
 export { mergedBlocks, mergeOfRange, mergeOver, withMerge, type MergedBlock } from "./merged.js";
 export { isSheet, sheetColumns, type GridGroup } from "./grid.js";
 export {
@@ -156,5 +176,6 @@ export { currencyOf, effectiveFormat, inputCurrency } from "./currency.js";
 export { hasColorRules, knownColor, rowColors, type RowColors } from "./colors.js";
 export { CELLS_DIR, cellDiagnostics, cellFormulas, cellLine, layoutCells, parseCellsText } from "./cells.js";
 export { holds } from "./validator.js";
+export { rowJsonSchema, VALUE_PATTERNS } from "./rowSchema.js";
 export { TABLE_TYPES, TABLE_TYPE_DECLARATIONS } from "./tableTypes.js";
 export { fromBase64, toBase64 } from "./base64.js";

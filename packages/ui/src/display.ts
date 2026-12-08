@@ -1,6 +1,7 @@
 // What every renderer of a view shows, whatever draws it: the web and
 // native views here, and table-gtk on Linux. No platform code.
 
+import { displayOf, hasChoices } from "@workspace.sh/table-core";
 import {
   applyGroup,
   effectiveFormat,
@@ -39,8 +40,8 @@ export function linesFor(rowHeight: number): number {
 export function fieldsByName(schema: TableSchema): Map<string, Field> {
   return new Map(
     schema.fields.map((f) => {
-      const format = effectiveFormat(f, schema);
-      return [f.name, format === f.format ? f : { ...f, format }];
+      const shown = effectiveFormat(f, schema);
+      return [f.name, shown === displayOf(f) ? f : { ...f, display: shown }];
     }),
   );
 }
@@ -108,14 +109,80 @@ export function formatValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export function bodyExcerpt(body: string | undefined, max = 160): string | undefined {
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** How many positions a GeoJSON geometry's coordinates hold, however deeply nested. */
+function positionsIn(coordinates: unknown): number {
+  if (!Array.isArray(coordinates)) return 0;
+  if (typeof coordinates[0] === "number") return 1;
+  return coordinates.reduce((sum: number, part) => sum + positionsIn(part), 0);
+}
+
+/** A map shape in words: `2.35, 48.85`, `Line · 4 points`, `Polygon · 5 points`. Null if it isn't GeoJSON. */
+export function mapShapeText(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const shape = value as { type?: unknown; coordinates?: unknown; geometry?: unknown; features?: unknown; geometries?: unknown };
+  const points = () => plural(positionsIn(shape.coordinates), "point");
+  const parts = () => (Array.isArray(shape.coordinates) ? shape.coordinates.length : 0);
+  switch (shape.type) {
+    case "Point":
+      return Array.isArray(shape.coordinates) && shape.coordinates.length >= 2 ? shape.coordinates.slice(0, 2).join(", ") : null;
+    case "MultiPoint":
+      return points();
+    case "LineString":
+      return `Line · ${points()}`;
+    case "MultiLineString":
+      return `${plural(parts(), "line")} · ${points()}`;
+    case "Polygon":
+      return `Polygon · ${points()}`;
+    case "MultiPolygon":
+      return `${plural(parts(), "polygon")} · ${points()}`;
+    case "GeometryCollection":
+      return Array.isArray(shape.geometries) ? plural(shape.geometries.length, "shape") : null;
+    case "Feature":
+      return shape.geometry === null ? "No shape" : mapShapeText(shape.geometry);
+    case "FeatureCollection":
+      return Array.isArray(shape.features) ? plural(shape.features.length, "feature") : null;
+    default:
+      return null;
+  }
+}
+
+/** An object's values for its pills, in order: a nested object or list reads in words. */
+export function objectParts(value: Record<string, unknown>): string[] {
+  return Object.values(value).map((part) => {
+    if (part === null || part === undefined || part === "") return EMPTY_TEXT;
+    if (Array.isArray(part)) return plural(part.length, "item");
+    if (typeof part === "object") {
+      return Object.entries(part).map(([key, inner]) => `${key}: ${typeof inner === "object" && inner !== null ? "…" : String(inner)}`).join(", ") || EMPTY_TEXT;
+    }
+    return String(part);
+  });
+}
+
+export function bodyExcerpt(body: string | undefined, title?: string, max = 160): string | undefined {
   if (!body) return undefined;
+  // A page that starts with its row's title as a heading: the card already shows that title.
+  const lead = /^\s*#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*(?:\r?\n|$)/.exec(body);
+  if (lead && title !== undefined && sameWords(lead[1]!, title)) body = body.slice(lead[0].length);
   const stripped = body
     .replace(/^#+\s+/gm, "") // drop leading markdown heading hashes
     .replace(/\s+/g, " ")
     .trim();
+  if (stripped === "") return undefined;
   if (stripped.length <= max) return stripped;
   return stripped.slice(0, max).replace(/\s+\S*$/, "") + "…";
+}
+
+/** Two lines of text that say the same, case and spacing aside. */
+function sameWords(a: string, b: string): boolean {
+  const words = (t: string) => t.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+  return words(a) === words(b);
+}
+
+/** The field of a table that names its rows, where another table's row links to one: its primary key, else its first text field. */
+export function relationLabelField(schema: TableSchema): string | undefined {
+  return schema.primaryKey?.[0] ?? schema.fields.find((f) => f.type === "string" && !f.relation && !f.deprecated)?.name;
 }
 
 /**
@@ -132,9 +199,7 @@ export function relationLabel(
   const target = relatedTables?.[relation.table];
   const targetRow = target?.rows.find((r) => r.id === targetId);
   if (!targetRow) return null;
-  const labelField =
-    target?.schema.primaryKey?.[0] ??
-    target?.schema.fields.find((f) => f.type === "string" && !f.relation && !f.deprecated)?.name;
+  const labelField = relationLabelField(target!.schema);
   return String((labelField ? targetRow[labelField] : undefined) ?? targetId);
 }
 
@@ -351,12 +416,21 @@ export function describeCell(
   // What was kept as typed and can't be used as it is (D65): the cell says so, rather than standing empty.
   const kept = keptAsTyped(field, value);
   if (kept) return { kind: "error", ...kept };
+  // An empty list reads as empty, a list of links included.
+  if (Array.isArray(value) && value.length === 0) return { kind: "text", text: EMPTY_TEXT, oneToken: false };
   // A list: each item a pill, in its choice's colour for a multi-select (D35).
   if (Array.isArray(value) && !field?.relation) {
-    if (value.length === 0) return { kind: "text", text: EMPTY_TEXT, oneToken: false };
     return { kind: "pills", pills: value.map((item) => pillFor(field, item)) };
   }
-  const isEnum = field?.constraints?.enum != null;
+  // A map shape in words, an object as a pill per value. Its full form is what opening the cell shows.
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const shape = field?.type === "geojson" ? mapShapeText(value) : null;
+    if (shape) return { kind: "text", text: shape, oneToken: false };
+    const parts = objectParts(value as Record<string, unknown>);
+    if (parts.length === 0) return { kind: "text", text: EMPTY_TEXT, oneToken: false };
+    return { kind: "pills", pills: parts.map((part) => pillFor(undefined, part)) };
+  }
+  const isEnum = hasChoices(field);
   if (isEnum && value !== undefined && value !== null && value !== "") {
     return { kind: "pills", pills: [pillFor(field, value)] };
   }
@@ -380,8 +454,10 @@ export function describeCell(
   // format of its own takes the app's default, in the app's locale.
   const isDate = field?.type === "date" || field?.type === "datetime";
   const oneToken = isDate || field?.type === "number" || field?.type === "integer" || field?.type === "year";
-  if ((field?.format || isDate) && value !== undefined && value !== null && value !== "") {
-    return { kind: "text", text: formatWithFieldFormat(field, value, display), oneToken };
+  if ((displayOf(field) || isDate) && value !== undefined && value !== null && value !== "") {
+    // A date and time with no format anywhere still reads as one, not as its stored form.
+    const shownAs = field?.type === "datetime" && !displayOf(field) && !display.dateFormat ? { ...display, dateFormat: "short" } : display;
+    return { kind: "text", text: formatWithFieldFormat(field, value, shownAs), oneToken };
   }
   return { kind: "text", text: formatValue(value), oneToken };
 }
@@ -428,6 +504,18 @@ export const PILL_PALETTE: Record<string, { light: { bg: string; fg: string }; d
 /** A choice's pair by name; no colour, or a name not in the palette, is gray (SPEC section 4). */
 export function pillColors(color: string | undefined): (typeof PILL_PALETTE)[string] {
   return color !== undefined && Object.hasOwn(PILL_PALETTE, color) ? PILL_PALETTE[color]! : PILL_PALETTE["gray"]!;
+}
+
+/**
+ * What a chart's shapes are filled with, by the same names. A pill's `fg` is
+ * made for words, so it is dark on light and pale on dark; a shape is the
+ * other way round, bright on light and deep on dark. Gray's own pair all but
+ * disappears that way round, so it is a mid gray in both.
+ */
+export function chartColor(color: string | undefined, dark: boolean): string {
+  const pair = pillColors(color);
+  if (pair === PILL_PALETTE["gray"]) return "#8e8e93";
+  return dark ? pair.light.fg : pair.dark.fg;
 }
 
 /** Default column width, and the narrowest one fills to (web `MIN_CELL_WIDTH`). */
@@ -691,6 +779,9 @@ export const EMPTY_TEXT = "—";
 /** A group, or board column, of rows with no value. */
 export const EMPTY_GROUP = "Empty";
 
+/** How far a column is dragged between haptics. Its 60pt minimum is a multiple, so reaching it is felt. */
+export const COLUMN_HAPTIC_POINTS = 20;
+
 /** A column dragged `delta` wider (narrower when negative) from `size`: whole pixels, never below MIN_RESIZED_COLUMN_WIDTH. */
 export function resizedColumnWidth(size: number, delta: number): number {
   return Math.max(MIN_RESIZED_COLUMN_WIDTH, Math.round(size + delta));
@@ -699,6 +790,57 @@ export function resizedColumnWidth(size: number, delta: number): number {
 /** Rows dragged `delta` taller from `size`: whole pixels, between MIN_ROW_HEIGHT and MAX_ROW_HEIGHT. */
 export function resizedRowHeight(size: number, delta: number): number {
   return Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, Math.round(size + delta)));
+}
+
+/** The most rows a column's fit reads, spread through the table. */
+export const FIT_READ_ROWS = 2000;
+/** Of those, how many of the longest values are measured as they are drawn. */
+export const FIT_MEASURED_VALUES = 24;
+/** The widest a fit makes a column with a pointer. */
+export const FIT_MOST_WIDTH = 400;
+/** The widest a fit makes a column on a phone, as a share of the visible table. */
+export const FIT_MOST_SHARE = 0.75;
+
+/** Up to `most` places out of `count`, evenly spread and starting at the first. */
+export function spreadPlaces(count: number, most: number = FIT_READ_ROWS): number[] {
+  const n = Math.max(0, Math.min(count, most));
+  return Array.from({ length: n }, (_, i) => Math.floor((i * count) / n));
+}
+
+/** How many characters wide a cell is drawn on one line, to find its longest values cheaply. */
+export function shownLength(show: CellShow): number {
+  const longestLine = (text: string) => text.split("\n").reduce((most, line) => Math.max(most, line.length), 0);
+  switch (show.kind) {
+    case "text":
+    case "link":
+    case "error":
+      return longestLine(show.text);
+    case "attachment":
+      return show.fileName.length;
+    case "pills":
+      return show.pills.reduce((sum, p) => sum + (p.label ?? "").length + 3, 0);
+    case "relations":
+      return show.links.reduce((sum, l) => sum + String(l.label ?? l.id).length + 2, 0);
+  }
+}
+
+/** The `most` items that `lengthOf` says are longest, longest first. */
+export function longestOf<T>(items: readonly T[], lengthOf: (item: T) => number, most: number = FIT_MEASURED_VALUES): T[] {
+  return items
+    .map((item) => ({ item, length: lengthOf(item) }))
+    .sort((a, b) => b.length - a.length)
+    .slice(0, most)
+    .map((entry) => entry.item);
+}
+
+/**
+ * A column's width for content measured `measured` wide: whole points, up
+ * to the cap (`FIT_MOST_WIDTH` with a pointer, `FIT_MOST_SHARE` of the
+ * visible table on a phone), never under MIN_RESIZED_COLUMN_WIDTH.
+ */
+export function fittedColumnWidth(measured: number, visibleWidth: number, pointer: boolean): number {
+  const cap = pointer ? FIT_MOST_WIDTH : Math.floor(visibleWidth * FIT_MOST_SHARE);
+  return Math.max(MIN_RESIZED_COLUMN_WIDTH, Math.min(Math.ceil(measured), cap));
 }
 
 /** The most lines a row can be resized to show, within MAX_ROW_HEIGHT. */

@@ -9,6 +9,8 @@ export type FieldType =
   | "datetime"
   | "time"
   | "year"
+  /** `YYYY-MM` (D67). */
+  | "yearmonth"
   | "array"
   | "object"
   | "duration"
@@ -60,8 +62,12 @@ export interface FieldConstraints {
    * rather than reading this directly.
    */
   enum?: (string | EnumOption)[];
-  minimum?: number;
-  maximum?: number;
+  /** Inclusive bounds: a number for numbers and years, a value of the field's type for dates, times, durations and year-months (SPEC section 2). */
+  minimum?: number | string;
+  maximum?: number | string;
+  /** As `minimum` and `maximum`, the bound itself excluded. */
+  exclusiveMinimum?: number | string;
+  exclusiveMaximum?: number | string;
   minLength?: number;
   maxLength?: number;
   pattern?: string;
@@ -88,14 +94,26 @@ export interface Field {
   /** Hover-help / accessibility text. Display-only, passthrough. */
   description?: string;
   /**
-   * Display-semantic hint from a closed vocabulary (SPEC "Field
-   * format"). Interpretation depends on `type`: number
-   * (`decimal:2`, `percent`, `currency:USD`, …), date (`short`,
-   * `long`, `relative`, …), string (`markdown`, `url`, `email`, …).
-   * Stored values stay raw; `format` only declares the semantic.
-   * Render with `formatValue()`; unknown formats fall back to plain.
+   * How the stored value is written, as Table Schema means it (D68):
+   * `email`, `uri`, `uuid` or `binary` for a string, `default` otherwise.
+   * A file written before D68 may hold a display token here; read a
+   * field's display with `displayOf()`, never this.
    */
   format?: string;
+  /**
+   * How the value is shown, from a closed vocabulary (SPEC "Field
+   * display", D68): number (`decimal:2`, `percent`, `currency:USD`, …),
+   * date (`short`, `long`, `relative`, …), string (`markdown`, `phone`).
+   * Stored values stay raw. Read with `displayOf()`, render with
+   * `formatValue()`; unknown tokens fall back to plain.
+   */
+  display?: string;
+  /**
+   * The choices the field offers (D68): bare values or `EnumOption`s with
+   * a label and colour. A file written before D68 keeps them in
+   * `constraints.enum`; read either with `enumOptions()`.
+   */
+  categories?: (string | EnumOption)[];
   /**
    * Emoji or symbolic name (`"calendar"`, `"money"`) shown beside the
    * field title. Display-only; consumers MAY ignore.
@@ -142,7 +160,7 @@ export interface Field {
  * should go through so both on-disk forms behave identically.
  */
 export function enumOptions(field: Field | undefined): EnumOption[] {
-  const raw = field?.constraints?.enum;
+  const raw = Array.isArray(field?.categories) ? field.categories : field?.constraints?.enum;
   if (!raw) return [];
   return raw.map((e) => (typeof e === "string" ? { value: e } : e));
 }
@@ -187,6 +205,8 @@ export function effectiveAlign(field: Field | undefined): FieldAlignment {
 export interface TableSchema {
   fields: Field[];
   primaryKey?: string[];
+  /** Combinations of fields no two rows may share; a row with any of them empty isn't checked (D67). */
+  uniqueKeys?: string[][];
   missingValues?: string[];
   "schema-version"?: number;
   [key: string]: unknown;
@@ -198,7 +218,12 @@ export type Row = Record<string, unknown> & { id: string };
 
 // ---- Views ----
 
-export type ViewLayout = "table" | "board" | "gallery" | "calendar" | "list";
+export type ViewLayout = "table" | "board" | "gallery" | "calendar" | "list" | "chart";
+
+/** How a chart is drawn (SPEC section 4, "Charts"). */
+export type ChartType = "bar" | "line" | "area" | "pie";
+/** The periods a chart puts dates in. */
+export type ChartBucket = "day" | "week" | "month" | "quarter" | "year";
 
 export type FilterOperator =
   | "eq" | "neq"
@@ -314,6 +339,21 @@ export interface View {
    * range).
    */
   calendar_range?: { start: string; end: string };
+  /**
+   * The `date` or `datetime` field an entry ends on, for entries that span
+   * days. Without it, or with an end before the start, an entry is one day.
+   */
+  calendar_end_field?: string;
+  /** How a chart is drawn; `bar` when absent. */
+  chart_type?: ChartType;
+  /** The field whose values are a chart's categories. */
+  chart_x?: string;
+  /** The periods a chart puts the dates of `chart_x` in; `month` when absent. */
+  chart_bucket?: ChartBucket;
+  /** What a chart measures; how many rows there are, when absent. Only the choice is stored. */
+  chart_y?: { field: string; total: ViewTotal };
+  /** The field a chart's bars or areas are stacked by, or that gives a line each. */
+  chart_series?: string;
   [key: string]: unknown;
 }
 
@@ -389,6 +429,11 @@ export interface ValidationError {
   rowId?: string;
   field?: string;
   message: string;
+  /** What kind of problem it is, as `tableProblems` names it (a `ProblemCode`). */
+  code?: string;
+  /** For a line a reader couldn't use: its file, from the table's folder (`rows/0001.ndjson`), and its text. */
+  file?: string;
+  text?: string;
 }
 
 // ---- Parsed Table ----
@@ -475,6 +520,8 @@ export interface ParsedTable {
      * it is: nothing is read, so nothing says it's being read.
      */
     kept?: true;
+    /** Its rows as checked once its index was made (#867), kept with the index; "checking" while that's under way. */
+    checked?: import("./problems.js").IndexCheck | "checking";
   };
   /**
    * Its edit history, as `history.ndjson` holds it (SPEC section 14):

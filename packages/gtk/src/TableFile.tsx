@@ -8,16 +8,21 @@
 
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
+import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, linkedRowAddress, sheetReaders, tableNameOf, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, linkedRowAddress, problemItems, sheetReaders, tableNameOf, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { embedFiles, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
-import { LAYOUT_LABELS } from "@workspace.sh/table-ui/shared";
+import { LAYOUT_LABELS, remember, remembered, tableViewKey } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
-import { addressedView, newId, parseAddress, type ParsedTable } from "@workspace.sh/table-core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { addressedView, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
+import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { useCellFiles } from "./cellFiles.js";
 
 import { LayoutView } from "./LayoutView.js";
+import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
 import { TableDialogs } from "./TableDialogs.js";
 import { styles } from "./theme.js";
@@ -29,6 +34,11 @@ import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { useIndexedTables } from "./indexed/useIndexedTables.js";
 
 export interface TableFileProps {
+  /**
+   * What to draw when the file can't be read, given why (table-app's words for it are `unreadableWords`):
+   * for an app that offers to mend it. The reason as it is, without.
+   */
+  renderProblem?: (problem: string) => ReactNode;
   /** The `.table` folder, or a single-file `.table`. */
   path: string;
   /** To look at only: nothing in it can be changed, and nothing is written. */
@@ -53,6 +63,26 @@ export interface TableFileProps {
    * in this file is gone to here.
    */
   onOpenLink?: (address: string) => void;
+  /** Ask for a file for an attachment cell: a path, or null for none. The system's file chooser when absent. */
+  chooseFile?: () => Promise<string | null>;
+  /**
+   * Where the table's own views can go Back and Forward, for an app with one pair of arrows for its window:
+   * told again as that changes, and told null as the file closes.
+   */
+  onNavigation?: (navigation: TableNavigation | null) => void;
+  /**
+   * Changes made to this file elsewhere (another device, another app), applied to the table on screen in place:
+   * each new `n` is applied once, keeping the view, scroll and selection.
+   */
+  incoming?: { changes: BundleChange[]; n: number };
+}
+
+/** The table's own Back and Forward: whether each can go, and going. */
+export interface TableNavigation {
+  canGoBack: boolean;
+  canGoForward: boolean;
+  goBack: () => void;
+  goForward: () => void;
 }
 
 function Opened({
@@ -63,14 +93,20 @@ function Opened({
   store,
   openIndex,
   onOpenLink,
+  chooseFile,
+  onNavigation,
+  incoming,
 }: {
   shown: EmbedShown;
+  incoming?: TableFileProps["incoming"];
   store: KeyValueStore | null;
   openIndex: (bundleDir: string) => IndexHost;
   readOnly: boolean;
   locale: string | undefined;
   at: TableFileProps["at"];
   onOpenLink: ((address: string) => void) | undefined;
+  chooseFile: TableFileProps["chooseFile"];
+  onNavigation: TableFileProps["onNavigation"];
 }) {
   const kept = useMemo(() => (store ? storeFor(store, shown.library.paths[bundleOf(shown.key)] ?? shown.key) : null), [store, shown]);
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
@@ -83,6 +119,14 @@ function Opened({
     },
   };
   const { state, dispatch, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
+  const appliedIncoming = useRef(incoming?.n);
+  useEffect(() => {
+    if (!incoming || incoming.n === appliedIncoming.current) return;
+    appliedIncoming.current = incoming.n;
+    dispatch({ type: "changesApplied", bundle: bundleOf(state.active), changes: incoming.changes });
+    // Each set of changes once, as it arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming?.n]);
   // One index per folder, shared with any other view of this file (an embed of it).
   const sharedOpen = useMemo(() => sharedIndexHosts(openIndex), [openIndex]);
   const indexed = useIndexedTables({
@@ -97,9 +141,42 @@ function Opened({
   // The count says what the index has read, for a large table.
   const derived = indexed.source ? derive(state, { locale, newTableIn: "none", indexedShown: { count: indexed.source.count, inView: indexed.source.inView } }) : drawn;
   const { table, view } = derived;
+
+  const navigate = useRef(onNavigation);
+  navigate.current = onNavigation;
+  useEffect(() => {
+    navigate.current?.({
+      canGoBack: derived.canGoBack,
+      canGoForward: derived.canGoForward,
+      goBack: () => dispatch({ type: "back" }),
+      goForward: () => dispatch({ type: "forward" }),
+    });
+  }, [derived.canGoBack, derived.canGoForward, dispatch]);
+  useEffect(() => () => navigate.current?.(null), []);
   // Read into memory with nowhere to be written (no path): to look at.
   const fromArchive = shown.library.paths[bundleOf(shown.key)] === undefined;
   const lookOnly = readOnly || fromArchive;
+  // Looking only, a cell's note is still read from its row's menu, not only by hovering (D57).
+  // The table and view last looked at in this file, on this device (never in the file), back
+  // before the first paint; then kept as they change. table-app's tableFileView does the same.
+  const memoryKey = tableViewKey(shown.library.paths[bundleOf(shown.key)] ?? shown.key);
+  const restoredView = useRef(false);
+  useLayoutEffect(() => {
+    if (shown.viewId) return;
+    try {
+      const last = JSON.parse(remembered(memoryKey) ?? "null") as { table?: string; view?: string } | null;
+      if (last?.table && state.tables[last.table]) {
+        if (last.table !== state.active) dispatch({ type: "showTable", key: last.table });
+        if (last.view) dispatch({ type: "showView", key: last.table, viewId: last.view });
+      }
+    } catch {
+      // Nothing usable kept: it opens as it would.
+    }
+    // Once, as the file opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [readingNote, setReadingNote] = useState<string | null>(null);
+  const readNote = { onAskCellNote: (_rowId: string, _field: string, note?: string) => note !== undefined && setReadingNote(note) };
 
   // The file's tables, and the views of the one on screen.
   const keys = Object.keys(bundleTables(state.tables, bundleOf(state.active))).map((name) => `${bundleOf(state.active)}/${name}`);
@@ -108,10 +185,17 @@ function Opened({
   const views = table.views;
   const viewAt = Math.max(0, views.findIndex((v) => v.id === view.id));
   const viewsPicker = useSelected<Gtk.DropDown>(viewAt, views.map((v) => v.id).join("\u0000"));
+  useEffect(() => {
+    if (!restoredView.current) {
+      restoredView.current = true;
+      return;
+    }
+    remember(memoryKey, JSON.stringify({ table: state.active, view: view.id }));
+  }, [memoryKey, state.active, view.id]);
 
   // Going to a row: its table and view shown, the row selected, its page open when it has one.
-  const [select, setSelect] = useState<{ place: { rowId: string }; n: number } | null>(null);
-  const goTo = (address: string) => {
+  const [select, setSelect] = useState<{ place: { rowId: string; field?: string }; n: number } | null>(null);
+  const goTo = (address: string, start = false) => {
     const parsed = parseAddress(address);
     if (!parsed) return;
     const bundle = bundleOf(shown.key);
@@ -120,11 +204,14 @@ function Opened({
     const rowId = parsed.rowId;
     const hasPage = rowId !== undefined && state.tables[key]!.bodies?.[rowId] !== undefined;
     const viewId = parsed.viewId ? (addressedView(state.tables[key]!.views, parsed.viewId)?.id ?? parsed.viewId) : undefined;
-    dispatch({ type: "follow", target: { key, ...(viewId ? { viewId } : {}), openBody: hasPage ? rowId : null } });
+    dispatch({ type: "follow", target: { key, ...(viewId ? { viewId } : {}), openBody: hasPage ? rowId : null }, start });
     if (rowId) setSelect((was) => ({ place: { rowId }, n: (was?.n ?? 0) + 1 }));
   };
+  // The address it opened at starts its history; one asked for later is a step.
+  const opened = useRef(false);
   useEffect(() => {
-    if (at) goTo(at.address);
+    if (at) goTo(at.address, !opened.current);
+    opened.current = true;
     // Each request once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at?.n]);
@@ -134,6 +221,32 @@ function Opened({
     if (link && parseAddress(link)?.tablePath === shown.library.paths[bundleOf(shown.key)]) goTo(link);
     else if (link) onOpenLink?.(link);
   };
+
+  // The table's problems in a person's words (table-app's problemWords), as every app lists them: a notice above
+  // the table, the selected cell's fix, and Problems. Fixed here only by someone who can change it, and not in a
+  // table held in its index.
+  const problems = derived.summary.problems;
+  const items = useMemo(() => problemItems(table, problems), [table, problems]);
+  const canFix = !lookOnly && !table.indexed;
+  const problemCells = useMemo(() => new Set(items.flatMap((i) => (i.cell ? [`${i.cell.row}\u0000${i.cell.field}`] : []))), [items]);
+  const [focusedCell, setFocusedCell] = useState<{ rowId: string; field: string } | null>(null);
+  const cellItem = canFix && focusedCell ? items.find((i) => i.cell?.row === focusedCell.rowId && i.cell.field === focusedCell.field) : undefined;
+  const [problemsOpen, setProblemsOpen] = useState<{ focus: string | null } | null>(null);
+  const fix = (fixes: Fix[], name: string) => {
+    if (canFix) dispatch({ type: "applyFixes", fixes, name });
+  };
+
+  // Cell files: drawn, chosen, replaced and taken out; those left unnamed removed as the file closes.
+  const box = useRef<Gtk.Box | null>(null);
+  const cellFiles = useCellFiles({
+    shown,
+    state,
+    lookOnly,
+    setCell: callbacks.onUpdateRow,
+    tell: (heading, body) => dispatch({ type: "tell", message: { heading, body } }),
+    parent: () => (box.current?.getRoot() as Gtk.Window | null | undefined) ?? null,
+    chooseFile,
+  });
 
   // The view's own settings: its layout and fields for everyone who opens the file; sorts, filters and
   // grouping this reader's own until saved for everyone.
@@ -150,7 +263,8 @@ function Opened({
 
   return (
     <DisplaySettingsProvider value={display}>
-      <GtkBox name="table-file" orientation={Gtk.Orientation.VERTICAL} vexpand hexpand controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
+     <AttachmentsProvider value={cellFiles.urlOf}>
+      <GtkBox ref={box} name="table-file" orientation={Gtk.Orientation.VERTICAL} vexpand hexpand controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
         <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={6} marginBottom={6}>
           {keys.length > 1 ? (
             <GtkDropDown
@@ -178,6 +292,7 @@ function Opened({
           ) : null}
           <GtkLabel name="table-file-count" label={derived.summary.count} hexpand xalign={0} cssClasses={["dim-label"]} />
           {fromArchive ? <GtkLabel label="To look at only: there’s nowhere to save changes" cssClasses={["dim-label", "caption"]} /> : null}
+          <ProblemsMark items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
           <GtkSearchEntry placeholderText="Search rows" onSearchChanged={(entry) => dispatch({ type: "search", text: entry.getText() })} />
           {lookOnly ? null : (
             <>
@@ -186,6 +301,8 @@ function Opened({
             </>
           )}
         </GtkBox>
+        <ProblemsNotice items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
+        {cellItem ? <CellFixBar item={cellItem} onFix={fix} onOpen={(id) => setProblemsOpen({ focus: id })} /> : null}
         {table.indexed ? (
           // A table this large is read through its bundle's index (SPEC section 8), as the table app reads it.
           <IndexedView
@@ -213,9 +330,15 @@ function Opened({
         cells={table.cells}
             tableKey={tableName}
             sheet={derived.shown.sheet}
-            {...(lookOnly ? {} : callbacks)}
+            grid={derived.shown.grid}
+            {...(lookOnly ? readNote : callbacks)}
+            {...(cellFiles.onAttachFile ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}
             restorePlace={select}
+            problemCells={problemCells}
+            // The last cell chosen keeps its fix shown: pressing the fix takes the keyboard from the cell, and the
+            // fix must still be there to be pressed.
+            onFocusCell={(cell) => cell && setFocusedCell(cell)}
           />
         )}
       </GtkBox>
@@ -234,12 +357,29 @@ function Opened({
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
+      {problemsOpen ? (
+        <ProblemsDialog
+          items={items}
+          focus={problemsOpen.focus}
+          canFix={canFix}
+          fix={fix}
+          undo={() => dispatch({ type: "undo" })}
+          undoName={derived.undoName}
+          reveal={(rowId, field) => setSelect((was) => ({ place: { rowId, field }, n: (was?.n ?? 0) + 1 }))}
+          onClose={() => setProblemsOpen(null)}
+        />
+      ) : null}
       <TableDialogs state={state} dispatch={dispatch} table={table} />
+      {cellFiles.dialog}
+      {readingNote !== null ? (
+        <AdwAlertDialog heading="Note" body={readingNote} closeResponse="close" responses={[{ id: "close", label: "Close" }]} onResponse={() => setReadingNote(null)} />
+      ) : null}
+     </AttachmentsProvider>
     </DisplaySettingsProvider>
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem }: TableFileProps) {
   const [read, setRead] = useState<EmbedRead | null>(null);
   useEffect(() => {
     let current = true;
@@ -251,8 +391,9 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path]);
-  if (read?.kind === "shown") return <Opened key={path} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} />;
+  if (read?.kind === "shown") return <Opened key={path} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} />;
   if (read?.kind === "problem") {
+    if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (
       <GtkBox name="table-file-problem" vexpand valign={Gtk.Align.START} marginStart={12} marginEnd={12} marginTop={12} cssClasses={[styles.embedProblem]}>
         <GtkLabel label={read.text} xalign={0} wrap hexpand cssClasses={["dim-label"]} />

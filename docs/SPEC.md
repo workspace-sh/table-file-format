@@ -112,13 +112,13 @@ Defines the fields of every row, their types, and any constraints.
       "id": "7n1wsgc4hedra",
       "name": "status",
       "type": "string",
-      "constraints": { "enum": ["planning", "active", "done"] }
+      "categories": ["planning", "active", "done"]
     },
     {
       "id": "za5jto9mx6cbi",
       "name": "summary",
       "type": "string",
-      "format": "markdown"
+      "display": "markdown"
     }
   ],
   "primaryKey": ["title"],
@@ -146,7 +146,7 @@ gives the second the id its name derives.
 ### Field types
 
 `string`, `number`, `integer`, `boolean`, `date`, `datetime`, `time`,
-`year`, `array`, `object`, `duration`, `geopoint`, `geojson`, `any`.
+`year`, `yearmonth`, `array`, `object`, `duration`, `geopoint`, `geojson`, `any`.
 
 Field type names follow standard conventions used across text-first
 data formats. `.table/` is not aligned with any specific format —
@@ -168,6 +168,7 @@ of the format, not a reader's choice (DECISIONS D30).
 | `datetime` | string, RFC 3339 `date-time`; offset RECOMMENDED | `"2026-04-01T09:30:00Z"` |
 | `time` | string, RFC 3339 `partial-time` (`HH:MM:SS`, optional fraction); no offset | `"09:30:00"` |
 | `year` | integer | `2026` |
+| `yearmonth` | string, `YYYY-MM` | `"2026-11"` |
 | `duration` | string, ISO 8601 duration | `"PT1H30M"`, `"P3D"` |
 | `array` | array of any JSON values | `["a", 1]` |
 | `object` | object | `{"k": "v"}` |
@@ -208,10 +209,10 @@ Notes:
 - **`geojson`** earlier reference readers accepted only a string
   holding the GeoJSON text. Readers SHOULD still accept that form and
   parse it; writers MUST write the object.
-- **`duration`** vs `format: "duration:seconds"`: the `duration` type is
+- **`duration`** vs `display: "duration:seconds"`: the `duration` type is
   a calendar-aware ISO 8601 string (`P1M` is a month, not 30 days). A
   plain count of seconds is a `number` or `integer` field with
-  `format: "duration:seconds"`.
+  `display: "duration:seconds"`.
 
 #### Empty values
 
@@ -234,7 +235,7 @@ Consequences a writer MUST respect:
   languages silently round. An identifier that can exceed it (a
   64-bit database key, a card number, a phone number) is a `string`.
 - JSON has no `NaN` or `Infinity`; neither can be stored.
-- `format: "decimal:N"` and `format: "currency:…"` round **for
+- `display: "decimal:N"` and `display: "currency:…"` round **for
   display only**; the stored value is unchanged.
 
 Exact decimal arithmetic (money that must reconcile to the cent) is
@@ -243,32 +244,37 @@ not yet provided by the format. Until it is, store amounts as an
 
 ### Field constraints
 
-`required`, `unique`, `enum`, `minimum`, `maximum`, `minLength`,
-`maxLength`, `pattern`.
+`required`, `unique`, `enum`, `minimum`, `maximum`, `exclusiveMinimum`,
+`exclusiveMaximum`, `minLength`, `maxLength`, `pattern`.
+
+`minimum` and `maximum` include the bound; `exclusiveMinimum` and
+`exclusiveMaximum` don't (`"exclusiveMinimum": 0` is "more than 0").
+All four apply to numbers, dates, times, durations, years and
+year-months. These are Table Schema's constraints, under its names
+(D67).
 
 `unique`: no two rows hold the same value in the field. Empty values
 (absent, `null`, `""`) don't count, so a field that isn't `required`
 can be empty in any number of rows. Values compare as their JSON.
 
-#### Enum entries — string or object
+#### Choices: `categories`
 
-Each `enum` entry is **either** a bare string **or** an object
-carrying display metadata:
+A field that offers a list of choices lists them in `categories`, as
+Table Schema does (D68). Each entry is **either** a bare value **or**
+an object carrying how it is shown:
 
 ```json
 {
-  "constraints": {
-    "enum": [
-      { "value": "planning", "color": "gray",   "label": "Planning" },
-      { "value": "active",   "color": "green",  "label": "Active"   },
-      "done"
-    ]
-  }
+  "categories": [
+    { "value": "planning", "color": "gray",   "label": "Planning" },
+    { "value": "active",   "color": "green",  "label": "Active"   },
+    "done"
+  ]
 }
 ```
 
 - `value` (required) — the stored data value. This is the only part
-  that participates in validation and enum-ordered sort/group.
+  that participates in validation and choice-ordered sort/group.
 - `color` (optional): a symbolic name, one of: `gray`, `brown`, `red`,
   `orange`, `yellow`, `lime`, `green`, `mint`, `teal`, `cyan`, `blue`,
   `indigo`, `purple`, `pink`. Consumers map the name onto their own
@@ -276,17 +282,26 @@ carrying display metadata:
   name it doesn't know (or no colour) as `gray`, and MUST show the
   choice's label whatever its colour, since colour is never the only
   carrier of meaning. The reference light and dark pairs, and the
-  contrast rule they meet, are in DECISIONS D43.
+  contrast rule they meet, are in DECISIONS D43. `color` is this
+  format's own key; Table Schema readers skip it.
 - `label` (optional) — display-only text; defaults to `value`.
 
-Bare strings and objects may be mixed in one array. Readers MUST
-coerce a bare string `"x"` into `{ "value": "x" }` (reference:
+Bare values and objects may be mixed in one array. Readers MUST
+coerce a bare value `"x"` into `{ "value": "x" }` (reference:
 `enumOptions()` in `@workspace.sh/table-core`). Writers MAY emit
-either form — objects when color/label is set, strings otherwise.
+either form — objects when color/label is set, values otherwise. A
+value outside the choices is invalid.
+
+`constraints.enum` keeps Table Schema's meaning: a plain list of the
+values allowed, with no labels. A field with `enum` and no
+`categories` is read as offering those values as its choices. Files
+written before D68 kept their choices, objects included, in
+`constraints.enum`; readers MUST read them as `categories`, and
+writers write `categories`.
 
 #### Multi-select
 
-An `enum` on an `array` field constrains each item: the value is a
+`categories` on an `array` field constrain each item: the value is a
 list of choices, as a Notion or Airtable multi-select is (DECISIONS
 D35). `["emea", "priority"]` is valid when both are choices; an empty
 array is valid, and `required` still rejects it as empty. Colours and
@@ -304,12 +319,21 @@ labels apply to each item.
   Defaults by type: `end` for `number`, `integer` and `year`; `center`
   for `boolean`; `start` otherwise (reference: `effectiveAlign()`).
   Display-only.
-- `format: "<token>"` — display-semantic hint from a closed
-  vocabulary (see "Field format" below). Renderer hint; no validator
+- `format: "<token>"` — how the stored value is written, as Table
+  Schema means it (D68): for a `string`, `email`, `uri`, `uuid` or
+  `binary`; otherwise `default`. Absent is `default`.
+- `display: "<token>"` — how the value is shown, from a closed
+  vocabulary (see "Field display" below). Renderer hint; no validator
   effect. Stored values stay raw.
 - `icon: "<emoji-or-name>"` — an emoji (`"💰"`) or symbolic name
   (`"calendar"`) shown beside the field title. Display-only;
   consumers MAY ignore.
+- `example: <value>` — a typical value, shown as a placeholder where a
+  value is typed. Display-only, round-trips (D67).
+- `rdfType: "<URI>"` — what the values are, as a class in a shared
+  vocabulary (`"https://schema.org/telephone"`,
+  `"https://schema.org/Person"`), for tools and agents that understand
+  that vocabulary. Display-only, round-trips (D67).
 - `description: "<text>"` — hover-help / accessibility text.
   Display-only, round-trips.
 - `attachment: true` — the value is a filename inside `attachments/`.
@@ -331,10 +355,10 @@ labels apply to each item.
   but should not be shown in new UIs.
 - `computed: { expr, dialect }` — a formula; see "Computed fields".
 
-### Field format
+### Field display
 
-`format` declares a display *semantic* from a closed vocabulary — a
-portable enum, not an arbitrary printf string. Stored values remain
+`display` declares how a value is shown, from a closed vocabulary — a
+portable list, not an arbitrary printf string. Stored values remain
 raw (ISO dates, decimal numbers, plain text); locale-aware rendering
 is the consumer's job (`Intl.NumberFormat` / `Intl.DateTimeFormat`).
 Reference renderer: `formatValue()` in `@workspace.sh/table-core`.
@@ -353,7 +377,7 @@ shows −1200 as `($1,200.00)`). D53.
 what the stored number is in, not only how it looks, so changing it
 relabels every value and converts none. A `.table/` holds no exchange
 rates and a reader never fetches one. A computed field with no
-`format` of its own is shown in the currency of the fields it reads
+`display` of its own is shown in the currency of the fields it reads
 when they all share one, so a formula over dollars is shown in
 dollars; when they are in different currencies it is shown as a plain
 number. Converting is a formula over a rate kept as data:
@@ -363,8 +387,29 @@ number. Converting is a formula over a rate kept as data:
 `weekday`, `relative`.
 
 **String** (`string`): `plain` (default), `markdown` (already
-honoured by the body editor), `url`, `email`, `phone`. The last three
-are link-rendering hints; the stored value is the raw target.
+honoured by the body editor), `phone`. A link is a string whose
+`format` is `uri`, and an address one whose `format` is `email`: both
+are shown as links, with no `display` needed. `phone` is a link too;
+the stored value is the raw target.
+
+**Before D68** a file kept the display token in `format` (`"format":
+"currency:USD"`, `"format": "long"`), and wrote a link as `"format":
+"url"`. Readers MUST read such a `format` as the field's `display`
+(and `url` as `format: "uri"`); writers write the form above.
+
+**Phone numbers** (`display: "phone"`). A writer SHOULD store a number in
+international form, `+` and digits only (E.164: `+442079460000`), with
+an extension after `;ext=` as a `tel:` URI writes it (RFC 3966:
+`+442079460000;ext=204`). An app helps the person typing rather than
+asking them to know this: it formats the number as they type, for the
+region they're in; adds that region's country code to a number typed
+without one; and accepts digits, spaces, `+`, `(`, `)`, `-` and an
+extension (`ext.`, `x`, `#`), but not letters. It shows a stored
+number spaced for the reader's region (`+44 20 7946 0000 ext. 204`)
+and calls it as `tel:+442079460000;ext=204`. A number that can't be
+made international, such as a short code (`999`, `111`), is stored as
+typed, digits only. A value written by another tool that doesn't fit
+is shown as it is, as plain text, and kept.
 
 ### Computed fields
 
@@ -804,6 +849,17 @@ distinctions from other ids in the table. (DECISIONS D23.)
 `primaryKey` (if present) is a separate domain-level uniqueness
 constraint over user-facing fields, not row identity.
 
+`uniqueKeys` (optional, in `schema.json`) lists combinations of fields
+that no two rows may share, as `primaryKey` does for one combination:
+`"uniqueKeys": [["person", "week"]]` is one timesheet row per person
+per week. Unlike `primaryKey`, a row with any of those fields empty is
+not checked (D67).
+
+`missingValues` (optional, in `schema.json`) lists the strings that
+mean "empty" when values are read from text, as a CSV is imported:
+`"missingValues": ["", "n/a", "-"]`. Absent, only `""` does. It never
+changes stored values, which are already JSON (D67).
+
 ### Row ordering
 
 Row order across the rows files (in their name order, then line
@@ -915,8 +971,9 @@ storage outside the `.table/` directory.
 
 ### Layouts
 
-`table`, `board`, `gallery`, `list`, `calendar`. The `layout` field is a
-fixed enum — apps render based on this value.
+`table`, `board`, `gallery`, `list`, `calendar`, `chart`. The `layout`
+field is a fixed enum — apps render based on this value. A reader shows a
+view with a layout it doesn't know as a table, and keeps its keys.
 
 The `name` field is **free-form** and user-facing — it's what shows up
 in view switchers and lists. Apps must not parse it; it can be in any
@@ -990,7 +1047,7 @@ value that isn't a datetime compares as text.
   Ids that match no row are ignored. A view's `fields` already hides
   columns.
 - `merged: [{ "from": { "field": "<f>", "row": "<id>" }, "to": { … } }]`
-  — in a Sheet view, a block of cells shown as one, with the value of
+  — in a table layout, a block of cells shown as one, with the value of
   its top-left cell (D58). The other cells keep their values, which are
   shown again when the merge goes. A block whose rows aren't next to
   each other in the grid (after a sort, say) isn't drawn merged.
@@ -1060,11 +1117,61 @@ A view MAY colour rows or cells by their values (DECISIONS D53).
   value, and the value is always still shown, since colour is never
   the only carrier of meaning.
 
+### Charts
+
+A chart view shows what its rows come to, not the rows:
+
+```json
+{ "id": "v7", "name": "Value by stage", "layout": "chart",
+  "chart_type": "bar", "chart_x": "stage",
+  "chart_y": { "field": "value", "total": "sum" },
+  "chart_series": "owner" }
+```
+
+- `chart_type`: `bar`, `line`, `area` or `pie`. Absent, or a word a reader
+  doesn't know: `bar`.
+- `chart_x`: the field whose values are the categories.
+- `chart_bucket`: `day`, `week`, `month`, `quarter` or `year`: the periods
+  the dates of a `date` or `datetime` `chart_x` are put in. Absent:
+  `month`. A week starts on Monday. A `datetime` with an offset falls on
+  its reader's day, as in a calendar; any other, on the day written.
+- `chart_y` (optional): the `field` that is measured and its `total`, in
+  the words of `totals`. Absent: how many rows there are.
+- `chart_series` (optional): a field whose values each make a series. A
+  pie ignores it.
+
+What is drawn:
+
+- **The rows** are those the view shows, after its filters. Each category
+  holds what `totals` would give over its rows, so a chart and a footer
+  agree. Only the choices are stored, never a result.
+- **Categories** are the groups of "Group behaviour", `(empty)` last.
+  Numbers run in order. Dates run in order of time, and a period between
+  the first and the last with no rows is still shown: as nothing for a
+  sum or a count, and as a break for anything else.
+- **Series:** where totals add up (a sum, a count), bars and areas of
+  different series are stacked; otherwise bars stand side by side.
+- **Colours** are the choices' own where the field has choices with
+  colours, and the reader's otherwise.
+- A reader MAY draw only the largest of many categories or series, with
+  the rest together as one it names as such.
+- A pie can't show an amount below zero, and says so.
+- Every value a chart draws MUST also be reachable as text, and colour is
+  never the only thing that tells two series apart.
+
 ### Layout-specific fields
 
 - `board_field` — column field for board layouts.
 - `gallery_field` — hero/lead field for gallery cards.
 - `calendar_field` — date field for calendar layouts.
+- `calendar_end_field` — optional `date` or `datetime` field an entry
+  ends on, for entries spanning several days. A `date` end is inclusive.
+  A `datetime` end is a moment, so one at exactly midnight has ended the
+  day before. Without it, with an empty value, or with an end before the
+  start, an entry is one day. Apps that don't recognise it show each
+  entry on its start day.
+- `chart_type`, `chart_x`, `chart_bucket`, `chart_y`, `chart_series` —
+  see "Charts" above.
 - `calendar_range` — optional `{start, end}` (YYYY-MM-DD) bound for
   `layout: "calendar"` views. When present, calendar navigation is
   locked to this window: prev / next disable at the bounds and the
@@ -1103,6 +1210,12 @@ tabs. Tables not listed follow the listed ones, in name order. A name
 listed with no directory under `tables/` is ignored by readers and
 dropped by writers.
 
+The bundle's `meta.json` MAY also say who made it and how it may be
+used, with Data Package's names for these (D67): `licenses` (a list of
+`{ "name", "path", "title" }`, `name` an SPDX identifier such as
+`"CC-BY-4.0"`), `contributors` (a list of `{ "title", "email", "path",
+"roles" }`), `keywords` (a list of strings) and `version` (a string).
+
 **Each table's `meta.json`**, in `tables/<name>/`, carries that
 table's own `title`, `description`, `created_at` and `modified_at`.
 It does not repeat `format` or `formatVersion`: those describe the
@@ -1133,8 +1246,8 @@ bundle's `meta.json` it is the whole bundle's source; in a table's, that
 table's (one table of a bundle imported from a CSV, say).
 
 [`schema/meta.schema.json`](../schema/meta.schema.json) is the JSON
-Schema for both `meta.json` files, `source` included; every example's
-pass it.
+Schema for both `meta.json` files, `source` included (section 9, "JSON
+Schema").
 
 It is a record of origin and nothing more (DECISIONS D66). A reader MUST
 NOT read or compute anything differently because of it, and nothing
@@ -1201,11 +1314,12 @@ for the **canonical long-form content** of a row — the Notion
 *every-row-is-also-a-page* pattern.
 
 For shorter inline markdown content (a description, a one-paragraph
-summary), use a string field with `format: "markdown"` instead.
+summary), use a string field with `display: "markdown"` instead.
 
 Rules:
-- A body file MUST have a corresponding row in the table. Orphan
-  body files (file present, no row) are a validator warning.
+- A body file MUST have a corresponding row in the table. A body
+  file without one (an orphaned page) makes the table invalid
+  (section 9, rule 4); a writer keeps it until a person resolves it.
 - A row WITHOUT a body file is valid; bodies are optional per row.
 - Writers wholesale-replace `bodies/` on `writeTable`: bodies not
   present in the input are removed from disk, as is a page under its
@@ -1455,7 +1569,8 @@ A `.table/` is **valid** when:
    A cell with its own formula is checked as a computed field's is
    (section 3, "A cell's own formula").
 3. If `primaryKey` is declared, no two rows share the same composite
-   key.
+   key; for each of `uniqueKeys`, no two rows with none of its fields
+   empty share it.
 4. Every body file in `bodies/` has a matching row.
    (A repeated `id` read as section 3 says is one row; its later lines
    are lines the reader couldn't read, which don't make a table
@@ -1469,6 +1584,81 @@ A `.table/` is **valid** when:
 Validators MAY surface warnings for: orphaned attachments, dangling
 relations (cross-table reference to a missing id), unused enum values.
 None of these block validity.
+
+### JSON Schema
+
+Each JSON file of a `.table` has a JSON Schema (2020-12) in
+[`schema/`](../schema/): `schema.schema.json` for `schema.json`,
+`views.schema.json` for `views.json`, and `meta.schema.json` for both
+`meta.json` files. A table's rows have one made from its `schema.json`
+(reference: `rowJsonSchema()` in `@workspace.sh/table-core`), which checks
+each value against its field's type and constraints (rule 2). The cases in
+[`conformance/json-schema/`](../conformance/json-schema/) say, for each
+file, what is valid and what isn't, and which rule decides it; every
+example table passes.
+
+This spec is the authority, and the schemas follow it. They allow keys they
+don't name, `x-` keys included, as readers do (section 2, "Manifest
+declaration"). They check what a writer writes, so a closed vocabulary
+(`display`, a choice's `color`) is closed there, although a reader shows a
+token it doesn't know as plain text or `gray`. They accept the forms a
+reader MUST read from files written before D68 (choices in
+`constraints.enum`, a display token in `format`).
+
+A file can pass them and still be invalid. JSON Schema checks one document
+at a time, and one value against fixed rules, so these are for a validator
+to check:
+
+- Row ids unique within the table (rule 1); view ids unique among its views.
+- `unique`, `primaryKey` and `uniqueKeys`, which compare rows (rule 3).
+- `bodies/` and `cells/` against the rows and fields (rules 4 and 5); a
+  cell with its own formula is checked by its result, not its stored value.
+- No two fields sharing an `id` (rule 6).
+- Names that must name something: a field in `primaryKey`, `uniqueKeys` or a
+  view, a row id in a view's `order`, `hidden`, `rowHeights` or `merged`,
+  and a relation's table (dangling is a warning, above).
+- Bounds on dates, datetimes, times, year-months and durations, which compare
+  values of those types (a datetime as the instant it names), and a date
+  being a real day (`2026-02-30` matches the pattern).
+- A `geojson` value kept as text being GeoJSON.
+
+### Showing a table's problems (guidance)
+
+How an application tells a person what is wrong with a table, and
+helps them mend it. Not a validity rule: a table is valid or not by the
+list above, however it's shown. (Reference: `tableProblems()` in
+`@workspace.sh/table-core` returns each problem with a stable code, its
+place, its severity and the fixes that apply, as data.)
+
+- **The table stays open.** A table with problems is read and shown as
+  well as it can be, and stays editable. Only an unreadable
+  `schema.json` (section 3) has no table to show; the application says
+  so plainly, names the file and why it couldn't be read, and changes
+  nothing.
+- **Each problem has a severity.** An *error* is a rule above that the
+  table breaks, or a line the reader kept and couldn't use (section 3),
+  which a person has to resolve. A *warning* is one of the optional
+  warnings above: nothing is invalid or lost, but something points
+  nowhere. A *notice* is something the reader did and lost nothing by,
+  such as leaving out a line that repeats a row exactly. A table is
+  called valid only when it has no errors.
+- **Plain words, at the place.** A problem is said in the reader's
+  language and in the terms they see (a column's title, a row's name),
+  not as a rule's key or a file's path, and it leads to the row, cell
+  or line it is about.
+- **Fixes in order.** Safe fixes come first: those that change one
+  value and lose nothing, such as making "12" the number 12. Next come
+  decisions, where the right answer can't be known: both sides of a
+  merge conflict, or two rows with one key, shown in full for a person
+  to choose between. Changes to the schema come last, such as adding a
+  choice or lowering a minimum, because they apply to every row. A
+  fix that changes the schema says so.
+- **Nothing changes until a person chooses.** No fix is applied on
+  opening, on saving or in the background. Each one is a single edit
+  that can be undone, and it is saved and synced like any other.
+- **A value can be right and its rule wrong.** Where it could be
+  either, both kinds of fix are offered: correct the value, or widen
+  the rule.
 
 ## 10. Addressing
 
@@ -1663,6 +1853,12 @@ CSV is the **only** format-specific converter that lives in core, via
   filename, bodies aren't represented. `csvExportWarnings(table)`
   returns the human-readable list of what a given export will drop, so
   the loss is surfaced rather than silent.
+
+**Profiles** (an idea, not specified). Data Package lets a community
+publish a profile: the tables, fields, choices and links a kind of
+data must have (Camtrap DP, for camera-trap data, is one). A `.table`
+could declare a profile it follows, so an app can create one in that
+shape, check one against it, and offer its newer versions.
 
 Other format converters (Frictionless, CSVW, Grist, Obsidian Bases)
 belong in separate optional packages (`@workspace.sh/table-frictionless`,

@@ -1387,11 +1387,11 @@ A spreadsheet's cell note (Excel's notes, Sheets' notes, Numbers' comments) is t
 
 ## D58: views freeze rows and columns, hide rows, and merge cells
 
-**Drafted (23 Oct 2026). Open to revisit.** Built: hidden rows; frozen columns (the apps freeze a view's first `frozen.columns` on a wide window, always leaving one to scroll; View Settings sets it: Freeze); frozen rows on Linux and the web (the header stays too, and alone when the view doesn't say). merged cells drawn (`mergedBlocks` in core says which can be). A row's menu merges and unmerges them (Merge Cells…, as B2:C4). Not built yet: frozen rows on iOS and the Mac. Additive: no `formatVersion` change.
+**Drafted (23 Oct 2026). Open to revisit.** Built: hidden rows; frozen columns (the apps freeze a view's first `frozen.columns` on a wide window, always leaving one to scroll; View Settings sets it: Freeze); frozen rows on Linux and the web (the header stays too, and alone when the view doesn't say). merged cells, in any table view, drawn as one cell (`mergedBlocks` in core says which can be): the cells under a block are blank, no lines run inside it, and selection, arrow keys and the selection's grips treat it as one cell. A range of cells is selected by Shift-click or Shift and the arrows on a keyboard, or by dragging the selection's corner dots on a touch screen, and its row menu merges it (Merge Cells); a Sheet view's menu also takes one typed (Merge Cells…, as B2:C4), and a selected block's unmerges it. Not built yet: frozen rows on iOS and the Mac. Additive: no `formatVersion` change.
 
 - **Frozen** rows and columns are how a view is looked at, so they're the view's (`frozen`), as column widths are.
 - **Hidden rows** are the view's too (`hidden`): a row left out by hand, not by a rule. A Sheet view keeps their numbers, as it does for filtered rows. Hidden columns were already there: a view's `fields`.
-- **Merged cells** are layout, kept in the view (`merged`), in a Sheet view only, and by row id, so a sort can't merge the wrong cells. The cells under a merge keep their values. Nothing in the data changes, so a formula reads them as ever.
+- **Merged cells** are layout, kept in the view (`merged`), in any table view, and by row id, so a sort can't merge the wrong cells. Which cells a merge takes in goes by the view's saved order, not by a reader's own sort or search, which can only leave a block undrawn. The cells under a merge keep their values. Nothing in the data changes, so a formula reads them as ever.
 
 ## D59: a spreadsheet without a header row
 
@@ -1506,7 +1506,8 @@ stays.
 - every row's key;
 - every view's keys that name a field: `fields`, `sort`, `filter`,
   `group`, `columnWidths`, `totals`, `colors`, `merged`,
-  `calendar_range`, `board_field`, `gallery_field` and `calendar_field`;
+  `calendar_range`, `board_field`, `gallery_field`, `calendar_field` and
+  `calendar_end_field`;
 - `cells/` lines;
 - every formula that reads it, in its table or another of the same
   `.table`: a bare word, and `field`, `values`, `related`, `linked`,
@@ -1597,4 +1598,47 @@ in its description. A media type rather than a name of our own, because
 one exists for every format worth naming. The same idea as a TextBundle's
 `sourceURL` in its `info.json`, so a document and a table copied from the
 web carry their origin the same way.
+
+## D67: borrowed from Data Package, under its names
+
+Where Frictionless Data Package v2 and its Table Schema already name
+something a table needs, `.table` takes it under the same name and
+meaning: the `yearmonth` type, the `exclusiveMinimum` and
+`exclusiveMaximum` constraints, `uniqueKeys`, `missingValues`, a
+field's `example` and `rdfType`, and the bundle's `licenses`,
+`contributors`, `keywords` and `version`.
+
+**Why:** D9 still holds; `.table` is not a Frictionless superset and
+keeps its own `format`, `enum` and `relation`. But where a standard
+already has the word, inventing another only makes the formats
+further apart for nothing. Each of these is something a table needs
+anyway (a combination that must be unique, a licence, a column's
+meaning in a shared vocabulary), and taking Table Schema's names keeps
+a converter to and from Data Package close to a copy.
+
+**Status:** specified; table-core and the apps don't read or check
+them yet (#836).
+
+## D68: `format` as Table Schema means it; `display` and `categories`
+
+A field's `format` says how its stored value is written, as Table
+Schema's does: `email`, `uri`, `uuid` or `binary` for a string,
+`default` otherwise. How a value is shown, which `format` held until
+now, is `display` (`currency:GBP`, `percent`, `long`, `relative`,
+`phone`, `markdown`). A link is `format: "uri"` (it was `"url"`). A
+field's choices, with their labels and colours, are `categories`, as
+Table Schema's are; `constraints.enum` keeps its plain meaning.
+
+**Why:** a table's `schema.json` beside its CSV export is then a Table
+Schema that Frictionless tools read as intended. Before, a date column
+with `"format": "long"` read there as a date pattern that matched
+nothing. Nothing a table could say is lost: every display token and
+every choice's label and colour has a place. D9 still holds: `.table`
+is its own format, and `relation` stays on the field (D10).
+
+**Reading older files:** readers take the old form for good (a display
+token in `format`, `url`, choices in `constraints.enum`), and every
+write puts a schema in the new form, so a file is converted the next
+time it is saved. `scripts/migrate-d68.mts` converts every table under
+a folder at once (#839).
 

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { computeRows, FormulaError, type Field, type ParsedTable } from "@workspace.sh/table-core";
-import { ROW_NUMBER_WIDTH, SQUEEZED_CELL_WIDTH, columnWidths, squeezedWidthOf, roomiestWidthOf, columnsFill, describeCell, formulaErrorShow, relationLabel, rowNumberWidth, totalFor } from "./display.ts";
+import { FIT_READ_ROWS, fittedColumnWidth, longestOf, shownLength, spreadPlaces, mapShapeText, objectParts, ROW_NUMBER_WIDTH, SQUEEZED_CELL_WIDTH, bodyExcerpt, columnWidths, squeezedWidthOf, roomiestWidthOf, columnsFill, describeCell, formulaErrorShow, relationLabel, rowNumberWidth, totalFor } from "./display.ts";
 
 const plain = {};
 const status: Field = {
@@ -297,4 +297,83 @@ test("what was kept as typed says so in its cell, rather than standing empty (D6
   // A formula that reads, and a value of its type, show as before.
   assert.notEqual(describeCell({ ...unreadable, computed: { expr: "(+ n 1)", dialect: "table-expr-v1" } }, undefined, plain).kind, "error");
   assert.notEqual(describeCell(count, 3, plain).kind, "error");
+});
+
+test("a card's excerpt leaves out a first heading that is the row's title", () => {
+  const page = "# Plugin SDK\n\nA third-party extension surface.";
+  assert.equal(bodyExcerpt(page, "Plugin SDK"), "A third-party extension surface.");
+  // Case and spacing aside, and a closing run of #s.
+  assert.equal(bodyExcerpt("  ## plugin  sdk ##\nMore.", "Plugin SDK"), "More.");
+  // A heading that isn't the title, or no title to go by, stays.
+  assert.equal(bodyExcerpt("# Goals\nShip it.", "Plugin SDK"), "Goals Ship it.");
+  assert.equal(bodyExcerpt(page), "Plugin SDK A third-party extension surface.");
+  // Only a heading: the title, then, and nothing else to show.
+  assert.equal(bodyExcerpt("# Plugin SDK\n", "Plugin SDK"), undefined);
+  // The title as a first line of plain text isn't a heading, and stays.
+  assert.equal(bodyExcerpt("Plugin SDK\nMore.", "Plugin SDK"), "Plugin SDK More.");
+});
+
+test("a map shape reads in words", () => {
+  const f = { name: "area", type: "geojson" } as const;
+  assert.deepEqual(describeCell(f, { type: "Point", coordinates: [2.35, 48.85] }, {}), { kind: "text", text: "2.35, 48.85", oneToken: false });
+  assert.equal(mapShapeText({ type: "LineString", coordinates: [[0, 0], [1, 1], [2, 2]] }), "Line · 3 points");
+  assert.equal(mapShapeText({ type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }), "Polygon · 4 points");
+  assert.equal(mapShapeText({ type: "MultiPolygon", coordinates: [[[[0, 0], [1, 0], [0, 0]]], [[[2, 2], [3, 2], [2, 2]]]] }), "2 polygons · 6 points");
+  assert.equal(mapShapeText({ type: "Feature", geometry: { type: "Point", coordinates: [1, 2] } }), "1, 2");
+  assert.equal(mapShapeText({ type: "FeatureCollection", features: [{}, {}] }), "2 features");
+  assert.equal(mapShapeText({ city: "not a shape" }), null);
+});
+test("an object shows a pill per value", () => {
+  const f = { name: "details", type: "object" } as const;
+  const shown = describeCell(f, { city: "Paris", priority: 3, nested: { ok: true } }, {});
+  assert.equal(shown.kind, "pills");
+  assert.deepEqual(shown.kind === "pills" && shown.pills.map((pill) => pill.label), ["Paris", "3", "ok: true"]);
+  assert.deepEqual(objectParts({ list: [1, 2], none: null }), ["2 items", "—"]);
+  assert.deepEqual(describeCell(f, {}, {}), { kind: "text", text: "—", oneToken: false });
+});
+
+test("an empty list of links reads as empty", () => {
+  const f = { name: "reviewers", type: "array", relation: { table: "people", field: "id", cardinality: "many" } } as const;
+  assert.deepEqual(describeCell(f, [], {}), { kind: "text", text: "—", oneToken: false });
+});
+test("a date and time with no format reads as one, and a chosen format still stands", () => {
+  const f = { name: "updated", type: "datetime" } as const;
+  const raw = "2026-11-01T09:30:00Z";
+  const shown = describeCell(f, raw, { locale: "en-GB" });
+  assert.equal(shown.kind, "text");
+  assert.notEqual((shown as { text: string }).text, raw);
+  assert.match((shown as { text: string }).text, /01\/11\/26|1\/11\/26/);
+  assert.match((describeCell(f, raw, { dateFormat: "iso" }) as { text: string }).text, /^2026-11-01 /);
+});
+
+test("a list of links reads as its links, not as an object", () => {
+  const f = { name: "reviewers", type: "array", relation: { table: "people", field: "id", cardinality: "many" } } as const;
+  const shown = describeCell(f, ["p1", "p2"], {});
+  assert.equal(shown.kind, "relations");
+  assert.deepEqual(shown.kind === "relations" ? shown.links.map((l) => l.id) : [], ["p1", "p2"]);
+});
+
+test("a fitted column is whole points, within its cap and the minimum", () => {
+  assert.equal(fittedColumnWidth(120.2, 400, false), 121);
+  assert.equal(fittedColumnWidth(900, 400, false), 300);
+  assert.equal(fittedColumnWidth(900, 1200, true), 400);
+  assert.equal(fittedColumnWidth(12, 400, false), 60);
+  assert.equal(fittedColumnWidth(12, 40, false), 60);
+});
+
+test("a fit reads places spread through a table, and all of a small one", () => {
+  assert.deepEqual(spreadPlaces(4), [0, 1, 2, 3]);
+  assert.deepEqual(spreadPlaces(0), []);
+  const large = spreadPlaces(1_000_000);
+  assert.equal(large.length, FIT_READ_ROWS);
+  assert.equal(large[0], 0);
+  assert.ok(large[large.length - 1]! > 999_000);
+  assert.equal(new Set(large).size, large.length);
+});
+
+test("a fit measures the values drawn longest", () => {
+  assert.equal(shownLength({ kind: "text", text: "ab\nabcdef\nabc", oneToken: false }), 6);
+  assert.equal(shownLength({ kind: "attachment", fileName: "a.png" }), 5);
+  assert.ok(shownLength({ kind: "pills", pills: [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }] }) > 9);
+  assert.deepEqual(longestOf(["a", "abc", "ab"], (s) => s.length, 2), ["abc", "ab"]);
 });

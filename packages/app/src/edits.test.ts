@@ -74,11 +74,11 @@ test("a choice is added once, whether the schema writes it as a string or an obj
   const deals = tables["deals"]!;
   assert.equal(withChoice(deals, "stage", "won"), deals);
   const status = tasks.schema.fields.find((f) => f.name === "status")!;
-  const first = status.constraints!.enum![0]!;
+  const first = (status.categories ?? status.constraints!.enum!)[0]!;
   const existing = typeof first === "string" ? first : first.value;
   assert.equal(withChoice(tasks, "status", existing), tasks);
   const added = withChoice(tasks, "status", "blocked");
-  assert.equal(added.schema.fields.find((f) => f.name === "status")!.constraints!.enum!.length, status.constraints!.enum!.length + 1);
+  assert.equal(added.schema.fields.find((f) => f.name === "status")!.categories!.length, (status.categories ?? status.constraints!.enum!).length + 1);
   assert.equal(version(added), version(tasks) + 1);
 });
 
@@ -143,10 +143,13 @@ test("deleting a row names it, says whether its page goes, and closes that page 
   const projects = tables["projects"]!;
   const withDoc = deletingRow(projects, "1h38m5st7rwanz3hyjb6dy8igr", "1h38m5st7rwanz3hyjb6dy8igr");
   assert.equal(withDoc.prompt.heading, `Delete “${rowTitleFor(projects, "1h38m5st7rwanz3hyjb6dy8igr")}”?`);
-  assert.equal(withDoc.prompt.body, "The row and its page are removed from the file.");
+  assert.equal(withDoc.prompt.body, "The row and its page are removed from the file.\nRow ID: 1h38m5st7rwanz3hyjb6dy8igr");
   assert.equal(withDoc.closeBody, true);
   const plain = deletingRow(tasks, "ytjc8tj8w8ftnbf9h86s5k9jfk", "1h38m5st7rwanz3hyjb6dy8igr");
-  assert.equal(plain.prompt.body, "The row is removed from the file.");
+  assert.equal(plain.prompt.body, "The row is removed from the file.\nRow ID: ytjc8tj8w8ftnbf9h86s5k9jfk");
+  // A row with no text to name it by: the heading doesn't name it by its id.
+  const blank = { ...tasks, rows: [...tasks.rows, { id: "r_blank" }] };
+  assert.equal(deletingRow(blank, "r_blank", null).prompt.heading, "Delete this row?");
   assert.equal(plain.closeBody, false);
   assert.equal(deletingRow(tasks, "ytjc8tj8w8ftnbf9h86s5k9jfk", null).closeBody, false);
   assert.equal(plain.prompt.responses.at(-1)!.destructive, true);
@@ -172,7 +175,7 @@ test("removing a choice takes it from the field and from every row that held it"
   assert.ok(held > 0);
   assert.ok(removingChoice(companies, "industry", "Design"));
   const without = withoutChoice(companies, "industry", "Design");
-  const values = (without.schema.fields.find((f) => f.name === "industry")!.constraints!.enum ?? []).map((o) => (typeof o === "string" ? o : o.value));
+  const values = (without.schema.fields.find((f) => f.name === "industry")!.categories ?? []).map((o) => (typeof o === "string" ? o : o.value));
   assert.ok(!values.includes("Design"));
   assert.equal(rowsHolding(without, "industry", "Design"), 0);
   assert.ok(version(without) > version(companies));

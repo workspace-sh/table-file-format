@@ -4,7 +4,7 @@
 import type { Field, ParsedTable, Row, TableSchema, View, ViewRows } from "@workspace.sh/table-core";
 import type { SheetGridShown } from "@workspace.sh/table-app";
 import type { PlaceMeasure } from "@workspace.sh/table-ui/shared";
-import { BoardView, CalendarView, GalleryView, ListView, TableView } from "@workspace.sh/table-ui";
+import { BoardView, CalendarView, ChartView, GalleryView, ListView, TableView } from "@workspace.sh/table-ui";
 
 export interface ViewCallbacks {
   onUpdateRow: (rowId: string, fieldName: string, value: unknown) => void;
@@ -75,6 +75,8 @@ export function renderView(
       return <ListView {...common} onOpenBody={cb.onOpenBody} onUpdateView={cb.onUpdateView} />;
     case "calendar":
       return <CalendarView {...common} onOpenBody={cb.onOpenBody} />;
+    case "chart":
+      return <ChartView {...common} />;
     default:
       // TableView manages its own horizontal scroll: the pane to the right
       // of the frozen primary column.

@@ -26,8 +26,10 @@ import { Animated, Dimensions, Easing, Keyboard, PlatformColor, StyleSheet, View
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Button,
+  ContextMenu,
   ControlGroup,
   DatePicker,
+  DisclosureGroup,
   Divider,
   GlassEffectContainer,
   HStack,
@@ -51,6 +53,7 @@ import {
   autocorrectionDisabled,
   background,
   buttonStyle,
+  controlSize,
   datePickerStyle,
   contentShape,
   contentTransition,
@@ -71,6 +74,7 @@ import {
   padding,
   shapes,
   textInputAutocapitalization,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { FormulaField } from "./FormulaField.ios";
 import type { GlassBarAction, GlassBarDetails, GlassBarEditing, GlassBarHandle, GlassBarProps, GlassBarState, GlassBarWorking } from "./types";
@@ -289,21 +293,47 @@ type EditorHandle = GlassBarHandle & { value: () => string };
 type Expansion = { can: boolean; on: boolean; height: number; toggle: () => void; settling?: boolean };
 type Part = GlassBarProps & { ns: string; editor?: RefObject<EditorHandle | null>; expansion?: Expansion };
 
-function Lead({ state, ns, onFilter, restLead, restNotice, onDeselect, onCancel, expansion }: Part) {
+/**
+ * A find's search (one with `onSearchStep`, a document's or a canvas's), as
+ * Notes lays it out: close at the lead, the field with its count and clear,
+ * and previous and next in a capsule of their own, so neither is pressed for
+ * the other. Searching, and at rest with a query.
+ */
+function finding({ state, onSearchStep }: Part): boolean {
+  return !!onSearchStep && (state.kind === "searching" || (state.kind === "rest" && !!state.query));
+}
+
+function Lead(props: Part) {
+  const { state, ns, onFilter, restLead, restNotice, onDeselect, onCancel, expansion } = props;
+  if (finding(props)) {
+    const searching = state.kind === "searching";
+    return (
+      <Image
+        systemName="xmark"
+        size={17}
+        onPress={searching ? props.onSearchEnd : props.onClearQuery}
+        modifiers={[frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("lead", ns), contentShape(shapes.circle()), accessibilityLabel(searching ? "Close search" : "Clear search")]}
+      />
+    );
+  }
   if (state.kind === "searching") return null; // absorbed into the search field
   if (state.kind === "rest" && restNotice) return <LeadWithNotice state={state} ns={ns} onFilter={onFilter} restLead={restLead} restNotice={restNotice} />;
+  if (state.kind === "rest" && props.restChoice) return <LeadWithChoice {...props} />;
   // Expanded, ✕ is inside the capsule. This circle stays, shrunk to nothing
   // at the capsule's corner, so collapsing grows it back out of that corner:
   // a glass piece that appears afresh grows out of the whole capsule instead.
   const tucked = !!expansion?.on;
   const rest = state.kind === "rest";
   const action = rest ? onFilter : state.kind === "selected" ? onDeselect : onCancel;
+  const off = rest && !!props.restDisabled;
   return (
     <Image
       systemName={rest ? ((restLead?.symbol as Symbol | undefined) ?? "line.3.horizontal.decrease") : "xmark"}
       size={rest ? 19 : 17}
+      {...(off ? { color: systemColor("tertiaryLabel") } : {})}
       onPress={action}
       modifiers={[
+        ...(off ? [disabled(true)] : []),
         frame({ width: tucked ? 0 : SIZE, height: tucked ? 0 : SIZE }),
         opacity(tucked ? 0 : 1),
         glass("circle"),
@@ -364,8 +394,43 @@ function LeadWithNotice({ ns, onFilter, restLead, restNotice }: Pick<Part, "stat
   );
 }
 
-function Trail({ state, ns, onMore, onSearchEnd, moreActions, details, onDetailsClose }: Part) {
+/**
+ * At rest with a choice: the lead's button and what's chosen in one capsule
+ * (the lead's glass identity, as with a notice), sized to what it holds.
+ */
+function LeadWithChoice({ ns, onFilter, restLead, restChoice }: Part) {
+  const choice = restChoice!;
+  return (
+    <HStack spacing={0} modifiers={[frame({ height: SIZE }), fixedSize({ horizontal: true }), glass("roundedRectangle"), glassEffectId("lead", ns)]}>
+      <Image
+        systemName={(restLead?.symbol as Symbol | undefined) ?? "line.3.horizontal.decrease"}
+        size={19}
+        onPress={onFilter}
+        modifiers={[frame({ width: SIZE, height: SIZE }), contentShape(shapes.rectangle()), accessibilityLabel(restLead?.label ?? "Filter")]}
+      />
+      <Divider modifiers={[frame({ height: 26 })]} />
+      <Menu
+        label={
+          <HStack spacing={5} modifiers={[padding({ leading: 13, trailing: 16 }), frame({ height: SIZE }), contentShape(shapes.rectangle())]}>
+            <Text modifiers={[font({ size: 15, weight: "medium" }), foregroundStyle("primary"), lineLimit(1)]}>{choice.label}</Text>
+            <Image systemName="chevron.up.chevron.down" size={10} color={systemColor("secondaryLabel")} />
+          </HStack>
+        }
+        modifiers={[accessibilityLabel(choice.label)]}
+      >
+        {/* At the foot of the screen a menu's first item is nearest its button: given in reverse, it reads top to bottom. */}
+        {[...choice.options].reverse().map((o) => (
+          <Button key={o.id} label={o.label} systemImage={(o.on ? "checkmark" : o.symbol) as Symbol} onPress={() => choice.onChoose(o.id)} />
+        ))}
+      </Menu>
+    </HStack>
+  );
+}
+
+function Trail(props: Part) {
+  const { state, ns, onMore, onSearchEnd, moreActions, details, onDetailsClose } = props;
   if (state.kind === "editing" || state.kind === "choosing" || state.kind === "dating") return null; // merged into the capsule
+  if (finding(props)) return <Steps {...props} />;
   const searching = state.kind === "searching";
   if (!searching && moreActions?.length) {
     // More is the system's menu, its button the same glass circle. SwiftUI
@@ -627,8 +692,9 @@ function Capsule(props: Part) {
             <Image
               systemName="magnifyingglass"
               size={18}
+              {...(props.restDisabled ? { color: systemColor("tertiaryLabel") } : {})}
               onPress={props.onSearch}
-              modifiers={[frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("capsule", ns), contentShape(shapes.circle()), accessibilityLabel(props.searchLabel ?? "Search")]}
+              modifiers={[...(props.restDisabled ? [disabled(true)] : []), frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("capsule", ns), contentShape(shapes.circle()), accessibilityLabel(props.searchLabel ?? "Search")]}
             />
           </HStack>
         );
@@ -638,10 +704,8 @@ function Capsule(props: Part) {
           <Text modifiers={[font({ size: 17 }), ...(state.query ? [] : [secondary]), lineLimit(1)]}>{state.query || (props.searchLabel ?? "Search")}</Text>
           <Spacer />
           {state.query && props.searchResult ? <Text modifiers={[font({ size: 15 }), secondary, lineLimit(1), fixedSize({ horizontal: true, vertical: false })]}>{props.searchResult}</Text> : null}
-          {/* The keyboard away, a document's matches can still be stepped
-              through. Clear then waits in the open field (a tap away), so the
-              query and its count keep their room. */}
-          {state.query ? <Steps {...props} /> : null}
+          {/* The keyboard away, a document's matches are stepped through
+              beside the field (Trail); clear waits in the open field. */}
           {state.query && !props.onSearchStep ? <Image systemName="xmark.circle.fill" size={18} color={systemColor("tertiaryLabel")} onPress={props.onClearQuery} modifiers={[accessibilityLabel("Clear")]} /> : null}
         </HStack>
       );
@@ -660,7 +724,6 @@ function Capsule(props: Part) {
             modifiers={[onSubmitModifier(() => props.onSearchEnd?.())]}
           />
           {state.query && props.searchResult ? <Text modifiers={[font({ size: 15 }), secondary, lineLimit(1), fixedSize({ horizontal: true, vertical: false })]}>{props.searchResult}</Text> : null}
-          {state.query ? <Steps {...props} /> : null}
           {state.query ? <Image systemName="xmark.circle.fill" size={18} color={systemColor("tertiaryLabel")} onPress={props.onClearQuery} modifiers={[accessibilityLabel("Clear")]} /> : null}
         </HStack>
       );
@@ -673,10 +736,21 @@ function Capsule(props: Part) {
               {state.prefix ? <PrefixBadge text={state.prefix} size={14} /> : null}
               <Text modifiers={[font({ size: state.monospaced || state.prefix ? 14 : 16, design: state.monospaced || state.prefix ? "monospaced" : "default" }), lineLimit(1)]}>{state.value || " "}</Text>
             </HStack>
-            {/* The field's own help, as the web shows it on hover. */}
-            {state.about ? <Text modifiers={[font({ size: 11 }), secondary, lineLimit(1)]}>{state.about}</Text> : null}
+            {/* What's wrong with it, when it breaks the table's rules; otherwise the field's own help, as the web shows it on hover. */}
+            {state.fix ? (
+              <Text modifiers={[font({ size: 11 }), foregroundStyle({ type: "color", color: systemColor("systemRed") }), lineLimit(1)]}>{state.fix.problem}</Text>
+            ) : state.about ? (
+              <Text modifiers={[font({ size: 11 }), secondary, lineLimit(1)]}>{state.about}</Text>
+            ) : null}
           </VStack>
           <Spacer />
+          {state.fix ? (
+            <Button
+              label={state.fix.label}
+              onPress={state.fix.onPress}
+              modifiers={[buttonStyle("bordered"), controlSize("small"), lineLimit(1), fixedSize({ horizontal: true, vertical: false }), accessibilityLabel(`${state.fix.problem}. ${state.fix.label}`)]}
+            />
+          ) : null}
           {state.facts ? (
             <Info title={state.factsTitle ?? state.label} facts={state.facts} onSettings={props.onInfoSettings} />
           ) : state.info ? (
@@ -711,14 +785,22 @@ function Capsule(props: Part) {
   }
 }
 
-/** Previous and next match: a document's or a canvas's find, not a table's (its rows are filtered). */
-function Steps(props: Part) {
-  if (!props.onSearchStep) return null;
+/**
+ * Previous and next match, in a capsule of their own beside the field: a
+ * document's or a canvas's find, not a table's (its rows are filtered).
+ * Dimmed until there's a query to step through.
+ */
+function Steps({ state, ns, onSearchStep }: Part) {
+  if (!onSearchStep) return null;
+  const none = !("query" in state) || !state.query;
   return (
-    <>
-      <Image systemName="chevron.up" size={17} onPress={() => props.onSearchStep?.(-1)} modifiers={[accessibilityLabel("Previous")]} />
-      <Image systemName="chevron.down" size={17} onPress={() => props.onSearchStep?.(1)} modifiers={[accessibilityLabel("Next")]} />
-    </>
+    <HStack
+      spacing={0}
+      modifiers={[glass("roundedRectangle"), glassEffectId("trail", ns), ...(none ? [disabled(true)] : [])]}
+    >
+      <Image systemName="chevron.up" size={17} onPress={() => onSearchStep(-1)} modifiers={[frame({ width: SIZE, height: SIZE }), opacity(none ? 0.3 : 1), contentShape(shapes.rectangle()), accessibilityLabel("Previous")]} />
+      <Image systemName="chevron.down" size={17} onPress={() => onSearchStep(1)} modifiers={[frame({ width: SIZE, height: SIZE }), opacity(none ? 0.3 : 1), contentShape(shapes.rectangle()), accessibilityLabel("Next")]} />
+    </HStack>
   );
 }
 
@@ -762,7 +844,67 @@ function Info({ title, facts, onSettings }: { title: string; facts: string; onSe
 
 /** A file's details, as More › Details shows them: facts, then the last few changes. */
 function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () => void }) {
-  const row = (r: { label: string; value: string }, key: string) => (
+  // The rows shown whole: a path shortened to its last few folders, tapped open.
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Which row's Copy was just pressed, shown as a tick for a moment.
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (r: { onCopy?: () => void }, key: string) => {
+    r.onCopy?.();
+    setCopied(key);
+    setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
+  };
+  const row = (r: { label: string; value: string; full?: string; onCopy?: () => void }, key: string) =>
+    r.full ? (
+      // SwiftUI's own disclosure, so opening it animates (the popover's edge too) as the system's do.
+      <DisclosureGroup
+        key={key}
+        isExpanded={open[key] ?? false}
+        onIsExpandedChange={(next) => setOpen((o) => ({ ...o, [key]: next }))}
+        // Its label and chevron in the row's own colours, not the tint a button takes.
+        modifiers={[tint({ type: "hierarchical", style: "secondary" })]}>
+        <DisclosureGroup.Label>
+          <HStack spacing={12}>
+            <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
+            <Spacer />
+            <Text modifiers={[font({ size: 15 }), lineLimit(1), foregroundStyle("primary"), opacity(open[key] ? 0 : 1)]}>{r.value}</Text>
+          </HStack>
+        </DisclosureGroup.Label>
+        {/* The whole path, a Copy button at its end (a tick once copied), and Copy on touch and hold. */}
+        <HStack alignment="top" spacing={10} modifiers={[padding({ top: 4 })]}>
+          <ContextMenu>
+            <ContextMenu.Items>
+              {r.onCopy ? <Button label="Copy" systemImage="doc.on.doc" onPress={() => copy(r, key)} /> : <Text>{r.full}</Text>}
+            </ContextMenu.Items>
+            <ContextMenu.Trigger>
+              <Text modifiers={[font({ size: 15 }), fixedSize({ horizontal: false, vertical: true }), frame({ maxWidth: Infinity, alignment: "leading" })]}>{r.full}</Text>
+            </ContextMenu.Trigger>
+          </ContextMenu>
+          {r.onCopy ? (
+            <Button
+              onPress={() => copy(r, key)}
+              modifiers={[
+                buttonStyle("bordered"),
+                controlSize("small"),
+                tint({ type: "color", color: systemColor("link") }),
+                accessibilityLabel(copied === key ? "Copied" : "Copy"),
+              ]}>
+              <Image
+                systemName={copied === key ? "checkmark" : "doc.on.doc"}
+                size={13}
+                modifiers={[frame({ width: 16, height: 16 }), contentTransition("opacity"), animation(Animation.default, copied === key)]}
+              />
+            </Button>
+          ) : null}
+        </HStack>
+      </DisclosureGroup>
+    ) : (
+      <HStack key={key} spacing={12}>
+        <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
+        <Spacer />
+        <Text modifiers={[font({ size: 15 }), lineLimit(1)]}>{r.value}</Text>
+      </HStack>
+    );
+  const plainRow = (r: { label: string; value: string }, key: string) => (
     <HStack key={key} spacing={12}>
       <Text modifiers={[font({ size: 15 }), secondary]}>{r.label}</Text>
       <Spacer />
@@ -775,14 +917,17 @@ function Details({ details, onDone }: { details: GlassBarDetails; onDone?: () =>
     setTimeout(go, 350);
   };
   return (
-    <VStack alignment="leading" spacing={8} modifiers={[padding({ all: 16 }), frame({ width: 320, alignment: "leading" })]}>
+    <VStack
+      alignment="leading"
+      spacing={8}
+      modifiers={[padding({ all: 16 }), frame({ width: 320, alignment: "leading" })]}>
       <VStack alignment="leading" spacing={2}>
         <Text modifiers={[font({ size: 17, weight: "semibold" }), lineLimit(1)]}>{details.title}</Text>
         {details.subtitle ? <Text modifiers={[font({ size: 13 }), secondary, lineLimit(1)]}>{details.subtitle}</Text> : null}
       </VStack>
       {details.rows.map((r, i) => row(r, `r${i}`))}
       {details.recent?.length ? <Divider /> : null}
-      {details.recent?.map((r, i) => row(r, `h${i}`))}
+      {details.recent?.map((r, i) => plainRow(r, `h${i}`))}
       {details.more ? <Button label={details.more.label} onPress={() => after(details.more!.onPress)} /> : null}
       {details.actions?.length ? <Divider /> : null}
       {details.actions?.length ? (

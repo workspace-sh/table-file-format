@@ -11,7 +11,7 @@ import { cloneElement, forwardRef, useEffect, useId, useImperativeHandle, useRef
 import { Pressable, requireNativeComponent, View as ReactNativeView, type View, type ViewProps } from "react-native";
 import { html, css } from "react-strict-dom";
 import { dateOfStored, storedOfDate } from "@workspace.sh/table-ui/shared";
-import type { CellProblemProps, CellProblemSlot, ChooseManyProps, ChooseManySlot, ChooseOneProps, ChooseOneSlot, DateInputProps, DateInputSlot, MenuAction, PlatformControls, RowActionsProps, RowActionsSlot, SelectHandle, SelectProps, SelectSlot, ToggleProps, ToggleSlot } from "@workspace.sh/table-ui/shared";
+import type { CalendarControlsProps, CellProblemProps, CellProblemSlot, ChooseManyProps, ChooseManySlot, ChooseOneProps, ChooseOneSlot, DateInputProps, DateInputSlot, MenuAction, PlatformControls, RowActionsProps, RowActionsSlot, SelectHandle, SelectProps, SelectSlot, ToggleProps, ToggleSlot } from "@workspace.sh/table-ui/shared";
 import { chooseMany, chooseManyClose, chooseOne, onContextMenu, pickDate, popUpMenu, showProblem, type PopUpItem } from "./native";
 
 export { useMacFormulaEditing } from "./formula";
@@ -82,7 +82,7 @@ export const MacSelect = Object.assign(SelectView, { opensFromTrigger: true }) a
  * selected cell opens it in a popover pointing at the cell. Typing on the
  * cell still opens its text editor, so a typed or pasted date still parses.
  */
-function DateInputView({ kind, value, onChange, label, trigger }: DateInputProps): ReactElement {
+function DateInputView({ kind, value, onChange, label, trigger, fit }: DateInputProps): ReactElement {
   const anchor = useRef<View | null>(null);
   // The cell's view, found by this id: the popover points at it wherever it has scrolled.
   const id = `date-${useId()}`;
@@ -95,7 +95,7 @@ function DateInputView({ kind, value, onChange, label, trigger }: DateInputProps
       });
     });
   return (
-    <Pressable ref={anchor} nativeID={id} onPress={open} accessibilityRole="button" accessibilityLabel={label} style={{ alignSelf: "stretch", flexDirection: "row", flex: 1 }}>
+    <Pressable ref={anchor} nativeID={id} onPress={open} accessibilityRole="button" accessibilityLabel={label} style={fit ? { flexDirection: "row" } : { alignSelf: "stretch", flexDirection: "row", flex: 1 }}>
       {trigger}
     </Pressable>
   );
@@ -105,13 +105,14 @@ export const MacDateInput: DateInputSlot = Object.assign(DateInputView, { availa
 
 // What has a menu, by the id its element carries: a right-click arrives
 // from the window (onContextMenu) with the id of what was clicked.
-const menus = new Map<string, { actions: MenuAction[] }>();
+const menus = new Map<string, { actions: MenuAction[]; onOpen?: () => void }>();
 
 /** A row's actions, in the system's menu at the pointer on a right-click (or Control-click). */
-function RowActionsView({ actions, children }: RowActionsProps): ReactElement {
+function RowActionsView({ actions, children, onOpen }: RowActionsProps): ReactElement {
   const id = `menu-${useId()}`;
-  const row = useRef<{ actions: MenuAction[] }>({ actions });
+  const row = useRef<{ actions: MenuAction[]; onOpen?: () => void }>({ actions, onOpen });
   row.current.actions = actions;
+  row.current.onOpen = onOpen;
   useEffect(() => {
     menus.set(id, row.current);
     return () => void menus.delete(id);
@@ -125,8 +126,10 @@ export const MacRowActions: RowActionsSlot = Object.assign(RowActionsView, { ges
 /** Show the menu of the row right-clicked; returns the way to stop. */
 export function watchRowMenus(): () => void {
   return onContextMenu((target) => {
-    const actions = menus.get(target)?.actions;
+    const menu = menus.get(target);
+    const actions = menu?.actions;
     if (!actions?.length) return;
+    menu?.onOpen?.();
     const items: PopUpItem[] = [];
     for (const action of actions) {
       // What removes something is set apart, last.
@@ -231,7 +234,31 @@ function ToggleView({ checked, onChange, label, children, style }: ToggleProps):
 
 export const MacToggle: ToggleSlot = ToggleView;
 
-export const macControls: Partial<PlatformControls> = { Select: MacSelect, RowActions: MacRowActions, DateInput: MacDateInput, ChooseMany: MacChooseMany, ChooseOne: MacChooseOne, CellProblem: MacCellProblem, Toggle: MacToggle };
+/** The system's segmented control and button group (macos/TableChoicePicker.swift). */
+const NativeCalendarControls = requireNativeComponent<ViewProps & { selectedRange: string; canPrevious: boolean; canNext: boolean; canToday: boolean; onCommand: (event: { nativeEvent: { command: string } }) => void }>("TableCalendarControls");
+
+function MacCalendarControls({ range, onRange, canPrevious, canNext, canToday, onPrevious, onNext, onToday, part }: CalendarControlsProps) {
+  // The Mac's control is one piece: the range and the way through it together. Where a narrow calendar asks for
+  // them apart, it's drawn once, with the way through (beside the heading), and nothing is drawn for the range.
+  if (part === "range") return <></>;
+  return (
+    <NativeCalendarControls
+      style={{ width: 356, height: 30 }}
+      selectedRange={range}
+      canPrevious={canPrevious}
+      canNext={canNext}
+      canToday={canToday}
+      onCommand={({ nativeEvent: { command } }) => {
+        if (command === "previous") onPrevious();
+        else if (command === "next") onNext();
+        else if (command === "today") onToday();
+        else onRange(command as CalendarControlsProps["range"]);
+      }}
+    />
+  );
+}
+
+export const macControls: Partial<PlatformControls> = { CalendarControls: MacCalendarControls, Select: MacSelect, RowActions: MacRowActions, DateInput: MacDateInput, ChooseMany: MacChooseMany, ChooseOne: MacChooseOne, CellProblem: MacCellProblem, Toggle: MacToggle };
 
 const styles = css.create({
   toggleRow: {

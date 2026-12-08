@@ -13,17 +13,24 @@ import {
   Hinted,
   ViewSettings,
   CalendarView,
+  ChartView,
   GalleryView,
   ListView,
   TableView,
   canInsertAt,
+  isImageFile,
 } from "@workspace.sh/table-ui";
 import type { PlaceMeasure } from "@workspace.sh/table-ui/shared";
-import { attachmentUrls, bundles as initialBundles, tables as initialTables } from "./loadFixture";
+import { bundles as initialBundles, tables as initialTables } from "./loadFixture";
+import { attachmentUrl, attachmentsOf, filesForArchive, forgetAllFiles, forgetFiles, keepAttached, keepFiles, touchAttached, useBundleFiles } from "./bundleFiles";
+import { AttachmentViewer } from "./AttachmentViewer";
+import { keptFile } from "./keptImage";
 import {
   addressTarget,
   singleFileName,
+  attachedNames,
   attachmentAt,
+  attachmentName,
   attachmentShown,
   browserStore,
   bundleOf,
@@ -88,10 +95,6 @@ const SAVE_AFTER_MS = 400;
 const INITIAL_SCHEMA_VERSIONS = schemaVersions(initialTables);
 /** The examples as the demo ships them: what's saved is what differs from them (savedFrom). */
 const EXAMPLES = { tables: initialTables, bundles: initialBundles };
-
-// What the Files side of the sidebar lists and opens: each bundle's files
-// as saving writes them, and fixture tables' attachments.
-const attachmentsOf = (key: string) => Object.keys(attachmentUrls[key] ?? {}).sort();
 
 const NO_ROWS: Row[] = [];
 
@@ -520,7 +523,11 @@ export function App() {
         save(browserStore(), savedFrom(tables, bundles, closed, EXAMPLES));
         // A file closed: its history kept here goes. (Its index stays in the browser's storage,
         // as after Reset Demo Data, and is made again if a file of the same name is opened.)
-        for (const bundle of closedIn(edited, bundles)) forgetStoredHistories(browserStore(), bundle);
+        // Its attachments go too.
+        for (const bundle of closedIn(edited, bundles)) {
+          forgetStoredHistories(browserStore(), bundle);
+          forgetFiles(bundle);
+        }
         await saveIndexed.current(tables);
       },
       // What was edited, added to the table's history in this browser; nowhere to keep it, kept to write.
@@ -534,6 +541,8 @@ export function App() {
     browserLocale,
   );
   const { tables, bundles, active: activeTablePath, display, sidebar: sidebarPrefs } = state;
+  // Drawn again as a file's attachments arrive: those an earlier visit kept come after the first draw.
+  useBundleFiles();
   const tell = useCallback((heading: string, body?: string) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } }), [dispatch]);
   // Tables held in the index (large ones): read, edited and saved there, in a worker.
   // The view follows the search a step behind what's typed (useSearchBehind).
@@ -581,6 +590,7 @@ export function App() {
     if (ok && asking.on.type === "reset") {
       clearSaved(browserStore());
       clearStoredHistory(browserStore());
+      forgetAllFiles();
     }
     dispatch({ type: "answer", response: ok ? asking.confirm.responses.at(-1)!.id : "cancel" });
   }, [state.asking]);
@@ -612,7 +622,8 @@ export function App() {
       await flush();
       const store = browserStore();
       const going = await withHistories(whole, (key) => (store ? storedHistory(store, key) || undefined : undefined));
-      bytes = await bundleToArchive(bundle, toBundle(going, bundles, bundle));
+      // Its attachments too, and any file no reader knows that it came with (SPEC section 13).
+      bytes = await bundleToArchive(bundle, { ...toBundle(going, bundles, bundle), files: await filesForArchive(bundle, (key) => (whole[key] ? attachedNames(whole[key]) : null)) });
     } catch (error) {
       dispatch({ type: "tell", message: { heading: exportFailedText(singleFileName(bundle), error) } });
       return;
@@ -667,6 +678,7 @@ export function App() {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const opened = isSpreadsheetFile(file.name) ? openSpreadsheet(spreadsheetText(bytes), file.name, Object.keys(bundles)) : await openAnyArchive(bytes);
         const library = { tables: keepArrivedHistories(browserStore(), fromBundle(opened.key, opened.bundle)), bundles: { [opened.key]: opened.bundle.meta }, paths: {}, problems: {} };
+        keepFiles(opened.key, opened.bundle.files);
         dispatch({ type: "opened", library, skipped: opened.skipped });
       } catch (error) {
         dispatch({ type: "tell", message: { heading: openFailedText(file.name, error) } });
@@ -694,6 +706,7 @@ export function App() {
         const opened = await openAnyArchive(bytes);
         const t2 = performance.now();
         const library = { tables: keepArrivedHistories(browserStore(), fromBundle(opened.key, opened.bundle)), bundles: { [opened.key]: opened.bundle.meta }, paths: {}, problems: {} };
+        keepFiles(opened.key, opened.bundle.files);
         flushSync(() => dispatch({ type: "opened", library, skipped: opened.skipped }));
         const t3 = performance.now();
         return { key: opened.key, fetch: Math.round(t1 - t0), read: Math.round(t2 - t1), show: Math.round(t3 - t2) };
@@ -866,11 +879,53 @@ export function App() {
 
   // A file of a .table, opened from the Files side of the sidebar, shown
   // in place of the view while that side is.
+  // A cell's file (SPEC section 6), the web's way: an empty cell asks for one in the browser's
+  // file chooser, kept here (bundleFiles) under a name nothing in the table's attachments/ has;
+  // one that names a file opens it (AttachmentViewer), to replace or take out.
+  const [viewing, setViewing] = useState<{ tableKey: string; rowId: string; field: string; name: string } | null>(null);
+  const chooseAttachment = useCallback(
+    (tableKey: string, rowId: string, field: string, replacing?: string) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.style.display = "none";
+      input.addEventListener("change", async () => {
+        const file = input.files?.[0];
+        input.remove();
+        if (!file) return;
+        try {
+          // A HEIC, HEIF or TIFF photo is kept as JPEG (#825), converted here.
+          const kept = await keptFile(file);
+          const name = attachmentName(kept.name, attachmentsOf(tableKey));
+          keepAttached(tableKey, name, kept.bytes);
+          if (kept.unread) {
+            const ext = file.name.split(".").pop()?.toUpperCase() ?? "";
+            tell(`“${file.name}” couldn't be read as a ${ext} picture`, "It's attached as it is, so it shows as its name here.");
+          }
+          if (replacing) touchAttached(tableKey, replacing);
+          dispatch({ type: "updateRow", rowId, field, value: name });
+        } catch (error) {
+          tell("Couldn't attach the file", error instanceof Error ? error.message : String(error));
+        }
+      });
+      document.body.appendChild(input);
+      input.click();
+    },
+    [dispatch, tell],
+  );
+  const onAttachFile = useCallback(
+    (rowId: string, field: string, current?: string) => {
+      if (current) setViewing({ tableKey: activeTablePath, rowId, field, name: current });
+      else chooseAttachment(activeTablePath, rowId, field);
+    },
+    [activeTablePath, chooseAttachment],
+  );
+  const viewingShown = viewing ? attachmentShown(viewing.name, attachmentUrl(viewing.tableKey, viewing.name), (name) => isImageFile(name, "web")) : null;
+
   const shownFile = sidebarPrefs.files ? state.shownFile : null;
   // Null when the file's no longer there (its table was deleted): the view shows again, as on macOS.
   const shownFileContent = (file: ShownFile): { content?: string; attachment?: AttachmentShown } | null => {
     const attachment = attachmentAt(file.bundle, file.path);
-    if (attachment) return { attachment: attachmentShown(attachment.name, attachmentUrls[attachment.tableKey]?.[attachment.name]) };
+    if (attachment) return { attachment: attachmentShown(attachment.name, attachmentUrl(attachment.tableKey, attachment.name)) };
     const content = fileText(tables, bundles, file.bundle, file.path, historyText);
     return content === undefined ? null : { content };
   };
@@ -964,7 +1019,7 @@ export function App() {
 
   return (
     <DisplaySettingsProvider value={shownDisplay}>
-    <AttachmentsProvider value={(file) => attachmentUrls[activeTablePath]?.[file]}>
+    <AttachmentsProvider value={(file) => attachmentUrl(activeTablePath, file)}>
     <html.div style={styles.root}>
       {/* At phone width the view's controls are along the foot of the screen,
           where a thumb reaches: the tables and views, search, Undo, and More
@@ -1103,7 +1158,8 @@ export function App() {
             {!indexed.building && (
               <>
                 <html.span>·</html.span>
-                <Hinted hint={summary.validityHint} style={summary.valid ? styles.validityOk : styles.validityBad}>
+                {/* Green when its rows fit, red when they don't; not yet known, as the row count is. */}
+                <Hinted hint={summary.validityHint} style={summary.standing === "valid" ? styles.validityOk : summary.standing === "invalid" ? styles.validityBad : undefined}>
                   {summary.validity}
                 </Hinted>
               </>
@@ -1178,6 +1234,7 @@ export function App() {
                   }
                 : {
                     ...callbacks,
+                    onAttachFile,
                     // The bundle's tables by name, so lookups and rollups reach the ones
                     // they name (D36), within this bundle (D37).
                     relatedTables: relatedTables(tables, bundleOf(activeTablePath)),
@@ -1204,6 +1261,23 @@ export function App() {
         </>
         )}
       </html.div>
+      {viewing && viewingShown && (
+        <AttachmentViewer
+          name={viewing.name}
+          {...("image" in viewingShown ? { image: viewingShown.image } : { note: viewingShown.note })}
+          onReplace={() => {
+            setViewing(null);
+            chooseAttachment(viewing.tableKey, viewing.rowId, viewing.field, viewing.name);
+          }}
+          onRemove={() => {
+            setViewing(null);
+            touchAttached(viewing.tableKey, viewing.name);
+            // Emptied as Delete empties a cell; the file stays while the table is open, so undo brings it back.
+            dispatch({ type: "updateRow", rowId: viewing.rowId, field: viewing.field, value: undefined });
+          }}
+          onClose={() => setViewing(null)}
+        />
+      )}
       {state.openPage && (
         <BodyEditor
           key={`${state.active}/${state.openPage}`}
@@ -1240,6 +1314,7 @@ interface ViewCallbacks {
   onDeleteRow?: (rowId: string) => void;
   onOpenBody?: (rowId: string) => void;
   onUpdateView?: (patch: Partial<View>) => void;
+  onAttachFile?: (rowId: string, fieldName: string, current?: string) => void;
   relatedTables: Record<string, ParsedTable>;
   onOpenRelation: (address: string) => void;
   /** Every row of the table, for formulas that read another row (D34). */
@@ -1289,6 +1364,7 @@ function renderView(
           schema={schema}
           bodies={bodies}
           onOpenBody={cb.onOpenBody}
+          onAttachFile={cb.onAttachFile}
           {...common}
         />
       );
@@ -1315,6 +1391,8 @@ function renderView(
           {...common}
         />
       );
+    case "chart":
+      return <ChartView view={view} rows={rows} schema={schema} bodies={bodies} {...common} />;
     case "table":
     default:
       return (
@@ -1325,6 +1403,7 @@ function renderView(
           schema={schema}
           bodies={bodies}
           onUpdateRow={cb.onUpdateRow}
+          onAttachFile={cb.onAttachFile}
           cells={cb.cells}
           onSetCellFormula={cb.onSetCellFormula}
           onSetIteration={cb.onSetIteration}

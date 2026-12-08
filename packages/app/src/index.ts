@@ -34,11 +34,17 @@ export * from "./appState.ts";
 export { departedCount, departedText, isDiscreteField, type Departed, type DepartedText } from "./departed.ts";
 export * from "./embed.ts";
 export * from "./embedCases.ts";
+export * from "./previewFiles.ts";
 export * from "./heldFiles.ts";
 export * from "./tableFile.ts";
+export { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
 
 export { createIndexHost, type ClosableDriver, type FileWriter, type IndexDatabase, type IndexHost, type IndexHostPlatform, type OpenedLarge } from "./indexHost.ts";
-export { INDEXED_FROM, storedTableRows, heldText, readHeldRows, withHeld, type HeldRows, buildIndexFromBytes, firstRowsInBytes, linesInBytes, rowsInBytes, rowsInChunks, rowsInAsyncChunks, addIndexedRow, canBeIndexed, indexedViewRows, makeIndexEdits, removeIndexedRow, setIndexedBody, setIndexedCell, viewQuery, type IndexEdit } from "./indexed.ts";
+export { INDEXED_FROM, pagesOf, storedTableRows, heldText, readHeldRows, withHeld, type HeldRows, buildIndexFromBytes, firstRowsInBytes, linesInBytes, rowsInBytes, rowsInChunks, rowsInAsyncChunks, addIndexedRow, canBeIndexed, indexedViewRows, makeIndexEdits, removeIndexedRow, setIndexedBody, setIndexedCell, viewQuery, type IndexEdit } from "./indexed.ts";
 export { loadingViewRows, remoteEdits, remoteViewRows, rowsServer, type RemoteViewRows, type RowsRequest, type TableFacts } from "./remoteRows.ts";
 export { buildLabel, currentBuild, type BuildInfo } from "./buildInfo.ts";
 export { asStored, ingestingText, readingText } from "./reading.ts";
+export * from "./problemWords.ts";
+export * from "./unreadableWords.ts";
+export { rowsFilling, type EmbedPreview, type PreviewStore } from "./embedPreview.ts";
+export { previewLinkAddress, previewLinked, previewRows, readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";

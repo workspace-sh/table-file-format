@@ -16,6 +16,8 @@ import { bundleOf, tableNameOf } from "./bundles.ts";
 import { firstTableOfFile } from "./tableFile.ts";
 import { settled } from "./heldFiles.ts";
 import { embedProblem, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, type EmbedRead, type EmbedTarget } from "./embed.ts";
+import type { PreviewStore } from "./embedPreview.ts";
+import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
 import { largeTables } from "./nodeIndex.ts";
@@ -270,6 +272,29 @@ export function attachmentsIn(tableDir: string): string[] {
 }
 
 /**
+ * Where a path really is, its symbolic links followed. A path that isn't
+ * there yet is where its nearest folder that is really is, with the rest
+ * after: so a missing file in a folder reached through a link is still
+ * inside that folder, and is reported as missing rather than outside it.
+ */
+export function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
+  }
+}
+
+/** A single file, edited as its working folder and packed back into it after each write (embedFiles). */
+const openTheFile = (path: string): Promise<Library> => openSingleFile(path, [], { indexedFrom: INDEXED_FROM });
+
+/** What an embed is drawn from before its table is read, from disk (embedPreviewRead.ts); null when it's read. `fills`: how tall the embed is, for a link that doesn't say how many rows. */
+export function readPreview({ address, baseDir, within }: EmbedTarget, store: PreviewStore, fills?: number): Promise<EmbedPreviewed | null> {
+  return readEmbedPreview(nodeFs, { address, baseDir: resolve(baseDir), ...(within === undefined ? {} : { within: resolve(within) }) }, { real: realPath, openFile: openTheFile }, store, fills);
+}
+
+/**
  * What a document's link to a `.table` names, read from disk for drawing
  * in place (embed.ts's readEmbedWith, over the disk as Node sees it, with
  * its large tables' rows left to the index and the folder check made of
@@ -281,14 +306,8 @@ export async function readEmbed({ address, baseDir, within }: EmbedTarget): Prom
     // GTK's drop-in reads a large table through its index.
     readsIndex: true,
     // A single file: edited as its working folder, and packed back into it after each write (embedFiles).
-    openFile: (path) => openSingleFile(path, [], { indexedFrom: INDEXED_FROM }),
-    real: (path) => {
-      try {
-        return realpathSync(path);
-      } catch {
-        return path;
-      }
-    },
+    openFile: openTheFile,
+    real: realPath,
   });
 }
 

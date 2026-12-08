@@ -10,11 +10,11 @@
 // hold still too (PageScroll.lock), and fades in once it has its size.
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type ComponentRef } from "react";
-import { Alert, Animated, Platform, ScrollView } from "react-native";
+import { Alert, Animated, Platform, ScrollView, type GestureResponderEvent } from "react-native";
 import { LayoutChannel, PageGutter, PageScrollContext, layoutChannel, pageScrollOver } from "@workspace.sh/table-ui";
 
 import type { Confirm } from "./confirm.ts";
-import { EMBED_MAX_HEIGHT, TableEmbedWith, type EmbedIndex, type TableEmbedProps } from "./embedView.shared.tsx";
+import { EMBED_MAX_HEIGHT, TableEmbedWith, type EmbedFrameProps as FrameProps, type EmbedIndex, type TableEmbedProps } from "./embedView.shared.tsx";
 
 export { EMBED_MAX_HEIGHT, type EmbedIndex, type TableEmbedProps };
 
@@ -29,7 +29,10 @@ const SETTLE_MS = 120;
 // On the Mac what the frame holds is shown, in a render, without a fade.
 const FADES = Platform.OS !== "macos";
 
-function Frame({ limit, children }: { limit: number; children: ReactNode }) {
+/** How far a finger may move and still have tapped, in points. */
+const TAP_SLOP = 10;
+
+function Frame({ limit, children, onTouched, onSettled }: FrameProps) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   // The host's page, if it has one: held still too while something in the
   // table is dragged, or the document would scroll under the finger.
@@ -49,6 +52,32 @@ function Frame({ limit, children }: { limit: number; children: ReactNode }) {
   );
   // What it holds, measured: the frame is that tall, up to the limit.
   const [held, setHeld] = useState(0);
+  const toldSettled = useRef(onSettled);
+  toldSettled.current = onSettled;
+  // Where a finger came down, until it lifts: a tap is one that lifts where it landed. A finger that
+  // lands on the frame to scroll the page isn't one, so scrolling past a preview doesn't wake its table.
+  const landed = useRef<{ x: number; y: number } | null>(null);
+  const touching = !onTouched
+    ? {}
+    : Platform.OS === "macos"
+      ? // A click.
+        { onTouchStart: onTouched }
+      : {
+          onTouchStart: (e: GestureResponderEvent) => {
+            landed.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+          },
+          onTouchEnd: (e: GestureResponderEvent) => {
+            const at = landed.current;
+            landed.current = null;
+            if (at && Math.abs(e.nativeEvent.pageX - at.x) < TAP_SLOP && Math.abs(e.nativeEvent.pageY - at.y) < TAP_SLOP) onTouched();
+          },
+          // The page, or a view inside, took the finger: not a tap.
+          onTouchCancel: () => {
+            landed.current = null;
+          },
+          // The frame itself scrolled by the finger.
+          onScrollBeginDrag: onTouched,
+        };
   // Shown once what it holds has stopped changing size (its columns are
   // measured after the first layout, which changes its height again): until
   // then the frame keeps one height and draws nothing, so the document
@@ -75,7 +104,13 @@ function Frame({ limit, children }: { limit: number; children: ReactNode }) {
       alwaysBounceVertical={false}
       bounces={held > limit}
       scrollEventThrottle={16}
-      onScroll={page.onScroll}
+      // Tapped or scrolled by a finger; clicked or scrolled by the Mac's wheel: for a preview to give way.
+      {...touching}
+      onScroll={(e) => {
+        page.onScroll(e);
+        // The wheel; not the frame put at its top as it lays out.
+        if (Platform.OS === "macos" && e.nativeEvent.contentOffset.y !== 0) onTouched?.();
+      }}
       onLayout={(e) => {
         page.onLayout(e);
         // A new width (the phone turned, the window resized): the table's
@@ -93,6 +128,7 @@ function Frame({ limit, children }: { limit: number; children: ReactNode }) {
         if (settling.current) clearTimeout(settling.current);
         settling.current = setTimeout(() => {
           setSettled(true);
+          toldSettled.current?.();
           if (FADES) Animated.timing(shown, { toValue: 1, duration: 180, useNativeDriver: true }).start();
         }, SETTLE_MS);
       }}

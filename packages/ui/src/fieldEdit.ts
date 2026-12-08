@@ -4,6 +4,7 @@
 // stores, and the field a name and type become. The web field editor and
 // table-gtk's both run these.
 
+import { categoriesPatch, displayOf, displayPatch, hasChoices, rawChoices } from "@workspace.sh/table-core";
 import {
   compileFormula,
   currencyOf,
@@ -37,6 +38,7 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   datetime: "Date & time",
   time: "Time",
   year: "Year",
+  yearmonth: "Month",
   array: "List",
   object: "Structured",
   duration: "Duration",
@@ -194,7 +196,7 @@ export function formatState(field: Field, fields: Field[], display: DisplayOptio
         : o,
     )
     .map((o) => (family === "date" ? { ...o, label: `${o.label} (${example(o.value)})` } : o));
-  const whole = field.format ?? "";
+  const whole = displayOf(field) ?? "";
   // `:parens` (D53) says only how a negative looks: decimal:2:parens is decimal places, 2.
   const takes = (f: string) => f.startsWith("decimal:") || f.startsWith("currency:");
   const parens = whole.endsWith(":parens") && takes(whole);
@@ -203,7 +205,7 @@ export function formatState(field: Field, fields: Field[], display: DisplayOptio
   const digits = current.startsWith("decimal:") ? Number(current.slice("decimal:".length)) || 0 : current.startsWith("scientific:") ? Number(current.slice("scientific:".length)) || 0 : 2;
   const code = current.startsWith("currency:") ? current.slice("currency:".length).toUpperCase() : "";
   // A choice keeps the brackets when it can take them.
-  const set = (format: string): Partial<Field> => ({ format: format ? (parens && takes(format) ? `${format}:parens` : format) : undefined });
+  const set = (format: string): Partial<Field> => displayPatch(field, format ? (parens && takes(format) ? `${format}:parens` : format) : "");
   const notes: FormatState["notes"] = [];
   if (own && inherited && inherited !== "mixed" && own !== inherited) {
     notes.push({ kind: "warn", text: `${title} is worked out from values in ${inherited}. Showing it in ${own} relabels the numbers; it doesn't convert them.` });
@@ -231,7 +233,7 @@ export function formatState(field: Field, fields: Field[], display: DisplayOptio
     decimal: (d) => set(`decimal:${d}`),
     currency: (c) => set(`currency:${c}`),
     scientific: (d) => set(`scientific:${d}`),
-    setParens: (on) => ({ format: takes(current) ? (on ? `${current}:parens` : current) : whole || undefined }),
+    setParens: (on) => displayPatch(field, takes(current) ? (on ? `${current}:parens` : current) : whole),
   };
 }
 
@@ -247,7 +249,7 @@ export function requiredPatch(field: Field, required: boolean): Partial<Field> {
 
 /** Whether a field takes a list of choices: a choice field, or a plain list. */
 export function takesChoices(field: Field): boolean {
-  return Array.isArray(field.constraints?.enum) || (field.type === "array" && !field.relation);
+  return hasChoices(field) || (field.type === "array" && !field.relation);
 }
 
 /** A typed choice, trimmed, if it's new to the field; null when empty or already there. */
@@ -269,7 +271,7 @@ export const CHOICE_COLOURS: { value: "none" | EnumColor; label: string }[] = [
 
 /** A field's choices written back, each as `{ value, label?, color? }`, or the bare value when it has neither (SPEC "enum"). */
 export function choicesPatch(field: Field, next: EnumOption[]): Partial<Field> {
-  return { constraints: { ...(field.constraints ?? {}), enum: next.map((o) => (o.label || o.color ? o : o.value)) } };
+  return categoriesPatch(field, next.map((o) => (o.label || o.color ? o : o.value)));
 }
 
 /** A choice's label as typed: none when it's empty or the value itself. */
@@ -317,14 +319,92 @@ export function fieldFormula(field: Field, fields: Field[], draft: string, grid?
 
 // ─── New fields ────────────────────────────────────────────────────────
 
-/** "Formula" sits beside the stored types in the picker; it isn't one. */
-export type AddableChoice = FieldType | "formula";
+/**
+ * What a new field can be, as people pick it: a stored type, or a kind of
+ * field the format makes from one (a list of choices is an `array` with
+ * `categories`, a file is a `string` with `attachment`), or a formula.
+ */
+export type AddableChoice = FieldType | Exclude<keyof typeof KINDS, FieldType> | "formula";
 
-/** The types a new field can be, in the picker's order. */
-export const ADDABLE_TYPES: FieldType[] = ["string", "integer", "number", "boolean", "date", "datetime", "any"];
+/** The kinds that aren't a bare stored type: the keys each sets on the field it makes. */
+const KINDS = {
+  longText: { label: "Long text", field: { type: "string", display: "markdown" } },
+  choice: { label: "Choice", field: { type: "string", categories: [] } },
+  list: { label: "List", field: { type: "array", categories: [] } },
+  link: { label: "Link", field: { type: "string", format: "uri" } },
+  email: { label: "Email", field: { type: "string", format: "email" } },
+  phone: { label: "Phone", field: { type: "string", display: "phone" } },
+  file: { label: "Image or file", field: { type: "string", attachment: true } },
+} as const satisfies Record<string, { label: string; field: Partial<Field> & { type: FieldType } }>;
+
+type Kind = keyof typeof KINDS;
+
+/** What a new field can be, in the picker's order. */
+export const ADDABLE: readonly (FieldType | Kind)[] = [
+  "string", "longText", "choice", "list",
+  "integer", "number", "boolean",
+  "date", "datetime", "time", "duration",
+  "link", "email", "phone", "file",
+  "any",
+];
+
+/** The stored types a new field can be (ADDABLE, its kinds as their types). */
+export const ADDABLE_TYPES: FieldType[] = [...new Set(ADDABLE.map((c) => (c in KINDS ? KINDS[c as Kind].field.type : (c as FieldType))))];
 
 export function addableChoices(): { value: AddableChoice; label: string }[] {
-  return [...ADDABLE_TYPES.map((t) => ({ value: t as AddableChoice, label: friendlyType(t) })), { value: "formula", label: "Formula" }];
+  return [
+    ...ADDABLE.map((c) => ({ value: c as AddableChoice, label: c in KINDS ? KINDS[c as Kind].label : friendlyType(c as FieldType) })),
+    { value: "formula", label: "Formula" },
+  ];
+}
+
+/** The keys a choice sets on a new field: its type, and what makes it the kind it is. */
+function keysOf(choice: Exclude<AddableChoice, "formula">): Partial<Field> & { type: FieldType } {
+  if (!(choice in KINDS)) return { type: choice as FieldType };
+  const { field } = KINDS[choice as Kind];
+  // A fresh list of choices for each field, never one shared between them.
+  return "categories" in field ? { ...field, categories: [] } : { ...field };
+}
+
+/** Whether a cell's value is nothing: absent, null, "" or an empty list. */
+export function isBlankValue(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
+/**
+ * Which picker choice a field is (addableChoices), or null for one the picker can't make: a
+ * formula, a relation, a location and the like. What a field's settings offer to switch between.
+ */
+export function kindOf(field: Field): Exclude<AddableChoice, "formula"> | null {
+  if (field.computed || field.relation) return null;
+  if (hasChoices(field)) return field.type === "array" ? "list" : field.type === "string" ? "choice" : null;
+  if (field.attachment) return "file";
+  if (field.format === "uri") return "link";
+  if (field.format === "email") return "email";
+  if (displayOf(field) === "phone") return "phone";
+  if (displayOf(field) === "markdown") return "longText";
+  return ADDABLE.includes(field.type) ? field.type : null;
+}
+
+/**
+ * The patch that makes `field` another picker choice: for a column with no values yet, so nothing
+ * held is reread. Its type and what made it its kind go (a format, a display, its choices, rules
+ * only its old type had), save being required; a choice and a list keep their choices between them.
+ */
+export function retypePatch(field: Field, choice: Exclude<AddableChoice, "formula">): Partial<Field> {
+  if (kindOf(field) === choice) return {};
+  const made = keysOf(choice);
+  const kept = "categories" in made ? rawChoices(field) : undefined;
+  return {
+    format: undefined,
+    display: undefined,
+    attachment: undefined,
+    categories: undefined,
+    align: undefined,
+    constraints: field.constraints?.required ? { required: true } : undefined,
+    ...made,
+    ...(kept ? { categories: kept } : {}),
+  };
 }
 
 /**
@@ -347,7 +427,7 @@ export function newField(options: {
   const compiled = options.type === "formula" && draft.trim() !== "" ? compileFormula(draft, { fields: [...options.existing], grid: options.grid }) : null;
   if (trimmed.length === 0) return { key, compiled, field: null };
   const title = key === trimmed ? {} : { title: trimmed };
-  if (options.type !== "formula") return { key, compiled, field: { name: key, ...title, type: options.type } };
+  if (options.type !== "formula") return { key, compiled, field: { name: key, ...title, ...keysOf(options.type) } as Field };
   if (!compiled?.ok) return { key, compiled, field: null };
   const types = new Map(options.fields.map((f) => [f.name, f.type] as const));
   return {
