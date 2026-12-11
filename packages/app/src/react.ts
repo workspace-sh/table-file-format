@@ -248,6 +248,10 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
 export interface EmbeddedTable {
   state: AppState;
   dispatch: Dispatch<AppAction>;
+  /** Whether its edits are written: saving, saved, or failed (and kept, to write again). */
+  saving: SaveState;
+  /** Write what's dirty now: to try a failed write again. */
+  flush: () => Promise<boolean>;
   derived: Derived;
   display: DisplaySettings & { direction: TextDirection };
   /** The table's name in its bundle: the views' `tableKey`. */
@@ -283,7 +287,7 @@ export function storeFor(store: KeyValueStore, path: string): KeyValueStore {
 
 export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, locale?: string, store: KeyValueStore | null = null): EmbeddedTable {
   const { library } = shown;
-  const { state, dispatch, display: own, flush } = useTableApp(
+  const { state, dispatch, display: own, flush, saving } = useTableApp(
     () =>
       initialAppState({
         tables: library.tables,
@@ -357,7 +361,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
   const display = useMemo(() => withViewerLocale(own, locale), [own, locale]);
   const related = useMemo(() => relatedTables(state.tables, bundleOf(state.active)), [state.tables, state.active]);
   const { onOpenRelation: _follow, ...callbacks } = viewCallbacks(state, dispatch, newId);
-  return { state, dispatch, derived, display, tableName: tableNameOf(state.active), related, callbacks };
+  return { state, dispatch, saving, flush, derived, display, tableName: tableNameOf(state.active), related, callbacks };
 }
 
 /**

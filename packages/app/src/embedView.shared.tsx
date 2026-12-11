@@ -17,7 +17,7 @@ import { BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.
 import { bundleOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
 import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
-import { useEmbeddedTable } from "./react.ts";
+import { useEmbeddedTable, type SaveState } from "./react.ts";
 import { derive } from "./appState.ts";
 import type { Row } from "@workspace.sh/table-core";
 import { useIndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
@@ -63,6 +63,13 @@ export interface TableEmbedProps {
    * each set, applied once. As the table view's own `incoming`.
    */
   incoming?: { changes: BundleChange[]; n: number };
+  /**
+   * Whether its edits are written, each time that changes: saving, saved,
+   * or failed. A failed edit stays on screen and is kept, to write again:
+   * `retry` tries now. The host says so, in its own way: an edit shown as
+   * made that was never saved is never left unsaid.
+   */
+  onSaving?: (saving: SaveState, retry: () => void) => void;
   /**
    * The table opened as a document of its own: the file's address at the table and view drawn
    * (`/notes/projects.table#table=tasks&view=v2`), for the host to open there. Given, the embed
@@ -220,9 +227,11 @@ function Shown({
   onSettled,
   remoteImages,
   incoming,
+  onSaving,
 }: {
   remoteImages: ViewProps["remoteImages"];
   incoming: TableEmbedProps["incoming"];
+  onSaving: TableEmbedProps["onSaving"];
   index: EmbedIndex | undefined;
   /** Opened past its count from the start: its preview's "more" was pressed. */
   more?: boolean;
@@ -255,7 +264,14 @@ function Shown({
         : files,
     [files, index],
   );
-  const { state, dispatch, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  const { state, dispatch, saving, flush, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  // Each change of whether its edits are written, told to the host.
+  const told = useRef(onSaving);
+  told.current = onSaving;
+  useEffect(() => {
+    told.current?.(saving, () => void flush());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saving]);
   const indexed = useIndexedTables({
     state,
     dispatch,
@@ -374,7 +390,7 @@ function Shown({
 
 /** The drop-in, given a platform's frame and its default dialog. */
 export function TableEmbedWith(
-  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages, incoming }: TableEmbedProps,
+  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages, incoming, onSaving }: TableEmbedProps,
   Frame: EmbedFrame,
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
@@ -435,6 +451,7 @@ export function TableEmbedWith(
           key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`}
           shown={read}
           incoming={incoming}
+          onSaving={onSaving}
           files={files}
           maxHeight={maxHeight}
           locale={locale}
