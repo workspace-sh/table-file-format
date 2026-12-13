@@ -118,7 +118,7 @@ export function ViewSettings({
         <FieldRow label="Layout">
         <Select
           value={view.layout}
-          options={layoutOptions(schema)}
+          options={layoutOptions(schema, view.layout)}
           onChange={(next) => setLayout(next as ViewLayout)}
           style={styles.input}
         />
@@ -530,7 +530,7 @@ function viewSettingsSections({
 
   const viewRows: SettingsRow[] = [
     { kind: "text", id: "name", label: "Name", value: view.name, onChange: (name) => onChange({ name }) },
-    choice("layout", "Layout", view.layout, layoutOptions(schema), (next) => onChange(layoutPatch(view, schema, next as ViewLayout))),
+    choice("layout", "Layout", view.layout, layoutOptions(schema, view.layout), (next) => onChange(layoutPatch(view, schema, next as ViewLayout))),
   ];
   if (view.layout === "board") {
     viewRows.push(choice("board", "Columns from", view.board_field, fieldOptions(choices.board), (f) => onChange({ board_field: f || undefined })));

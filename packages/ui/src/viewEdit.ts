@@ -118,6 +118,7 @@ export function chartYPatch(view: View, field: string | undefined, total?: ViewT
   return chartPatch(view, { y: field ? { field, total: total ?? chartSettings(view).y?.total ?? "sum" } : undefined }, schema);
 }
 
+/** The layouts a picker offers. A form isn't one: it's made with what it asks for, not switched to from a table. */
 export const LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar", "chart"];
 
 /** Whether the table has what this layout needs. */
@@ -133,11 +134,12 @@ export const LAYOUT_LABELS: Record<ViewLayout, string> = {
   gallery: "Gallery",
   calendar: "Calendar",
   chart: "Chart",
+  form: "Form",
 };
 
-/** Every layout, each marked when the table can't use it and why. */
-export function layoutOptions(schema: TableSchema): { value: ViewLayout; label: string; disabled: boolean }[] {
-  return LAYOUTS.map((l) => {
+/** Every layout, each marked when the table can't use it and why. A view that is a form has that choice too, so its own is always among them. */
+export function layoutOptions(schema: TableSchema, current?: ViewLayout): { value: ViewLayout; label: string; disabled: boolean }[] {
+  return (current === "form" ? [...LAYOUTS, current] : LAYOUTS).map((l) => {
     const usable = canUseLayout(l, schema);
     const why = usable ? "" : l === "calendar" ? " (needs a date field)" : " (needs a text field)";
     return { value: l, label: LAYOUT_LABELS[l] + why, disabled: !usable };

@@ -218,7 +218,10 @@ export type Row = Record<string, unknown> & { id: string };
 
 // ---- Views ----
 
-export type ViewLayout = "table" | "board" | "gallery" | "calendar" | "list" | "chart";
+export type ViewLayout = "table" | "board" | "gallery" | "calendar" | "list" | "chart" | "form";
+
+/** Who a view is offered to (SPEC section 4, "Audience"; D69). Presentation, never access control. */
+export type ViewAudience = "owners" | "members" | "link";
 
 /** How a chart is drawn (SPEC section 4, "Charts"). */
 export type ChartType = "bar" | "line" | "area" | "pie";
@@ -281,6 +284,10 @@ export interface View {
   id: string;
   name: string;
   layout: ViewLayout;
+  /** Who the view is offered to; `members` when absent. Read it with `audienceOf`. It hides nothing from anyone who has the files. */
+  audience?: ViewAudience;
+  /** What a form view asks for besides its `fields` (SPEC section 4, "Forms"). */
+  form?: ViewForm;
   fields?: string[];
   filter?: ViewFilter[];
   sort?: ViewSort[];
@@ -374,6 +381,48 @@ export interface View {
   [key: string]: unknown;
 }
 
+/** A form view's own settings (SPEC section 4, "Forms"; D69). Its `fields` are the view's. */
+export interface ViewForm {
+  /** The form's heading; the view's name when absent. */
+  title?: string;
+  /** Markdown, above the fields. */
+  description?: string;
+  /** How this form asks for a field, by its name. `fields` says which are asked for, and in what order. */
+  questions?: Record<string, ViewFormQuestion>;
+  /** How many entries each person may add; any number when absent. */
+  max_per_person?: number;
+  /** A datetime with an offset, after which the form takes no entries. */
+  closes?: string;
+  /** Markdown: what a person agrees to by sending an entry. */
+  consent?: string;
+  /** Markdown, shown once an entry is sent. */
+  confirmation?: string;
+  /** The `datetime` field given the time an entry was made. Never asked for. */
+  time_field?: string;
+  /** How long an entry is kept, an ISO 8601 duration from its `time_field`. */
+  retain?: string;
+  /** What holds an entry back for an owner to look at. Never given to anyone filling in the form. */
+  hold?: ViewFormRule[];
+  [key: string]: unknown;
+}
+
+/** One of a form's filters: an entry that meets every condition is held. */
+export interface ViewFormQuestion {
+  /** What the field is called in this form; its title, or its name, when absent. */
+  label?: string;
+  /** A line shown with it. */
+  help?: string;
+  /** Whether an entry must fill it in, beside what the schema requires. */
+  required?: boolean;
+  /** What it asks of the person themselves, as one of HTML's autofill field names. */
+  autocomplete?: string;
+  [key: string]: unknown;
+}
+export interface ViewFormRule {
+  filter: ViewFilter[];
+  [key: string]: unknown;
+}
+
 /** One colour rule of a view: rows meeting every condition of `filter` are coloured, or only their `field`'s cell. */
 export interface ViewColorRule {
   filter: ViewFilter[];
@@ -381,6 +430,26 @@ export interface ViewColorRule {
   color: EnumColor | string;
   /** The cell to colour; absent, the whole row. */
   field?: string;
+}
+
+/**
+ * Who a view is offered to: its `audience`, with what SPEC section 4 says of
+ * one that's absent (`members`), unknown (`owners`, the fewest people), or
+ * `link` on a layout that isn't a form (`members`).
+ */
+export function audienceOf(view: Pick<View, "audience" | "layout">): ViewAudience {
+  const said: unknown = view.audience;
+  if (said === undefined || said === "members") return "members";
+  if (said === "link") return view.layout === "form" ? "link" : "members";
+  return "owners";
+}
+
+/**
+ * The views an app lists for someone who is one of the table's owners or
+ * isn't. What's left out is not hidden from them: they have the files.
+ */
+export function viewsOffered(views: readonly View[], owner: boolean): View[] {
+  return owner ? [...views] : views.filter((v) => audienceOf(v) !== "owners");
 }
 
 // ---- Meta ----

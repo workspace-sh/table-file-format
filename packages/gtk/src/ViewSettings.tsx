@@ -245,8 +245,8 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
   const filters = view.filter ?? [];
   const sorts = view.sort ?? [];
   const fieldOptions = (fields: Field[]) => fields.map((f) => ({ value: f.name, label: label(f) }));
-  const layouts = layoutOptions(schema).filter((o) => !o.disabled || o.value === view.layout);
-  const unavailable = layoutOptions(schema).filter((o) => o.disabled);
+  const layouts = layoutOptions(schema, view.layout).filter((o) => !o.disabled || o.value === view.layout);
+  const unavailable = layoutOptions(schema, view.layout).filter((o) => o.disabled);
 
   return (
     <AdwDialog title="View Settings" contentWidth={560} contentHeight={640} onClosed={onClose}>

@@ -143,3 +143,28 @@ test("every place a table names a field: cells' own formulas, colour rules, merg
   assert.deepEqual(b.schema.fields[0]!.relation, { table: "a", field: "key" });
   assert.equal(b.schema.fields[1]!.computed!.expr, '(at "key" 1 "v" "a")');
 });
+
+test("a form's settings follow a rename: what it asks for and how, its time and what it holds back", () => {
+  const form = {
+    id: "f", name: "Sign up", layout: "form" as const, audience: "link" as const, fields: ["email", "why"],
+    form: {
+      questions: { email: { help: "We'll only use this to write to you about the alpha." }, why: { label: "What brings you here?", help: "A line is plenty.", required: true } },
+      time_field: "at",
+      hold: [{ filter: [{ field: "why", operator: "contains" as const, value: "://" }] }],
+      "x-theme": "plain",
+    },
+  };
+  const tables: Record<string, ParsedTable> = {
+    s: { schema: { fields: [{ name: "email", type: "string" }, { name: "why", type: "string" }, { name: "at", type: "datetime" }] }, rows: [], views: [form], meta: {} },
+  };
+  const after = renameField(tables, "s", "why", "reason").s!.views[0]!;
+  assert.deepEqual(after.fields, ["email", "reason"]);
+  assert.deepEqual(after.form, {
+    questions: { email: { help: "We'll only use this to write to you about the alpha." }, reason: { label: "What brings you here?", help: "A line is plenty.", required: true } },
+    time_field: "at",
+    hold: [{ filter: [{ field: "reason", operator: "contains", value: "://" }] }],
+    "x-theme": "plain",
+  });
+  assert.equal(renameField(tables, "s", "at", "made").s!.views[0]!.form!.time_field, "made");
+  assert.deepEqual(Object.keys(form.form.questions), ["email", "why"], "the view given is left as it was");
+});

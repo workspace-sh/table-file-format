@@ -971,9 +971,9 @@ storage outside the `.table/` directory.
 
 ### Layouts
 
-`table`, `board`, `gallery`, `list`, `calendar`, `chart`. The `layout`
-field is a fixed enum — apps render based on this value. A reader shows a
-view with a layout it doesn't know as a table, and keeps its keys.
+`table`, `board`, `gallery`, `list`, `calendar`, `chart`, `form`. The
+`layout` field is a fixed enum — apps render based on this value. A reader
+shows a view with a layout it doesn't know as a table, and keeps its keys.
 
 The `name` field is **free-form** and user-facing — it's what shows up
 in view switchers and lists. Apps must not parse it; it can be in any
@@ -1207,6 +1207,175 @@ totals with the empty periods filled, the choices' order and colours as
 them, with the same meanings, and the next write puts the view in the
 form above.
 
+### Audience
+
+A view MAY say who it is for (DECISIONS D69):
+
+```json
+{ "id": "v1", "name": "All entries", "layout": "table", "audience": "owners" }
+```
+
+| `audience` | Who an app offers the view to |
+| --- | --- |
+| `owners` | the people who own or administer the table |
+| `members` | everyone the table is shared with |
+| `link` | anyone who has a link to it: a form (below). Any other layout is read as `members` |
+
+A view without one is for `members`, so a view written before this means
+what it did. A value a reader doesn't know is read as `owners`, the fewest
+people. An app with no notion of owners offers every view to its reader.
+
+**An audience is presentation, never access control.** Whoever has the
+table's files has every row in them, whatever its views say: leaving a
+view, or a column, out of someone's list hides nothing from them. What a
+person can read is decided by what their copy holds and which keys they
+have (docs/PERMISSIONS.md), and what they can change by what they have been
+granted. An app MUST NOT offer an audience, or a view's `fields`, as a way
+to keep something private, and MUST NOT rely on one to.
+
+### Forms
+
+A form view asks for a new row, and shows none:
+
+```json
+{
+  "id": "v2",
+  "name": "Sign up",
+  "layout": "form",
+  "audience": "link",
+  "fields": ["email", "uses_today"],
+  "form": {
+    "title": "Join the alpha",
+    "description": "We'll write when there's a place for you.",
+    "questions": {
+      "email": { "help": "We'll only use this to write to you about the alpha.", "autocomplete": "email" },
+      "uses_today": { "label": "What do you use today to share files?", "required": true }
+    },
+    "max_per_person": 1,
+    "closes": "2027-01-31T23:59:59Z",
+    "consent": "I agree to be written to about the alpha.",
+    "confirmation": "Thank you. You're on the list.",
+    "time_field": "signed_up_at",
+    "retain": "P1Y",
+    "hold": [{ "filter": [{ "field": "uses_today", "operator": "contains", "value": "://" }] }]
+  }
+}
+```
+
+**What it asks for**
+
+- `fields`, the fields to fill in, in order. A form view MUST have it: a
+  field added to the table later is never asked for until someone adds it
+  to the form. With none, or none the table has, a form asks for nothing,
+  and an app says so.
+- A field can be asked for when a person can give it a value: not one that
+  is `computed` or `deprecated`, nor `form.time_field`. An app that can't
+  take a kind of value yet (a file for an `attachment`, a row of another
+  table for a `relation`) says so where the field would be, and never
+  leaves it out silently.
+- The rest of the view (`filter`, `sort`, `group` and so on) means nothing
+  to a form.
+
+**`form`**, each member optional:
+
+- `title`: the form's heading. Absent: the view's `name`.
+- `description`, `consent`, `confirmation`: markdown. `description` is
+  shown above the fields, and `confirmation` once an entry is sent.
+- `questions`: how this form asks for a field, by the field's name. What it
+  says nothing about is asked for as the schema has it; it neither adds a
+  field to the form nor orders them, which `fields` does. Each has any of:
+  - `label`: what the field is called in this form. Absent: its `title`, or
+    its name.
+  - `help`: a line shown with it. A field's own `description` isn't shown:
+    it was written for people who can see the table.
+  - `required`: `true` when an entry must fill it in. It only adds: a field
+    the schema requires is required here too, whatever this says.
+  - `autocomplete`: what it asks of the person themselves, as one of HTML's
+    autofill field names (`name`, `email`, `organization`, `country-name`),
+    so their device can offer to fill it in. An app ignores a name it
+    doesn't know, and MUST ignore those for passwords, one-time codes and
+    payment cards, which a form is no place for.
+- `max_per_person`: how many entries each person may add, a whole number
+  from 1. Absent: any number.
+- `closes`: a `datetime` with an offset, after which the form takes no
+  entries.
+- `consent`: what a person agrees to by sending an entry. When it's there,
+  an entry isn't sent until they say they do.
+- `time_field`: the `datetime` field given the time an entry was made.
+- `retain`: an ISO 8601 `duration` an entry is kept for, counted from its
+  `time_field`, which a form that has it MUST name.
+- `hold`: what holds an entry back for an owner to look at, as a list of
+  rules, each with a `filter` written as a colour rule's is ("Colour rules"
+  above): an entry that meets every condition of one rule is held. An app
+  MUST leave `hold` out of what it gives anyone filling in the form.
+
+**What an entry has to be**
+
+- Each value is checked against its field's type, constraints and choices,
+  as a row's is (section 9), and against what the form requires. A form adds
+  no other rules about values but one: a value in a field whose `format` is
+  `email`, `uri` or `uuid` has to be written as one.
+- It is checked before it's sent, for the person filling it in, and again
+  by whoever adds it to the table, who MUST NOT take the sender's word for
+  it. An entry that passes becomes a row; one that doesn't, or that
+  `hold` holds back, is **held**: kept apart from the rows until an
+  owner adds or deletes it.
+- `unique`, `primaryKey` and `uniqueKeys` compare rows the person filling
+  in the form can't see, so only the second check asks them.
+
+**What a form can promise**
+
+- **`max_per_person` needs to know who is sending.** It holds where
+  entries are signed or the sender is signed in. Anywhere else an app can
+  only ask the same browser not to send again, and it MUST say so to the
+  owner who sets it.
+- **`closes` is kept by whoever receives entries, by their own clock.** The
+  time an entry says it was made is its sender's word. An entry that
+  arrives after the form closed, saying it was made before, is held.
+- **`retain` deletes from the table**, its history included (section 14),
+  and reaches no copy made before: a backup, an export, another person's
+  device. An app MUST NOT tell the person filling in a form that more than
+  that happens.
+
+**An entry**, as it travels from the person who made it to the table, is:
+
+```json
+{
+  "id": "qx4mfy7wz1cne",
+  "form": "v2",
+  "at": "2026-12-13T19:04:11Z",
+  "schema-version": 1,
+  "asked": { "email": "kq3ufmy8b9xpe", "uses_today": "7n1wsgc4hedra" },
+  "values": { "email": "ada@example.org" },
+  "consent": "I agree to be written to about the alpha."
+}
+```
+
+- `id` is minted by the sender as a row's is (section 3), and becomes the
+  row's. An entry whose `id` is already a row's adds nothing: it is the same
+  entry delivered twice, or one made to replace a row it may not.
+- `form` is the form view's `id`. `at` is when it was made, in UTC.
+- `asked` is every field the form asked for: the name it had, and its `id`
+  (section 2, "A field's id"). Values go into the fields with those ids,
+  so a field renamed since is still found.
+- `values` holds what was filled in, by the names in `asked`. Any other name
+  in it is dropped: an entry never writes a field it wasn't asked for.
+- `consent` is the text agreed to, as it was shown.
+- `schema-version` is a hint (section 12). `asked` is what says which fields
+  an entry was made against: one the table no longer has, or whose type the
+  value no longer fits, keeps its value with the entry, which is held, and is
+  shown as from an earlier version of the form.
+
+**Reserved, and not written yet.** `when` in a question, for one asked only
+after certain answers. Such a question won't also be `required`, so a reader
+that doesn't know `when` asks it of everyone and insists on it from no one.
+How an entry is encrypted so that only a
+table's owners can read it; a receipt, with which its sender can change or
+delete it; and `held: true`, a table view for `owners` that shows a table's
+held entries in place of its rows. A reader that meets a view with
+`held: true` and can't show held entries says so, and doesn't show the
+table's rows as if they were.
+
 ### Layout-specific fields
 
 - `board_field` — column field for board layouts.
@@ -1220,6 +1389,7 @@ form above.
   entry on its start day.
 - `mark`, `encoding`: a chart's, in Vega-Lite's words. See "Charts"
   above.
+- `form` — see "Forms" above.
 - `calendar_range` — optional `{start, end}` (YYYY-MM-DD) bound for
   `layout: "calendar"` views. When present, calendar navigation is
   locked to this window: prev / next disable at the bounds and the
@@ -1630,8 +1800,11 @@ A `.table/` is **valid** when:
    without one isn't invalid: readers give it the id its name derives.
 
 Validators MAY surface warnings for: orphaned attachments, dangling
-relations (cross-table reference to a missing id), unused enum values.
-None of these block validity.
+relations (cross-table reference to a missing id), unused enum values, and
+a form that can't work as it's written (section 4, "Forms"): it asks for a
+field the table hasn't or that nobody can fill in, it requires one it
+doesn't ask for, it leaves out one the schema requires, or it has `retain`
+and no `time_field`. None of these block validity.
 
 ### JSON Schema
 
@@ -1663,7 +1836,8 @@ to check:
   cell with its own formula is checked by its result, not its stored value.
 - No two fields sharing an `id` (rule 6).
 - Names that must name something: a field in `primaryKey`, `uniqueKeys` or a
-  view, a row id in a view's `order`, `hidden`, `rowHeights` or `merged`,
+  view (a form's `fields`, `required`, `labels`, `help`, `time_field` and
+  `filters` included), a row id in a view's `order`, `hidden`, `rowHeights` or `merged`,
   and a relation's table (dangling is a warning, above).
 - Bounds on dates, datetimes, times, year-months and durations, which compare
   values of those types (a datetime as the instant it names), and a date

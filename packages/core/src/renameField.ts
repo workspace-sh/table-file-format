@@ -5,7 +5,7 @@
 
 import { parseExpr, type Expr } from "./expr.js";
 import { formatExpr } from "./formula.js";
-import type { CellFormula, ParsedTable, Row, TableSchema, View, ViewFilter } from "./types.js";
+import type { CellFormula, ParsedTable, Row, TableSchema, View, ViewFilter, ViewForm } from "./types.js";
 
 /** Why `to` can't be the new name of `from` in `table`, or null when it can. */
 export function renameProblem(table: Pick<ParsedTable, "schema">, from: string, to: string): string | null {
@@ -170,6 +170,15 @@ function keysWithRename<T>(record: Record<string, T>, from: string, to: string):
   return out;
 }
 
+/** A form's settings with the field renamed wherever they name it (SPEC section 4, "Forms"). */
+function formWithRename(form: ViewForm, from: string, to: string): ViewForm {
+  const next: ViewForm = { ...form };
+  if (form.questions) next.questions = keysWithRename(form.questions, from, to);
+  if (form.time_field === from) next.time_field = to;
+  if (Array.isArray(form.hold)) next.hold = form.hold.map((r) => ({ ...r, filter: filtersWithRename(r.filter ?? [], from, to) }));
+  return next;
+}
+
 function viewWithRename(view: View, from: string, to: string): View {
   const next: View = { ...view };
   const one = (name: string) => (name === from ? to : name);
@@ -185,6 +194,7 @@ function viewWithRename(view: View, from: string, to: string): View {
   if (view.merged) {
     next.merged = view.merged.map((m) => ({ from: { ...m.from, field: one(m.from.field) }, to: { ...m.to, field: one(m.to.field) } }));
   }
+  if (view.form && typeof view.form === "object") next.form = formWithRename(view.form, from, to);
   if (view.calendar_range) next.calendar_range = { start: one(view.calendar_range.start), end: one(view.calendar_range.end) };
   for (const k of ["board_field", "gallery_field", "calendar_field", "calendar_end_field"] as const) if (view[k] === from) next[k] = to;
   return next;
