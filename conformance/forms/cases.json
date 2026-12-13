@@ -49,7 +49,7 @@
           "title": "Join the alpha",
           "description": "We'll write when there's a place for you.",
           "questions": {
-            "email": {"help":"Only we can read this.", "autocomplete":"email"},
+            "email": {"help":"We'll only use this to write to you about the alpha.", "autocomplete":"email"},
             "name": {"autocomplete":"cc-name"},
             "platforms": {"label":"What would you use it on?", "required":true,"x-note":"The owners' own."}
           },
@@ -76,7 +76,7 @@
             "type": "string",
             "format": "email",
             "label": "Email",
-            "help": "Only we can read this.",
+            "help": "We'll only use this to write to you about the alpha.",
             "required": true,
             "autocomplete": "email",
             "choices": [],

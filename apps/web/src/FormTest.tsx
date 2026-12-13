@@ -18,7 +18,7 @@ const signups = form(
   "Join the alpha",
   [
     ask("name", "Your name", "string", { required: true, constraints: { maxLength: 80 }, autocomplete: "name" }),
-    ask("email", "Email", "string", { required: true, format: "email", help: "Only we can read this." }),
+    ask("email", "Email", "string", { required: true, format: "email", help: "We'll only use this to write to you about the alpha." }),
     ask("platforms", "Where would you use it?", "array", { required: true, help: "Choose as many as you like.", choices: choices("Mac", "iPhone", "Android", "Linux", "Web") }),
     ask("team_size", "How many of you are there?", "integer", { constraints: { minimum: 1, maximum: 10000 } }),
     ask("uses_today", "What do you use today to share files?", "string", { constraints: { maxLength: 500 } }),
