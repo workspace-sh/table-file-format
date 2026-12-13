@@ -50,7 +50,7 @@ it("asks before fetching, and fetches once the reader agrees", async () => {
       remoteImages={{ mayLoad: () => agreed, ask: async (url) => (asked.push(url), (agreed = true)) }}
     />,
   );
-  const label = await screen.findByText(/Load the Picture from 127\.0\.0\.1/);
+  const label = await screen.findByText("Load One");
   expect(hits).toEqual([]);
   // The picture's place takes the press (its button only shows it): the card around it would open the row's page.
   let place = label.getParent();
@@ -58,14 +58,15 @@ it("asks before fetching, and fetches once the reader agrees", async () => {
   await userEvent.click(place!);
   await waitFor(() => expect(hits).toEqual(["/one.png"]));
   expect(asked).toEqual([`${origin}/one.png`]);
-  await waitFor(() => expect(screen.queryByText(/Load the Picture from/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Load One")).toBeNull());
 });
 
-it("with no way to ask, never fetches, and shows the address", async () => {
+it("with no way to ask, never fetches, and keeps the picture's place empty, not its address", async () => {
   await render(<LayoutView layout="gallery" view={view} rows={rows("three")} schema={schema} remoteImages={{ mayLoad: () => false }} />);
   await new Promise((r) => setTimeout(r, 300));
   expect(hits).toEqual([]);
-  expect(screen.queryByText(/Load the Picture from/)).toBeNull();
+  expect(screen.queryByText("Load One")).toBeNull();
+  expect(screen.queryByText(/127\.0\.0\.1/)).toBeNull();
 });
 
 it("a site the reader already agreed to is fetched without asking", async () => {
