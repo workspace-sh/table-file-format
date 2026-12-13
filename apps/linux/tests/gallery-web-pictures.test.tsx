@@ -1,4 +1,3 @@
-import * as Gtk from "@gtkx/gi/gtk";
 import { cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import type { Row, TableSchema, View } from "@workspace.sh/table-core";
 import { LayoutView } from "@workspace.sh/table-gtk";
