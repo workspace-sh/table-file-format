@@ -4,7 +4,7 @@
 
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
-import { GtkAdjustment, GtkBox, GtkButton, GtkEventControllerKey, GtkGestureClick, GtkLabel, GtkScrolledWindow } from "@gtkx/jsx/gtk";
+import { GtkAdjustment, GtkBox, GtkButton, GtkEventControllerKey, GtkGestureClick, GtkImage, GtkLabel, GtkScrolledWindow } from "@gtkx/jsx/gtk";
 import type { Field, ParsedTable, Row } from "@workspace.sh/table-core";
 import {
   BOARD_GAP,
@@ -313,8 +313,8 @@ export function BoardView({ view, rows, schema, bodies, onOpenBody, onUpdateRow,
  * attachment the app can find, as the web's GalleryHero does, or a picture
  * on the web the reader has agreed to load; else its value as text.
  */
-function GalleryHero({ field, value, text, remoteImages, all }: { field: Field | undefined; value: unknown; text: string; remoteImages: ViewProps["remoteImages"]; all: string[] }) {
-  if (isWebPicture(value)) return <WebHero url={value.trim()} text={text} remoteImages={remoteImages} all={all} />;
+function GalleryHero({ field, value, text, name, remoteImages, all }: { field: Field | undefined; value: unknown; text: string; name: string; remoteImages: ViewProps["remoteImages"]; all: string[] }) {
+  if (isWebPicture(value)) return <WebHero url={value.trim()} name={name} remoteImages={remoteImages} all={all} />;
   return <AttachmentHero field={field} value={value} text={text} />;
 }
 
@@ -330,12 +330,12 @@ function AttachmentHero({ field, value, text }: { field: Field | undefined; valu
 }
 
 /**
- * A picture on the web leading a card. Fetched only once the reader has agreed to its site (or
- * Settings says always); until then its place says where it's from and offers to load it, and
- * with no way to ask (Settings says never) it stays the address it is. One that can't be fetched
- * says so, rather than standing empty.
+ * A picture on the web leading a card, drawn as the other platforms draw it (table-ui's gallery).
+ * Fetched only once the reader has agreed to its site; until then its place offers to load it, a
+ * quiet chip saying what a press does, and asks through the app. With no way to ask, its place is
+ * kept and stays empty: never its address as text. One that can't be fetched says so.
  */
-function WebHero({ url, text, remoteImages, all }: { url: string; text: string; remoteImages: ViewProps["remoteImages"]; all: string[] }) {
+function WebHero({ url, name, remoteImages, all }: { url: string; name: string; remoteImages: ViewProps["remoteImages"]; all: string[] }) {
   const [, setAsked] = useState(0);
   const press = useRef<Gtk.GestureClick | null>(null);
   const allowed = remoteImages?.mayLoad(url) ?? false;
@@ -344,7 +344,7 @@ function WebHero({ url, text, remoteImages, all }: { url: string; text: string; 
   try {
     host = new URL(url).host;
   } catch {
-    // Not an address after all: shown as it is.
+    // Not an address after all: named as it is.
   }
   if (allowed && texture) {
     return (
@@ -353,39 +353,39 @@ function WebHero({ url, text, remoteImages, all }: { url: string; text: string; 
       </GtkBox>
     );
   }
-  // The picture's place, as a picture would have it, with what it's waiting for in it.
-  const place = (label: string) => (
-    <GtkBox halign={Gtk.Align.FILL} heightRequest={120} cssClasses={[styles.galleryImage]}>
-      <GtkLabel label={label} wrap hexpand justify={Gtk.Justification.CENTER} cssClasses={["dim-label", "caption"]} />
+  // The picture's place, kept whatever is in it.
+  const place = (children: ReactNode, more: { tooltipText?: string; controllers?: ReactNode } = {}) => (
+    <GtkBox halign={Gtk.Align.FILL} heightRequest={120} cssClasses={[styles.galleryImage]} {...more}>
+      {children}
     </GtkBox>
   );
-  if (allowed) return place(texture === undefined ? `Loading the picture from ${host}…` : `The picture from ${host} couldn’t be loaded`);
+  const mark = (label: string, classes: string[]) => (
+    <GtkBox spacing={6} hexpand halign={Gtk.Align.CENTER} valign={Gtk.Align.CENTER} cssClasses={classes}>
+      <GtkImage iconName="image-x-generic-symbolic" />
+      <GtkLabel label={label} ellipsize={Pango.EllipsizeMode.END} />
+    </GtkBox>
+  );
+  // Asked for and not drawn: the site is gone, or what came back isn't a picture.
+  if (allowed) return place(texture === null ? mark("Picture Unavailable", ["dim-label"]) : null);
   const ask = remoteImages?.ask;
-  if (!ask) return <Title text={text} classes={[styles.galleryHero]} />;
+  if (!ask) return place(null);
   // The card is a button of its own, and a press on a button inside it goes to the card (its row's
   // page), so the place takes its press first, as it's captured, and keeps it.
-  return (
-    <GtkBox
-      halign={Gtk.Align.FILL}
-      heightRequest={120}
-      cssClasses={[styles.galleryImage]}
-      tooltipText={url}
-      controllers={
-        <GtkGestureClick
-          ref={press}
-          propagationPhase={Gtk.PropagationPhase.CAPTURE}
-          onPressed={() => press.current?.setState(Gtk.EventSequenceState.CLAIMED)}
-          onReleased={() => {
-            void ask(url, undefined, all).then((yes) => {
-              if (yes) setAsked((n) => n + 1);
-            });
-          }}
-        />
-      }
-    >
-      <GtkButton hexpand canTarget={false} valign={Gtk.Align.CENTER} halign={Gtk.Align.CENTER} label={`Load the Picture from ${host}`} />
-    </GtkBox>
-  );
+  return place(mark(`Load ${name || "Picture"}`, [styles.galleryLoadChip]), {
+    tooltipText: `Load the picture from ${host}`,
+    controllers: (
+      <GtkGestureClick
+        ref={press}
+        propagationPhase={Gtk.PropagationPhase.CAPTURE}
+        onPressed={() => press.current?.setState(Gtk.EventSequenceState.CLAIMED)}
+        onReleased={() => {
+          void ask(url, undefined, all).then((yes) => {
+            if (yes) setAsked((n) => n + 1);
+          });
+        }}
+      />
+    ),
+  });
 }
 
 export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTables, onOpenRelation, remoteImages }: ViewProps) {
@@ -441,7 +441,7 @@ export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTab
               return (
                 <CardButton key={row.id} tint={tintClass(colorsOf(row).row, dark)} onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined} cardRef={keys.cardRef(row.id)} onKey={keys.onKey(row.id)}>
                   <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-                    {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={rowTitle(row, heroField)} remoteImages={remoteImages} all={webPictures} /> : null}
+                    {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={rowTitle(row, heroField)} name={fields[0] ? rowTitle(row, fields[0]) : ""} remoteImages={remoteImages} all={webPictures} /> : null}
                     <Card
                       row={row}
                       fields={fields}

@@ -183,6 +183,8 @@ export const styles = {
   boardColumn: css({ backgroundColor: "alpha(currentColor, 0.04)", borderRadius: "12px", padding: "10px" }),
   galleryHero: css({ fontWeight: "500", opacity: 0.85 }),
   galleryImage: css({ backgroundColor: "alpha(currentColor, 0.04)", borderRadius: "8px", padding: "8px" }),
+  /** A picture on the web not loaded yet: a quiet chip saying what a press does, as table-ui's gallery has it. */
+  galleryLoadChip: css({ backgroundColor: "alpha(currentColor, 0.12)", borderRadius: "8px", padding: "5px 10px" }),
   excerpt: css({ fontSize: "smaller", opacity: 0.7, borderTop: `1px solid ${RULE}`, paddingTop: "6px" }),
   calendar: css({ padding: "0" }),
   calendarWeekdays: css({ borderTop: `1px solid ${RULE}`, borderBottom: `1px solid ${RULE}` }),
