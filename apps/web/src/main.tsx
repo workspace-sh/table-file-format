@@ -7,6 +7,7 @@ import { setFormulaEngine } from "@workspace.sh/table-core";
 import { loadEdn } from "@workspace.sh/edn";
 import { App } from "./App";
 import { EmbedTest } from "./EmbedTest";
+import { FormTest } from "./FormTest";
 
 // Formulas are worked out by the EDN core, as WebAssembly (#638, #710): loaded before the first draw, so
 // no table is drawn with its formulas still empty. One that can't load leaves them empty, and says so.
@@ -16,8 +17,8 @@ if (!container) throw new Error("missing #root");
 const draw = () =>
   createRoot(container).render(
     <StrictMode>
-      {/* Development only: table embeds, each case a document can hold (EmbedTest.tsx). */}
-      {import.meta.env.DEV && location.hash === "#embed-test" ? <EmbedTest /> : <App />}
+      {/* Development only: table embeds, each case a document can hold (EmbedTest.tsx), and forms (FormTest.tsx). */}
+      {import.meta.env.DEV && location.hash === "#embed-test" ? <EmbedTest /> : import.meta.env.DEV && location.hash.startsWith("#form-test") ? <FormTest /> : <App />}
     </StrictMode>,
   );
 
