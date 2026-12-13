@@ -1119,36 +1119,66 @@ A view MAY colour rows or cells by their values (DECISIONS D53).
 
 ### Charts
 
-A chart view shows what its rows come to, not the rows:
+A chart view shows what its rows come to, not the rows. Its settings are
+a Vega-Lite unit specification with the data left out: the data is the
+view's rows, after its filters (D70).
 
 ```json
 { "id": "v7", "name": "Value by stage", "layout": "chart",
-  "chart_type": "bar", "chart_x": "stage",
-  "chart_y": { "field": "value", "total": "sum" },
-  "chart_series": "owner" }
+  "mark": "bar",
+  "encoding": {
+    "x": { "field": "stage", "type": "nominal" },
+    "y": { "field": "value", "aggregate": "sum", "type": "quantitative" },
+    "color": { "field": "owner", "type": "nominal" } } }
 ```
 
-- `chart_type`: `bar`, `line`, `area` or `pie`. Absent, or a word a reader
-  doesn't know: `bar`.
-- `chart_x`: the field whose values are the categories.
-- `chart_bucket`: `day`, `week`, `month`, `quarter` or `year`: the periods
-  the dates of a `date` or `datetime` `chart_x` are put in. Absent:
-  `month`. A week starts on Monday. A `datetime` with an offset falls on
-  its reader's day, as in a calendar; any other, on the day written.
-- `chart_y` (optional): the `field` that is measured and its `total`, in
-  the words of `totals`. Absent: how many rows there are.
-- `chart_series` (optional): a field whose values each make a series. A
-  pie ignores it.
+The subset a reader draws:
+
+- `mark`: `bar`, `line`, `area`, or `arc` for a pie. Absent, or a word a
+  reader doesn't know: `bar`.
+- `encoding.x.field`: the field whose values are the categories. A pie
+  puts its categories on `encoding.color` instead, and has no `x`.
+- `timeUnit` on the categories' channel: the periods the dates of a
+  `date` or `datetime` field are put in, in Vega-Lite's words:
+  `yearmonthdate` (day), `yearweek` (week), `yearmonth` (month),
+  `yearquarter` (quarter) or `year`. A `date` takes the `utc` form
+  (`utcyearmonth`), because Vega reads a date as midnight UTC and a date
+  falls on the day written; a `datetime` with an offset takes the plain
+  form, and falls on its reader's day, as in a calendar. Absent: month.
+- `encoding.y` (`encoding.theta` for a pie): the `field` measured and its
+  `aggregate`, each total (`totals`, above) under Vega-Lite's name:
+
+  | total | `aggregate` |
+  |---|---|
+  | `sum` | `sum` |
+  | `average` | `mean` |
+  | `min` | `min` |
+  | `max` | `max` |
+  | `count` | `valid` |
+  | `count_empty` | `missing` |
+
+  With no `field`, or `aggregate: "count"`: how many rows there are. An
+  aggregate outside this table is read as `sum`.
+- `encoding.color` on a bar, line or area: a field whose values each make
+  a series.
+- Each channel's `type` is written (`nominal`, `ordinal` for numbers and
+  periods, `quantitative` for the measure) and is not read.
+
+A reader keeps everything else as written: other channels, a channel's
+other keys (a `title`, a `format`), anything Vega-Lite allows. Only the
+choices are stored, never a result, and nothing that comes from the rows
+or the schema.
 
 What is drawn:
 
 - **The rows** are those the view shows, after its filters. Each category
   holds what `totals` would give over its rows, so a chart and a footer
-  agree. Only the choices are stored, never a result.
+  agree.
 - **Categories** are the groups of "Group behaviour", `(empty)` last.
   Numbers run in order. Dates run in order of time, and a period between
   the first and the last with no rows is still shown: as nothing for a
   sum or a count, and as a break for anything else.
+- **A week starts on Monday**, as ISO 8601 has it.
 - **Series:** where totals add up (a sum, a count), bars and areas of
   different series are stacked; otherwise bars stand side by side.
 - **Colours** are the choices' own where the field has choices with
@@ -1158,6 +1188,24 @@ What is drawn:
 - A pie can't show an amount below zero, and says so.
 - Every value a chart draws MUST also be reachable as text, and colour is
   never the only thing that tells two series apart.
+
+**Where Vega-Lite draws it differently.** Given the view's rows as its
+data, the stored specification is valid by Vega-Lite's JSON Schema and
+Vega-Lite compiles it. Four rules above are this format's, not
+Vega-Lite's, and a Vega-Lite tool reading only the stored specification
+won't follow them: its weeks start on Sunday; it draws only the periods
+that have rows; it sorts categories by name and colours them its own
+way; and it doesn't fold many categories into one. The reference
+library's `chartVegaLite(view, rows, schema)` adds what those rules need
+(the rows, a Monday week and each period's key as calculations, the
+totals with the empty periods filled, the choices' order and colours as
+`sort` and `scale`), and Vega-Lite draws the numbers the apps draw
+(`packages/conformance/src/vegaLite.test.ts`).
+
+**Older files.** Chart views written before D70 hold `chart_type`,
+`chart_x`, `chart_bucket`, `chart_y` and `chart_series`. Readers take
+them, with the same meanings, and the next write puts the view in the
+form above.
 
 ### Layout-specific fields
 
@@ -1170,8 +1218,8 @@ What is drawn:
   day before. Without it, with an empty value, or with an end before the
   start, an entry is one day. Apps that don't recognise it show each
   entry on its start day.
-- `chart_type`, `chart_x`, `chart_bucket`, `chart_y`, `chart_series` —
-  see "Charts" above.
+- `mark`, `encoding`: a chart's, in Vega-Lite's words. See "Charts"
+  above.
 - `calendar_range` — optional `{start, end}` (YYYY-MM-DD) bound for
   `layout: "calendar"` views. When present, calendar navigation is
   locked to this window: prev / next disable at the bounds and the

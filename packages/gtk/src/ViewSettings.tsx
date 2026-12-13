@@ -19,7 +19,7 @@ import {
   AdwToolbarView,
 } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEntry } from "@gtkx/jsx/gtk";
-import { enumOptions, type ChartBucket, type ChartType, type Field, type FilterOperator, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { chartPatch, chartSettings, enumOptions, type ChartBucket, type ChartType, type Field, type FilterOperator, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import {
   OPERATOR_LABELS,
   RULE_COLORS,
@@ -237,7 +237,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
   const arrange = onArrange ?? onChange;
   const choices = viewFieldChoices(schema);
   const chartable = chartFields(choices.live);
-  const chartX = schema.fields.find((f) => f.name === view.chart_x);
+  const chartX = schema.fields.find((f) => f.name === chartSettings(view).x);
   const chartDated = chartX?.type === "date" || chartX?.type === "datetime";
   const shown = shownColumns(view, schema);
   // A switch that was refused (the last column shown) is drawn again as it was.
@@ -273,17 +273,17 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
             ) : null}
             {view.layout === "chart" ? (
               <>
-                <Choice title="Chart" options={CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] }))} value={chartType(view)} onChange={(t) => t && onChange({ chart_type: t as ChartType })} />
-                <Choice title="Categories From" options={fieldOptions(chartable.x)} value={view.chart_x} onChange={(f) => onChange({ chart_x: f })} />
+                <Choice title="Chart" options={CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] }))} value={chartType(view)} onChange={(t) => t && onChange(chartPatch(view, { type: t as ChartType }, schema))} />
+                <Choice title="Categories From" options={fieldOptions(chartable.x)} value={chartSettings(view).x} onChange={(f) => onChange(chartPatch(view, { x: f || undefined }, schema))} />
                 {chartDated ? (
-                  <Choice title="Dates By" options={CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] }))} value={chartBucket(view)} onChange={(b) => b && onChange({ chart_bucket: b as ChartBucket })} />
+                  <Choice title="Dates By" options={CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] }))} value={chartBucket(view)} onChange={(b) => b && onChange(chartPatch(view, { bucket: b as ChartBucket }, schema))} />
                 ) : null}
-                <Choice title="Measure" options={fieldOptions(chartable.y)} value={view.chart_y?.field} none="Number of Rows" onChange={(f) => onChange(chartYPatch(view, f))} />
-                {view.chart_y ? (
-                  <Choice title="Total" options={CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] }))} value={view.chart_y.total} onChange={(t) => t && onChange(chartYPatch(view, view.chart_y?.field, t as ViewTotal))} />
+                <Choice title="Measure" options={fieldOptions(chartable.y)} value={chartSettings(view).y?.field} none="Number of Rows" onChange={(f) => onChange(chartYPatch(view, f, undefined, schema))} />
+                {chartSettings(view).y ? (
+                  <Choice title="Total" options={CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] }))} value={chartSettings(view).y!.total} onChange={(t) => t && onChange(chartYPatch(view, chartSettings(view).y?.field, t as ViewTotal, schema))} />
                 ) : null}
                 {chartType(view) !== "pie" ? (
-                  <Choice title="Series From" options={fieldOptions(chartable.series)} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f })} />
+                  <Choice title="Series From" options={fieldOptions(chartable.series)} value={chartSettings(view).series} none="Nothing" onChange={(f) => onChange(chartPatch(view, { series: f || undefined }, schema))} />
                 ) : null}
               </>
             ) : null}

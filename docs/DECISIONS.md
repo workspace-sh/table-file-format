@@ -1642,3 +1642,34 @@ write puts a schema in the new form, so a file is converted the next
 time it is saved. `scripts/migrate-d68.mts` converts every table under
 a folder at once (#839).
 
+
+## D70: charts in Vega-Lite's words
+
+A chart view stores a Vega-Lite unit specification without its data:
+`mark`, and `encoding` with `x`, `y`, `color` and, for a pie, `theta`.
+The data is the view's rows. This replaces the keys of its own a chart
+had (`chart_type`, `chart_x`, `chart_bucket`, `chart_y`,
+`chart_series`).
+
+**Why:** Vega-Lite is an open, widely used and well-specified grammar,
+with a published JSON Schema and a compiler, and it already has a word
+for each of those settings. As with Data Package (D67), where a standard
+names something a table needs, `.table` takes its name. The earlier
+form was kept apart on the grounds that a Vega-Lite tool can't read a
+chart view by itself; that remains true of any chart stored without its
+data, but given the view's rows a tool now can. Checked on 13 Dec 2026
+against vega-lite 5.23 and vega 5.33: every example chart is valid by
+the schema as stored, and, as `chartVegaLite` exports it, Vega-Lite
+draws the same numbers as the apps, in UTC and in a timezone west of
+it (`packages/conformance/src/vegaLite.test.ts`).
+
+**Kept as this format's own:** weeks that start on Monday, empty
+periods between the first and the last, categories in their choices'
+order and colours with `(empty)` last, and folding many categories into
+one. Vega-Lite has no Monday week and draws only periods with rows, and
+the order and colours come from the schema, not the view. So the stored
+view holds none of them, readers apply them as before, and the export
+adds them for a Vega-Lite tool.
+
+**Reading older files:** readers take the earlier keys, with the same
+meanings, and every write puts the view in the new form (#954).
