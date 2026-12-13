@@ -10,7 +10,7 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, linkedRowAddress, problemItems, sheetReaders, tableNameOf, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, linkedRowAddress, problemItems, sheetReaders, tableNameOf, viewAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { embedFiles, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey } from "@workspace.sh/table-ui/shared";
@@ -79,6 +79,8 @@ export interface TableFileProps {
 
 /** The table's own Back and Forward: whether each can go, and going. */
 export interface TableNavigation {
+  /** Where the reader is: the table, view and any open row page, as an address `at` can go back to. */
+  address: string;
   canGoBack: boolean;
   canGoForward: boolean;
   goBack: () => void;
@@ -144,14 +146,16 @@ function Opened({
 
   const navigate = useRef(onNavigation);
   navigate.current = onNavigation;
+  const address = viewAddress(state.active, view.id, state.openPage ?? undefined);
   useEffect(() => {
     navigate.current?.({
+      address,
       canGoBack: derived.canGoBack,
       canGoForward: derived.canGoForward,
       goBack: () => dispatch({ type: "back" }),
       goForward: () => dispatch({ type: "forward" }),
     });
-  }, [derived.canGoBack, derived.canGoForward, dispatch]);
+  }, [address, derived.canGoBack, derived.canGoForward, dispatch]);
   useEffect(() => () => navigate.current?.(null), []);
   // Read into memory with nowhere to be written (no path): to look at.
   const fromArchive = shown.library.paths[bundleOf(shown.key)] === undefined;

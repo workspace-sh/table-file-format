@@ -39,14 +39,19 @@ describe("a .table opened as a document", () => {
     await waitFor(() => expect(told).toBeDefined());
     await new Promise((r) => setTimeout(r, 300));
     expect(told!.canGoBack).toBe(false);
+    // It says where the reader is, as an address it can be opened at again.
+    expect(told!.address).toMatch(/view=puifj4tbwywzp/);
 
     // One asked for later is a step.
     await rerender(shown({ address: view("hnmryzi51j6jz"), n: 2 }));
     await waitFor(() => expect(told?.canGoBack).toBe(true));
     expect(told!.canGoForward).toBe(false);
 
+    expect(told!.address).toMatch(/view=hnmryzi51j6jz/);
+
     told!.goBack();
     await waitFor(() => expect(told?.canGoForward).toBe(true));
+    expect(told!.address).toMatch(/view=puifj4tbwywzp/);
 
     told!.goForward();
     await waitFor(() => expect(told?.canGoForward).toBe(false));
