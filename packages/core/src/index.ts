@@ -1,4 +1,5 @@
 export * from "./types.js";
+export { BUCKET_TIME_UNIT, CHART_BUCKETS, CHART_TYPES, TOTAL_AGGREGATE, chartPatch, chartSettings, type ChartSettings } from "./chartSpec.js";
 export { applyChanges, diffBundle, RowsNotLoadedError, type BundleChange, type TableContent } from "./changes.js";
 export { sourceOf } from "./source.js";
 export { newId, newFieldId, idNumber, ID_ALPHABET, ID_LENGTH, FIELD_ID_LENGTH, newViewId, VIEW_ID_LENGTH } from "./id.js";

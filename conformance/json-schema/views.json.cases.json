@@ -856,7 +856,12 @@
           "id": "v1",
           "name": "C",
           "layout": "chart",
-          "chart_x": "stage"
+          "encoding": {
+            "x": {
+              "field": "stage",
+              "type": "nominal"
+            }
+          }
         }
       ]
     },
@@ -869,19 +874,28 @@
           "id": "v1",
           "name": "C",
           "layout": "chart",
-          "chart_type": "area",
-          "chart_x": "due",
-          "chart_bucket": "week",
-          "chart_y": {
-            "field": "value",
-            "total": "average"
-          },
-          "chart_series": "owner"
+          "mark": "area",
+          "encoding": {
+            "x": {
+              "field": "due",
+              "type": "ordinal",
+              "timeUnit": "utcyearweek"
+            },
+            "y": {
+              "field": "value",
+              "aggregate": "mean",
+              "type": "quantitative"
+            },
+            "color": {
+              "field": "owner",
+              "type": "nominal"
+            }
+          }
         }
       ]
     },
     {
-      "description": "a chart type a reader doesn't know is drawn as bars",
+      "description": "a pie: categories on color, the measure on theta",
       "rule": "SPEC 4, Charts",
       "valid": true,
       "data": [
@@ -889,105 +903,88 @@
           "id": "v1",
           "name": "C",
           "layout": "chart",
-          "chart_type": "scatter",
-          "chart_x": "stage"
-        }
-      ]
-    },
-    {
-      "description": "a chart type that isn't a word",
-      "rule": "SPEC 4, Charts",
-      "valid": false,
-      "data": [
-        {
-          "id": "v1",
-          "name": "C",
-          "layout": "chart",
-          "chart_type": 3,
-          "chart_x": "stage"
-        }
-      ]
-    },
-    {
-      "description": "a bucket that isn't a period",
-      "rule": "SPEC 4, Charts",
-      "valid": false,
-      "data": [
-        {
-          "id": "v1",
-          "name": "C",
-          "layout": "chart",
-          "chart_x": "due",
-          "chart_bucket": "decade"
-        }
-      ]
-    },
-    {
-      "description": "a measure with no total",
-      "rule": "SPEC 4, Charts",
-      "valid": false,
-      "data": [
-        {
-          "id": "v1",
-          "name": "C",
-          "layout": "chart",
-          "chart_x": "stage",
-          "chart_y": {
-            "field": "value"
+          "mark": "arc",
+          "encoding": {
+            "color": {
+              "field": "stage",
+              "type": "nominal"
+            },
+            "theta": {
+              "field": "value",
+              "aggregate": "sum",
+              "type": "quantitative"
+            }
           }
         }
       ]
     },
     {
-      "description": "a measure with no field",
+      "description": "rows counted, with no field",
       "rule": "SPEC 4, Charts",
-      "valid": false,
+      "valid": true,
       "data": [
         {
           "id": "v1",
           "name": "C",
           "layout": "chart",
-          "chart_x": "stage",
-          "chart_y": {
-            "total": "sum"
+          "mark": "bar",
+          "encoding": {
+            "x": {
+              "field": "stage",
+              "type": "nominal"
+            },
+            "y": {
+              "aggregate": "count",
+              "type": "quantitative"
+            }
           }
         }
       ]
     },
     {
-      "description": "a total that isn't one",
+      "description": "Vega-Lite keys outside the subset are kept",
       "rule": "SPEC 4, Charts",
-      "valid": false,
+      "valid": true,
       "data": [
         {
           "id": "v1",
           "name": "C",
           "layout": "chart",
-          "chart_x": "stage",
-          "chart_y": {
-            "field": "value",
-            "total": "median"
+          "mark": "bar",
+          "encoding": {
+            "x": {
+              "field": "stage",
+              "type": "nominal",
+              "title": "Stage"
+            },
+            "tooltip": {
+              "field": "value"
+            }
           }
         }
       ]
     },
     {
-      "description": "chart_x that isn't a name",
+      "description": "a mark a reader doesn't know is drawn as bars",
       "rule": "SPEC 4, Charts",
-      "valid": false,
+      "valid": true,
       "data": [
         {
           "id": "v1",
           "name": "C",
           "layout": "chart",
-          "chart_x": [
-            "stage"
-          ]
+          "mark": "point",
+          "encoding": {
+            "x": {
+              "field": "stage",
+              "type": "nominal"
+            }
+          }
         }
       ]
     },
     {
-      "description": "an empty chart_series",
+      "description": "a mark that isn't a word",
       "rule": "SPEC 4, Charts",
       "valid": false,
       "data": [
@@ -995,8 +992,103 @@
           "id": "v1",
           "name": "C",
           "layout": "chart",
-          "chart_x": "stage",
-          "chart_series": ""
+          "mark": 3,
+          "encoding": {
+            "x": {
+              "field": "stage"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a period that isn't one",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "encoding": {
+            "x": {
+              "field": "due",
+              "timeUnit": "decade"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "an aggregate that isn't a total",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "encoding": {
+            "x": {
+              "field": "stage"
+            },
+            "y": {
+              "field": "value",
+              "aggregate": "median"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a field that isn't a name",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "encoding": {
+            "x": {
+              "field": [
+                "stage"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "an empty series field",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "encoding": {
+            "x": {
+              "field": "stage"
+            },
+            "color": {
+              "field": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "an encoding that isn't an object",
+      "rule": "SPEC 4, Charts",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "C",
+          "layout": "chart",
+          "encoding": "stage"
         }
       ]
     }

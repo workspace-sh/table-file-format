@@ -1201,58 +1201,100 @@ export const chartsBundle: ParsedBundle = {
           "id": "96xxyhesuejxi",
           "name": "Value by stage",
           "layout": "chart",
-          "chart_type": "bar",
-          "chart_x": "stage",
-          "chart_y": {
-            "field": "value",
-            "total": "sum"
+          "mark": "bar",
+          "encoding": {
+            "x": {
+              "field": "stage",
+              "type": "nominal"
+            },
+            "y": {
+              "field": "value",
+              "aggregate": "sum",
+              "type": "quantitative"
+            }
           }
         },
         {
           "id": "85kj73p81yz9p",
           "name": "By month and region",
           "layout": "chart",
-          "chart_type": "bar",
-          "chart_x": "closed",
-          "chart_y": {
-            "field": "value",
-            "total": "sum"
-          },
-          "chart_series": "region"
+          "mark": "bar",
+          "encoding": {
+            "x": {
+              "field": "closed",
+              "type": "ordinal",
+              "timeUnit": "utcyearmonth"
+            },
+            "y": {
+              "field": "value",
+              "aggregate": "sum",
+              "type": "quantitative"
+            },
+            "color": {
+              "field": "region",
+              "type": "nominal"
+            }
+          }
         },
         {
           "id": "ndtuc8uh8kwh7",
           "name": "Average deal",
           "layout": "chart",
-          "chart_type": "line",
-          "chart_x": "closed",
-          "chart_y": {
-            "field": "value",
-            "total": "average"
-          },
-          "chart_series": "region"
+          "mark": "line",
+          "encoding": {
+            "x": {
+              "field": "closed",
+              "type": "ordinal",
+              "timeUnit": "utcyearmonth"
+            },
+            "y": {
+              "field": "value",
+              "aggregate": "mean",
+              "type": "quantitative"
+            },
+            "color": {
+              "field": "region",
+              "type": "nominal"
+            }
+          }
         },
         {
           "id": "z1krny79fiog9",
           "name": "Value over time",
           "layout": "chart",
-          "chart_type": "area",
-          "chart_x": "closed",
-          "chart_y": {
-            "field": "value",
-            "total": "sum"
-          },
-          "chart_series": "region"
+          "mark": "area",
+          "encoding": {
+            "x": {
+              "field": "closed",
+              "type": "ordinal",
+              "timeUnit": "utcyearmonth"
+            },
+            "y": {
+              "field": "value",
+              "aggregate": "sum",
+              "type": "quantitative"
+            },
+            "color": {
+              "field": "region",
+              "type": "nominal"
+            }
+          }
         },
         {
           "id": "59cwysf1oxfeb",
           "name": "Share by stage",
           "layout": "chart",
-          "chart_type": "pie",
-          "chart_x": "stage",
-          "chart_y": {
-            "field": "value",
-            "total": "sum"
+          "mark": "arc",
+          "encoding": {
+            "color": {
+              "field": "stage",
+              "type": "nominal"
+            },
+            "theta": {
+              "field": "value",
+              "aggregate": "sum",
+              "type": "quantitative"
+            }
           }
         },
         {

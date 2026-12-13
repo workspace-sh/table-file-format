@@ -224,6 +224,26 @@ export type ViewLayout = "table" | "board" | "gallery" | "calendar" | "list" | "
 export type ChartType = "bar" | "line" | "area" | "pie";
 /** The periods a chart puts dates in. */
 export type ChartBucket = "day" | "week" | "month" | "quarter" | "year";
+/** A chart's mark as stored: Vega-Lite's names, `arc` being a pie. */
+export type ChartMark = "bar" | "line" | "area" | "arc";
+/** A Vega-Lite field definition, as much of it as a chart view stores. */
+export interface ChartFieldDef {
+  field?: string;
+  type?: "nominal" | "ordinal" | "quantitative" | "temporal";
+  /** A date's period: Vega-Lite's `timeUnit` (`utcyearmonth`, `yearmonth`, …). */
+  timeUnit?: string;
+  /** Vega-Lite's aggregate: `count`, `sum`, `mean`, `min`, `max`, `valid`, `missing`. */
+  aggregate?: string;
+  [key: string]: unknown;
+}
+/** The channels a chart view stores; any other is kept as written. */
+export interface ChartEncoding {
+  x?: ChartFieldDef;
+  y?: ChartFieldDef;
+  color?: ChartFieldDef;
+  theta?: ChartFieldDef;
+  [key: string]: unknown;
+}
 
 export type FilterOperator =
   | "eq" | "neq"
@@ -344,16 +364,13 @@ export interface View {
    * days. Without it, or with an end before the start, an entry is one day.
    */
   calendar_end_field?: string;
-  /** How a chart is drawn; `bar` when absent. */
-  chart_type?: ChartType;
-  /** The field whose values are a chart's categories. */
-  chart_x?: string;
-  /** The periods a chart puts the dates of `chart_x` in; `month` when absent. */
-  chart_bucket?: ChartBucket;
-  /** What a chart measures; how many rows there are, when absent. Only the choice is stored. */
-  chart_y?: { field: string; total: ViewTotal };
-  /** The field a chart's bars or areas are stacked by, or that gives a line each. */
-  chart_series?: string;
+  /**
+   * A chart's mark, in Vega-Lite's words (SPEC section 4, "Charts"): `bar`, `line`, `area`, or
+   * `arc` for a pie. `bar` when absent.
+   */
+  mark?: ChartMark;
+  /** A chart's encoding, a subset of Vega-Lite's, with the view's rows as its data. Read and written through `chartSettings` and `chartPatch`. */
+  encoding?: ChartEncoding;
   [key: string]: unknown;
 }
 

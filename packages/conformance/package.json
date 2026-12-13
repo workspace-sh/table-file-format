@@ -13,12 +13,16 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "tsx": "^4.0.0",
-    "typescript": "^5.4.0"
+    "typescript": "^5.4.0",
+    "vega": "^5.33.1",
+    "vega-lite": "^5.23.0"
   },
   "dependencies": {
+    "@workspace.sh/table-core": "*",
     "edn-data": "^1.2.2",
-    "formualizer": "^0.9.3",
-    "@workspace.sh/table-core": "*"
+    "formualizer": "^0.9.3"
   }
 }

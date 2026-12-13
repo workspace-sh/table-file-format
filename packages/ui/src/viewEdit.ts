@@ -3,7 +3,7 @@
 // use, how a typed filter value becomes a stored one, and which field a
 // layout starts from. Views are SPEC section 4.
 
-import { hasChoices } from "@workspace.sh/table-core";
+import { chartPatch, chartSettings, hasChoices } from "@workspace.sh/table-core";
 import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import { totalKindsFor } from "./display";
 
@@ -114,8 +114,8 @@ export const CHART_BUCKET_LABELS: Record<ChartBucket, string> = { day: "Day", we
 export const CHART_TOTALS: ViewTotal[] = ["sum", "average", "min", "max"];
 
 /** What a chart measures: a field's total, or, with no field, how many rows there are. */
-export function chartYPatch(view: View, field: string | undefined, total?: ViewTotal): Partial<View> {
-  return { chart_y: field ? { field, total: total ?? view.chart_y?.total ?? "sum" } : undefined };
+export function chartYPatch(view: View, field: string | undefined, total?: ViewTotal, schema?: TableSchema): Partial<View> {
+  return chartPatch(view, { y: field ? { field, total: total ?? chartSettings(view).y?.total ?? "sum" } : undefined }, schema);
 }
 
 export const LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar", "chart"];
@@ -149,7 +149,10 @@ export function layoutPatch(view: View, schema: TableSchema, layout: ViewLayout)
   const patch: Partial<View> = { layout };
   if (layout === "board" && !view.board_field) patch.board_field = layoutFieldFor("board", schema) ?? undefined;
   if (layout === "calendar" && !view.calendar_field) patch.calendar_field = layoutFieldFor("calendar", schema) ?? undefined;
-  if (layout === "chart" && !view.chart_x) patch.chart_x = layoutFieldFor("chart", schema) ?? undefined;
+  if (layout === "chart" && !chartSettings(view).x) {
+    const x = layoutFieldFor("chart", schema);
+    if (x) Object.assign(patch, chartPatch(view, { x }, schema));
+  }
   return patch;
 }
 

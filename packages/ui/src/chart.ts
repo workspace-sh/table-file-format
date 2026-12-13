@@ -5,6 +5,9 @@
 
 import {
   applyGroup,
+  CHART_BUCKETS,
+  CHART_TYPES,
+  chartSettings,
   enumOptions,
   formatValue,
   viewTotal,
@@ -22,8 +25,7 @@ import { readerDay } from "./calendar";
 import { EMPTY_GROUP, fieldsByName, shownTotal, TOTAL_NAMES } from "./display";
 import { relationOptions } from "./cellEdit";
 
-export const CHART_TYPES: ChartType[] = ["bar", "line", "area", "pie"];
-export const CHART_BUCKETS: ChartBucket[] = ["day", "week", "month", "quarter", "year"];
+export { CHART_BUCKETS, CHART_TYPES };
 /** Colours for what has none of its own, in this order, never repeated. */
 export const CHART_COLORS = ["blue", "orange", "green", "purple", "pink", "teal", "yellow", "red"];
 /** The most series, slices, and unordered categories drawn; the rest are one, "Other". */
@@ -58,10 +60,10 @@ export interface ChartData {
   problem?: string;
 }
 
-export const chartType = (view: View): ChartType => (CHART_TYPES.includes(view.chart_type as ChartType) ? (view.chart_type as ChartType) : "bar");
+export const chartType = (view: View): ChartType => chartSettings(view).type;
 const isDateField = (f: Field | undefined) => f?.type === "date" || f?.type === "datetime";
 const isNumberField = (f: Field | undefined) => f?.type === "number" || f?.type === "integer" || f?.type === "year";
-export const chartBucket = (view: View): ChartBucket => (CHART_BUCKETS.includes(view.chart_bucket as ChartBucket) ? (view.chart_bucket as ChartBucket) : "month");
+export const chartBucket = (view: View): ChartBucket => chartSettings(view).bucket;
 
 const two = (n: number) => String(n).padStart(2, "0");
 const four = (n: number) => String(n).padStart(4, "0");
@@ -208,9 +210,10 @@ export function chartData(
   options: { relatedTables?: Record<string, ParsedTable>; display?: DisplayOptions } = {},
 ): ChartData {
   const display = options.display ?? {};
-  const type = chartType(view);
-  const x = schema.fields.find((f) => f.name === view.chart_x);
-  const y = view.chart_y;
+  const settings = chartSettings(view);
+  const type = settings.type;
+  const x = schema.fields.find((f) => f.name === settings.x);
+  const y = settings.y;
   const total: ViewTotal = y?.field !== undefined && y.total in TOTAL_NAMES ? y.total : "count";
   const yField = y?.field !== undefined ? schema.fields.find((f) => f.name === y.field) : undefined;
   const counting = yField === undefined;
@@ -240,7 +243,7 @@ export function chartData(
   const categories = keys.map(([key]) => ({ key, label: labelOf(key), color: catColors?.get(key) ?? own.get(key) ?? "blue" }));
   const totals = keys.map(([, members]) => (members.length === 0 ? (additive ? 0 : undefined) : totalOf(members)));
 
-  const s = type === "pie" ? undefined : schema.fields.find((f) => f.name === view.chart_series);
+  const s = type === "pie" ? undefined : schema.fields.find((f) => f.name === settings.series);
   if (!s || s.name === x.name) {
     if (type === "pie" && totals.some((v) => v !== undefined && v < 0)) return none("A pie can't show amounts below zero.");
     if (type === "pie" && !totals.some((v) => v !== undefined && v > 0)) return none("Every amount is zero.");

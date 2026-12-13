@@ -12,7 +12,7 @@ import { Select, Toggle, usePlatformControls } from "./PlatformControls";
 import type { ChartBucket, ChartType, Field, FilterOperator, TableSchema, View, ViewFilter, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
 import { TOTAL_NAMES, totalKindsFor } from "./display";
 import type { SelectOption, SettingsRow, SettingsSection } from "./controlSlots";
-import { enumOptions } from "@workspace.sh/table-core";
+import { chartPatch, chartSettings, enumOptions } from "@workspace.sh/table-core";
 
 import {
   OPERATOR_LABELS,
@@ -98,7 +98,7 @@ export function ViewSettings({
 
   const dateFields = choices.date;
   const chartable = chartFields(live);
-  const chartX = live.find((f) => f.name === view.chart_x);
+  const chartX = live.find((f) => f.name === chartSettings(view).x);
   const chartDated = chartX?.type === "date" || chartX?.type === "datetime";
   const boardFields = choices.board;
 
@@ -142,27 +142,27 @@ export function ViewSettings({
         {view.layout === "chart" && (
           <>
             <FieldRow label="Chart">
-              <Select value={chartType(view)} options={CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] }))} onChange={(t) => onChange({ chart_type: t as ChartType })} style={styles.input} />
+              <Select value={chartType(view)} options={CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] }))} onChange={(t) => onChange(chartPatch(view, { type: t as ChartType }, schema))} style={styles.input} />
             </FieldRow>
             <FieldRow label="Categories from">
-              <FieldSelect fields={chartable.x} value={view.chart_x} onChange={(f) => onChange({ chart_x: f })} />
+              <FieldSelect fields={chartable.x} value={chartSettings(view).x} onChange={(f) => onChange(chartPatch(view, { x: f || undefined }, schema))} />
             </FieldRow>
             {chartDated && (
               <FieldRow label="Dates by">
-                <Select value={chartBucket(view)} options={CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] }))} onChange={(b) => onChange({ chart_bucket: b as ChartBucket })} style={styles.input} />
+                <Select value={chartBucket(view)} options={CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] }))} onChange={(b) => onChange(chartPatch(view, { bucket: b as ChartBucket }, schema))} style={styles.input} />
               </FieldRow>
             )}
             <FieldRow label="Measure">
-              <FieldSelect fields={chartable.y} value={view.chart_y?.field} none="Number of rows" onChange={(f) => onChange(chartYPatch(view, f || undefined))} />
+              <FieldSelect fields={chartable.y} value={chartSettings(view).y?.field} none="Number of rows" onChange={(f) => onChange(chartYPatch(view, f || undefined, undefined, schema))} />
             </FieldRow>
-            {view.chart_y && (
+            {chartSettings(view).y && (
               <FieldRow label="Total">
-                <Select value={view.chart_y.total} options={CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] }))} onChange={(t) => onChange(chartYPatch(view, view.chart_y!.field, t as ViewTotal))} style={styles.input} />
+                <Select value={chartSettings(view).y!.total} options={CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] }))} onChange={(t) => onChange(chartYPatch(view, chartSettings(view).y!.field, t as ViewTotal, schema))} style={styles.input} />
               </FieldRow>
             )}
             {chartType(view) !== "pie" && (
               <FieldRow label="Series from">
-                <FieldSelect fields={chartable.series} value={view.chart_series} none="Nothing" onChange={(f) => onChange({ chart_series: f || undefined })} />
+                <FieldSelect fields={chartable.series} value={chartSettings(view).series} none="Nothing" onChange={(f) => onChange(chartPatch(view, { series: f || undefined }, schema))} />
               </FieldRow>
             )}
           </>
@@ -541,18 +541,18 @@ function viewSettingsSections({
   }
   if (view.layout === "chart") {
     const chartable = chartFields(live);
-    const x = live.find((f) => f.name === view.chart_x);
-    viewRows.push(choice("chart-type", "Chart", chartType(view), CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] })), (t) => onChange({ chart_type: t as ChartType })));
-    viewRows.push(choice("chart-x", "Categories from", view.chart_x, fieldOptions(chartable.x), (f) => onChange({ chart_x: f || undefined })));
+    const x = live.find((f) => f.name === chartSettings(view).x);
+    viewRows.push(choice("chart-type", "Chart", chartType(view), CHART_TYPES.map((t) => ({ value: t, label: CHART_TYPE_LABELS[t] })), (t) => onChange(chartPatch(view, { type: t as ChartType }, schema))));
+    viewRows.push(choice("chart-x", "Categories from", chartSettings(view).x, fieldOptions(chartable.x), (f) => onChange(chartPatch(view, { x: f || undefined }, schema))));
     if (x?.type === "date" || x?.type === "datetime") {
-      viewRows.push(choice("chart-bucket", "Dates by", chartBucket(view), CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] })), (b) => onChange({ chart_bucket: b as ChartBucket })));
+      viewRows.push(choice("chart-bucket", "Dates by", chartBucket(view), CHART_BUCKETS.map((b) => ({ value: b, label: CHART_BUCKET_LABELS[b] })), (b) => onChange(chartPatch(view, { bucket: b as ChartBucket }, schema))));
     }
-    viewRows.push(choice("chart-y", "Measure", view.chart_y?.field, fieldOptions(chartable.y, "Number of rows"), (f) => onChange(chartYPatch(view, f || undefined))));
-    if (view.chart_y) {
-      viewRows.push(choice("chart-total", "Total", view.chart_y.total, CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] })), (t) => onChange(chartYPatch(view, view.chart_y!.field, t as ViewTotal))));
+    viewRows.push(choice("chart-y", "Measure", chartSettings(view).y?.field, fieldOptions(chartable.y, "Number of rows"), (f) => onChange(chartYPatch(view, f || undefined, undefined, schema))));
+    if (chartSettings(view).y) {
+      viewRows.push(choice("chart-total", "Total", chartSettings(view).y!.total, CHART_TOTALS.map((t) => ({ value: t, label: TOTAL_NAMES[t] })), (t) => onChange(chartYPatch(view, chartSettings(view).y!.field, t as ViewTotal, schema))));
     }
     if (chartType(view) !== "pie") {
-      viewRows.push(choice("chart-series", "Series from", view.chart_series, fieldOptions(chartable.series, "Nothing"), (f) => onChange({ chart_series: f || undefined })));
+      viewRows.push(choice("chart-series", "Series from", chartSettings(view).series, fieldOptions(chartable.series, "Nothing"), (f) => onChange(chartPatch(view, { series: f || undefined }, schema))));
     }
   }
   if (view.layout === "gallery") {

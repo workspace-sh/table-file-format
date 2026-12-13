@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { viewTotal, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
+import { chartPatch, chartSettings, viewTotal, type ChartSettings, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
 import { chartData, chartLegend, chartScene, chartSummary, chartSvg, niceStep, periodOf, shortNumber, sliceAt } from "./chart";
 
 const schema: TableSchema = {
@@ -15,26 +15,31 @@ const schema: TableSchema = {
 const row = (id: string, stage: string, owner: string, value: number | undefined, due?: string): Row => ({ id, stage, owner, ...(value === undefined ? {} : { value }), ...(due ? { due } : {}) });
 const rows = [row("1", "won", "ana", 0.1, "2026-01-31"), row("2", "lead", "ben", 0.2, "2026-03-01"), row("3", "won", "ben", 0.3, "2026-03-31"), row("4", "", "ana", 5)];
 const view = (more: Partial<View>): View => ({ id: "v", name: "C", layout: "chart", ...more });
+/** A chart view as stored: its settings written in Vega-Lite's words. */
+const chart = (settings: Partial<ChartSettings>): View => {
+  const v = view({});
+  return { ...v, ...chartPatch(v, settings, schema) };
+};
 const labels = (d: ReturnType<typeof chartData>) => d.categories.map((c) => c.label);
 
 test("choices in their declared order, empty last, each total the footer's", () => {
-  const d = chartData(view({ chart_x: "stage", chart_y: { field: "value", total: "sum" } }), rows, schema);
+  const d = chartData(chart({ x: "stage", y: { field: "value", total: "sum" } }), rows, schema);
   assert.deepEqual(labels(d), ["Lead", "Won", "Empty"]);
   assert.deepEqual(d.totals, ["lead", "won", ""].map((s) => viewTotal(rows.filter((r) => r["stage"] === s), "value", "sum")));
   assert.deepEqual(d.categories.map((c) => c.color).slice(0, 2), ["blue", "green"]);
 });
 
 test("with nothing to measure, rows are counted", () => {
-  const d = chartData(view({ chart_x: "stage" }), rows, schema);
+  const d = chartData(chart({ x: "stage" }), rows, schema);
   assert.deepEqual(d.totals, [1, 2, 1]);
   assert.equal(d.measure, "Rows");
 });
 
 test("dates run in time, with the months between, and no date last", () => {
-  const sum = chartData(view({ chart_x: "due", chart_y: { field: "value", total: "sum" } }), rows, schema, { display: { locale: "en-GB" } });
+  const sum = chartData(chart({ x: "due", y: { field: "value", total: "sum" } }), rows, schema, { display: { locale: "en-GB" } });
   assert.deepEqual(labels(sum), ["Jan 2026", "Feb 2026", "Mar 2026", "Empty"]);
   assert.equal(sum.totals[1], 0);
-  const average = chartData(view({ chart_x: "due", chart_y: { field: "value", total: "average" } }), rows, schema);
+  const average = chartData(chart({ x: "due", y: { field: "value", total: "average" } }), rows, schema);
   assert.equal(average.totals[1], undefined);
 });
 
@@ -46,32 +51,32 @@ test("periods: a week starts on Monday, whatever the year", () => {
 });
 
 test("series stack what adds up, and stand side by side otherwise", () => {
-  const sum = chartData(view({ chart_x: "stage", chart_series: "owner", chart_y: { field: "value", total: "sum" } }), rows, schema);
+  const sum = chartData(chart({ x: "stage", series: "owner", y: { field: "value", total: "sum" } }), rows, schema);
   assert.equal(sum.stacked, true);
   assert.deepEqual(sum.series.map((s) => s.label), ["ana", "ben"]);
   assert.deepEqual(sum.values, [[0, 0.1, 5], [0.2, 0.3, 0]]);
-  assert.equal(chartData(view({ chart_x: "stage", chart_series: "owner", chart_y: { field: "value", total: "max" } }), rows, schema).stacked, false);
+  assert.equal(chartData(chart({ x: "stage", series: "owner", y: { field: "value", total: "max" } }), rows, schema).stacked, false);
   assert.equal(chartLegend(sum).length, 2);
 });
 
 test("a word it doesn't know is drawn as bars, and a missing field says so", () => {
-  assert.equal(chartData(view({ chart_type: "scatter" as never, chart_x: "stage" }), rows, schema).type, "bar");
-  assert.ok(chartData(view({ chart_x: "gone" }), rows, schema).problem);
-  assert.ok(chartData(view({ chart_x: "stage", chart_y: { field: "gone", total: "sum" } }), rows, schema).problem);
+  assert.equal(chartData(view({ mark: "point" as never, encoding: { x: { field: "stage" } } }), rows, schema).type, "bar");
+  assert.ok(chartData(chart({ x: "gone" }), rows, schema).problem);
+  assert.ok(chartData(chart({ x: "stage", y: { field: "gone", total: "sum" } }), rows, schema).problem);
 });
 
 test("many categories: the largest, and the rest as Other, losing nothing", () => {
   const many = Array.from({ length: 60 }, (_, i) => row(String(i), "lead", `o${i}`, i + 1));
-  const d = chartData(view({ chart_x: "owner", chart_y: { field: "value", total: "sum" } }), many, schema);
+  const d = chartData(chart({ x: "owner", y: { field: "value", total: "sum" } }), many, schema);
   assert.equal(d.categories.length, 24);
   assert.equal(d.categories.at(-1)!.label, "Other");
   assert.equal(d.totals.reduce<number>((a, v) => a + v!, 0), 1830);
-  const pie = chartData(view({ chart_type: "pie", chart_x: "owner", chart_y: { field: "value", total: "sum" } }), many, schema);
+  const pie = chartData(chart({ type: "pie", x: "owner", y: { field: "value", total: "sum" } }), many, schema);
   assert.equal(new Set(pie.categories.map((c) => c.color)).size, pie.categories.length);
 });
 
 test("a pie refuses amounts below zero", () => {
-  assert.match(chartData(view({ chart_type: "pie", chart_x: "stage", chart_y: { field: "value", total: "sum" } }), [row("1", "won", "a", -1), row("2", "lead", "a", 2)], schema).problem!, /below zero/);
+  assert.match(chartData(chart({ type: "pie", x: "stage", y: { field: "value", total: "sum" } }), [row("1", "won", "a", -1), row("2", "lead", "a", 2)], schema).problem!, /below zero/);
 });
 
 test("every shape is inside, whatever the numbers and the size", () => {
@@ -80,7 +85,7 @@ test("every shape is inside, whatever the numbers and the size", () => {
     for (const set of sets)
       for (const series of [undefined, "owner"])
         for (const [w, h] of [[300, 200], [900, 420], [60, 60], [10, 10]] as const) {
-          const scene = chartScene(chartData(view({ chart_type: type, chart_x: "stage", chart_y: { field: "value", total: "sum" }, ...(series ? { chart_series: series } : {}) }), set, schema), w, h);
+          const scene = chartScene(chartData(chart({ type: type, x: "stage", y: { field: "value", total: "sum" }, ...(series ? { series: series } : {}) }), set, schema), w, h);
           const inside = (x: number, y: number) => assert.ok(Number.isFinite(x) && Number.isFinite(y) && x >= -1 && y >= -1 && x <= w + 1 && y <= h + 1, `${type} ${w}x${h}: ${x},${y}`);
           for (const s of scene.shapes) {
             if (s.kind === "rect") inside(s.x, s.y), inside(s.x + s.w, s.y + s.h);
@@ -92,7 +97,7 @@ test("every shape is inside, whatever the numbers and the size", () => {
 });
 
 test("a slice is found where it is, and its sizes are its shares", () => {
-  const d = chartData(view({ chart_type: "pie", chart_x: "stage" }), rows.slice(0, 3), schema);
+  const d = chartData(chart({ type: "pie", x: "stage" }), rows.slice(0, 3), schema);
   const scene = chartScene(d, 200, 200);
   assert.equal(sliceAt(scene, 100, 100), -1);
   assert.equal(sliceAt(scene, 100 + 70 * Math.cos(-1), 100 + 70 * Math.sin(-1)), 0);
