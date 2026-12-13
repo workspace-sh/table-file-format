@@ -1,0 +1,1186 @@
+// A form view as whoever fills it in sees it (SPEC section 4, "Forms"; D69).
+// It draws and nothing more: what each question is answered with, what's
+// said and when are formFill's, every word is formWords', whether an answer
+// is right is `check`'s, and where an entry goes is the host's `onSubmit`.
+//
+// Its own entry point, `@workspace.sh/table-ui/form`, rather than one of the
+// views': a public page that shows a form loads this and none of them, and
+// the platforms that don't draw forms yet don't load it at all.
+//
+// On the web for now. React Native needs its own of three things used here
+// (radio buttons and checkboxes, date inputs, and focusing an answer).
+
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { css, html } from "react-strict-dom";
+import type { FormDefinition, FormField } from "@workspace.sh/table-core";
+
+import { useDisplaySettings } from "./DisplaySettings";
+import { focusInput } from "./focusInput";
+import {
+  CONSENT,
+  DURATION_UNITS,
+  EMPTY_FORM,
+  cannotSend,
+  durationDraft,
+  durationParts,
+  entryValues,
+  formControl,
+  formInputHints,
+  formReduce,
+  formStops,
+  formTroubles,
+  monthDraft,
+  monthParts,
+  nextStop,
+  requiredNote,
+  roomLeft,
+  tidyAddress,
+  troublesSaid,
+  type FormAnswer,
+  type FormCheck,
+  type FormDraft,
+  type FormEvent,
+  type FormState,
+} from "./formFill";
+import { FORM_WORDS, formFormat, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormWords } from "./formWords";
+import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
+
+export type { FormAnswer, FormCheck, FormWords };
+
+export interface TableFormProps {
+  form: FormDefinition;
+  /** Everything wrong with an entry: table-core's `checkEntry`, over this form. Asked as it's filled in, and before it's sent. */
+  check: FormCheck;
+  /**
+   * Send an entry that `check` found nothing wrong with. A refusal, or a
+   * rejection, keeps everything typed: `problems` are said at the questions
+   * they're about, and `message` (the host's, in the reader's language) in
+   * place of the form's own words. Absent only in a preview that can't send.
+   */
+  onSubmit?: (values: Record<string, unknown>, given: { consent: boolean }) => Promise<FormAnswer>;
+  /** Draws the description, the consent and what's said once it's sent, which are markdown. Absent: their words, in paragraphs. */
+  renderMarkdown?: (markdown: string) => ReactNode;
+  /** It takes no more entries, as whoever receives them says: their clock decides, not this one's. */
+  closed?: boolean;
+  /** This person has sent as many entries as they may (`max_per_person`), as whoever receives them knows. */
+  alreadySent?: boolean;
+  /** Shown to someone with the table open, framed and said to be the form and not the table. */
+  preview?: boolean;
+  /** The form's own words in another language, or some of them. Absent: English. */
+  words?: Partial<FormWords>;
+  /** How numbers, months and dates are written and read. Absent: the display settings', else the browser's. */
+  locale?: string;
+}
+
+/**
+ * How long after focus leaves a question what's wrong with it is said. Said
+ * at once, the line it adds moved the page between a press and its release,
+ * and the press landed on nothing: what was pressed has to have been first.
+ */
+const LEAVE_MS = 200;
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- React Strict DOM types its events and refs as any. */
+
+export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked }: TableFormProps) {
+  const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
+  const settings = useDisplaySettings().locale;
+  const locale = asked ?? settings;
+  const format = useMemo(() => formFormat(locale), [locale]);
+  const context = { form, check, ...(locale ? { locale } : {}) };
+
+  // Every event goes through the one state, read at once: a press on Send sees what was typed just before it.
+  const [state, setState] = useState<FormState>(EMPTY_FORM);
+  const latest = useRef({ state, context, onSubmit });
+  latest.current.context = context;
+  latest.current.onSubmit = closed ? undefined : onSubmit;
+  const tell = useCallback((event: FormEvent): FormState => {
+    const next = formReduce(latest.current.state, event, latest.current.context);
+    latest.current.state = next;
+    setState(next);
+    return next;
+  }, []);
+
+  // ---- Focus ----
+  const controls = useRef(new Map<string, any>());
+  const places = useRef(new Map<string, any>());
+  const hold = (map: typeof controls, at: string) => (el: any) => void (el ? map.current.set(at, el) : map.current.delete(at));
+  const goTo = useCallback((at: string) => {
+    focusInput(controls.current.get(at));
+    // The question as well as what it's answered with.
+    places.current.get(at)?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
+  const leaving = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const stay = (at: string) => {
+    clearTimeout(leaving.current.get(at));
+    leaving.current.delete(at);
+  };
+  const leave = (at: string) => {
+    stay(at);
+    leaving.current.set(
+      at,
+      setTimeout(() => {
+        leaving.current.delete(at);
+        const field = latest.current.context.form.fields.find((f) => f.name === at);
+        const draft = latest.current.state.drafts[at];
+        if (field?.format === "uri" && typeof draft === "string" && tidyAddress(draft) !== draft) tell({ type: "answer", at, draft: tidyAddress(draft) });
+        tell({ type: "leave", at, unfinished: isPartial(controls.current.get(at)) });
+      }, LEAVE_MS),
+    );
+  };
+  useEffect(() => {
+    const timers = leaving.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
+
+  // ---- Sending ----
+  // How many times it's been tried: said again each time, though the words may be the same.
+  const [tries, setTries] = useState(0);
+  const blocked = cannotSend(form);
+  const send = useCallback(() => {
+    const { context: now, onSubmit: submit } = latest.current;
+    if (!submit || latest.current.state.phase !== "filling" || latest.current.state.failed?.code === "entry.closed") return;
+    leaving.current.forEach(clearTimeout);
+    leaving.current.clear();
+    setTries((n) => n + 1);
+    for (const at of formStops(now.form)) {
+      const partial = isPartial(controls.current.get(at));
+      if (partial || latest.current.state.unfinished[at]) tell({ type: "leave", at, unfinished: partial });
+    }
+    const first = formTroubles(latest.current.state, now)[0];
+    if (first) {
+      tell({ type: "tried" });
+      goTo(first.at);
+      return;
+    }
+    const entry = latest.current.state;
+    tell({ type: "sending" });
+    // Started in a promise, so a host that throws is a failure to send like any other.
+    Promise.resolve()
+      .then(() => submit(entryValues(now.form, entry.drafts, now.locale), { consent: entry.consent }))
+      .catch((): FormAnswer => ({ ok: false }))
+      .then((answer) => {
+        const after = tell({ type: "answered", answer });
+        const at = formStops(latest.current.context.form).find((s) => after.said[s]);
+        if (at) goTo(at);
+      });
+  }, [tell, goTo]);
+
+  // The page's own form events, which React Strict DOM has no props for: sent by a press on the button,
+  // and never by the browser, which would check it in its own words and load the page again.
+  const formElement = useCallback(
+    (el: any) => {
+      if (!el?.addEventListener) return;
+      el.noValidate = true;
+      const submit = (e: Event) => {
+        e.preventDefault();
+        send();
+      };
+      el.addEventListener("submit", submit);
+      return () => el.removeEventListener("submit", submit);
+    },
+    [send],
+  );
+
+  const sentElement = useRef<any>(null);
+  const was = useRef(state.phase);
+  useEffect(() => {
+    if (state.phase === "sent") {
+      sentElement.current?.focus?.({ preventScroll: true });
+      sentElement.current?.scrollIntoView?.({ block: "nearest" });
+    } else if (was.current === "sent") {
+      const first = formStops(form)[0];
+      if (first) goTo(first);
+    }
+    was.current = state.phase;
+  }, [state.phase, form, goTo]);
+
+  // ---- Drawing ----
+  const id = useId();
+  const fieldOf = (at: string) => form.fields.find((f) => f.name === at);
+  const idOf = (at: string, part = "") => `${id}${at === CONSENT ? "consent" : (fieldOf(at)?.id ?? "")}${part}`;
+  const markdown = (source: string, style?: any) =>
+    renderMarkdown ? (
+      <html.div dir="auto" style={style}>
+        {renderMarkdown(source)}
+      </html.div>
+    ) : (
+      <html.div style={[styles.paragraphs, style]}>
+        {plainParagraphs(source).map((p, i) => (
+          <html.p key={i} dir="auto">
+            {p}
+          </html.p>
+        ))}
+      </html.div>
+    );
+
+  const troubles = formTroubles(state, context);
+  const said = troublesSaid(state, troubles);
+  const wordsFor = (at: string): string | undefined => {
+    const trouble = said.find((t) => t.at === at);
+    return trouble && troubleWords(trouble, fieldOf(at), words, format);
+  };
+  const sending = state.phase === "sending";
+  const failure = closed || state.failed?.code === "entry.closed" ? words.closedSince : state.failed ? (state.failed.message ?? words.notSent) : null;
+  const note = requiredNote(form);
+
+  const control = {
+    words,
+    locale,
+    idOf,
+    tell,
+    leave,
+    stay,
+    sending,
+    hold: (at: string) => hold(controls, at),
+    /** Return goes to the next question, and from the last one sends: an answer half filled in isn't sent by accident. */
+    enter: (at: string) => (e: any) => {
+      if (e.key !== "Enter" || e.isComposing || e.nativeEvent?.isComposing || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      const next = nextStop(form, at);
+      if (next !== null) goTo(next);
+      else if (!blocked) send();
+    },
+    enterHint: (at: string): "next" | "send" => (nextStop(form, at) === null ? "send" : "next"),
+  };
+
+  // Closed while it was being filled in: what's typed stays, to be copied, and only the sending goes.
+  const begun = Object.keys(state.drafts).length > 0;
+  const closedSince = closed || state.failed?.code === "entry.closed";
+  const canSend = onSubmit !== undefined && !closedSince;
+
+  const heading = (
+    <html.div style={styles.heading}>
+      {preview ? (
+        <html.h2 dir="auto" style={styles.title}>
+          {form.title}
+        </html.h2>
+      ) : (
+        <html.h1 dir="auto" style={styles.title}>
+          {form.title}
+        </html.h1>
+      )}
+      {state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description ? markdown(form.description, styles.description) : null}
+    </html.div>
+  );
+
+  let body: ReactNode;
+  if (state.phase === "sent") {
+    body = (
+      <html.div ref={sentElement} tabIndex={-1} style={styles.sent}>
+        <html.div style={styles.sentMark}>
+          <SentMark />
+        </html.div>
+        {markdown(form.confirmation?.trim() ? form.confirmation : words.confirmation, styles.sentText)}
+        {/* How many each person may add is kept by whoever receives them, who says so if there's one too many. */}
+        {form.max_per_person !== 1 && !alreadySent && !closed ? (
+          <html.button onClick={() => tell({ type: "another" })} style={[styles.button, styles.quietButton]}>
+            {words.sendAnother}
+          </html.button>
+        ) : null}
+      </html.div>
+    );
+  } else if (closed && !begun) body = <html.p style={styles.plain}>{words.closed}</html.p>;
+  else if (alreadySent) body = <html.p style={styles.plain}>{words.alreadySent}</html.p>;
+  else if (form.fields.length === 0) body = <html.p style={styles.plain}>{words.noFields}</html.p>;
+  else {
+    const consentTrouble = wordsFor(CONSENT);
+    body = (
+      <html.form ref={formElement} aria-busy={sending} style={styles.form}>
+        {blocked ? <html.p style={[styles.notice, styles.noticeQuiet]}>{words.cannotSend}</html.p> : null}
+        {note ? <html.p style={styles.note}>{note === "all" ? words.answerAll : words.skipOptional}</html.p> : null}
+        {form.fields.map((field) => (
+          <html.div key={field.id || field.name} ref={hold(places, field.name)} style={styles.question}>
+            <Question field={field} draft={state.drafts[field.name]} trouble={wordsFor(field.name)} {...control} />
+          </html.div>
+        ))}
+        {form.consent ? (
+          <html.div ref={hold(places, CONSENT)} style={styles.question}>
+            <html.label for={idOf(CONSENT)} style={styles.boxRow}>
+              <html.input
+                id={idOf(CONSENT)}
+                ref={control.hold(CONSENT)}
+                type="checkbox"
+                checked={state.consent}
+                onChange={(e: any) => tell({ type: "consent", agreed: e.target.checked })}
+                onKeyDown={control.enter(CONSENT)}
+                aria-required={true}
+                aria-invalid={consentTrouble ? true : undefined}
+                aria-describedby={consentTrouble ? idOf(CONSENT, "t") : undefined}
+                style={[styles.box, styles.tickBox, state.consent && styles.boxOn, state.consent && styles.tickOn, !!consentTrouble && styles.boxWrong]}
+              />
+              {markdown(form.consent, styles.boxText)}
+            </html.label>
+            <Trouble id={idOf(CONSENT, "t")} text={consentTrouble} />
+          </html.div>
+        ) : null}
+        {said.length > 0 && tries > 0 ? (
+          <html.div style={[styles.notice, styles.noticeWrong]}>
+            <html.p style={styles.noticeTitle}>{words.summary(said.length)}</html.p>
+            <html.ul style={styles.troubleList}>
+              {said.map((t) => (
+                <html.li key={t.at}>
+                  <html.button onClick={() => goTo(t.at)} style={styles.troubleLink}>
+                    <html.span dir="auto">{t.at === CONSENT ? plainParagraphs(form.consent ?? "")[0] : fieldOf(t.at)?.label}</html.span>
+                  </html.button>
+                </html.li>
+              ))}
+            </html.ul>
+          </html.div>
+        ) : failure ? (
+          <html.p dir="auto" style={[styles.notice, styles.noticeWrong]}>
+            {failure}
+          </html.p>
+        ) : null}
+        {blocked ? null : (
+          <html.button
+            type="submit"
+            // Not `disabled`, which would drop focus as it's pressed.
+            aria-disabled={sending || !canSend ? true : undefined}
+            // Focus stays where it is until the press has been one (LEAVE_MS).
+            onMouseDown={(e: any) => e.preventDefault?.()}
+            style={[styles.button, styles.sendButton, !canSend && styles.sendOff]}
+          >
+            {/* The words keep their place while it's sending, so the button keeps its size. */}
+            <html.span style={sending ? styles.sendingText : undefined}>{words.send}</html.span>
+            {sending ? (
+              <html.span style={styles.sendingMark}>
+                <SendingMark />
+              </html.span>
+            ) : null}
+          </html.button>
+        )}
+      </html.form>
+    );
+  }
+
+  const status = sending ? words.sending : state.phase !== "filling" || tries === 0 ? "" : said.length > 0 ? words.summary(said.length) : (failure ?? "");
+  return (
+    <html.div style={[styles.page, preview && styles.previewPage]}>
+      {preview ? (
+        <html.div style={styles.previewNote}>
+          <html.span style={styles.previewName}>{words.preview}</html.span>
+          <html.span>{onSubmit ? words.previewAdds : words.previewLooks}</html.span>
+        </html.div>
+      ) : null}
+      <html.div style={[styles.column, preview && styles.previewColumn]}>
+        {heading}
+        {body}
+      </html.div>
+      <html.div role="status" style={styles.unseen}>
+        {/* The same words again are said again only if they differ. */}
+        {status && tries % 2 === 0 ? `${status} ` : status}
+      </html.div>
+    </html.div>
+  );
+}
+
+/** A date control holding part of a date, which it gives as nothing at all. */
+function isPartial(el: any): boolean {
+  return el?.validity?.badInput === true;
+}
+
+function Trouble({ id, text }: { id: string; text: string | undefined }) {
+  if (!text) return null;
+  return (
+    <html.div id={id} style={styles.trouble}>
+      <html.span style={styles.troubleMark}>
+        <ProblemMark />
+      </html.span>
+      <html.span>{text}</html.span>
+    </html.div>
+  );
+}
+
+interface QuestionProps {
+  field: FormField;
+  draft: FormDraft | undefined;
+  trouble: string | undefined;
+  words: FormWords;
+  locale: string | undefined;
+  sending: boolean;
+  idOf: (at: string, part?: string) => string;
+  tell: (event: FormEvent) => unknown;
+  leave: (at: string) => void;
+  stay: (at: string) => void;
+  hold: (at: string) => (el: any) => void;
+  enter: (at: string) => (e: any) => void;
+  enterHint: (at: string) => "next" | "send";
+}
+
+function Question({ field, draft, trouble, words, locale, sending, idOf, tell, leave, stay, hold, enter, enterHint }: QuestionProps) {
+  const at = field.name;
+  const kind = formControl(field);
+  const id = idOf(at);
+  const typed = typeof draft === "string" ? draft : "";
+  const answer = (next: FormDraft | undefined) => tell({ type: "answer", at, draft: next });
+  const hint = kind === "datetime" ? words.localTime : kind === "list" ? words.onePerLine : undefined;
+  const room = kind === "line" || kind === "lines" ? roomLeft(field, draft) : null;
+  const describedBy = [(field.help || hint) && idOf(at, "h"), room !== null && idOf(at, "r"), trouble && idOf(at, "t")].filter(Boolean).join(" ") || undefined;
+
+  const name = (
+    <>
+      <html.span dir="auto">{field.label}</html.span>
+      {field.required ? null : <html.span style={styles.optional}> {words.optional}</html.span>}
+    </>
+  );
+  const help =
+    field.help || hint ? (
+      <html.div id={idOf(at, "h")} style={[styles.help, kind === "checkbox" && styles.helpBesideBox]}>
+        {field.help ? <html.span dir="auto">{field.help}</html.span> : null}
+        {field.help && hint ? " " : null}
+        {hint ? <html.span>{hint}</html.span> : null}
+      </html.div>
+    ) : null;
+  const wrong = <Trouble id={idOf(at, "t")} text={trouble} />;
+  const moves = { onFocus: () => stay(at), onBlur: () => leave(at) };
+  const said = {
+    "aria-required": field.required ? true : undefined,
+    "aria-invalid": trouble ? true : undefined,
+    "aria-describedby": describedBy,
+  };
+
+  if (kind === "unsupported") {
+    return (
+      <>
+        <html.div style={styles.label}>{name}</html.div>
+        {help}
+        <html.p style={styles.unsupported}>
+          {words.unsupported[field.unsupported ?? "type"]}
+          {field.required ? "" : ` ${words.withoutIt}`}
+        </html.p>
+      </>
+    );
+  }
+
+  if (kind === "checkbox") {
+    const on = draft === true;
+    return (
+      <>
+        <html.label for={id} style={styles.boxRow}>
+          <html.input
+            id={id}
+            ref={hold(at)}
+            type="checkbox"
+            checked={on}
+            onChange={(e: any) => answer(e.target.checked)}
+            onKeyDown={enter(at)}
+            {...moves}
+            {...said}
+            style={[styles.box, styles.tickBox, on && styles.boxOn, on && styles.tickOn, !!trouble && styles.boxWrong]}
+          />
+          <html.span style={styles.boxText}>{name}</html.span>
+        </html.label>
+        {help}
+        {wrong}
+      </>
+    );
+  }
+
+  if (kind === "one" || kind === "yesNo" || kind === "many") {
+    const many = kind === "many";
+    const options = kind === "yesNo" ? [{ value: "yes", label: words.yes }, { value: "no", label: words.no }] : field.choices;
+    const chosen: readonly string[] = many ? (Array.isArray(draft) ? (draft as readonly string[]) : []) : typed === "" ? [] : [typed];
+    return (
+      // A fieldset takes its name from a legend, which React Strict DOM hasn't got: from the question's words instead.
+      <html.fieldset
+        role={many ? "group" : "radiogroup"}
+        aria-labelledby={idOf(at, "l")}
+        aria-describedby={describedBy}
+        {...(many ? {} : { "aria-required": said["aria-required"], "aria-invalid": said["aria-invalid"] })}
+        {...moves}
+        style={styles.group}
+      >
+        <html.div id={idOf(at, "l")} style={styles.label}>
+          {name}
+        </html.div>
+        {help}
+        <html.div style={[styles.choices, !!trouble && styles.fieldWrong]}>
+          {options.map((o, i) => {
+            const on = chosen.includes(o.value);
+            return (
+              <html.label key={o.value} for={`${id}o${i}`} style={[styles.choice, i > 0 && styles.choiceNext, on && styles.choiceOn]}>
+                <html.input
+                  id={`${id}o${i}`}
+                  // Focus goes to the one chosen, as the Tab key's does.
+                  ref={(many ? i === 0 : on || (chosen.length === 0 && i === 0)) ? hold(at) : undefined}
+                  type={many ? "checkbox" : "radio"}
+                  {...(many ? {} : { name: id })}
+                  checked={on}
+                  onChange={() => answer(many ? (on ? chosen.filter((v) => v !== o.value) : [...chosen, o.value]) : o.value)}
+                  onKeyDown={enter(at)}
+                  aria-invalid={many && trouble ? true : undefined}
+                  style={[styles.box, many ? styles.tickBox : styles.dotBox, on && (many ? styles.boxOn : styles.dotOn), on && many && styles.tickOn, !!trouble && styles.boxWrong]}
+                />
+                <html.span style={styles.choiceText}>
+                  <html.span dir="auto">{o.label}</html.span>
+                </html.span>
+              </html.label>
+            );
+          })}
+        </html.div>
+        {!many && !field.required && chosen.length > 0 ? (
+          // A radio button can't be let go of, and this one needn't have been chosen.
+          <html.button onClick={() => answer(undefined)} style={styles.clear}>
+            {words.clearAnswer}
+          </html.button>
+        ) : null}
+        {wrong}
+      </html.fieldset>
+    );
+  }
+
+  const text = { onKeyDown: enter(at), readOnly: sending, ...moves };
+  const shape = [styles.input, !!trouble && styles.fieldWrong] as const;
+
+  if (kind === "month" || kind === "duration") {
+    const month = monthParts(draft);
+    const duration = durationParts(field, draft);
+    const amount = (
+      <html.input
+        id={id}
+        ref={kind === "duration" ? hold(at) : undefined}
+        type="text"
+        inputMode={kind === "duration" ? "decimal" : "numeric"}
+        enterKeyHint={enterHint(at)}
+        aria-label={kind === "duration" ? words.amount : words.year}
+        placeholder={kind === "duration" ? undefined : words.year}
+        value={kind === "duration" ? duration.amount : month.year}
+        onChange={(e: any) => answer(kind === "duration" ? durationDraft(e.target.value, duration.unit) : monthDraft(e.target.value, month.month))}
+        {...text}
+        aria-required={said["aria-required"]}
+        aria-invalid={said["aria-invalid"]}
+        style={[shape, styles.half]}
+      />
+    );
+    const list = (
+      <Choose
+        label={kind === "duration" ? words.unit : words.month}
+        value={kind === "duration" ? duration.unit : month.month}
+        options={kind === "duration" ? DURATION_UNITS.map((u) => ({ value: u, label: words.units[u] })) : monthNames(locale).map((label, i) => ({ value: String(i + 1).padStart(2, "0"), label }))}
+        empty={kind === "duration" ? undefined : words.month}
+        onChange={(v) => answer(kind === "duration" ? durationDraft(duration.amount, v as DurationUnit) : monthDraft(month.year, v))}
+        hold={kind === "month" ? hold(at) : undefined}
+        wrong={!!trouble}
+        half
+      />
+    );
+    return (
+      <html.fieldset role="group" aria-labelledby={idOf(at, "l")} aria-describedby={describedBy} {...moves} style={styles.group}>
+        <html.div id={idOf(at, "l")} style={styles.label}>
+          {name}
+        </html.div>
+        {help}
+        <html.div style={styles.halves}>
+          {kind === "duration" ? (
+            <>
+              {amount}
+              {list}
+            </>
+          ) : (
+            <>
+              {list}
+              {amount}
+            </>
+          )}
+        </html.div>
+        {wrong}
+      </html.fieldset>
+    );
+  }
+
+  const hints = formInputHints(field);
+  return (
+    <>
+      <html.label for={id} style={styles.label}>
+        {name}
+      </html.label>
+      {help}
+      {kind === "pick" ? (
+        <Choose id={id} value={typed} options={field.choices} empty={words.chooseOne} onChange={(v) => answer(v === "" ? undefined : v)} hold={hold(at)} wrong={!!trouble} {...moves} {...said} />
+      ) : kind === "lines" || kind === "list" ? (
+        <html.textarea
+          id={id}
+          ref={hold(at)}
+          rows={3}
+          value={typed}
+          onChange={(e: any) => answer(e.target.value)}
+          autoCapitalize={hints.autocapitalize}
+          spellCheck={hints.autocorrect}
+          readOnly={sending}
+          {...moves}
+          {...said}
+          style={[shape, styles.lines]}
+        />
+      ) : kind === "line" || kind === "number" ? (
+        <html.input
+          id={id}
+          ref={hold(at)}
+          // A number is typed as text: a number input gives nothing at all for what it can't read, and so loses it.
+          type={field.format === "email" ? "email" : field.format === "uri" ? "url" : "text"}
+          inputMode={hints.mode}
+          autoComplete={hints.autocomplete as any}
+          autoCapitalize={hints.autocapitalize}
+          spellCheck={hints.autocorrect}
+          enterKeyHint={enterHint(at)}
+          value={typed}
+          onChange={(e: any) => answer(e.target.value)}
+          {...text}
+          {...said}
+          style={shape}
+        />
+      ) : (
+        <html.input
+          id={id}
+          ref={hold(at)}
+          type={kind === "datetime" ? "datetime-local" : kind === "time" ? "time" : "date"}
+          enterKeyHint={enterHint(at)}
+          value={typed}
+          onChange={(e: any) => tell({ type: "answer", at, draft: e.target.value, unfinished: isPartial(e.target) })}
+          {...text}
+          {...said}
+          style={[shape, styles.dated]}
+        />
+      )}
+      {room !== null ? (
+        <html.div id={idOf(at, "r")} style={[styles.room, room < 0 && styles.roomOver]}>
+          {room < 0 ? words.charactersOver(-room) : words.charactersLeft(room)}
+        </html.div>
+      ) : null}
+      {wrong}
+    </>
+  );
+}
+
+/** The browser's own list that opens, with this form's outline. */
+function Choose({
+  label,
+  value,
+  options,
+  empty,
+  onChange,
+  hold,
+  wrong,
+  half = false,
+  ...rest
+}: {
+  id?: string;
+  label?: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  /** What it says with nothing chosen. Absent: something always is. */
+  empty: string | undefined;
+  onChange: (value: string) => void;
+  hold: ((el: any) => void) | undefined;
+  wrong: boolean;
+  half?: boolean;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  "aria-required"?: boolean | undefined;
+  "aria-invalid"?: boolean | undefined;
+  "aria-describedby"?: string | undefined;
+}) {
+  return (
+    <html.div style={[styles.pick, half && styles.half]}>
+      <html.select
+        {...rest}
+        ref={hold}
+        aria-label={label}
+        value={value}
+        onChange={(e: any) => onChange(e.target.value)}
+        style={[styles.input, styles.select, empty !== undefined && value === "" && styles.selectEmpty, wrong && styles.fieldWrong]}
+      >
+        {empty !== undefined ? <html.option value="">{empty}</html.option> : null}
+        {options.map((o) => (
+          <html.option key={o.value} value={o.value}>
+            {o.label}
+          </html.option>
+        ))}
+      </html.select>
+      <html.span style={styles.opens}>
+        <OpensMark />
+      </html.span>
+    </html.div>
+  );
+}
+
+// Type and the space around it are in rem, so a reader's own text size scales them; lines and corners aren't.
+// Outlines of what can be typed in are 3:1 against the page, and every text 4.5:1, in both looks.
+const styles = css.create({
+  page: {
+    colorScheme: "light dark",
+    boxSizing: "border-box",
+    width: "100%",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+    fontSize: "1.0625rem",
+    lineHeight: 1.45,
+    overflowWrap: "anywhere",
+  },
+  column: {
+    boxSizing: "border-box",
+    width: "100%",
+    maxWidth: "38rem",
+    marginInline: "auto",
+    paddingTop: { default: "calc(2rem + env(safe-area-inset-top, 0px))", "@media (min-width: 700px)": "calc(4rem + env(safe-area-inset-top, 0px))" },
+    paddingBottom: "calc(3rem + env(safe-area-inset-bottom, 0px))",
+    paddingLeft: "max(20px, env(safe-area-inset-left, 0px))",
+    paddingRight: "max(20px, env(safe-area-inset-right, 0px))",
+  },
+
+  previewPage: {
+    maxWidth: "46rem",
+    marginInline: "auto",
+    marginBottom: 24,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderRadius: 14,
+    overflow: "hidden",
+    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#3a3a3f" },
+  },
+  previewNote: {
+    display: "flex",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 10,
+    rowGap: 2,
+    paddingInline: 20,
+    paddingBlock: 10,
+    fontSize: "0.8125rem",
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#26262b" },
+    backgroundColor: { default: "#f5f5f7", "@media (prefers-color-scheme: dark)": "#17171a" },
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  previewName: {
+    fontWeight: "600",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  previewColumn: {
+    paddingTop: "2rem",
+    paddingBottom: "2.5rem",
+  },
+
+  heading: {
+    display: "flex",
+    flexDirection: "column",
+    rowGap: "0.625rem",
+    marginBottom: "2rem",
+  },
+  title: {
+    fontSize: { default: "1.75rem", "@media (min-width: 700px)": "2.125rem" },
+    lineHeight: 1.2,
+    letterSpacing: "-0.015em",
+    fontWeight: "700",
+    textWrap: "balance",
+  },
+  description: {
+    color: { default: "#55555c", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  paragraphs: {
+    display: "flex",
+    flexDirection: "column",
+    rowGap: "0.75em",
+  },
+  plain: {
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+
+  form: {
+    display: "flex",
+    flexDirection: "column",
+    rowGap: "1.75rem",
+  },
+  note: {
+    fontSize: "0.9375rem",
+    marginTop: "-0.75rem",
+    marginBottom: "-0.25rem",
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  question: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "stretch",
+    minWidth: 0,
+    // Brought into view with room around it, not hard against the window's edge.
+    scrollMarginBlock: 24,
+  },
+  group: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "stretch",
+    minWidth: 0,
+    borderWidth: 0,
+  },
+  label: {
+    display: "block",
+    fontWeight: "600",
+    marginBottom: "0.5rem",
+  },
+  optional: {
+    fontWeight: "400",
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  help: {
+    marginTop: "-0.25rem",
+    marginBottom: "0.5rem",
+    fontSize: "0.9375rem",
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  helpBesideBox: {
+    marginTop: 2,
+    marginBottom: 0,
+    paddingInlineStart: "2.125rem",
+  },
+  unsupported: {
+    paddingInline: 14,
+    paddingBlock: 12,
+    borderRadius: 10,
+    fontSize: "0.9375rem",
+    backgroundColor: { default: "#f5f5f7", "@media (prefers-color-scheme: dark)": "#1c1c1f" },
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+
+  input: {
+    boxSizing: "border-box",
+    display: "block",
+    width: "100%",
+    minWidth: 0,
+    minHeight: 48,
+    paddingInline: 14,
+    paddingBlock: 11,
+    fontFamily: "inherit",
+    fontSize: "1.0625rem",
+    lineHeight: 1.4,
+    textAlign: "start",
+    appearance: "none",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderRadius: 10,
+    outlineStyle: "none",
+    borderColor: {
+      default: "#8e8e93",
+      "@media (prefers-color-scheme: dark)": "#6e6e73",
+      ":focus": { default: "#0a66d8", "@media (prefers-color-scheme: dark)": "#4c9bff" },
+    },
+    boxShadow: {
+      default: "none",
+      ":focus": { default: "0 0 0 1px #0a66d8, 0 0 0 4px rgba(10, 102, 216, 0.25)", "@media (prefers-color-scheme: dark)": "0 0 0 1px #4c9bff, 0 0 0 4px rgba(76, 155, 255, 0.35)" },
+    },
+    backgroundColor: { default: "#ffffff", "@media (prefers-color-scheme: dark)": "#17171a" },
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  fieldWrong: {
+    borderColor: { default: "#c00", "@media (prefers-color-scheme: dark)": "#ff6b6b" },
+    // Its edge stays red, so the ring alone says where the keyboard is.
+    boxShadow: {
+      default: "none",
+      ":focus": { default: "0 0 0 1px #ffffff, 0 0 0 3px #0a66d8", "@media (prefers-color-scheme: dark)": "0 0 0 1px #0e0e10, 0 0 0 3px #4c9bff" },
+    },
+  },
+  lines: {
+    minHeight: "6.5rem",
+    resize: "vertical",
+    // As tall as what's written, where a browser can, up to most of a phone's screen.
+    fieldSizing: "content",
+    maxHeight: "24rem",
+  },
+  dated: {
+    // An empty date on a phone has no text to give it a height.
+    height: "auto",
+  },
+  halves: {
+    display: "flex",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  half: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "7.5rem",
+    width: "auto",
+  },
+  pick: {
+    position: "relative",
+    minWidth: 0,
+  },
+  select: {
+    cursor: "pointer",
+    // The form draws its own mark. Important, as these styles are in a layer and a page's own stylesheet isn't.
+    backgroundImage: "none !important",
+    paddingInlineEnd: 42,
+    textOverflow: "ellipsis",
+  },
+  selectEmpty: {
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  opens: {
+    position: "absolute",
+    insetInlineEnd: 13,
+    top: 0,
+    bottom: 0,
+    display: "flex",
+    alignItems: "center",
+    pointerEvents: "none",
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  room: {
+    marginTop: "0.375rem",
+    fontSize: "0.9375rem",
+    fontVariantNumeric: "tabular-nums",
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  roomOver: {
+    color: { default: "#c00", "@media (prefers-color-scheme: dark)": "#ff6b6b" },
+  },
+
+  choices: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderRadius: 10,
+    overflow: "hidden",
+    borderColor: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#6e6e73" },
+    backgroundColor: { default: "#ffffff", "@media (prefers-color-scheme: dark)": "#17171a" },
+  },
+  choice: {
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    columnGap: 12,
+    minHeight: 48,
+    paddingInline: 14,
+    paddingBlock: 11,
+    cursor: "pointer",
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: "#f5f5f7", "@media (prefers-color-scheme: dark)": "#1c1c1f", "@media (hover: none)": "transparent" },
+    },
+  },
+  choiceNext: {
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#26262b" },
+  },
+  choiceOn: {
+    backgroundColor: { default: "#eef4fd", "@media (prefers-color-scheme: dark)": "#15233a" },
+  },
+  choiceText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  clear: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    marginBottom: -10,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "0.9375rem",
+    color: { default: "#0a66d8", "@media (prefers-color-scheme: dark)": "#4c9bff" },
+  },
+
+  // Drawn rather than the browser's, so it's the size and colour of the rest; the browser's own where colours are forced.
+  box: {
+    appearance: { default: "none", "@media (forced-colors: active)": "auto" },
+    boxSizing: "border-box",
+    flexShrink: 0,
+    width: "1.375rem",
+    height: "1.375rem",
+    marginTop: "0.07rem",
+    borderWidth: 1.5,
+    borderStyle: "solid",
+    cursor: "pointer",
+    outlineStyle: "none",
+    borderColor: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#8a8a93" },
+    backgroundColor: { default: "#ffffff", "@media (prefers-color-scheme: dark)": "#17171a" },
+    boxShadow: {
+      default: "none",
+      ":focus-visible": { default: "0 0 0 2px #ffffff, 0 0 0 4px #0a66d8", "@media (prefers-color-scheme: dark)": "0 0 0 2px #0e0e10, 0 0 0 4px #4c9bff" },
+    },
+  },
+  boxWrong: {
+    borderColor: { default: "#c00", "@media (prefers-color-scheme: dark)": "#ff6b6b" },
+  },
+  boxOn: {
+    borderColor: "#0a66d8",
+    backgroundColor: "#0a66d8",
+  },
+  tickBox: {
+    borderRadius: 6,
+  },
+  tickOn: {
+    backgroundImage:
+      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E\")",
+    backgroundSize: "86%",
+    backgroundPosition: "center",
+    backgroundRepeat: "no-repeat",
+  },
+  dotBox: {
+    borderRadius: "50%",
+  },
+  dotOn: {
+    borderWidth: "0.4rem",
+    borderColor: "#0a66d8",
+    backgroundColor: "#ffffff",
+  },
+  boxRow: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    columnGap: 12,
+    minHeight: 44,
+    boxSizing: "border-box",
+    // Room to press that the space around it already has, so it isn't left twice.
+    paddingBlock: 9,
+    marginBlock: -8,
+    cursor: "pointer",
+  },
+  boxText: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  trouble: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    columnGap: 7,
+    marginTop: "0.5rem",
+    fontSize: "0.9375rem",
+    fontWeight: "500",
+    color: { default: "#c00", "@media (prefers-color-scheme: dark)": "#ff6b6b" },
+  },
+  troubleMark: {
+    flexShrink: 0,
+    marginTop: "0.14em",
+  },
+  notice: {
+    paddingInline: 16,
+    paddingBlock: 14,
+    borderRadius: 10,
+  },
+  noticeQuiet: {
+    backgroundColor: { default: "#f5f5f7", "@media (prefers-color-scheme: dark)": "#1c1c1f" },
+  },
+  noticeWrong: {
+    backgroundColor: { default: "#fdf1f0", "@media (prefers-color-scheme: dark)": "#2d1718" },
+  },
+  noticeTitle: {
+    fontWeight: "600",
+  },
+  troubleList: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    marginBottom: -8,
+  },
+  troubleLink: {
+    minHeight: 44,
+    paddingInline: 0,
+    paddingBlock: 6,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "1rem",
+    textAlign: "start",
+    textDecorationLine: "underline",
+    textUnderlineOffset: "0.2em",
+    textDecorationThickness: 1,
+    color: { default: "#c00", "@media (prefers-color-scheme: dark)": "#ff6b6b" },
+  },
+
+  button: {
+    boxSizing: "border-box",
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 50,
+    width: { default: "100%", "@media (min-width: 700px)": "auto" },
+    minWidth: { default: 0, "@media (min-width: 700px)": "11rem" },
+    alignSelf: "flex-start",
+    paddingInline: 24,
+    paddingBlock: 12,
+    borderWidth: 0,
+    // Important, over the ring and corners a page gives every focused button.
+    borderRadius: "12px !important",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "1.0625rem",
+    fontWeight: "600",
+    lineHeight: 1.3,
+    outlineWidth: "0 !important",
+    boxShadow: {
+      default: "none",
+      ":focus-visible": {
+        default: "0 0 0 2px #ffffff, 0 0 0 4px #0a66d8",
+        "@media (prefers-color-scheme: dark)": "0 0 0 2px #0e0e10, 0 0 0 4px #4c9bff",
+      },
+    },
+  },
+  sendButton: {
+    color: "#ffffff",
+    backgroundColor: { default: "#0a66d8", ":hover": "#0959bd", ":active": "#084da3" },
+  },
+  sendOff: {
+    opacity: 0.45,
+    cursor: "default",
+  },
+  sendingText: {
+    opacity: 0,
+  },
+  sendingMark: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  quietButton: {
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+    backgroundColor: {
+      default: "#ececf0",
+      "@media (prefers-color-scheme: dark)": "#26262b",
+      ":hover": { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#2c2c31" },
+    },
+  },
+
+  sent: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "stretch",
+    rowGap: "1.25rem",
+    outlineStyle: "none",
+  },
+  sentMark: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "3rem",
+    height: "3rem",
+    borderRadius: "50%",
+    backgroundColor: { default: "#dcf5e3", "@media (prefers-color-scheme: dark)": "#16341f" },
+    color: { default: "#1f7a2c", "@media (prefers-color-scheme: dark)": "#7ee08a" },
+  },
+  sentText: {
+    fontSize: "1.1875rem",
+  },
+
+  unseen: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+  },
+});
