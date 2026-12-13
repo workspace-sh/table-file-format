@@ -82,6 +82,7 @@ import {
   ingestingText,
 } from "@workspace.sh/table-app";
 import { useIndexedTables, useSearchBehind, useTableApp } from "@workspace.sh/table-app/react";
+import { FormView } from "@workspace.sh/table-app/form-view";
 import { Sidebar } from "./Sidebar";
 import { FileView } from "./FileView";
 import { addressInHash, useHashAddress } from "./useHashAddress";
@@ -1207,7 +1208,7 @@ export function App() {
               ? "This table is open in another tab, which holds this browser's storage for it. Use it there, or close that tab and reload this page."
               : "This table's rows are no longer in this browser's storage. Open its .table file again to bring them back."}
           </html.div>
-        ) : table.indexed && view.layout !== "table" ? (
+        ) : table.indexed && view.layout !== "table" && view.layout !== "form" ? (
           <html.div style={styles.indexedNote}>
             This layout isn't shown for a table this large yet. Change the view's layout to Table in its settings.
           </html.div>
@@ -1393,6 +1394,10 @@ function renderView(
       );
     case "chart":
       return <ChartView view={view} rows={rows} schema={schema} bodies={bodies} {...common} />;
+    case "form":
+      return (
+        <FormView key={view.id} view={view} rows={rows} allRows={cb.allRows} {...(cb.source ? { source: cb.source } : {})} schema={schema} onAddRow={cb.onAddRow} onUpdateRow={cb.onUpdateRow} />
+      );
     case "table":
     default:
       return (
