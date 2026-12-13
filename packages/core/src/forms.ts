@@ -4,7 +4,12 @@
 // service accept and refuse the same entries; only `pattern`, which is a
 // JavaScript RegExp, is asked here.
 
-import type { Field, Row } from "./types.js";
+import { RowsNotLoadedError } from "./changes.js";
+import { call } from "./engine.js";
+import { withFieldIds } from "./fieldIds.js";
+import { newId } from "./id.js";
+import type { Field, ParsedTable, Row, TableSchema, View } from "./types.js";
+import { valueMessage, type ValueProblem } from "./validator.js";
 
 /** One field as a form asks for it: what a person filling it in is given, and nothing else of the table. */
 export interface FormField {
@@ -12,11 +17,13 @@ export interface FormField {
   id: string;
   name: string;
   type: Field["type"];
-  /** How a value has to be written: `email`, `uri`, `uuid`. */
+  /** How a value has to be written: `email`, `uri` or `uuid`. */
   format?: string;
   /** What it's called here: the form's label, else the field's title, else its name. */
   label: string;
   help?: string;
+  /** What it asks of the person themselves, as HTML's autofill names it (`email`, `given-name`), for a control to offer. Never one for a password, a one-time code or a payment card. */
+  autocomplete?: string;
   /** Required by the schema or by the form. */
   required: boolean;
   /** Its choices, in order; empty for none. On an `array` field, any number of them. */
@@ -32,7 +39,7 @@ export interface FormField {
 
 /**
  * A form as it's given to whoever fills it in. It carries nothing the person
- * shouldn't have: not the form's `filters`, not the table's other fields.
+ * shouldn't have: not the form's `hold` rules, not the table's other fields.
  */
 export interface FormDefinition {
   /** The form view's id. */
@@ -41,13 +48,13 @@ export interface FormDefinition {
   /** Markdown. */
   description?: string;
   fields: FormField[];
-  entries: "one" | "many";
-  max?: number;
+  /** How many entries each person may add; any number when absent. */
+  max_per_person?: number;
   closes?: string;
   /** Markdown. */
   consent?: string;
-  /** Markdown. */
-  submitted?: string;
+  /** Markdown, shown once an entry is sent. */
+  confirmation?: string;
   retain?: string;
   "schema-version"?: number;
 }
@@ -76,19 +83,25 @@ export interface EntryProblem {
     | "value.required" | "value.type" | "value.choice" | "value.format"
     | "value.minimum" | "value.maximum" | "value.exclusive-minimum" | "value.exclusive-maximum"
     | "value.min-length" | "value.max-length" | "value.pattern"
-    /** It has to be agreed to, and wasn't. */
+    /** It has to be agreed to, and wasn't; `details.agreed` is what was agreed to, when that was other words than the form has now. */
     | "entry.consent"
-    /** Asked for, but entries can't hold this kind of value yet. */
+    /** Asked for, but entries can't hold this kind of value yet; `details.reason` is the field's `unsupported`. */
     | "entry.unsupported"
     /** The form is closed. */
     | "entry.closed"
     // Only by whoever adds the entry to the table.
     | "value.unique" | "key.primary" | "key.unique"
-    /** A filter of the form's held it back; `details.filter` is its place in the list. */
-    | "entry.filtered"
-    /** A field it was asked for has gone, or no longer takes its value. */
+    /**
+     * A `hold` rule of the form's held it back; `details.rule` is its place in the list, from 0.
+     * `details.unreadable` is true when the rule can't be worked out: it holds every entry.
+     */
+    | "entry.held-by-rule"
+    /**
+     * A field it was asked for isn't one the form asks for now, or no longer takes its value (then
+     * `details` has `expected` and `got`). `field` is its name, and `details.id` the id it was asked by.
+     */
     | "entry.earlier-field"
-    /** Not an entry for this form, or not an entry at all. */
+    /** Not an entry for this form, or not an entry at all (`details.reason` says what of it can't be read). */
     | "entry.malformed" | "entry.other-form";
   details: Record<string, string | number | boolean | null>;
   message: string;
@@ -96,11 +109,30 @@ export interface EntryProblem {
 
 /** Why a form can't work as it's written (SPEC section 9's warning): a problem of the view's, for whoever makes the form. */
 export interface FormProblem {
-  code: "form.no-fields" | "form.no-field" | "form.cannot-ask" | "form.required-not-asked" | "form.schema-required-not-asked" | "form.time-field" | "form.retain-without-time" | "form.closes" | "form.retain";
+  code:
+    /** It asks for nothing. */
+    | "form.no-fields"
+    /** It names a field the table hasn't. */
+    | "form.no-field"
+    /** It asks for a field nobody can fill in, or that entries can't hold yet. */
+    | "form.cannot-ask"
+    /** It has a question about a field it doesn't ask for. */
+    | "form.question-not-asked"
+    /** It doesn't ask for a field every row needs. */
+    | "form.schema-required-not-asked"
+    /** Its `time_field` can't hold the time. */
+    | "form.time-field"
+    | "form.retain-without-time"
+    /** Its `closes` isn't a datetime with an offset, so it never closes. */
+    | "form.closes"
+    /** Its `retain` isn't a duration. */
+    | "form.retain"
+    /** A `hold` rule that can't be worked out, so every entry is held. */
+    | "form.hold-rule";
   /** The field's name, when it's about one. */
   field?: string;
-  /** The form's key it's in: `fields`, `required`, `labels`, `help`, `time_field`, `filters`. */
-  key?: string;
+  /** Where the form says it. */
+  key?: "fields" | "questions" | "time_field" | "hold";
   message: string;
 }
 
@@ -110,21 +142,237 @@ export type EntryAnswer =
   | { answer: "row"; row: Row }
   /** Its id is already a row's: the same entry again. Nothing to do. */
   | { answer: "already-there" }
-  /** Kept apart for an owner: every problem, and the row it would be, with the values that fit. */
+  /**
+   * Kept apart for an owner: every problem, and the row it would be, with the values its fields can
+   * hold, whatever else is wrong with them. The rest are `earlier`, with the name and id they were
+   * asked by: between the two, no value the entry was asked for is lost.
+   */
   | { answer: "held"; problems: EntryProblem[]; row: Row; earlier: { name: string; id: string; value: unknown }[] }
   /** Not an entry that can be read. */
   | { answer: "refused"; problems: EntryProblem[] };
 
-/*
-The functions, and the engine operations behind them (`call`):
+type Values = Readonly<Record<string, unknown>>;
+type Details = EntryProblem["details"];
+/** A problem as the engine finds it: its words are written here. */
+type Found = Omit<EntryProblem, "message">;
 
-  formProblems(schema: TableSchema, view: View): FormProblem[]                              forms.problems   { schema, view }
-  formDefinition(schema: TableSchema, view: View): FormDefinition                           forms.definition { schema, view }
-  checkEntry(form: FormDefinition, values, given: { consent?: boolean; now?: string }): EntryProblem[]
-                                                                                            forms.check      { form, values, consent, now }
-  makeEntry(form: FormDefinition, values, given: { id?: string; at?: string; consent?: boolean }): FormEntry
-                                                                                            forms.entry      { form, values, id, at, consent }
-  acceptEntry(table: Pick<ParsedTable, "schema" | "rows">, view: View, entry: unknown, given: { receivedAt: string }): EntryAnswer
-                                                                                            forms.accept     { schema, view, entry, receivedAt, taken }
-  appendRow(fs: TableFs, tableDir: string, row: Row): Promise<void>                         files; no engine
-*/
+/**
+ * Why a form can't work as it's written, for whoever makes it (SPEC section 9): nothing when it can,
+ * and nothing for a view that isn't a form. `tableProblems` says the same, as warnings.
+ */
+export function formProblems(schema: TableSchema, view: View): FormProblem[] {
+  return call<Omit<FormProblem, "message">[]>("forms.problems", { schema, view }).map((p) => ({ ...p, message: formMessage(p) }));
+}
+
+/**
+ * A form as it's given to whoever fills it in. Safe to send to anyone: it holds only what the form
+ * asks, and nothing else of the table. Throws when the view isn't a form.
+ */
+export function formDefinition(schema: TableSchema, view: View): FormDefinition {
+  return call("forms.definition", { schema: withFieldIds(schema), view });
+}
+
+/**
+ * What's wrong with `values` (by the fields' names) as answers to a form, in the form's order, then
+ * what's wrong with the entry as a whole. Nothing: it can be sent.
+ *
+ * - An empty value (absent, null, "", or a list with nothing in it) is no answer, and fails only a
+ *   field that's required.
+ * - `false` is an answer, and fills a required field. A control with two states, a checkbox, gives
+ *   `false` while it's unticked; one that can be left alone gives nothing until it's answered.
+ * - A value that can't be read as its field's type (text typed in a number's control) is given as it
+ *   was typed, so that it's said to be wrong. Seconds are completed first (`completeSeconds`).
+ * - `now`, a datetime with an offset, asks whether the form has closed. Not asked without it.
+ *
+ * `values` not in the form are left alone: `makeEntry` leaves them out.
+ */
+export function checkEntry(form: FormDefinition, values: Values, given: { consent?: boolean; now?: string } = {}): EntryProblem[] {
+  const found = call<Found[]>("forms.check", { form, values: jsonOf(values), consent: given.consent === true, ...(given.now !== undefined ? { now: given.now } : {}) });
+  if (found.some((p) => p.code === "entry.malformed")) return found.map((p) => said(p));
+  const misfits = new Set(found.filter((p) => p.code === "value.type" || p.code === "entry.unsupported").map((p) => p.field));
+  const patterns = form.fields.filter((f) => !misfits.has(f.name) && !f.unsupported).flatMap((f) => failsPattern(f.name, f.constraints.pattern, own(values, f.name)));
+  return inOrder(found, patterns, form.fields.map((f) => f.name)).map((p) => said(p, own(values, p.field ?? "")));
+}
+
+/**
+ * `values` as an entry to send. It isn't checked (`checkEntry`), and leaves out empty values and any
+ * not in the form. `id` is a new one unless it's given, and `at` (UTC, ending in `Z`) the time now:
+ * an entry sent again has to have the id it had, so it's added once.
+ */
+export function makeEntry(form: FormDefinition, values: Values, given: { id?: string; at?: string; consent?: boolean } = {}): FormEntry {
+  return call("forms.entry", {
+    form,
+    values: jsonOf(values),
+    id: given.id ?? newId(),
+    at: given.at ?? new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+    consent: given.consent === true,
+  });
+}
+
+/** Text with half of a surrogate pair in it: not Unicode, and so not JSON. */
+const HALF_A_PAIR = /[\uD800-\uDFFF]/u;
+
+/**
+ * What adding `entry` to a table comes to. `entry` is whatever was received, its JSON text or what
+ * that parses to, and is trusted in nothing: whatever it is, there's an answer.
+ *
+ * - The form is `view` as it is now. An entry goes in as a row when it answers that, and is held when
+ *   it doesn't; a value goes only into a field the form asks for now, by the id it was asked by.
+ * - `receivedAt` (a datetime with an offset) is the receiver's own clock: an entry received after the
+ *   form closed is held whatever time it says it was made. The row's `time_field` is the time it says,
+ *   or `receivedAt` when that's earlier.
+ * - A row is compared with the table's for `unique`, `primaryKey` and `uniqueKeys`, so `table.rows`
+ *   has to be all of them: a table whose rows aren't in memory is refused (`RowsNotLoadedError`).
+ */
+export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows">, view: View, entry: unknown, given: { receivedAt: string }): EntryAnswer {
+  const { indexed, loading, path } = table as Partial<ParsedTable>;
+  if (indexed || loading) throw new RowsNotLoadedError(path ?? "");
+  const text = typeof entry === "string" ? entry : jsonOf(entry);
+  const input = { schema: withFieldIds(table.schema), view, entry: HALF_A_PAIR.test(text) ? "" : text, receivedAt: given.receivedAt };
+  type Answer = { answer: "row"; row: Row } | { answer: "already-there" } | { answer: "held"; problems: Found[]; row: Row; earlier: { name: string; id: string; value: unknown }[] } | { answer: "refused"; problems: Found[] };
+  // Asked first what to look for among the rows, then for good with what was found.
+  const asked = call<Answer | { answer: "ask"; ask: Ask }>("forms.accept", input);
+  const answer = asked.answer === "ask" ? call<Answer>("forms.accept", { ...input, taken: lookFor(asked.ask, table.rows) }) : asked;
+  if (answer.answer === "already-there") return answer;
+  if (answer.answer === "refused") return { answer: "refused", problems: answer.problems.map((p) => said(p)) };
+
+  const { row } = answer;
+  const patterns = table.schema.fields.filter((f) => !f.computed).flatMap((f) => failsPattern(f.name, f.constraints?.pattern, own(row, f.name)));
+  const problems = answer.answer === "held" ? answer.problems : [];
+  if (patterns.length === 0 && problems.length === 0) return { answer: "row", row };
+  const field = new Map(table.schema.fields.map((f) => [f.name, f]));
+  return {
+    answer: "held",
+    problems: inOrder(problems, patterns, view.fields ?? []).map((p) => said(p, own(row, p.field ?? ""), field.get(p.field ?? ""))),
+    row,
+    earlier: answer.answer === "held" ? answer.earlier : [],
+  };
+}
+
+/** What the engine asks of a table's rows: whether one has the id, and which hold a unique field's value or a key's values already. */
+interface Ask {
+  id: string;
+  unique: { field: string; value: unknown }[];
+  /** A null value is a field the row hasn't. */
+  keys: { fields: string[]; values: unknown[] }[];
+}
+
+/** The answer, each in the order asked: the row that holds it, or null. */
+function lookFor(ask: Ask, rows: readonly Row[]): { id: boolean; unique: (string | null)[]; keys: (string | null)[] } {
+  const unique: (string | null)[] = ask.unique.map(() => null);
+  const keys: (string | null)[] = ask.keys.map(() => null);
+  const compared = ask.unique.length > 0 || ask.keys.length > 0;
+  for (const row of rows) {
+    if (row.id === ask.id) return { id: true, unique, keys };
+    if (!compared) continue;
+    ask.unique.forEach((u, i) => {
+      if (unique[i] === null && sameStored(own(row, u.field), u.value)) unique[i] = row.id;
+    });
+    ask.keys.forEach((k, i) => {
+      if (keys[i] === null && k.fields.every((f, n) => sameStored(own(row, f), k.values[n] ?? undefined))) keys[i] = row.id;
+    });
+  }
+  return { id: false, unique, keys };
+}
+
+/** Whether two values are the same as validating a table compares them: by their JSON (SPEC section 2). */
+const sameStored = (a: unknown, b: unknown): boolean => a === b || (typeof a === "object" && typeof b === "object" && a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
+
+const own = (values: Values, name: string): unknown => (Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined);
+
+/** A value as JSON text. One that can't be written (it holds itself, or is nested past what a stack takes) is as one that can't be read. */
+function jsonOf(value: unknown): string {
+  try {
+    // JSON has no NaN or Infinity, and would have null for them: a number that isn't one is said to be wrong, not left out.
+    return JSON.stringify(value, (_key, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** `pattern` is a JavaScript RegExp (Table Schema's), so it's asked here and not by the engine. One that isn't a RegExp checks nothing. */
+function failsPattern(field: string, pattern: unknown, value: unknown): Found[] {
+  if (typeof pattern !== "string" || typeof value !== "string" || value === "") return [];
+  try {
+    return new RegExp(pattern).test(value) ? [] : [{ field, code: "value.pattern", details: { constraint: "pattern", limit: pattern } }];
+  } catch {
+    return [];
+  }
+}
+
+/** The engine's problems with the patterns' among them: each after its own field's, in the form's `order`. */
+function inOrder(found: readonly Found[], patterns: readonly Found[], order: readonly string[]): Found[] {
+  const at = (p: Found) => {
+    const i = p.field === undefined ? -1 : order.indexOf(p.field);
+    return i < 0 ? order.length : i;
+  };
+  const out = [...found];
+  for (const p of patterns) {
+    const after = out.findIndex((other) => at(other) > at(p));
+    out.splice(after < 0 ? out.length : after, 0, p);
+  }
+  return out;
+}
+
+const VALUE_CODES: ReadonlySet<string> = new Set<ValueProblem["code"]>([
+  "value.required", "value.type", "value.choice", "value.minimum", "value.maximum", "value.exclusive-minimum", "value.exclusive-maximum", "value.min-length", "value.max-length", "value.pattern",
+]);
+
+/** A problem with its words, in English, for logs. */
+function said(p: Found, value?: unknown, field?: Field): EntryProblem {
+  return { ...(p.field !== undefined ? { field: p.field } : {}), code: p.code, details: p.details, message: entryMessage(p.code, p.details, value, field) };
+}
+
+function entryMessage(code: EntryProblem["code"], details: Details, value: unknown, field: Field | undefined): string {
+  if (VALUE_CODES.has(code)) return valueMessage(code as ValueProblem["code"], details, field ?? { type: String(details["expected"]) as Field["type"] }, value);
+  switch (code) {
+    case "value.format":
+      return `isn't written as ${details["format"] === "uuid" ? "a UUID" : details["format"] === "uri" ? "a URI, with its scheme" : "an email address"}`;
+    case "value.unique":
+      return `must be unique: row ${details["other"]} has the same value`;
+    case "key.primary":
+    case "key.unique":
+      return `${code === "key.primary" ? "primary key" : "unique key"} [${details["fields"]}] is the same as row ${details["other"]}'s`;
+    case "entry.consent":
+      return details["agreed"] === undefined ? "what the form asks to be agreed to wasn't" : "what was agreed to isn't what the form asks now";
+    case "entry.unsupported":
+      return `an entry can't hold this kind of value yet (${details["reason"]})`;
+    case "entry.closed":
+      return `the form closed at ${details["closes"]}`;
+    case "entry.held-by-rule":
+      return details["unreadable"] ? `the form's hold rule ${details["rule"]} can't be worked out, so it holds every entry` : `held by the form's hold rule ${details["rule"]}`;
+    case "entry.earlier-field":
+      return details["expected"] === undefined ? "the form doesn't ask for this field now" : `the field no longer takes this: expected type ${details["expected"]}, got ${details["got"]}`;
+    case "entry.other-form":
+      return "it isn't an entry for this form";
+    case "entry.malformed":
+      return `it can't be read as an entry (${details["reason"]})`;
+    default:
+      return code;
+  }
+}
+
+function formMessage(p: Omit<FormProblem, "message">): string {
+  switch (p.code) {
+    case "form.no-fields":
+      return "the form asks for nothing: its fields name none a person can fill in";
+    case "form.no-field":
+      return `the form's ${p.key} names ${p.field}, which the table hasn't`;
+    case "form.cannot-ask":
+      return `the form asks for ${p.field}, which can't be filled in`;
+    case "form.question-not-asked":
+      return `the form has a question about ${p.field}, which isn't among its fields`;
+    case "form.schema-required-not-asked":
+      return `the form doesn't ask for ${p.field}, which every row needs: each entry will be held`;
+    case "form.time-field":
+      return `the form's time_field${p.field === undefined ? "" : `, ${p.field},`} isn't a datetime field it can fill in`;
+    case "form.retain-without-time":
+      return "the form has retain and no time_field to count it from";
+    case "form.closes":
+      return "the form's closes isn't a datetime with an offset, so it never closes";
+    case "form.retain":
+      return "the form's retain isn't an ISO 8601 duration";
+    case "form.hold-rule":
+      return "one of the form's hold rules can't be worked out, so it holds every entry";
+  }
+}

@@ -5,6 +5,8 @@
 // them its own way, and nothing changes until a person chooses one.
 
 import { cellFormulas } from "./cells.js";
+import { formulaEngineSet } from "./engine.js";
+import { formProblems, type FormProblem } from "./forms.js";
 import { enumValues, type Field, type ParsedBundle, type ParsedTable, type Row, type TableSchema, type ValidationError } from "./types.js";
 import { valueMessage, valueProblems, type ValueProblem } from "./validator.js";
 
@@ -44,6 +46,7 @@ export type ProblemCode =
   | "relation.dangling"
   | "choice.unused"
   | "attachment.orphaned"
+  | FormProblem["code"]
   // Rows held in the index: checked as the index was made (#867), not checked, or not since an edit.
   | "rows.not-checked"
   | "rows.not-checked-since-edit"
@@ -64,6 +67,8 @@ export type ProblemPlace =
   | { kind: "cell"; row: string; field: string }
   | { kind: "row"; row: string }
   | { kind: "field"; field: string }
+  /** A saved view, by its id. */
+  | { kind: "view"; view: string }
   /** A line of `rows/` or `cells/` the reader kept as it was: its file from the table's folder, its zero-based line, its text. */
   | { kind: "line"; file: string; line: number; text: string }
   /** A file, from the table's folder (from the bundle's, for a bundle's own problem). */
@@ -135,6 +140,16 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "relation.dangling": "warning",
   "choice.unused": "warning",
   "attachment.orphaned": "warning",
+  "form.no-fields": "warning",
+  "form.no-field": "warning",
+  "form.cannot-ask": "warning",
+  "form.question-not-asked": "warning",
+  "form.schema-required-not-asked": "warning",
+  "form.time-field": "warning",
+  "form.retain-without-time": "warning",
+  "form.closes": "warning",
+  "form.retain": "warning",
+  "form.hold-rule": "warning",
 };
 const severityOf = (code: ProblemCode): Severity => SEVERITY[code] ?? "error";
 
@@ -286,6 +301,15 @@ export function problemsOf(table: ParsedTable, name: string, context: ProblemCon
     }
     if (check.links?.length) {
       push("rows.links-not-checked", { kind: "table" }, `Its links to other tables (${check.links.join(", ")}) weren't checked: their rows are another table's.`, { fields: check.links.join(",") });
+    }
+  }
+  // A form that can't work as it's written. The engine says, so nothing does before an app has set one.
+  if (formulaEngineSet() && Array.isArray(table.views)) {
+    for (const view of table.views) {
+      if (view?.layout !== "form") continue;
+      for (const p of formProblems(schema, view)) {
+        push(p.code, { kind: "view", view: String(view.id) }, `${view.name}: ${p.message}`, { view: String(view.name), ...(p.field !== undefined ? { field: p.field } : {}), ...(p.key !== undefined ? { key: p.key } : {}) });
+      }
     }
   }
   return out;
