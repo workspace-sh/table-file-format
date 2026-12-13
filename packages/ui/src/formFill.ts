@@ -1,0 +1,451 @@
+// Filling in a form (SPEC section 4, "Forms"; D69), whatever draws it: which
+// control a question gets, what's typed as a value, which problems are said
+// and when, and where focus goes. Whether an answer is right is not decided
+// here: `check` says (table-core's forms, worked out by the engine), so a
+// form accepts what the table will. Free of any renderer, as shared.ts.
+
+import { completeSeconds, displayOf, type EntryProblem, type Field, type FormDefinition, type FormField } from "@workspace.sh/table-core";
+
+import { dateOfStored, storedOfDate } from "./dateEntry";
+import type { DurationUnit } from "./formWords";
+import { inputHints, inputModeOf, type InputHints } from "./inputHints";
+
+/**
+ * What a question is answered with. `line` and `lines` are text, one line or
+ * several; `one` is a list to choose from, all shown, and `pick` one that
+ * opens; `list` is several values typed, one on each line.
+ */
+export type FormControl = "line" | "lines" | "number" | "checkbox" | "yesNo" | "date" | "datetime" | "time" | "month" | "duration" | "one" | "pick" | "many" | "list" | "unsupported";
+
+/** Text allowed to be longer than this gets several lines to be written in. */
+export const LONG_TEXT = 120;
+/** More choices than this, for one answer, open as a list rather than filling the page. */
+export const MOST_SHOWN_CHOICES = 8;
+
+export function formControl(field: FormField): FormControl {
+  if (field.unsupported) return "unsupported";
+  if (field.type === "array") return field.choices.length > 0 ? "many" : "list";
+  if (field.choices.length > 0) return field.choices.length > MOST_SHOWN_CHOICES ? "pick" : "one";
+  switch (field.type) {
+    case "string":
+    case "any":
+      return field.format === undefined && (field.constraints.maxLength ?? 0) > LONG_TEXT ? "lines" : "line";
+    case "number":
+    case "integer":
+    case "year":
+      return "number";
+    case "boolean":
+      // A box left empty means no. Where an answer is needed, nobody's silence is taken for one.
+      return field.required ? "yesNo" : "checkbox";
+    case "date":
+    case "datetime":
+    case "time":
+    case "duration":
+      return field.type;
+    case "yearmonth":
+      return "month";
+    default:
+      return "unsupported";
+  }
+}
+
+/** Whether nobody can send this form from here: an answer it needs can't be given. */
+export function cannotSend(form: FormDefinition): boolean {
+  return form.fields.some((f) => f.required && formControl(f) === "unsupported");
+}
+
+/** Which questions have to be answered, said above them: all, all but those marked, or nothing to say. */
+export function requiredNote(form: FormDefinition): "all" | "some" | null {
+  const asked = form.fields.filter((f) => formControl(f) !== "unsupported");
+  if (asked.length < 2) return null;
+  const needed = asked.filter((f) => f.required).length;
+  return needed === asked.length ? "all" : needed === 0 ? null : "some";
+}
+
+// ---- What's typed ----
+
+/**
+ * An answer as it's being given: text as typed, a box ticked, or the choices
+ * chosen. Two-part answers are one text: a month as "2026-05" with either
+ * half empty, a duration as "90 minutes".
+ */
+export type FormDraft = string | boolean | readonly string[];
+export type FormDrafts = Readonly<Record<string, FormDraft | undefined>>;
+
+const text = (draft: FormDraft | undefined): string => (typeof draft === "string" ? draft : "");
+
+/** A month's two halves, either of them empty. */
+export function monthParts(draft: FormDraft | undefined): { year: string; month: string } {
+  const typed = text(draft);
+  const at = typed.lastIndexOf("-");
+  return at < 0 ? { year: typed, month: "" } : { year: typed.slice(0, at), month: typed.slice(at + 1) };
+}
+export const monthDraft = (year: string, month: string): string => (year === "" && month === "" ? "" : `${year}-${month}`);
+
+export const DURATION_UNITS: readonly DurationUnit[] = ["minutes", "hours", "days", "weeks", "months", "years"];
+
+/** A duration's amount and unit; the unit its bounds are written in until one is chosen. */
+export function durationParts(field: FormField, draft: FormDraft | undefined): { amount: string; unit: DurationUnit } {
+  const typed = text(draft);
+  const at = typed.lastIndexOf(" ");
+  const unit = DURATION_UNITS.find((u) => u === typed.slice(at + 1));
+  if (at >= 0 && unit) return { amount: typed.slice(0, at), unit };
+  const bound = [field.constraints.maximum, field.constraints.exclusiveMaximum, field.constraints.minimum, field.constraints.exclusiveMinimum].find((b) => typeof b === "string") as string | undefined;
+  return { amount: typed, unit: unitOf(bound) ?? "hours" };
+}
+export const durationDraft = (amount: string, unit: DurationUnit): string => `${amount} ${unit}`;
+
+function unitOf(iso: string | undefined): DurationUnit | undefined {
+  if (!iso) return undefined;
+  const [day = "", time = ""] = iso.slice(1).split("T");
+  const last = (time || day).at(-1);
+  return time ? (last === "H" ? "hours" : "minutes") : ({ Y: "years", M: "months", W: "weeks", D: "days" } as const)[last as "Y"];
+}
+
+const MINUTES = { minutes: 1, hours: 60, days: 1440, weeks: 10080 } as const;
+
+/** "1.5 hours" as "PT1H30M". Undefined for part of a month or a year, which has no one length. */
+export function durationOf(amount: number, unit: DurationUnit): string | undefined {
+  if (amount < 0 || !Number.isFinite(amount)) return undefined;
+  if (unit === "months" || unit === "years" || Number.isInteger(amount)) {
+    if (!Number.isInteger(amount)) return undefined;
+    return { minutes: `PT${amount}M`, hours: `PT${amount}H`, days: `P${amount}D`, weeks: `P${amount}W`, months: `P${amount}M`, years: `P${amount}Y` }[unit];
+  }
+  let seconds = Math.round(amount * MINUTES[unit] * 60);
+  const take = (size: number) => {
+    const n = Math.floor(seconds / size);
+    seconds -= n * size;
+    return n;
+  };
+  const parts = (pairs: [number, string][]) => pairs.map(([n, u]) => (n > 0 ? `${n}${u}` : "")).join("");
+  const days = parts([[take(86400), "D"]]);
+  const time = parts([[take(3600), "H"], [take(60), "M"], [take(1), "S"]]);
+  return days || time ? `P${days}${time ? `T${time}` : ""}` : "PT0S";
+}
+
+/**
+ * A number as someone writes one: "1,200", "1 200,50", "−3", in their own
+ * digits. What can't be read as one is null, never a guess: "1.5" is one and
+ * a half in every language, since only a mark with three digits after it
+ * that the language groups by can be grouping.
+ */
+export function readNumber(typed: string, locale?: string): number | null {
+  let s = typed
+    .trim()
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    .replace(/٫/g, ".")
+    .replace(/[٬'’\s  ]/g, "")
+    .replace(/^[−–]/, "-");
+  const marks = s.replace(/[^.,]/g, "");
+  if (marks !== "") {
+    const last = marks.at(-1)!;
+    const other = last === "." ? "," : ".";
+    const count = marks.split(last).length - 1;
+    if (marks.includes(other)) {
+      // Both: the last is the decimal point, and the other groups.
+      if (count > 1) return null;
+      if (!grouped(s.slice(0, s.indexOf(last)), other)) return null;
+      s = s.split(other).join("").replace(last, ".");
+    } else if (count > 1 || (last === groupMark(locale) && grouped(s, last))) {
+      if (!grouped(s, last)) return null;
+      s = s.split(last).join("");
+    } else {
+      s = s.replace(last, ".");
+    }
+  }
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+const grouped = (s: string, mark: string) => new RegExp(`^[+-]?\\d{1,3}(\\${mark}\\d{3})+$`).test(s);
+
+function groupMark(locale?: string): "," | "." | null {
+  try {
+    const shown = new Intl.NumberFormat(locale).format(1234567);
+    return shown.includes(",") ? "," : shown.includes(".") ? "." : null;
+  } catch {
+    return ",";
+  }
+}
+
+/** A web address typed without its "https://" is given it. Anything else stays as typed. */
+export function tidyAddress(typed: string): string {
+  const s = typed.trim();
+  return /^[^\s/:@]+\.[^\s/:@.]{2,}(:\d+)?([/?#]\S*)?$/.test(s) ? `https://${s}` : s;
+}
+
+/** The answer as its field stores it; undefined for none. What can't be one is kept as typed, for `check` to refuse. */
+export function entryValue(field: FormField, draft: FormDraft | undefined, locale?: string): unknown {
+  const typed = text(draft).trim();
+  const number = (s: string) => readNumber(s, locale) ?? s;
+  switch (formControl(field)) {
+    case "unsupported":
+      return undefined;
+    case "checkbox":
+      return draft === true;
+    case "yesNo":
+      return typed === "" ? undefined : typed === "yes";
+    case "many": {
+      const chosen = Array.isArray(draft) ? (draft as readonly string[]) : [];
+      const inOrder = field.choices.map((c) => c.value).filter((v) => chosen.includes(v));
+      return inOrder.length > 0 ? inOrder : undefined;
+    }
+    case "list": {
+      const lines = text(draft).split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+      return lines.length > 0 ? lines : undefined;
+    }
+    case "one":
+    case "pick":
+      if (typed === "") return undefined;
+      return field.type === "integer" || field.type === "number" || field.type === "year" ? number(typed) : typed;
+    case "number":
+      return typed === "" ? undefined : number(typed);
+    case "time":
+      return typed === "" ? undefined : completeSeconds("time", typed);
+    case "datetime": {
+      if (typed === "") return undefined;
+      // Typed as a time where the person is, and sent as the moment it is, so it means the same to whoever reads it.
+      const date = dateOfStored("datetime", typed);
+      return date ? storedOfDate("datetime", date) : typed;
+    }
+    case "month": {
+      const { year, month } = monthParts(draft);
+      return year.trim() === "" || month === "" ? undefined : `${year.trim().padStart(4, "0")}-${month}`;
+    }
+    case "duration": {
+      const { amount, unit } = durationParts(field, draft);
+      if (amount.trim() === "") return undefined;
+      const n = readNumber(amount, locale);
+      return (n === null ? undefined : durationOf(n, unit)) ?? amount.trim();
+    }
+    default:
+      if (typed === "") return undefined;
+      return field.format === "uri" ? tidyAddress(typed) : typed;
+  }
+}
+
+/** Every answer given, by field name: what `check` and `onSubmit` are handed. */
+export function entryValues(form: FormDefinition, drafts: FormDrafts, locale?: string): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const field of form.fields) {
+    const value = entryValue(field, drafts[field.name], locale);
+    if (value !== undefined) values[field.name] = value;
+  }
+  return values;
+}
+
+/** How much room is left in an answer with a limit, once it's worth saying: near the end, or past it. */
+export function roomLeft(field: FormField, draft: FormDraft | undefined): number | null {
+  const most = field.constraints.maxLength;
+  if (most === undefined || typeof draft !== "string") return null;
+  const left = most - draft.trim().length;
+  return left <= Math.max(10, Math.min(50, Math.floor(most / 5))) ? left : null;
+}
+
+// ---- The keyboard ----
+
+/** Passwords, one-time codes and payment cards, which a form is no place for (SPEC section 4, "Forms"). */
+const NEVER_FILLED_IN = /password|one-time-code|(^|\s)cc-/;
+
+export interface FormInputHints extends Omit<InputHints, "autocapitalize"> {
+  autocapitalize: "none" | "sentences" | "words";
+  mode: ReturnType<typeof inputModeOf>;
+  /** One of HTML's autofill field names, which other platforms map to their own content types. Absent: whatever the browser does by itself. */
+  autocomplete?: string;
+}
+
+export function formInputHints(field: FormField): FormInputHints {
+  // Only what the form says, or what the format leaves no doubt about: a guess from a field's name fills in the wrong thing.
+  const said = field.autocomplete !== undefined && !NEVER_FILLED_IN.test(field.autocomplete) ? field.autocomplete : undefined;
+  const autocomplete = said ?? (field.format === "email" ? "email" : field.format === "uri" ? "url" : undefined);
+  const as: Field = { name: field.name, type: field.type, constraints: field.constraints };
+  if (field.format) as.format = field.format;
+  if (autocomplete !== undefined && /^tel(-national)?$/.test(autocomplete)) as.display = "phone";
+  const hints = inputHints(as, { then: "next" });
+  // A code, and nobody's year of birth needs a minus sign.
+  const kind = field.type === "year" && !(Number(field.constraints.minimum) < 0) ? "integer" : hints.kind;
+  const name = autocomplete !== undefined && /(^|-)name$/.test(autocomplete);
+  const plain = kind !== "text" || displayOf(as) !== undefined || field.format !== undefined;
+  return {
+    ...hints,
+    kind,
+    mode: inputModeOf(kind),
+    autocapitalize: name ? "words" : plain ? "none" : "sentences",
+    autocorrect: !plain && !name,
+    ...(autocomplete ? { autocomplete } : {}),
+  };
+}
+
+// ---- Problems, and when they're said ----
+
+/** The box a person ticks to agree, among the form's questions: no field's name, which can't hold a NUL. */
+export const CONSENT = "\u0000consent";
+
+/** One thing to put right: where, and what (`value.unfinished` besides an EntryProblem's codes: a date with a part missing). */
+export interface FormTrouble {
+  /** A field's name, or CONSENT. */
+  at: string;
+  code: EntryProblem["code"] | "value.unfinished";
+  details: EntryProblem["details"];
+}
+
+export type FormCheck = (values: Record<string, unknown>, given: { consent: boolean }) => readonly EntryProblem[];
+export type FormAnswer = { ok: true } | { ok: false; problems?: readonly EntryProblem[]; message?: string };
+
+export interface FormState {
+  drafts: FormDrafts;
+  consent: boolean;
+  /** Questions answered in part, as their control tells it: a date with no year can't be read as text. */
+  unfinished: Readonly<Record<string, true>>;
+  /** Questions typed in since they were last left. */
+  typing: Readonly<Record<string, true>>;
+  /** What's being said to be wrong, by question: the code, so it stops being said once that's right. */
+  said: Readonly<Record<string, string>>;
+  /** What whoever receives entries said was wrong, until that answer changes. */
+  refused: readonly FormTrouble[];
+  phase: "filling" | "sending" | "sent";
+  /** The last try to send it failed: with the host's reason, if it gave one. */
+  failed: { code: "entry.closed" | "other"; message?: string } | null;
+}
+
+export const EMPTY_FORM: FormState = { drafts: {}, consent: false, unfinished: {}, typing: {}, said: {}, refused: [], phase: "filling", failed: null };
+
+export interface FormContext {
+  form: FormDefinition;
+  check: FormCheck;
+  locale?: string;
+}
+
+export type FormEvent =
+  | { type: "answer"; at: string; draft: FormDraft | undefined; unfinished?: boolean }
+  | { type: "consent"; agreed: boolean }
+  /** Focus left the question: what's wrong with it can be said now. */
+  | { type: "leave"; at: string; unfinished?: boolean }
+  /** Send was pressed and something isn't right: everything wrong is said. */
+  | { type: "tried" }
+  | { type: "sending" }
+  | { type: "answered"; answer: FormAnswer }
+  | { type: "another" };
+
+/** Everything to put right now, said or not, in the order it's asked: one for each question, the first found. */
+export function formTroubles(state: FormState, { form, check, locale }: FormContext): FormTrouble[] {
+  const found = new Map<string, FormTrouble>();
+  const add = (t: FormTrouble) => {
+    if (!found.has(t.at)) found.set(t.at, t);
+  };
+  for (const field of form.fields) if (isUnfinished(state, field)) add({ at: field.name, code: "value.unfinished", details: {} });
+  for (const t of state.refused) add(t);
+  for (const p of check(entryValues(form, state.drafts, locale), { consent: state.consent })) {
+    const at = whereOf(form, p);
+    // Said where the question would be, and nothing anyone here can put right (cannotSend).
+    if (at !== null && p.code !== "entry.unsupported") add({ at, code: p.code, details: p.details });
+  }
+  return formStops(form).flatMap((at) => found.get(at) ?? []);
+}
+
+function whereOf(form: FormDefinition, p: EntryProblem): string | null {
+  if (p.code === "entry.consent") return form.consent ? CONSENT : null;
+  return p.field !== undefined && form.fields.some((f) => f.name === p.field) ? p.field : null;
+}
+
+function isUnfinished(state: FormState, field: FormField): boolean {
+  if (formControl(field) === "month") {
+    const { year, month } = monthParts(state.drafts[field.name]);
+    return (year.trim() === "") !== (month === "");
+  }
+  return state.unfinished[field.name] === true;
+}
+
+/** The questions in the order they're gone through, each a place focus can go: the fields that can be answered, then the box to agree. */
+export function formStops(form: FormDefinition): string[] {
+  return [...form.fields.filter((f) => formControl(f) !== "unsupported").map((f) => f.name), ...(form.consent ? [CONSENT] : [])];
+}
+
+/** The question after this one; null after the last, where Return sends the form. */
+export function nextStop(form: FormDefinition, at: string): string | null {
+  const stops = formStops(form);
+  return stops[stops.indexOf(at) + 1] ?? null;
+}
+
+/**
+ * What's being said, of what's wrong: nothing while someone is still giving
+ * an answer, then what's wrong with it once they leave it or try to send,
+ * until that's put right.
+ */
+export function troublesSaid(state: FormState, troubles: readonly FormTrouble[]): FormTrouble[] {
+  return troubles.filter((t) => state.said[t.at] === t.code);
+}
+
+const without = <T>(record: Readonly<Record<string, T>>, key: string): Readonly<Record<string, T>> => {
+  if (!(key in record)) return record;
+  const { [key]: _gone, ...rest } = record;
+  return rest;
+};
+const marked = (record: Readonly<Record<string, true>>, key: string, on: boolean): Readonly<Record<string, true>> => (on ? { ...record, [key]: true } : without(record, key));
+
+export function formReduce(state: FormState, event: FormEvent, context: FormContext): FormState {
+  // Being sent: what's on its way is what's on screen.
+  if (state.phase === "sending" && event.type !== "answered") return state;
+  switch (event.type) {
+    case "answer":
+      return settle(
+        {
+          ...state,
+          drafts: event.draft === undefined ? (without(state.drafts, event.at) as FormDrafts) : { ...state.drafts, [event.at]: event.draft },
+          unfinished: marked(state.unfinished, event.at, event.unfinished === true),
+          typing: marked(state.typing, event.at, true),
+          refused: state.refused.filter((t) => t.at !== event.at),
+        },
+        event.at,
+        context,
+      );
+    case "consent":
+      return settle({ ...state, consent: event.agreed, refused: state.refused.filter((t) => t.at !== CONSENT) }, CONSENT, context);
+    case "leave": {
+      const left: FormState = {
+        ...state,
+        typing: without(state.typing, event.at),
+        unfinished: event.unfinished === undefined ? state.unfinished : marked(state.unfinished, event.at, event.unfinished),
+      };
+      const trouble = formTroubles(left, context).find((t) => t.at === event.at);
+      if (!trouble) return { ...left, said: without(left.said, event.at) };
+      // Passed over without a word typed: it may be come back to, so it isn't a mistake yet.
+      if (trouble.code === "value.required" && !state.typing[event.at] && !left.said[event.at]) return left;
+      return { ...left, said: { ...left.said, [event.at]: trouble.code } };
+    }
+    case "tried":
+      return { ...state, typing: {}, failed: null, said: Object.fromEntries(formTroubles(state, context).map((t) => [t.at, t.code])) };
+    case "sending":
+      return { ...state, typing: {}, said: {}, failed: null, phase: "sending" };
+    case "answered": {
+      if (event.answer.ok) return { ...EMPTY_FORM, phase: "sent" };
+      const problems = event.answer.problems ?? [];
+      const refused = problems.flatMap((p): FormTrouble[] => {
+        const at = whereOf(context.form, p);
+        return at === null ? [] : [{ at, code: p.code, details: p.details }];
+      });
+      return {
+        ...state,
+        phase: "filling",
+        refused,
+        said: Object.fromEntries(refused.map((t) => [t.at, t.code])),
+        failed: problems.some((p) => p.code === "entry.closed")
+          ? { code: "entry.closed" }
+          : refused.length > 0 && event.answer.message === undefined
+            ? null
+            : { code: "other", ...(event.answer.message !== undefined ? { message: event.answer.message } : {}) },
+      };
+    }
+    case "another":
+      return EMPTY_FORM;
+  }
+}
+
+/** After an answer changes: what was said of it stops being said once it's no longer so. */
+function settle(state: FormState, at: string, context: FormContext): FormState {
+  const said = state.said[at];
+  if (said === undefined) return state;
+  return formTroubles(state, context).some((t) => t.at === at && t.code === said) ? state : { ...state, said: without(state.said, at) };
+}

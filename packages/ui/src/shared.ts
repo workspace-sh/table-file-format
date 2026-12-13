@@ -31,3 +31,5 @@ export { dateOfStored, localDate, storedOfDate, type DateKind } from "./dateEntr
 export { rowLayout, type RowLayout, type RowMark } from "./rowLayout";
 export { isImmediate, useViewFacts, useViewWindow, VIEW_PAGE, type ViewFacts } from "./useViewRows";
 export { addDays, agendaDays, calendarEntries, daysBetween, dayTimeline, entriesOn, hiddenOnDay, hourWindow, isTimed, moveEntry, resizeEntry, retimeEntry, stepRange, weekDays, weekSegments, type CalendarEntry, type TimedEntry, type WeekSegment } from "./calendar";
+export * from "./formFill";
+export { FORM_WORDS, formFormat, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormFormat, type FormWords } from "./formWords";

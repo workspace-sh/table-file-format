@@ -1,0 +1,348 @@
+// Every word a form says by itself, in one place: what isn't here is the
+// form's own (its labels, help and markdown) and is shown as written. An app
+// in another language hands TableForm a FormWords of its own; whatever draws
+// the form says the same things. Sentence case, no exclamation marks, and a
+// problem says what to do, never which rule was broken. Free of any renderer,
+// as shared.ts.
+
+import type { FormField } from "@workspace.sh/table-core";
+
+import { formControl, type FormTrouble } from "./formFill";
+
+export type DurationUnit = "minutes" | "hours" | "days" | "weeks" | "months" | "years";
+
+/** How values are written in words: numbers and dates as the reader writes them. */
+export interface FormFormat {
+  number(n: number): string;
+  /** A bound as stored ("2026-05-01", "09:30:00") in words, for the field's type. */
+  bound(type: FormField["type"], limit: string | number): string;
+}
+
+export interface FormWords {
+  /** Beside a question that can be left empty. */
+  optional: string;
+  /** Above the questions: which have to be answered. */
+  skipOptional: string;
+  answerAll: string;
+
+  send: string;
+  sending: string;
+  sendAnother: string;
+  /** In place of the form once sent, when it has no `confirmation` of its own. */
+  confirmation: string;
+  alreadySent: string;
+  closed: string;
+  /** It closed between opening it and sending. */
+  closedSince: string;
+  noFields: string;
+  notSent: string;
+  /** It asks for something nobody can answer here, so it can't be sent. */
+  cannotSend: string;
+  unsupported: Record<NonNullable<FormField["unsupported"]>, string>;
+  /** After `unsupported`, on a question that can be left empty. */
+  withoutIt: string;
+
+  preview: string;
+  previewAdds: string;
+  previewLooks: string;
+  /** In a preview: one of the form's `hold` rules kept the entry out of the table. */
+  previewHeld: string;
+
+  chooseOne: string;
+  clearAnswer: string;
+  yes: string;
+  no: string;
+  month: string;
+  year: string;
+  amount: string;
+  unit: string;
+  units: Record<DurationUnit, string>;
+  localTime: string;
+  onePerLine: string;
+  charactersLeft(left: number): string;
+  charactersOver(over: number): string;
+
+  /** Above the send button: how many answers have a problem, with each listed under it. */
+  summary(count: number): string;
+  /** What to do about a question with no answer. */
+  required(field: FormField): string;
+  /** What to do about an answer that isn't the kind asked for. */
+  wrongKind(field: FormField): string;
+  unfinished(field: FormField): string;
+  consent: string;
+  /** "Enter a number from 1 to 10": both ends when there are both. */
+  bounds(field: FormField, format: FormFormat): string;
+  tooShort(least: number, format: FormFormat): string;
+  tooLong(most: number, has: number, format: FormFormat): string;
+  pattern: string;
+  choice: string;
+  /** Someone else's entry has this value, and no two can. */
+  taken: string;
+  /** Anything else. */
+  other: string;
+}
+
+const answers = (n: number) => (n === 1 ? "1 answer needs" : `${n} answers need`);
+const characters = (n: string) => (n === "1" ? "1 character" : `${n} characters`);
+
+export const FORM_WORDS: FormWords = {
+  optional: "(optional)",
+  skipOptional: "You can skip any question marked optional.",
+  answerAll: "Every question needs an answer.",
+
+  send: "Send",
+  sending: "Sending",
+  sendAnother: "Send another answer",
+  confirmation: "Thank you. Your answers were sent.",
+  alreadySent: "You’ve already answered this form. It isn’t taking any more answers from you.",
+  closed: "This form is closed. It isn’t taking any more answers.",
+  closedSince: "This form closed before your answers were sent. They’re still here if you want to copy them.",
+  noFields: "This form doesn’t ask for anything yet.",
+  notSent: "Your answers weren’t sent. They’re still here, so you can try again.",
+  cannotSend: "This form can’t be sent yet. It needs an answer that can’t be given here.",
+  unsupported: {
+    attachment: "Files can’t be added here yet.",
+    relation: "This can’t be chosen here yet.",
+    type: "This can’t be filled in here yet.",
+  },
+  withoutIt: "You can send the form without it.",
+
+  preview: "Form preview",
+  previewAdds: "This is what people see. What you send here is added to the table.",
+  previewHeld: "One of this form’s rules holds an answer like this one back for you to look at, so it wasn’t added to the table.",
+  previewLooks: "This is what people see. Nothing can be sent from here.",
+
+  chooseOne: "Choose one",
+  clearAnswer: "Clear answer",
+  yes: "Yes",
+  no: "No",
+  month: "Month",
+  year: "Year",
+  amount: "How long",
+  unit: "Unit",
+  units: { minutes: "minutes", hours: "hours", days: "days", weeks: "weeks", months: "months", years: "years" },
+  localTime: "In your local time.",
+  onePerLine: "Put each one on its own line.",
+  charactersLeft: (n) => (n === 1 ? "1 character left" : `${n} characters left`),
+  charactersOver: (n) => (n === 1 ? "1 character too many" : `${n} characters too many`),
+
+  summary: (n) => `${answers(n)} another look`,
+  required: (field) => {
+    switch (formControl(field)) {
+      case "checkbox":
+      case "yesNo":
+        return "Choose yes or no";
+      case "one":
+      case "pick":
+        return "Choose one";
+      case "many":
+        return "Choose at least one";
+      case "line":
+      case "lines":
+      case "list":
+        return field.format === "email" || field.format === "uri" ? kind(field) : "Enter an answer";
+      default:
+        return kind(field);
+    }
+  },
+  wrongKind: (field) => kind(field),
+  unfinished: (field) => {
+    switch (field.type) {
+      case "date":
+        return "Finish the date, with a day, a month and a year";
+      case "datetime":
+        return "Finish the date and the time";
+      case "time":
+        return "Finish the time, with hours and minutes";
+      default:
+        return "Choose a month and enter a year, like 2026";
+    }
+  },
+  consent: "Select the box to agree before you send this",
+  bounds: (field, format) => {
+    const c = field.constraints;
+    const say = (limit: string | number) => format.bound(field.type, limit);
+    const what = THING[field.type] ?? "an answer";
+    if (c.minimum !== undefined && c.maximum !== undefined) return `Enter ${what} from ${say(c.minimum)} to ${say(c.maximum)}`;
+    const dated = typeof (c.minimum ?? c.maximum ?? c.exclusiveMinimum ?? c.exclusiveMaximum) === "string" && field.type !== "duration";
+    const least = c.minimum !== undefined ? (dated ? `${say(c.minimum)} or later` : `${say(c.minimum)} or more`) : c.exclusiveMinimum !== undefined ? `${dated ? "after" : "more than"} ${say(c.exclusiveMinimum)}` : "";
+    const most = c.maximum !== undefined ? (dated ? `${say(c.maximum)} or earlier` : `${say(c.maximum)} or less`) : c.exclusiveMaximum !== undefined ? `${dated ? "before" : "less than"} ${say(c.exclusiveMaximum)}` : "";
+    return `Enter ${what}: ${[least, most].filter(Boolean).join(", and ")}`;
+  },
+  tooShort: (least, format) => `Use at least ${characters(format.number(least))}`,
+  tooLong: (most, has, format) => `Use ${characters(format.number(most))} or fewer. This has ${format.number(has)}`,
+  pattern: "Check how this is written. It isn’t in the form that’s expected",
+  choice: "Choose one of the answers listed",
+  taken: "This has already been used. Enter a different one",
+  other: "Check this answer",
+};
+
+const THING: Partial<Record<FormField["type"], string>> = {
+  integer: "a whole number",
+  number: "a number",
+  year: "a year",
+  date: "a date",
+  datetime: "a date and time",
+  time: "a time",
+  yearmonth: "a month and year",
+  duration: "a length of time",
+};
+
+/** What to enter, with an example, for a field whose answer is missing or of another kind. */
+function kind(field: FormField): string {
+  if (field.format === "email") return "Enter an email address, like name@example.com";
+  if (field.format === "uri") return "Enter a web address, like https://example.com";
+  if (field.format === "uuid") return "Enter the whole code, like 123e4567-e89b-12d3-a456-426614174000";
+  switch (field.type) {
+    case "integer":
+      return "Enter a whole number, like 12";
+    case "number":
+      return "Enter a number, like 12.5";
+    case "year":
+      return "Enter a year, like 2026";
+    case "date":
+      return "Enter a date";
+    case "datetime":
+      return "Enter a date and a time";
+    case "time":
+      return "Enter a time";
+    case "yearmonth":
+      return "Choose a month and enter a year, like 2026";
+    case "duration":
+      return "Enter how long as a number, like 2";
+    case "boolean":
+      return "Choose yes or no";
+    case "array":
+      return "Choose from the answers listed";
+    default:
+      return "Enter an answer";
+  }
+}
+
+/**
+ * A problem in words: what to do about it. A host's own words, or an engine's
+ * English `message`, are never shown: the code says which of these it is.
+ */
+export function troubleWords(trouble: Pick<FormTrouble, "code" | "details">, field: FormField | undefined, words: FormWords, format: FormFormat): string {
+  const { code, details } = trouble;
+  if (code === "entry.consent") return words.consent;
+  if (code === "entry.closed") return words.closedSince;
+  if (!field) return words.notSent;
+  const limit = Number(details["limit"]);
+  switch (code) {
+    case "value.required":
+      return words.required(field);
+    case "value.unfinished":
+      return words.unfinished(field);
+    case "value.type":
+    case "value.format":
+      return words.wrongKind(field);
+    case "value.minimum":
+    case "value.maximum":
+    case "value.exclusive-minimum":
+    case "value.exclusive-maximum":
+      return words.bounds(field, format);
+    case "value.min-length":
+      return words.tooShort(limit, format);
+    case "value.max-length":
+      return words.tooLong(limit, Number(details["length"] ?? limit), format);
+    case "value.pattern":
+      return words.pattern;
+    case "value.choice":
+      return words.choice;
+    case "value.unique":
+    case "key.primary":
+    case "key.unique":
+      return words.taken;
+    case "entry.unsupported":
+      return words.unsupported[field.unsupported ?? "type"];
+    default:
+      return words.other;
+  }
+}
+
+/** Numbers and dates as the reader's language writes them. */
+export function formFormat(locale?: string): FormFormat {
+  const number = (n: number) => {
+    try {
+      return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(n);
+    } catch {
+      return String(n);
+    }
+  };
+  // A day is the same day wherever it's read: formatted as UTC, from UTC. A moment is the reader's.
+  const dated = (text: string, options: Intl.DateTimeFormatOptions) => {
+    const t = Date.parse(text);
+    if (Number.isNaN(t)) return null;
+    try {
+      return new Intl.DateTimeFormat(locale, options).format(t);
+    } catch {
+      return null;
+    }
+  };
+  return {
+    number,
+    bound(type, limit) {
+      if (typeof limit === "number") return type === "year" ? String(limit) : number(limit);
+      if (type === "duration") return lengthWords(limit, locale) ?? limit;
+      const said =
+        type === "date"
+          ? dated(`${limit}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" })
+          : type === "yearmonth"
+            ? dated(`${limit}-01T00:00:00Z`, { month: "long", year: "numeric", timeZone: "UTC" })
+            : type === "datetime"
+              ? dated(limit, { dateStyle: "long", timeStyle: "short" })
+              : type === "time"
+                ? dated(`2000-01-01T${limit}Z`, { timeStyle: "short", timeZone: "UTC" })
+                : null;
+      return said ?? limit;
+    },
+  };
+}
+
+/** "P1DT2H" as "1 day 2 hours", in the reader's language; null for what isn't a duration. */
+function lengthWords(iso: string, locale?: string): string | null {
+  const parts = /^P(?:([\d.,]+)Y)?(?:([\d.,]+)M)?(?:([\d.,]+)W)?(?:([\d.,]+)D)?(?:T(?:([\d.,]+)H)?(?:([\d.,]+)M)?(?:([\d.,]+)S)?)?$/.exec(iso);
+  if (!parts) return null;
+  try {
+    const said = (["year", "month", "week", "day", "hour", "minute", "second"] as const).flatMap((unit, i) => {
+      const n = parts[i + 1];
+      return n === undefined ? [] : [new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(Number(n.replace(",", ".")))];
+    });
+    return said.length > 0 ? said.join(" ") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The months as a list to choose from, January first, in the reader's language. */
+export function monthNames(locale?: string): string[] {
+  return Array.from({ length: 12 }, (_, m) => {
+    try {
+      return new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(Date.UTC(2026, m, 1));
+    } catch {
+      return String(m + 1);
+    }
+  });
+}
+
+/**
+ * A form's markdown where the host draws none: its words, a paragraph each,
+ * without the marks that would have shaped them. A link keeps its address.
+ */
+export function plainParagraphs(markdown: string): string[] {
+  return markdown
+    .split(/\r?\n[ \t]*\r?\n/)
+    .map((block) =>
+      block
+        .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+        .replace(/!?\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, text: string, to: string) => (text === "" || text === to ? to : `${text} (${to})`))
+        .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+        .replace(/(^|[^\w*])[*_](?=\S)([^*_\n]*\S)[*_](?![\w*])/g, "$1$2")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/[ \t]*\r?\n[ \t]*/g, " ")
+        .trim(),
+    )
+    .filter((block) => block !== "");
+}
+
