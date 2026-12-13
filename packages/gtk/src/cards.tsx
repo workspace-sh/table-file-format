@@ -4,7 +4,7 @@
 
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
-import { GtkAdjustment, GtkBox, GtkButton, GtkEventControllerKey, GtkLabel, GtkScrolledWindow } from "@gtkx/jsx/gtk";
+import { GtkAdjustment, GtkBox, GtkButton, GtkEventControllerKey, GtkGestureClick, GtkLabel, GtkScrolledWindow } from "@gtkx/jsx/gtk";
 import type { Field, ParsedTable, Row } from "@workspace.sh/table-core";
 import {
   BOARD_GAP,
@@ -337,6 +337,7 @@ function AttachmentHero({ field, value, text }: { field: Field | undefined; valu
  */
 function WebHero({ url, text, remoteImages, all }: { url: string; text: string; remoteImages: ViewProps["remoteImages"]; all: string[] }) {
   const [, setAsked] = useState(0);
+  const press = useRef<Gtk.GestureClick | null>(null);
   const allowed = remoteImages?.mayLoad(url) ?? false;
   const texture = useWebPicture(url, allowed);
   let host = url;
@@ -361,20 +362,28 @@ function WebHero({ url, text, remoteImages, all }: { url: string; text: string; 
   if (allowed) return place(texture === undefined ? `Loading the picture from ${host}…` : `The picture from ${host} couldn’t be loaded`);
   const ask = remoteImages?.ask;
   if (!ask) return <Title text={text} classes={[styles.galleryHero]} />;
+  // The card is a button of its own, and a press on a button inside it goes to the card (its row's
+  // page), so the place takes its press first, as it's captured, and keeps it.
   return (
-    <GtkBox halign={Gtk.Align.FILL} heightRequest={120} cssClasses={[styles.galleryImage]}>
-      <GtkButton
-        hexpand
-        valign={Gtk.Align.CENTER}
-        halign={Gtk.Align.CENTER}
-        tooltipText={url}
-        label={`Load the Picture from ${host}`}
-        onClicked={() => {
-          void ask(url, undefined, all).then((yes) => {
-            if (yes) setAsked((n) => n + 1);
-          });
-        }}
-      />
+    <GtkBox
+      halign={Gtk.Align.FILL}
+      heightRequest={120}
+      cssClasses={[styles.galleryImage]}
+      tooltipText={url}
+      controllers={
+        <GtkGestureClick
+          ref={press}
+          propagationPhase={Gtk.PropagationPhase.CAPTURE}
+          onPressed={() => press.current?.setState(Gtk.EventSequenceState.CLAIMED)}
+          onReleased={() => {
+            void ask(url, undefined, all).then((yes) => {
+              if (yes) setAsked((n) => n + 1);
+            });
+          }}
+        />
+      }
+    >
+      <GtkButton hexpand canTarget={false} valign={Gtk.Align.CENTER} halign={Gtk.Align.CENTER} label={`Load the Picture from ${host}`} />
     </GtkBox>
   );
 }

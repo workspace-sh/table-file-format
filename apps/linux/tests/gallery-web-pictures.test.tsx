@@ -50,9 +50,12 @@ it("asks before fetching, and fetches once the reader agrees", async () => {
       remoteImages={{ mayLoad: () => agreed, ask: async (url) => (asked.push(url), (agreed = true)) }}
     />,
   );
-  const button = await screen.findByText(/Load the Picture from 127\.0\.0\.1/);
+  const label = await screen.findByText(/Load the Picture from 127\.0\.0\.1/);
   expect(hits).toEqual([]);
-  await userEvent.click(button);
+  // The picture's place takes the press (its button only shows it): the card around it would open the row's page.
+  let place = label.getParent();
+  while (place && !place.getTooltipText()) place = place.getParent();
+  await userEvent.click(place!);
   await waitFor(() => expect(hits).toEqual(["/one.png"]));
   expect(asked).toEqual([`${origin}/one.png`]);
   await waitFor(() => expect(screen.queryByText(/Load the Picture from/)).toBeNull());
