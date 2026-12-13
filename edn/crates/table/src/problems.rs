@@ -20,7 +20,7 @@ use workspace_edn::formula::json_string;
 
 /// What kind of problem, in table-core's codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Code {
+pub(crate) enum Code {
     Required,
     Type,
     Choice,
@@ -30,6 +30,8 @@ enum Code {
     ExclusiveMaximum,
     MinLength,
     MaxLength,
+    /// Not written as its field's `format` says: asked of a form's entries only.
+    Format,
     Unique,
     KeyPrimary,
     KeyUnique,
@@ -40,7 +42,7 @@ enum Code {
 }
 
 impl Code {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Code::Required => "value.required",
             Code::Type => "value.type",
@@ -51,6 +53,7 @@ impl Code {
             Code::ExclusiveMaximum => "value.exclusive-maximum",
             Code::MinLength => "value.min-length",
             Code::MaxLength => "value.max-length",
+            Code::Format => "value.format",
             Code::Unique => "value.unique",
             Code::KeyPrimary => "key.primary",
             Code::KeyUnique => "key.unique",
@@ -62,7 +65,7 @@ impl Code {
     }
 }
 
-const NONE: u32 = u32::MAX;
+pub(crate) const NONE: u32 = u32::MAX;
 
 /// A problem as held: its code, its row, its field, and what it points at (the
 /// row holding the same value first, an item's place in a list, which key,
@@ -76,15 +79,15 @@ pub struct Found {
     key: u32,
 }
 
-/// A schema field as its rows are checked.
-struct Field {
-    name: String,
-    ty: String,
+/// A schema field as its rows are checked, and as a form's entries are (`forms.rs`).
+pub(crate) struct Field {
+    pub(crate) name: String,
+    pub(crate) ty: String,
     computed: bool,
     relation_many: bool,
     relation_table: Option<String>,
     attachment: bool,
-    required: bool,
+    pub(crate) required: bool,
     unique: bool,
     choices: Vec<String>,
     bounds: [Option<J>; 4],
@@ -94,7 +97,7 @@ struct Field {
 }
 
 /// JavaScript truthiness of a JSON value.
-fn truthy(v: Option<&J>) -> bool {
+pub(crate) fn truthy(v: Option<&J>) -> bool {
     match v {
         None | Some(J::Null) => false,
         Some(J::Bool(b)) => *b,
@@ -135,38 +138,49 @@ fn strings(v: Option<&J>) -> Vec<String> {
 pub(crate) fn spec(r: &Rows, schema: &J) -> Result<Option<Spec>, String> {
     let mut fields = Vec::new();
     for f in schema.get("fields").and_then(J::as_array).ok_or("the schema needs \"fields\"")? {
-        let c = f.get("constraints");
-        let get = |k: &str| c.and_then(|c| c.get(k));
-        let computed = truthy(f.get("computed"));
-        if !computed && get("pattern").is_some() {
-            // A pattern is a JavaScript RegExp: the engine doesn't promise to read it as JavaScript does.
+        // A pattern is a JavaScript RegExp: the engine doesn't promise to read it as JavaScript does.
+        if !truthy(f.get("computed")) && f.get("constraints").and_then(|c| c.get("pattern")).is_some() {
             return Ok(None);
         }
-        let length = |k: &str| -> Result<Option<f64>, ()> {
-            match get(k) {
-                None => Ok(None),
-                Some(J::Number(n)) => Ok(n.as_f64()),
-                Some(_) => Err(()),
-            }
-        };
-        let (Ok(min_length), Ok(max_length)) = (length("minLength"), length("maxLength")) else { return Ok(None) };
-        let name = f.get("name").and_then(J::as_str).unwrap_or_default().to_string();
-        fields.push(Field {
-            index: r.field(&name),
-            ty: f.get("type").and_then(J::as_str).unwrap_or("string").to_string(),
-            computed,
-            relation_many: f.get("relation").and_then(|x| x.get("cardinality")).and_then(J::as_str) == Some("many"),
-            relation_table: f.get("relation").and_then(|x| x.get("table")).and_then(J::as_str).map(str::to_string),
-            attachment: truthy(f.get("attachment")),
-            required: truthy(get("required")),
-            unique: truthy(get("unique")),
-            choices: f.get("choices").and_then(J::as_array).map(|x| x.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default(),
-            bounds: ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"].map(|k| get(k).cloned()),
-            min_length,
-            max_length,
-            name,
-        });
+        let choices = f.get("choices").and_then(J::as_array).map(|x| x.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let Some(mut field) = field_of(f, choices) else { return Ok(None) };
+        field.index = r.field(&field.name);
+        fields.push(field);
     }
+    let keys = keys_of(schema);
+    Ok(Some(Spec { fields, keys }))
+}
+
+/// A field of a schema, with its `choices`; None when a length constraint isn't a number.
+pub(crate) fn field_of(f: &J, choices: Vec<String>) -> Option<Field> {
+    let get = |k: &str| f.get("constraints").and_then(|c| c.get(k));
+    let length = |k: &str| -> Option<Option<f64>> {
+        match get(k) {
+            None => Some(None),
+            Some(J::Number(n)) => Some(n.as_f64()),
+            Some(_) => None,
+        }
+    };
+    let (min_length, max_length) = (length("minLength")?, length("maxLength")?);
+    Some(Field {
+        name: f.get("name").and_then(J::as_str).unwrap_or_default().to_string(),
+        index: None,
+        ty: f.get("type").and_then(J::as_str).unwrap_or("string").to_string(),
+        computed: truthy(f.get("computed")),
+        relation_many: f.get("relation").and_then(|x| x.get("cardinality")).and_then(J::as_str) == Some("many"),
+        relation_table: f.get("relation").and_then(|x| x.get("table")).and_then(J::as_str).map(str::to_string),
+        attachment: truthy(f.get("attachment")),
+        required: truthy(get("required")),
+        unique: truthy(get("unique")),
+        choices,
+        bounds: ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"].map(|k| get(k).cloned()),
+        min_length,
+        max_length,
+    })
+}
+
+/// A schema's keys, in order: its primary key, then its unique keys.
+pub(crate) fn keys_of(schema: &J) -> Vec<(Code, Vec<String>)> {
     let mut keys: Vec<(Code, Vec<String>)> = Vec::new();
     if let Some(pk) = schema.get("primaryKey").and_then(J::as_array).filter(|k| !k.is_empty()) {
         keys.push((Code::KeyPrimary, pk.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()));
@@ -176,7 +190,7 @@ pub(crate) fn spec(r: &Rows, schema: &J) -> Result<Option<Spec>, String> {
             keys.push((Code::KeyUnique, k.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()));
         }
     }
-    Ok(Some(Spec { fields, keys }))
+    keys
 }
 
 /// The values met so far of each unique field and each key, with what stands for the row that held each first.
@@ -570,7 +584,7 @@ fn counted(found: &[Found]) -> Vec<(&'static str, usize)> {
 }
 
 /// valueProblems, as codes: each found is said to `push` with its item's place in a list (NONE for none).
-fn value_problems(field: &Field, v: &Js, push: &mut impl FnMut(Code, u32)) {
+pub(crate) fn value_problems(field: &Field, v: &Js, push: &mut impl FnMut(Code, u32)) {
     if view::is_empty(v) {
         if field.required {
             push(Code::Required, NONE);
@@ -691,7 +705,7 @@ fn type_of(v: &Js) -> &'static str {
 }
 
 /// `JSON.stringify` of a cell, as JavaScript writes it.
-fn stringify(v: &Js) -> String {
+pub(crate) fn stringify(v: &Js) -> String {
     let mut out = String::new();
     write_js(&mut out, &json_of(v));
     out
@@ -723,7 +737,7 @@ fn index_key(k: &str) -> Option<u32> {
 }
 
 /// A JSON value as `JSON.stringify` writes what `JSON.parse` made of it.
-fn write_js(out: &mut String, v: &J) {
+pub(crate) fn write_js(out: &mut String, v: &J) {
     match v {
         J::Null => out.push_str("null"),
         J::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -776,6 +790,60 @@ impl Problems {
     }
 }
 
+/// What a value's problem was checked against and what was found, each said to `put` with its JSON:
+/// `at` is the item's place in a list (NONE for the value itself), and `value` gives the value, asked
+/// only for a problem that says something of it.
+pub(crate) fn value_details<'a>(code: Code, field: &Field, at: u32, value: &dyn Fn() -> Js<'a>, put: &mut dyn FnMut(&str, &str)) {
+    let quoted = |s: &str| {
+        let mut q = String::new();
+        json_string(&mut q, s);
+        q
+    };
+    match code {
+        Code::Type if field.relation_many => put("expected", "\"array\""),
+        Code::Type => {
+            put("expected", &quoted(&field.ty));
+            put("got", &quoted(type_of(&value())));
+        }
+        Code::Choice => put("value", &quoted(&if at == NONE { stringify(&value()) } else { stringify(&item_at(value(), at)) })),
+        Code::Minimum | Code::Maximum | Code::ExclusiveMinimum | Code::ExclusiveMaximum => {
+            let (k, i) = match code {
+                Code::Minimum => ("minimum", 0),
+                Code::Maximum => ("maximum", 1),
+                Code::ExclusiveMinimum => ("exclusiveMinimum", 2),
+                _ => ("exclusiveMaximum", 3),
+            };
+            put("constraint", &quoted(k));
+            put("limit", &serde_json::to_string(field.bounds[i].as_ref().unwrap_or(&J::Null)).unwrap_or_default());
+        }
+        Code::MinLength | Code::MaxLength => {
+            let (k, limit) = if code == Code::MinLength { ("minLength", field.min_length) } else { ("maxLength", field.max_length) };
+            put("constraint", &quoted(k));
+            put("limit", &view::number_text(limit.unwrap_or(0.0)));
+            let length = match value() {
+                Js::Str(s) => s.encode_utf16().count(),
+                _ => 0,
+            };
+            put("length", &length.to_string());
+        }
+        _ => {}
+    }
+}
+
+/// The item of a list at `at`, or (`at` NONE) the value itself, a list then being nothing.
+fn item_at(v: Js, at: u32) -> Js<'static> {
+    match (&v, at) {
+        (Js::Json(raw), at) if at != NONE => view::items(raw).and_then(|xs| xs.into_iter().nth(at as usize)).unwrap_or(Js::Undefined),
+        _ => match v {
+            Js::Str(s) => Js::Str(std::borrow::Cow::Owned(s.into_owned())),
+            Js::Num(n) => Js::Num(n),
+            Js::Bool(b) => Js::Bool(b),
+            Js::Null => Js::Null,
+            Js::Undefined | Js::Json(_) => Js::Undefined,
+        },
+    }
+}
+
 /// A problem as table-core's `Found`, in JSON: its row's values read from `r` (the rows it's a
 /// problem of, by its place there), and the row that holds a value first named by `other`.
 fn render(out: &mut String, f: &Found, spec: &Spec, bodies: &[String], attachments: &[String], r: Option<&Rows>, other: &dyn Fn(u32) -> String) {
@@ -816,58 +884,11 @@ fn render(out: &mut String, f: &Found, spec: &Spec, bodies: &[String], attachmen
         let r = r.expect("a value's problem has its rows");
         js(r, row as usize, r.cell_named(row as usize, field.index, &field.name))
     };
-    let item = |row: u32, field: &Field, at: u32| -> Js<'static> {
-        let v = cell(row, field);
-        match (&v, at) {
-            (Js::Json(raw), at) if at != NONE => view::items(raw).and_then(|xs| xs.into_iter().nth(at as usize)).unwrap_or(Js::Undefined),
-            _ => match v {
-                Js::Str(s) => Js::Str(std::borrow::Cow::Owned(s.into_owned())),
-                Js::Num(n) => Js::Num(n),
-                Js::Bool(b) => Js::Bool(b),
-                Js::Null => Js::Null,
-                Js::Undefined => Js::Undefined,
-                Js::Json(raw) => view::items(raw).map_or(Js::Undefined, |_| Js::Undefined),
-            },
-        }
-    };
     match f.code {
-        Code::Required => {}
-        Code::Type => {
+        Code::Format => {}
+        Code::Required | Code::Type | Code::Choice | Code::Minimum | Code::Maximum | Code::ExclusiveMinimum | Code::ExclusiveMaximum | Code::MinLength | Code::MaxLength => {
             let field = field.expect("a value problem has its field");
-            if field.relation_many {
-                put("expected", "\"array\"");
-            } else {
-                put("expected", &quoted(&field.ty));
-                put("got", &quoted(type_of(&cell(f.row, field))));
-            }
-        }
-        Code::Choice => {
-            let field = field.expect("a value problem has its field");
-            let v = cell(f.row, field);
-            let one = if f.at == NONE { stringify(&v) } else { stringify(&item(f.row, field, f.at)) };
-            put("value", &quoted(&one));
-        }
-        Code::Minimum | Code::Maximum | Code::ExclusiveMinimum | Code::ExclusiveMaximum => {
-            let field = field.expect("a value problem has its field");
-            let (k, i) = match f.code {
-                Code::Minimum => ("minimum", 0),
-                Code::Maximum => ("maximum", 1),
-                Code::ExclusiveMinimum => ("exclusiveMinimum", 2),
-                _ => ("exclusiveMaximum", 3),
-            };
-            put("constraint", &quoted(k));
-            put("limit", &serde_json::to_string(field.bounds[i].as_ref().unwrap_or(&J::Null)).unwrap_or_default());
-        }
-        Code::MinLength | Code::MaxLength => {
-            let field = field.expect("a value problem has its field");
-            let (k, limit) = if f.code == Code::MinLength { ("minLength", field.min_length) } else { ("maxLength", field.max_length) };
-            put("constraint", &quoted(k));
-            put("limit", &view::number_text(limit.unwrap_or(0.0)));
-            let length = match cell(f.row, field) {
-                Js::Str(s) => s.encode_utf16().count(),
-                _ => 0,
-            };
-            put("length", &length.to_string());
+            value_details(f.code, field, f.at, &|| cell(f.row, field), &mut put);
         }
         Code::Unique => {
             let field = field.expect("a unique problem has its field");
@@ -884,7 +905,7 @@ fn render(out: &mut String, f: &Found, spec: &Spec, bodies: &[String], attachmen
             let field = field.expect("a link has its field");
             put("field", &quoted(&field.name));
             put("table", &quoted(field.relation_table.as_deref().unwrap_or_default()));
-            let target = match item(f.row, field, f.at) {
+            let target = match item_at(cell(f.row, field), f.at) {
                 Js::Str(s) => s.into_owned(),
                 _ => String::new(),
             };

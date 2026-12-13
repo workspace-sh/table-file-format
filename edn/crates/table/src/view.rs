@@ -39,7 +39,7 @@ pub enum Kind {
     Opaque,
 }
 
-fn kind_of(ty: &str) -> Kind {
+pub(crate) fn kind_of(ty: &str) -> Kind {
     match ty {
         "number" | "integer" | "year" => Kind::Number,
         "boolean" => Kind::Boolean,
@@ -118,14 +118,15 @@ pub(crate) enum Js<'a> {
     Json(&'a [u8]),
 }
 
+#[inline]
 pub(crate) fn js<'a>(r: &'a Rows, row: usize, c: Cell) -> Js<'a> {
     match c.kind {
         kind::ABSENT => Js::Undefined,
         kind::NULL => Js::Null,
         kind::TRUE => Js::Bool(true),
         kind::FALSE => Js::Bool(false),
-        kind::NUMBER => Js::Num(std::str::from_utf8(r.raw(row, c)).ok().and_then(|n| n.parse().ok()).unwrap_or(f64::NAN)),
-        kind::TEXT => Js::Str(String::from_utf8_lossy(r.raw(row, c))),
+        kind::NUMBER => Js::Num(r.raw_text(row, c).and_then(|n| n.parse().ok()).unwrap_or(f64::NAN)),
+        kind::TEXT => Js::Str(r.raw_text(row, c).map_or_else(|| String::from_utf8_lossy(r.raw(row, c)), Cow::Borrowed)),
         kind::ESCAPED => Js::Str(Cow::Owned(r.text(row, c).unwrap_or_default())),
         _ => Js::Json(r.raw(row, c)),
     }
@@ -223,7 +224,7 @@ fn js_trim(s: &str) -> &str {
 }
 
 /// A compiled filter: what it asks of one cell.
-enum Test {
+pub(crate) enum Test {
     /// Matches nothing: an ordered comparison on a key no row holds (every cell empty).
     Never,
     Eq(Js<'static>, bool),
@@ -232,6 +233,122 @@ enum Test {
     Affix(String, bool),
     Empty(bool),
     In(Option<Vec<Js<'static>>>, bool),
+}
+
+/// What an ordered comparison (`gt`, `gte`, `lt`, `lte`) may take of the field it names.
+pub(crate) enum Order {
+    /// No row holds the field: nothing is more or less than it.
+    Nothing,
+    /// The field's cells hold this kind; `datetime`, compared as the instants they name.
+    Of { kind: Kind, datetime: bool },
+    /// Not promised: JavaScript would coerce.
+    No,
+}
+
+/// Whether an ordered comparison of a field of this kind with `value` is of one type of value on both sides.
+fn comparable(kind: Kind, value: &Js) -> bool {
+    match (kind, value) {
+        (Kind::Number, Js::Num(n)) => n.is_finite(),
+        (Kind::Boolean, Js::Bool(_)) | (Kind::Text | Kind::Datetime, Js::Str(_)) => true,
+        _ => false,
+    }
+}
+
+impl Test {
+    /// A filter's test, or None when it can't be promised to be what memory gives. `order` is asked only
+    /// for an ordered comparison, with the value it compares with.
+    pub(crate) fn of(f: &J, order: impl FnOnce(&Js) -> Order) -> Option<Test> {
+        let operator = f.get("operator")?.as_str()?;
+        let value = value_js(f.get("value"));
+        Some(match operator {
+            "eq" | "neq" => Test::Eq(value, operator == "eq"),
+            "gt" | "gte" | "lt" | "lte" => {
+                // Ordered: only one type of value on both sides, or JavaScript would coerce.
+                let datetime = match order(&value) {
+                    Order::Nothing => return Some(Test::Never),
+                    Order::Of { kind, datetime } => {
+                        if !comparable(kind, &value) {
+                            return None;
+                        }
+                        datetime
+                    }
+                    Order::No => return None,
+                };
+                let instant = match &value {
+                    Js::Str(s) if datetime => instant_of(s),
+                    _ => f64::NAN,
+                };
+                let (op, or_equal) = match operator {
+                    "gt" => (Ordering::Greater, false),
+                    "gte" => (Ordering::Greater, true),
+                    "lt" => (Ordering::Less, false),
+                    _ => (Ordering::Less, true),
+                };
+                Test::Ordered { op, or_equal, value, instant, datetime }
+            }
+            "contains" | "not_contains" => {
+                let text = to_string(&value);
+                if matches!(value, Js::Json(_)) {
+                    return None;
+                }
+                Test::Contains(value, text, operator == "contains")
+            }
+            "starts_with" | "ends_with" => Test::Affix(to_string(&value)?, operator == "starts_with"),
+            "empty" | "not_empty" => Test::Empty(operator == "empty"),
+            "in" | "not_in" => Test::In(f.get("value").and_then(J::as_array).map(|xs| xs.iter().map(|x| value_js(Some(x))).collect()), operator == "in"),
+            _ => return None,
+        })
+    }
+
+    /// Whether a cell's value passes. `ROWS` is who asks: a view, of every row, or a form, of one entry.
+    /// It changes nothing but makes each its own copy, so a second caller doesn't keep this out of the
+    /// view's loop (measured: `in` took 9% longer).
+    pub(crate) fn passes<const ROWS: bool>(&self, v: &Js) -> bool {
+        match self {
+            Test::Never => false,
+            Test::Eq(value, eq) => strictly_equal(v, value) == *eq,
+            Test::Ordered { op, or_equal, value, instant, datetime } => {
+                if is_empty(v) {
+                    return false;
+                }
+                let cmp = match (v, value) {
+                    (Js::Num(x), Js::Num(y)) => x.partial_cmp(y),
+                    (Js::Bool(x), Js::Bool(y)) => Some(x.cmp(y)),
+                    (Js::Str(x), Js::Str(y)) => {
+                        let i = if *datetime { instant_of(x) } else { f64::NAN };
+                        if !i.is_nan() && !instant.is_nan() {
+                            i.partial_cmp(instant)
+                        } else {
+                            Some(utf16_cmp(x, y))
+                        }
+                    }
+                    _ => None,
+                };
+                cmp.is_some_and(|c| c == *op || (*or_equal && c == Ordering::Equal))
+            }
+            Test::Contains(value, text, has) => match v {
+                Js::Json(raw) => match items(raw) {
+                    Some(xs) => xs.iter().any(|x| same_value_zero(x, value)) == *has,
+                    // An object: neither an array nor a string.
+                    None => false,
+                },
+                Js::Str(s) => text.as_deref().is_some_and(|t| s.contains(t) == *has),
+                _ => false,
+            },
+            Test::Affix(needle, starts) => matches!(v, Js::Str(s) if if *starts { s.starts_with(needle.as_str()) } else { s.ends_with(needle.as_str()) }),
+            Test::Empty(empty) => is_empty(v) == *empty,
+            Test::In(list, within) => match list {
+                None => false,
+                Some(list) => {
+                    let found = match v {
+                        Js::Json(raw) => items(raw).is_some_and(|xs| xs.iter().any(|x| list.iter().any(|y| same_value_zero(y, x)))),
+                        _ => list.iter().any(|y| same_value_zero(y, v)),
+                    };
+                    found == *within
+                }
+            },
+        }
+    }
 }
 
 struct Filter {
@@ -275,48 +392,17 @@ pub fn view(r: &Rows, fields: &[Field], q: &Query, conformance: &mut Conformance
     let mut filters = Vec::new();
     for f in &q.filter {
         let name = f.get("field")?.as_str()?.to_string();
-        let operator = f.get("operator")?.as_str()?;
-        let value = value_js(f.get("value"));
         let field = r.field(&name);
-        let test = match operator {
-            "eq" | "neq" => Test::Eq(value, operator == "eq"),
-            "gt" | "gte" | "lt" | "lte" if kind_named(&name).is_none() && field.is_none() && name != "id" && !r.has_extra(&name) => Test::Never,
-            "gt" | "gte" | "lt" | "lte" => {
-                // Ordered: only one type of value on both sides, or JavaScript would coerce.
-                let (k, datetime, any) = kind_named(&name)?;
-                if any {
-                    return None;
-                }
-                let fits = matches!((k, &value), (Kind::Number, Js::Num(n)) if n.is_finite())
-                    || matches!((k, &value), (Kind::Boolean, Js::Bool(_)))
-                    || matches!((k, &value), (Kind::Text | Kind::Datetime, Js::Str(_)));
-                if !fits || !conformance.ok(r, field, &name, k) {
-                    return None;
-                }
-                let instant = match &value {
-                    Js::Str(s) if datetime => instant_of(s),
-                    _ => f64::NAN,
-                };
-                let (op, or_equal) = match operator {
-                    "gt" => (Ordering::Greater, false),
-                    "gte" => (Ordering::Greater, true),
-                    "lt" => (Ordering::Less, false),
-                    _ => (Ordering::Less, true),
-                };
-                Test::Ordered { op, or_equal, value, instant, datetime }
+        let test = Test::of(f, |value| {
+            let Some((kind, datetime, any)) = kind_named(&name) else {
+                return if field.is_none() && name != "id" && !r.has_extra(&name) { Order::Nothing } else { Order::No };
+            };
+            // A value of another kind is refused before the field's cells are read.
+            if any || !comparable(kind, value) || !conformance.ok(r, field, &name, kind) {
+                return Order::No;
             }
-            "contains" | "not_contains" => {
-                let text = to_string(&value);
-                if matches!(value, Js::Json(_)) {
-                    return None;
-                }
-                Test::Contains(value, text, operator == "contains")
-            }
-            "starts_with" | "ends_with" => Test::Affix(to_string(&value)?, operator == "starts_with"),
-            "empty" | "not_empty" => Test::Empty(operator == "empty"),
-            "in" | "not_in" => Test::In(f.get("value").and_then(J::as_array).map(|xs| xs.iter().map(|x| value_js(Some(x))).collect()), operator == "in"),
-            _ => return None,
-        };
+            Order::Of { kind, datetime }
+        })?;
         filters.push(Filter { field, name, test });
     }
 
@@ -324,50 +410,7 @@ pub fn view(r: &Rows, fields: &[Field], q: &Query, conformance: &mut Conformance
     let passes = |row: usize| -> bool {
         filters.iter().all(|f| {
             let v = js(r, row, r.cell_named(row, f.field, &f.name));
-            match &f.test {
-                Test::Never => false,
-                Test::Eq(value, eq) => strictly_equal(&v, value) == *eq,
-                Test::Ordered { op, or_equal, value, instant, datetime } => {
-                    if is_empty(&v) {
-                        return false;
-                    }
-                    let cmp = match (&v, value) {
-                        (Js::Num(x), Js::Num(y)) => x.partial_cmp(y),
-                        (Js::Bool(x), Js::Bool(y)) => Some(x.cmp(y)),
-                        (Js::Str(x), Js::Str(y)) => {
-                            let i = if *datetime { instant_of(x) } else { f64::NAN };
-                            if !i.is_nan() && !instant.is_nan() {
-                                i.partial_cmp(instant)
-                            } else {
-                                Some(utf16_cmp(x, y))
-                            }
-                        }
-                        _ => None,
-                    };
-                    cmp.is_some_and(|c| c == *op || (*or_equal && c == Ordering::Equal))
-                }
-                Test::Contains(value, text, has) => match &v {
-                    Js::Json(raw) => match items(raw) {
-                        Some(xs) => xs.iter().any(|x| same_value_zero(x, value)) == *has,
-                        // An object: neither an array nor a string.
-                        None => false,
-                    },
-                    Js::Str(s) => text.as_deref().is_some_and(|t| s.contains(t) == *has),
-                    _ => false,
-                },
-                Test::Affix(needle, starts) => matches!(&v, Js::Str(s) if if *starts { s.starts_with(needle.as_str()) } else { s.ends_with(needle.as_str()) }),
-                Test::Empty(empty) => is_empty(&v) == *empty,
-                Test::In(list, within) => match list {
-                    None => false,
-                    Some(list) => {
-                        let found = match &v {
-                            Js::Json(raw) => items(raw).is_some_and(|xs| xs.iter().any(|x| list.iter().any(|y| same_value_zero(y, x)))),
-                            _ => list.iter().any(|y| same_value_zero(y, &v)),
-                        };
-                        found == *within
-                    }
-                },
-            }
+            f.test.passes::<true>(&v)
         })
     };
     let mut rows: Vec<u32> = (0..r.len()).filter(|&row| passes(row) && (hidden.is_empty() || !hidden.contains(r.id(row).as_str()))).map(|row| row as u32).collect();

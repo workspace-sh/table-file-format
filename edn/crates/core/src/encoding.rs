@@ -226,6 +226,52 @@ pub fn is_geojson_text(json: &str) -> bool {
     serde_json::from_str::<Value>(json).is_ok_and(|v| is_geojson(&v))
 }
 
+/// An email address as people have them, to catch a typo in one: something before a single `@`, and a
+/// domain of two or more labels after it. Letters of any script are taken on either side (an
+/// internationalised address, RFC 6531), as are every sign RFC 5322 allows unquoted, `+` included.
+/// Not taken: a quoted name (`"a b"@…`), an address literal (`@[192.0.2.1]`) and a domain with no dot,
+/// which are valid and in a form are nearly always a mistake.
+pub fn is_email(value: &str) -> bool {
+    let Some((name, domain)) = value.split_once('@') else { return false };
+    let wrong = |c: char| c.is_whitespace() || c.is_control() || "()<>[]:;,\\\"@".contains(c);
+    if value.len() > 254 || name.is_empty() || name.len() > 64 || name.contains(wrong) || name.split('.').any(str::is_empty) {
+        return false;
+    }
+    let labels: Vec<&str> = domain.split('.').collect();
+    let label = |l: &&str| {
+        !l.is_empty() && l.len() <= 63 * 4 && l.chars().count() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.chars().all(|c| if c.is_ascii() { c.is_ascii_alphanumeric() || c == '-' } else { !c.is_whitespace() && !c.is_control() })
+    };
+    let last = labels[labels.len() - 1];
+    // A last label is never one letter, nor only digits (that's an address, or part of one).
+    labels.len() >= 2 && labels.iter().all(label) && (!last.is_ascii() || (last.len() >= 2 && !all_digits(last.as_bytes())))
+}
+
+/// A URI with its scheme (RFC 3986, letters of any script allowed as RFC 3987 has them): `https://…`,
+/// `mailto:…`. One of the web's schemes needs a host. `example.org` alone isn't one.
+pub fn is_uri(value: &str) -> bool {
+    let Some((scheme, rest)) = value.split_once(':') else { return false };
+    let mut s = scheme.bytes();
+    if !s.next().is_some_and(|c| c.is_ascii_alphabetic()) || !s.all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.')) {
+        return false;
+    }
+    if rest.is_empty() || rest.chars().any(|c| c.is_whitespace() || c.is_control() || "<>\"{}|\\^`".contains(c)) {
+        return false;
+    }
+    if ["http", "https", "ws", "wss", "ftp"].iter().any(|w| scheme.eq_ignore_ascii_case(w)) {
+        let Some(after) = rest.strip_prefix("//") else { return false };
+        let authority = after.split(['/', '?', '#']).next().unwrap_or_default();
+        let host = authority.rsplit('@').next().unwrap_or_default();
+        return !host.is_empty() && !host.starts_with(':') && !host.starts_with('.');
+    }
+    true
+}
+
+/// A UUID as RFC 9562 writes one: 32 hexadecimal digits in groups of 8, 4, 4, 4 and 12, in either case.
+pub fn is_uuid(value: &str) -> bool {
+    let b = value.as_bytes();
+    b.len() == 36 && b.iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
+}
+
 /// Complete a `time` or `datetime` that omits seconds (what an HTML `time` /
 /// `datetime-local` input gives back: `"09:30"`, `"2026-04-01T09:30"`) to
 /// the one spelling the format stores (`"09:30:00"`). Anything else is
@@ -279,6 +325,45 @@ mod tests {
         }
         for d in ["90 minutes", "P", "PT", "P1MT", "P1H", "PT1D", "P1M1Y", "P1.Y", "p1D", "P1D "] {
             assert!(!is_duration(d), "{d}");
+        }
+    }
+
+    #[test]
+    fn emails_are_taken_as_people_have_them_and_typos_are_not() {
+        for e in [
+            "ada@example.org", "ada+alpha@example.org", "ada.m.mensah@mail.eu.example.co.uk", "ADA@EXAMPLE.ORG", "o'brien@example.ie", "a@b.photography", "x_y-z%w@example.travel",
+            "info@xn--bcher-kva.example", "info@b\u{fc}cher.example", "\u{7528}\u{6237}@\u{4f8b}\u{3048}.\u{4e2d}\u{56fd}", "j\u{f6}rg@example.de", "a@0.example", "1@1and1.example", "#!$&*/=?^`{|}~@example.org",
+            // Hindi, whose words have marks that aren't letters.
+            "\u{938}\u{902}\u{92a}\u{930}\u{94d}\u{915}@\u{921}\u{93e}\u{91f}\u{93e}\u{92e}\u{947}\u{932}.\u{92d}\u{93e}\u{930}\u{924}",
+        ] {
+            assert!(is_email(e), "{e}");
+        }
+        for e in [
+            "", "@", "ada", "ada@", "@example.org", "ada@example", "ada@example.", "ada@.org", "ada@example..org", "ada@exa mple.org", "ada @example.org", " ada@example.org", "ada@example.org ", "ada@example.org\n",
+            "ada@@example.org", "ada@example@org.net", "ada..m@example.org", ".ada@example.org", "ada.@example.org", "ada@example.o", "ada@example,org", "ada,bo@example.org", "Ada <ada@example.org>", "ada@-example.org", "ada@example-.org",
+            "ada@192.0.2.1", "ada@[192.0.2.1]", "mailto:ada@example.org", "ada@example.org;bo@example.org", "ada@exam_ple.org", "ada\u{ff20}example.org", "ada@example\u{3002}jp",
+        ] {
+            assert!(!is_email(e), "{e:?}");
+        }
+        assert!(is_email(&format!("{}@example.org", "a".repeat(64))) && !is_email(&format!("{}@example.org", "a".repeat(65))));
+        assert!(!is_email(&"a@".repeat(100_000)) && !is_email(&format!("a@{}", "b.".repeat(100_000))));
+    }
+
+    #[test]
+    fn uris_have_a_scheme() {
+        for u in ["https://example.org", "HTTP://example.org/a?b=c#d", "https://b\u{fc}cher.example/\u{e9}t\u{e9}", "http://localhost:3000", "https://[2001:db8::1]/", "https://a:b@example.org", "mailto:ada@example.org", "tel:+4930123456", "urn:isbn:0451450523", "git+ssh://example.org/x"] {
+            assert!(is_uri(u), "{u}");
+        }
+        for u in ["", "example.org", "www.example.org/a", "https:", "https:/example.org", "https://", "https:///a", "https://:80", "https://exa mple.org", "https://example.org ", "://example.org", "1a:b", "\u{e9}:b", "https://example.org/<a>", "https://example.org\n"] {
+            assert!(!is_uri(u), "{u:?}");
+        }
+    }
+
+    #[test]
+    fn uuids_in_their_groups() {
+        assert!(is_uuid("123e4567-e89b-12d3-a456-426614174000") && is_uuid("00000000-0000-0000-0000-000000000000") && is_uuid("123E4567-E89B-12D3-A456-426614174000"));
+        for u in ["", "123e4567e89b12d3a456426614174000", "{123e4567-e89b-12d3-a456-426614174000}", "123e4567-e89b-12d3-a456-42661417400", "123e4567-e89b-12d3-a456-42661417400g", "123e4567-e89b-12d3-a456_426614174000", "\u{e9}23e4567-e89b-12d3-a456-42661417400"] {
+            assert!(!is_uuid(u), "{u:?}");
         }
     }
 

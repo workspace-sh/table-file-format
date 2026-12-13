@@ -11,6 +11,9 @@
 
 use std::collections::HashMap;
 
+use serde_json::Value as J;
+use workspace_edn::formula::json_string;
+
 use crate::rows::{kind, Rows};
 
 /// About how large a rows file grows before the next one is started (25 MB).
@@ -321,6 +324,69 @@ pub fn layout(rows: &Rows, names: &[String], computed: &[String], limit: usize, 
     Ok((out, written))
 }
 
+/// Where a row added at the end of a table goes, and the bytes it adds there, as `layout` writes the
+/// whole table (`rowFiles.appendedRow`): `{files: [{name, bytes, ended?}], schema, row, limit?}` gives
+/// `{name, text, starts}`. `files` are the table's rows files, in any order: how many bytes each has,
+/// and (`ended` false) whether its last line has no line end. The row goes at the end of the last
+/// file with anything in it, or, once that has reached the limit, starts (`starts`) the file after it.
+/// It needs no file's contents, so a folder, an object store and a database that keeps the table's
+/// rows by line all ask it, and give the same files.
+///
+/// The row's line is canonical (SPEC section 3): `id`, then the schema's fields in its order, then any
+/// other key as the row has them; a computed field is never stored.
+pub fn appended(input: &J) -> Result<String, String> {
+    let row = input.get("row").and_then(J::as_object).ok_or("the input needs \"row\"")?;
+    let id = row.get("id").filter(|id| id.as_str().is_some_and(|id| !id.is_empty())).ok_or("a row needs its \"id\"")?;
+    let fields = input.get("schema").and_then(|s| s.get("fields")).and_then(J::as_array).ok_or("the input needs the \"schema\", with its fields")?;
+    let limit = input.get("limit").and_then(J::as_u64).unwrap_or(ROWS_FILE_BYTES as u64);
+    let mut files: Vec<(&str, u64, bool)> = Vec::new();
+    for f in input.get("files").and_then(J::as_array).ok_or("the input needs \"files\"")? {
+        let name = f.get("name").and_then(J::as_str).filter(|n| name_parts(n).is_some()).ok_or_else(|| format!("{} isn't a rows file's name", f.get("name").unwrap_or(&J::Null)))?;
+        files.push((name, f.get("bytes").and_then(J::as_u64).ok_or("each file needs its \"bytes\"")?, f.get("ended") != Some(&J::Bool(false))));
+    }
+    files.sort_unstable();
+
+    let mut line = serde_json::Map::new();
+    line.insert("id".into(), id.clone());
+    let mut computed: Vec<&str> = Vec::new();
+    for f in fields {
+        let Some(name) = f.get("name").and_then(J::as_str) else { continue };
+        if crate::problems::truthy(f.get("computed")) {
+            computed.push(name);
+        } else if let Some(v) = row.get(name) {
+            line.insert(name.into(), v.clone());
+        }
+    }
+    for (k, v) in row {
+        if !line.contains_key(k) && !computed.contains(&k.as_str()) {
+            line.insert(k.clone(), v.clone());
+        }
+    }
+    let mut text = String::new();
+    let (name, starts) = match files.iter().rev().find(|(_, bytes, _)| *bytes > 0) {
+        Some((name, bytes, ended)) => {
+            // A last line without its end gets one, as writing the file whole would give it.
+            if *bytes + u64::from(!ended) >= limit {
+                (name_after(name), true)
+            } else {
+                if !ended {
+                    text.push('\n');
+                }
+                (name.to_string(), false)
+            }
+        }
+        None => (files.first().map_or(FIRST_ROWS_FILE, |f| f.0).to_string(), true),
+    };
+    crate::problems::write_js(&mut text, &J::Object(line));
+    text.push('\n');
+    let mut out = String::from("{\"name\":");
+    json_string(&mut out, &name);
+    out.push_str(",\"text\":");
+    json_string(&mut out, &text);
+    out.push_str(if starts { ",\"starts\":true}" } else { ",\"starts\":false}" });
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{name_after, name_between};
@@ -334,5 +400,24 @@ mod tests {
         assert_eq!(name_between("0002m.ndjson", Some("0003.ndjson")), "0002t.ndjson");
         assert_eq!(name_between("0002.ndjson", Some("0002b.ndjson")), "0002am.ndjson");
         assert_eq!(name_between("0002.ndjson", None), "0002m.ndjson");
+    }
+
+    #[test]
+    fn a_row_added_goes_where_the_whole_table_written_puts_it() {
+        use serde_json::{json, Value as J};
+        let ask = |files: J, row: J| super::appended(&json!({"files": files, "row": row, "limit": 100, "schema": {"fields": [{"name": "b"}, {"name": "a"}, {"name": "c", "computed": {"expr": "1"}}]}})).map(|t| serde_json::from_str::<J>(&t).unwrap());
+        let row = json!({"z": 1, "c": 2, "a": "é\n", "id": "r", "b": null});
+        let text = "{\"id\":\"r\",\"b\":null,\"a\":\"é\\n\",\"z\":1}\n";
+        assert_eq!(ask(json!([]), row.clone()), Ok(json!({"name": "0001.ndjson", "text": text, "starts": true})));
+        assert_eq!(ask(json!([{"name": "0001.ndjson", "bytes": 0}]), row.clone()), Ok(json!({"name": "0001.ndjson", "text": text, "starts": true})));
+        assert_eq!(ask(json!([{"name": "0002.ndjson", "bytes": 99}, {"name": "0001.ndjson", "bytes": 500}]), row.clone()), Ok(json!({"name": "0002.ndjson", "text": text, "starts": false})));
+        assert_eq!(ask(json!([{"name": "0002m.ndjson", "bytes": 100}, {"name": "0002.ndjson", "bytes": 1}]), row.clone()), Ok(json!({"name": "0003.ndjson", "text": text, "starts": true})));
+        // An emptied file after the last with rows isn't where they go.
+        assert_eq!(ask(json!([{"name": "0001.ndjson", "bytes": 9}, {"name": "0002.ndjson", "bytes": 0}]), row.clone()).unwrap()["name"], "0001.ndjson");
+        // A last line with no end gets one; that can be what fills the file.
+        assert_eq!(ask(json!([{"name": "0001.ndjson", "bytes": 98, "ended": false}]), row.clone()), Ok(json!({"name": "0001.ndjson", "text": format!("\n{text}"), "starts": false})));
+        assert_eq!(ask(json!([{"name": "0001.ndjson", "bytes": 99, "ended": false}]), row.clone()), Ok(json!({"name": "0002.ndjson", "text": text, "starts": true})));
+        assert!(ask(json!([{"name": "../x.ndjson", "bytes": 1}]), row).is_err());
+        assert!(ask(json!([]), json!({"a": 1})).is_err() && ask(json!([]), json!({"id": ""})).is_err());
     }
 }
