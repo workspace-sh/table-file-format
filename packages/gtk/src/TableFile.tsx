@@ -13,7 +13,7 @@ import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSea
 import { bundleOf, bundleTables, derive, linkedRowAddress, problemItems, sheetReaders, tableNameOf, viewAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { embedFiles, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
-import { LAYOUT_LABELS, remember, remembered, tableViewKey } from "@workspace.sh/table-ui/shared";
+import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
 import { addressedView, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
@@ -75,6 +75,11 @@ export interface TableFileProps {
    * each new `n` is applied once, keeping the view, scroll and selection.
    */
   incoming?: { changes: BundleChange[]; n: number };
+  /**
+   * Pictures on the web a gallery leads with: whether the reader has agreed to load from each one's site, and
+   * how to ask (table-ui's ViewProps). Absent, they're shown as their addresses and never fetched.
+   */
+  remoteImages?: ViewProps["remoteImages"];
 }
 
 /** The table's own Back and Forward: whether each can go, and going. */
@@ -98,9 +103,11 @@ function Opened({
   chooseFile,
   onNavigation,
   incoming,
+  remoteImages,
 }: {
   shown: EmbedShown;
   incoming?: TableFileProps["incoming"];
+  remoteImages?: TableFileProps["remoteImages"];
   store: KeyValueStore | null;
   openIndex: (bundleDir: string) => IndexHost;
   readOnly: boolean;
@@ -339,6 +346,7 @@ function Opened({
             {...(cellFiles.onAttachFile ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}
             restorePlace={select}
+            {...(remoteImages ? { remoteImages } : {})}
             problemCells={problemCells}
             // The last cell chosen keeps its fix shown: pressing the fix takes the keyboard from the cell, and the
             // fix must still be there to be pressed.
@@ -383,7 +391,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages }: TableFileProps) {
   const [read, setRead] = useState<EmbedRead | null>(null);
   useEffect(() => {
     let current = true;
@@ -395,7 +403,7 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path]);
-  if (read?.kind === "shown") return <Opened key={path} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} />;
+  if (read?.kind === "shown") return <Opened key={path} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (

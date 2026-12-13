@@ -32,7 +32,7 @@ import {
 } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { gridKeyOf } from "./gridKeys.js";
-import { AttachmentPicture, useAttachmentPaintable } from "./AttachmentImage.js";
+import { AttachmentPicture, isWebPicture, useAttachmentPaintable, useWebPicture } from "./AttachmentImage.js";
 import { CellValue } from "./CellValue.js";
 import { dragRow, dropRow } from "./drag.js";
 import { styles, tintClass, useDark } from "./theme.js";
@@ -310,10 +310,15 @@ export function BoardView({ view, rows, schema, bodies, onOpenBody, onUpdateRow,
 
 /**
  * A gallery card's lead: the image itself when the hero field is an
- * attachment the app can find, as the web's GalleryHero does; else its
- * value as text.
+ * attachment the app can find, as the web's GalleryHero does, or a picture
+ * on the web the reader has agreed to load; else its value as text.
  */
-function GalleryHero({ field, value, text }: { field: Field | undefined; value: unknown; text: string }) {
+function GalleryHero({ field, value, text, remoteImages, all }: { field: Field | undefined; value: unknown; text: string; remoteImages: ViewProps["remoteImages"]; all: string[] }) {
+  if (isWebPicture(value)) return <WebHero url={value.trim()} text={text} remoteImages={remoteImages} all={all} />;
+  return <AttachmentHero field={field} value={value} text={text} />;
+}
+
+function AttachmentHero({ field, value, text }: { field: Field | undefined; value: unknown; text: string }) {
   const fileName = field?.attachment && typeof value === "string" ? value : "";
   const paintable = useAttachmentPaintable(fileName, 200);
   if (!paintable) return <Title text={text} classes={[styles.galleryHero]} />;
@@ -324,13 +329,65 @@ function GalleryHero({ field, value, text }: { field: Field | undefined; value: 
   );
 }
 
-export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTables, onOpenRelation }: ViewProps) {
+/**
+ * A picture on the web leading a card. Fetched only once the reader has agreed to its site (or
+ * Settings says always); until then its place says where it's from and offers to load it, and
+ * with no way to ask (Settings says never) it stays the address it is. One that can't be fetched
+ * says so, rather than standing empty.
+ */
+function WebHero({ url, text, remoteImages, all }: { url: string; text: string; remoteImages: ViewProps["remoteImages"]; all: string[] }) {
+  const [, setAsked] = useState(0);
+  const allowed = remoteImages?.mayLoad(url) ?? false;
+  const texture = useWebPicture(url, allowed);
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {
+    // Not an address after all: shown as it is.
+  }
+  if (allowed && texture) {
+    return (
+      <GtkBox halign={Gtk.Align.FILL} heightRequest={120} cssClasses={[styles.galleryImage]}>
+        <AttachmentPicture paintable={texture} fileName={url} width={200} height={120} />
+      </GtkBox>
+    );
+  }
+  // The picture's place, as a picture would have it, with what it's waiting for in it.
+  const place = (label: string) => (
+    <GtkBox halign={Gtk.Align.FILL} heightRequest={120} cssClasses={[styles.galleryImage]}>
+      <GtkLabel label={label} wrap hexpand justify={Gtk.Justification.CENTER} cssClasses={["dim-label", "caption"]} />
+    </GtkBox>
+  );
+  if (allowed) return place(texture === undefined ? `Loading the picture from ${host}…` : `The picture from ${host} couldn’t be loaded`);
+  const ask = remoteImages?.ask;
+  if (!ask) return <Title text={text} classes={[styles.galleryHero]} />;
+  return (
+    <GtkBox halign={Gtk.Align.FILL} heightRequest={120} cssClasses={[styles.galleryImage]}>
+      <GtkButton
+        hexpand
+        valign={Gtk.Align.CENTER}
+        halign={Gtk.Align.CENTER}
+        tooltipText={url}
+        label={`Load the Picture from ${host}`}
+        onClicked={() => {
+          void ask(url, undefined, all).then((yes) => {
+            if (yes) setAsked((n) => n + 1);
+          });
+        }}
+      />
+    </GtkBox>
+  );
+}
+
+export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTables, onOpenRelation, remoteImages }: ViewProps) {
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
   const heroField = view.gallery_field;
   const fields = cardFields(view, schema, heroField);
   const fieldMap = fieldsByName(schema);
+  // Every picture on the web the cards lead with, so one question can cover them all.
+  const webPictures = heroField ? rows.flatMap((r) => (isWebPicture(r[heroField]) ? [(r[heroField] as string).trim()] : [])) : [];
   // The gallery's width, less its margins, from the scroller's own page.
   const [width, setWidth] = useState(0);
   const { perRow } = galleryLayout(Math.max(0, width - (embedded ? 2 * (embedded.gutter ?? 0) : 24)));
@@ -375,7 +432,7 @@ export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTab
               return (
                 <CardButton key={row.id} tint={tintClass(colorsOf(row).row, dark)} onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined} cardRef={keys.cardRef(row.id)} onKey={keys.onKey(row.id)}>
                   <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-                    {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={rowTitle(row, heroField)} /> : null}
+                    {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={rowTitle(row, heroField)} remoteImages={remoteImages} all={webPictures} /> : null}
                     <Card
                       row={row}
                       fields={fields}
