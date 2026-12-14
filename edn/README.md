@@ -159,6 +159,12 @@ cargo run --release -p workspace-edn --example big   # timing, 100,000 maps
 python3 bench/formulas.py /tmp && cargo run --release -p workspace-edn --example many -- /tmp/formulas-250k.json
 ```
 
+The engines in the iOS, Mac and Android apps aren't committed, so build them
+again after pulling a change to the Rust. Each is stamped too
+(`js/apple/engine.source`, `js/android/engine.source`), and an app's build
+stops with the command to run when its engine is older than the sources
+(`js/check-engine.sh`).
+
 The built WebAssembly is committed in `js/wasm/`, so the web app doesn't
 need Rust to build. Each build writes a stamp of the Rust sources beside
 what it built (`js/wasm/edn.source`, `js/native/edn.linux-x64.node.source`,

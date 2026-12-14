@@ -10,6 +10,7 @@
 # the script names any targets that are missing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+stamp="$(sh js/source-stamp.sh)"
 # Dependencies' and the standard library's paths are written into the binary
 # (their panic messages): name them /cargo and /rustc there, not this machine's.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rustc"
@@ -53,6 +54,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
 fi
 
 lib=libworkspace_edn_ffi.so
+rm -f js/android/engine.source
 for entry in "${TARGETS[@]}"; do
   triple="${entry%%:*}"
   abi="${entry##*:}"
@@ -76,3 +78,5 @@ for entry in "${TARGETS[@]}"; do
   cp "target/$triple/release/$lib" "js/android/src/main/jniLibs/$abi/"
   echo "js/android/src/main/jniLibs/$abi/$lib"
 done
+# What they were built from, which an app's build checks (check-engine.sh).
+echo "$stamp" > js/android/engine.source

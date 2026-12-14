@@ -63,6 +63,12 @@ android {
   }
 }
 
+// An engine built before the Rust last changed stops the build, with what to run.
+tasks.register("checkEngine", Exec) {
+  commandLine "sh", "${projectDir}/../check-engine.sh", "android/engine.source", "bash build-android.sh"
+}
+preBuild.dependsOn("checkEngine")
+
 repositories {
   google()
   mavenCentral()
