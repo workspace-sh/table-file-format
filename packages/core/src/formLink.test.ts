@@ -1,0 +1,129 @@
+// A form answered over a link: what can be linked, and what an entry comes to.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { applyChanges } from "./changes.js";
+import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry } from "./formLink.js";
+import { makeEntry, type FormDefinition } from "./forms.js";
+import type { ParsedBundle, ParsedTable, TableSchema, View } from "./types.js";
+
+const NOW = "2026-12-14T12:00:00Z";
+const LATER = "2026-12-14T12:00:05Z";
+
+const schema: TableSchema = {
+  fields: [
+    { id: "aaaaaaaaaaaaa", name: "name", type: "string", constraints: { required: true, maxLength: 20 } },
+    { id: "bbbbbbbbbbbbb", name: "email", type: "string", format: "email" },
+    { id: "ccccccccccccc", name: "sent", type: "datetime" },
+    { id: "ddddddddddddd", name: "notes", type: "string" },
+  ],
+};
+const signUp: View = { id: "f1", name: "Sign up", layout: "form", audience: "link", fields: ["name", "email"], form: { time_field: "sent", consent: "Write to me." } };
+
+const bundleOf = (view: Partial<View> = {}, given: Partial<TableSchema> = {}, rows: ParsedTable["rows"] = [{ id: "r1", name: "Ada", notes: "ours" }]): ParsedBundle =>
+  ({ path: "a.table", meta: {}, tables: { people: { path: "a.table/tables/people", schema: { ...schema, ...given }, rows, views: [{ id: "t1", name: "All", layout: "table" }, { ...signUp, ...view }], meta: {} } } }) as unknown as ParsedBundle;
+
+const questions = (bundle: ParsedBundle): FormDefinition => {
+  const form = formLinkQuestions(bundle, "f1", { now: NOW });
+  assert.ok(form !== null && form !== "closed");
+  return form;
+};
+const entryFor = (bundle: ParsedBundle, values: Record<string, unknown> = { name: "Grace", email: "grace@example.org" }, consent = true) =>
+  makeEntry(questions(bundle), values, { at: NOW, consent });
+const take = (bundle: ParsedBundle, entry: { id: string }, id = entry.id) => takeLinkedEntry(bundle, "f1", JSON.stringify(entry), { id, receivedAt: LATER });
+const codes = (bundle: ParsedBundle) => formLinkProblems(bundle, "f1")?.map((p) => p.code);
+
+test("an entry becomes a row named by its id, at the end, and once", () => {
+  const bundle = bundleOf();
+  const entry = entryFor(bundle);
+  const taken = take(bundle, entry);
+  assert.ok(taken?.answer === "added");
+  const after = applyChanges(bundle, taken.changes) as ParsedBundle;
+  assert.deepEqual(after.tables["people"]!.rows, [
+    { id: "r1", name: "Ada", notes: "ours" },
+    { id: entry.id, name: "Grace", email: "grace@example.org", sent: NOW },
+  ]);
+  assert.deepEqual(take(after, entry), { answer: "already" });
+  // Two devices given one entry, neither having heard of the other's row: one row.
+  assert.equal((applyChanges(after, taken.changes) as ParsedBundle).tables["people"]!.rows.length, 2);
+});
+
+test("the questions hold nothing of the table but what's asked", () => {
+  const said = JSON.stringify(questions(bundleOf()));
+  for (const kept of ["notes", "ours", "Ada", "r1", "people"]) assert.ok(!said.includes(`"${kept}"`), kept);
+});
+
+test("an entry that doesn't answer the form isn't added", () => {
+  const bundle = bundleOf();
+  const entry = entryFor(bundle);
+  assert.deepEqual(take(bundle, entryFor(bundle, { email: "grace@example.org" })), { answer: "invalid" });
+  assert.deepEqual(take(bundle, entryFor(bundle, { name: "Grace", email: "nowhere" })), { answer: "invalid" });
+  assert.deepEqual(take(bundle, entry, "y".repeat(26)), { answer: "invalid" }, "carried under another id");
+  assert.deepEqual(take(bundle, { ...entry, id: "../../r1" }), { answer: "invalid" });
+  for (const text of ["", "null", "[]", "{", '"x"']) assert.deepEqual(takeLinkedEntry(bundle, "f1", text, { id: entry.id, receivedAt: LATER }), { answer: "invalid" }, text);
+  // A row that's there isn't written over, nor said to be there, under an id it didn't come with.
+  assert.deepEqual(take(bundle, entry, "r1"), { answer: "invalid" });
+});
+
+test("a field it wasn't asked for is never written", () => {
+  const bundle = bundleOf();
+  const entry = entryFor(bundle);
+  const taken = take(bundle, { ...entry, asked: { ...entry.asked, notes: "ddddddddddddd" }, values: { ...entry.values, notes: "mine now" } } as typeof entry);
+  assert.deepEqual(taken, { answer: "changed" });
+});
+
+test("an entry made for earlier questions is told so", () => {
+  const entry = entryFor(bundleOf());
+  assert.deepEqual(take(bundleOf({ fields: ["name"] }), entry), { answer: "changed" });
+  assert.deepEqual(take(bundleOf({ form: { ...signUp.form, consent: "Write to me often." } }), entry), { answer: "changed" });
+});
+
+test("a closed form gives no questions and takes nothing", () => {
+  const entry = entryFor(bundleOf());
+  const closed = bundleOf({ form: { ...signUp.form, closes: "2026-12-14T11:00:00Z" } });
+  assert.equal(formLinkQuestions(closed, "f1", { now: NOW }), "closed");
+  assert.deepEqual(take(closed, entry), { answer: "closed" });
+});
+
+test("a form that would hold entries for what only its owners see can't be linked", () => {
+  assert.deepEqual(codes(bundleOf()), []);
+  const unique = schema.fields.map((f) => (f.name === "email" ? { ...f, constraints: { unique: true } } : f));
+  const cases: [string, ParsedBundle][] = [
+    ["link.unique", bundleOf({}, { fields: unique }, [{ id: "r1", name: "Ada", email: "grace@example.org" }])],
+    ["link.unique", bundleOf({}, { primaryKey: ["email"] })],
+    ["link.unique", bundleOf({}, { uniqueKeys: [["name", "notes"]] })],
+    ["link.hold", bundleOf({ form: { ...signUp.form, hold: [{ filter: [{ field: "name", operator: "contains", value: "x" }] }] } })],
+    ["link.audience", bundleOf({ audience: "members" })],
+  ];
+  const entry = entryFor(bundleOf());
+  for (const [code, bundle] of cases) {
+    assert.deepEqual(codes(bundle), [code]);
+    // Changed since its link was made: it stops, and doesn't say why.
+    assert.equal(formLinkQuestions(bundle, "f1", { now: NOW }), "closed", code);
+    assert.deepEqual(take(bundle, entry), { answer: "closed" }, code);
+  }
+});
+
+test("the forms to choose from are those for anyone with a link", () => {
+  assert.deepEqual(formsForLinks(bundleOf()), [{ view: "f1", title: "Sign up" }]);
+  assert.deepEqual(formsForLinks(bundleOf({ form: { title: "Join us" } })), [{ view: "f1", title: "Join us" }]);
+  assert.deepEqual(formsForLinks(bundleOf({ audience: "members" })), []);
+  assert.deepEqual(formsForLinks(bundleOf({ audience: undefined })), []);
+});
+
+test("a form's own problems are said too", () => {
+  assert.deepEqual(codes(bundleOf({ fields: ["email"] })), ["form.schema-required-not-asked"]);
+});
+
+test("no such form, or two with one id: nothing is answered", () => {
+  const bundle = bundleOf();
+  const entry = entryFor(bundle);
+  const twice = { ...bundle, tables: { ...bundle.tables, others: bundle.tables["people"]! } };
+  assert.equal(formLinkProblems(bundle, "t1"), null, "a view that isn't a form");
+  for (const [at, view] of [[bundle, "nope"], [twice, "f1"]] as const) {
+    assert.equal(formLinkProblems(at, view), null);
+    assert.equal(formLinkQuestions(at, view, { now: NOW }), null);
+    assert.equal(takeLinkedEntry(at, view, JSON.stringify(entry), { id: entry.id, receivedAt: LATER }), null);
+  }
+});
