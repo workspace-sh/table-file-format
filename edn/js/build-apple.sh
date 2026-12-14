@@ -4,6 +4,7 @@
 # Apple silicon only: no Intel slice. Runs on a Mac with Xcode and rustup.
 set -eu
 cd "$(dirname "$0")/.."
+stamp=$(sh js/source-stamp.sh)
 # Dependencies' and the standard library's paths are written into the binary
 # (their panic messages): name them /cargo and /rustc there, not this machine's.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rustc"
@@ -15,7 +16,7 @@ done
 lib=libworkspace_edn_ffi.dylib
 name=WorkspaceEdnCore
 out=js/apple/build
-rm -rf "$out" js/apple/WorkspaceEdn.xcframework "js/apple/$name.xcframework"
+rm -rf "$out" js/apple/WorkspaceEdn.xcframework "js/apple/$name.xcframework" js/apple/engine.source
 mkdir -p "$out"
 
 # A dynamic framework, not a static library: each Rust static library carries
@@ -68,4 +69,6 @@ xcodebuild -create-xcframework \
   -framework "$out/mac/$name.framework" \
   -output "js/apple/$name.xcframework"
 rm -rf "$out"
+# What it was built from, which an app's build checks (check-engine.sh).
+echo "$stamp" > js/apple/engine.source
 echo "js/apple/$name.xcframework"

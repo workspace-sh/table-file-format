@@ -15,6 +15,12 @@ Pod::Spec.new do |s|
   s.source_files = "apple/*.{h,mm}"
   # The core as a dynamic framework (build-apple.sh), embedded in the app.
   s.vendored_frameworks = "apple/WorkspaceEdnCore.xcframework"
+  # An engine built before the Rust last changed stops the build, with what to run.
+  s.script_phase = {
+    :name => "Check the engine is built from these sources",
+    :script => 'sh "${PODS_TARGET_SRCROOT}/check-engine.sh" apple/engine.source "sh build-apple.sh"',
+    :execution_position => :before_compile
+  }
   s.pod_target_xcconfig = {
     "CLANG_CXX_LANGUAGE_STANDARD" => "c++20",
     "HEADER_SEARCH_PATHS" => "\"$(PODS_XCFRAMEWORKS_BUILD_DIR)/WorkspaceEdn/WorkspaceEdnCore.framework/Headers\""

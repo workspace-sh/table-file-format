@@ -1,5 +1,7 @@
 apple/WorkspaceEdnCore.xcframework/
+apple/engine.source
 apple/build/
 android/src/main/jniLibs/
+android/engine.source
 android/build/
 android/.cxx/
