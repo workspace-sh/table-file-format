@@ -1091,6 +1091,415 @@
           "encoding": "stage"
         }
       ]
+    },
+    {
+      "description": "a view for owners",
+      "rule": "SPEC 4, Audience",
+      "valid": true,
+      "data": [
+        {
+          "id": "v1",
+          "name": "All",
+          "layout": "table",
+          "audience": "owners"
+        }
+      ]
+    },
+    {
+      "description": "a view for members",
+      "rule": "SPEC 4, Audience",
+      "valid": true,
+      "data": [
+        {
+          "id": "v1",
+          "name": "All",
+          "layout": "table",
+          "audience": "members"
+        }
+      ]
+    },
+    {
+      "description": "a view for link",
+      "rule": "SPEC 4, Audience",
+      "valid": true,
+      "data": [
+        {
+          "id": "v1",
+          "name": "All",
+          "layout": "table",
+          "audience": "link"
+        }
+      ]
+    },
+    {
+      "description": "an audience nobody defined",
+      "rule": "SPEC 4, Audience",
+      "valid": false,
+      "data": [
+        {
+          "id": "v1",
+          "name": "All",
+          "layout": "table",
+          "audience": "everyone"
+        }
+      ]
+    },
+    {
+      "description": "the spec's own form",
+      "rule": "SPEC 4, Forms",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "audience": "link",
+          "fields": [
+            "email",
+            "uses_today"
+          ],
+          "form": {
+            "title": "Join the alpha",
+            "description": "We'll write when there's a place for you.",
+            "questions": {
+              "email": {
+                "help": "We'll only use this to write to you about the alpha.",
+                "autocomplete": "email"
+              },
+              "uses_today": {
+                "label": "What do you use today to share files?",
+                "required": true
+              }
+            },
+            "max_per_person": 1,
+            "closes": "2027-01-31T23:59:59Z",
+            "consent": "I agree to be written to about the alpha.",
+            "confirmation": "Thank you. You're on the list.",
+            "time_field": "signed_up_at",
+            "retain": "P1Y",
+            "hold": [
+              {
+                "filter": [
+                  {
+                    "field": "uses_today",
+                    "operator": "contains",
+                    "value": "://"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "description": "a form with no settings of its own",
+      "rule": "SPEC 4, Forms",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "a form that doesn't say its fields",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "form": {
+            "title": "Join"
+          }
+        }
+      ]
+    },
+    {
+      "description": "up to three entries each",
+      "rule": "SPEC 4, Forms",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "max_per_person": 3
+          }
+        }
+      ]
+    },
+    {
+      "description": "no entries each",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "max_per_person": 0
+          }
+        }
+      ]
+    },
+    {
+      "description": "how many each, in a word",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "max_per_person": "one"
+          }
+        }
+      ]
+    },
+    {
+      "description": "a closing time with no offset",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "closes": "2027-01-31T23:59:59"
+          }
+        }
+      ]
+    },
+    {
+      "description": "a closing day",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "closes": "2027-01-31"
+          }
+        }
+      ]
+    },
+    {
+      "description": "entries kept for ninety days",
+      "rule": "SPEC 4, Forms",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "retain": "P90D",
+            "time_field": "signed_up_at"
+          }
+        }
+      ]
+    },
+    {
+      "description": "entries kept for a while, with no field for when they were made",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "retain": "P90D"
+          }
+        }
+      ]
+    },
+    {
+      "description": "entries kept for a word",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "retain": "a year",
+            "time_field": "signed_up_at"
+          }
+        }
+      ]
+    },
+    {
+      "description": "a rule for holding entries with no conditions",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "hold": [
+              {
+                "filter": []
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "description": "a question required in a word",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "questions": {
+              "email": {
+                "required": "yes"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a question's label that isn't text",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "questions": {
+              "email": {
+                "label": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a key of the form's this version doesn't know",
+      "rule": "SPEC 4, Forms",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "x-theme": "dark"
+          }
+        }
+      ]
+    },
+    {
+      "description": "a key of a question's this version doesn't know",
+      "rule": "SPEC 4, Forms",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "questions": {
+              "email": {
+                "when": [
+                  {
+                    "field": "team_size",
+                    "operator": "exists"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a question with two autofill names",
+      "rule": "SPEC 4, Forms",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "questions": {
+              "email": {
+                "autocomplete": "home email"
+              }
+            }
+          }
+        }
+      ]
     }
   ]
 }

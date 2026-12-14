@@ -1642,6 +1642,53 @@ write puts a schema in the new form, so a file is converted the next
 time it is saved. `scripts/migrate-d68.mts` converts every table under
 a folder at once (#839).
 
+## D69: forms and audiences are views
+
+Decided 13 Dec 2026 (#950). A form is a view with `layout: "form"`, and any
+view may name an `audience` (SPEC section 4).
+
+**A view, not a new file.** A form is another way to look at a table's
+fields, so it has what a view has: a name, a place in the list, a link. Its
+rules for values are the schema's, so nothing is said twice and a form
+can't drift from the table it fills. It may only ask for more than the
+schema does, never less.
+
+**An audience is not protection.** It is tempting to read "owners" as
+"private". Every copy of a table holds every row, so the spec says outright
+that an audience decides what is offered, and keys decide what can be read.
+A word a reader doesn't know means the fewest people, so a wider audience
+added later is never shown too widely by an older app.
+
+**A form names its fields.** Every other view shows all fields when it has
+no `fields`. A form doesn't: a column added for the owners' own notes must
+not turn up on a public page because nobody had listed the others.
+
+**An older reader shows a form as a table**, as section 4 already says of
+any layout it doesn't know. It shows that person only what they could
+already read, so it's untidy and not a leak, and `formatVersion` stays.
+
+**Entries carry field ids, not a schema version.** Two devices can give two
+schemas the same `schema-version` (D22), so it can't say what an entry was
+made against. The ids of the fields it was asked for can (D62), and they
+find a field that has been renamed since.
+
+**Its words are the open form formats' own.** None of them fits as it is.
+XLSForm, FHIR's Questionnaire and SurveyJS state each question's type and
+choices, which the schema already has, and JSON Forms and
+react-jsonschema-form need a second schema to point into
+(docs/PRIOR-ART.md, "Forms"). So a form keeps their shape, one object for
+each question, and their words: `title`, `description`, `label`, `help`,
+`required`. A setting added to a question later has a place to go.
+
+**What holds an entry back uses the conditions views already have.** Holding back "contains a
+link" or "contains this word" is a view's filter. A second vocabulary, or
+patterns written as regular expressions, would be another language for each
+reader to get exactly right.
+
+**What isn't promised.** A closing time is the receiver's clock, a limit for
+each person needs to know who is sending, and deleting reaches the table and not copies
+already made. The spec says so because a form speaks to people outside the
+table, who can't check.
 
 ## D70: charts in Vega-Lite's words
 

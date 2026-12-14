@@ -433,6 +433,45 @@ aggregation, not a range.
 That's actually a feature, not a gap. Position-based references break
 when rows get reordered; id + filter references survive.
 
+### Forms
+
+**Other formats** (checked 2026-12-13). The test for each: could a form be
+written in it, beside a `schema.json`, without saying a column's type and
+choices a second time?
+
+| Format | Licence | Refers to existing columns | Why it isn't used as it is |
+|---|---|---|---|
+| [XLSForm](https://xlsform.org/en/) and [ODK XForms](https://getodk.github.io/xforms-spec/) | none stated | no | Every question states its type and choices, so it can drift from the table. The most widely used open form format (ODK, KoboToolbox, SurveyCTO) |
+| [FHIR Questionnaire](https://hl7.org/fhir/R5/questionnaire.html) | CC0 | no | The same, and large. The best specified |
+| [react-jsonschema-form's uiSchema](https://github.com/rjsf-team/react-jsonschema-form) | Apache-2.0 | yes, by name | A library's configuration. Needs a JSON Schema derived from ours, and has words for five of a form's members |
+| [JSON Forms](https://jsonforms.io/) | MIT | yes, by JSON pointer | Needs the same derived schema, and takes help and required from it, so a form couldn't set them |
+| [SurveyJS](https://github.com/surveyjs/survey-library) | MIT | no | Types and choices again |
+| [W3C XForms 1.1](https://www.w3.org/TR/xforms11/) | W3C | yes | Controls bound to separately typed data, which is the model here. Needs XML and XPath |
+
+Frictionless has nothing about forms. Airtable, Notion, Baserow and NocoDB
+all make a form a view of a table, as D69 does.
+
+**`.table/` today**: a view with `layout: "form"` (SPEC section 4, "Forms").
+`title`, `description`, `label`, `help` and `required` are the words most of
+these share, and each question is one object, as in all of them. An entry
+names the fields it was asked for, as FHIR links each answer to its
+question. `autocomplete` is
+[HTML's](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill),
+exactly.
+
+**Ours, because none has one**: `audience`, `max_per_person`, `retain` and
+`hold`.
+
+**What it lacks that others have**: questions asked only after certain
+answers (`relevant` in XLSForm, `enableWhen` in FHIR), for which `when` is
+reserved; pages and sections; a value filled in to start with;
+translations. Each can be added without changing a form
+written now.
+
+**Closing the gap**: XLSForm is the one to read and write, so a form can
+leave for ODK's tools and come back. Types and choices would come from the
+schema on the way out.
+
 ### Discoverability / ecosystem
 
 **Other formats**: Excel can be opened by anything. CSV by everything.

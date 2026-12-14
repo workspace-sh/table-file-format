@@ -9,6 +9,7 @@ import { libraryBundle } from "./library";
 import { projectsBundle } from "./projects";
 import { schemaErrorsBundle } from "./schema-errors";
 import { shopBundle } from "./shop";
+import { signupsBundle } from "./signups";
 
 export { calendarsBundle } from "./calendars";
 export { chartsBundle } from "./charts";
@@ -19,6 +20,7 @@ export { libraryBundle } from "./library";
 export { projectsBundle } from "./projects";
 export { schemaErrorsBundle } from "./schema-errors";
 export { shopBundle } from "./shop";
+export { signupsBundle } from "./signups";
 
 /** Every fixture bundle, keyed by its name: the directory's name without `.table` (D37). */
 export const bundles: Record<string, ParsedBundle> = {
@@ -31,6 +33,7 @@ export const bundles: Record<string, ParsedBundle> = {
   "projects": projectsBundle,
   "schema-errors": schemaErrorsBundle,
   "shop": shopBundle,
+  "signups": signupsBundle,
 };
 
 /**

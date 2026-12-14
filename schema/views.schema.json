@@ -142,7 +142,8 @@
             "gallery",
             "list",
             "calendar",
-            "chart"
+            "chart",
+            "form"
           ]
         },
         "fields": {
@@ -331,27 +332,66 @@
               "$ref": "#/$defs/date"
             }
           }
+        },
+        "audience": {
+          "enum": [
+            "owners",
+            "members",
+            "link"
+          ],
+          "description": "Who an app offers the view to; absent, members. Presentation, never access control (SPEC section 4, Audience)."
+        },
+        "form": {
+          "$ref": "#/$defs/form"
         }
       },
-      "if": {
-        "required": [
-          "coordinates"
-        ],
-        "properties": {
-          "coordinates": {
-            "const": true
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "coordinates"
+            ],
+            "properties": {
+              "coordinates": {
+                "const": true
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "layout": {
+                "const": "table"
+              }
+            },
+            "type": "object"
           }
         },
-        "type": "object"
-      },
-      "then": {
-        "properties": {
-          "layout": {
-            "const": "table"
+        {
+          "if": {
+            "required": [
+              "layout"
+            ],
+            "properties": {
+              "layout": {
+                "const": "form"
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "required": [
+              "fields"
+            ],
+            "properties": {
+              "fields": {
+                "type": "array"
+              }
+            },
+            "type": "object"
           }
-        },
-        "type": "object"
-      }
+        }
+      ]
     },
     "chartFieldDef": {
       "type": "object",
@@ -393,6 +433,87 @@
             "missing"
           ]
         }
+      }
+    },
+    "form": {
+      "description": "A form view's own settings (SPEC section 4, Forms).",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "questions": {
+          "type": "object",
+          "description": "How the form asks for a field, by its name.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "help": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "autocomplete": {
+                "type": "string",
+                "description": "One of HTML's autofill field names.",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              }
+            }
+          }
+        },
+        "max_per_person": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "closes": {
+          "type": "string",
+          "description": "A datetime with an offset.",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+        },
+        "consent": {
+          "type": "string"
+        },
+        "confirmation": {
+          "type": "string"
+        },
+        "time_field": {
+          "$ref": "#/$defs/fieldName"
+        },
+        "retain": {
+          "type": "string",
+          "description": "An ISO 8601 duration.",
+          "pattern": "^P(?!$)([0-9]+([.,][0-9]+)?Y)?([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?(T(?=[0-9])([0-9]+([.,][0-9]+)?H)?([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?)?$"
+        },
+        "hold": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "filter"
+            ],
+            "properties": {
+              "filter": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/filter"
+                }
+              }
+            }
+          }
+        }
+      },
+      "dependentRequired": {
+        "retain": [
+          "time_field"
+        ]
       }
     }
   }
