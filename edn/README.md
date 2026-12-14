@@ -115,6 +115,20 @@ tables by handle, and two more shapes reach them:
   once it's built, a step at a time, through `startCheck`
   (`packages/core/src/engineCheck.ts`).
 
+- `rowFiles.appendedRow {files, schema, row, limit?}` is where a row added at
+  the end of a table goes and the bytes it adds there, from the sizes of its
+  rows files alone (`crates/table/src/save.rs`): the files writing the whole
+  table would give, for a folder, an object store or a database that adds rows one by one.
+
+Forms (SPEC section 4, "Forms") are `forms.problems`, `forms.definition`,
+`forms.check`, `forms.entry` and `forms.accept` (`crates/table/src/forms.rs`,
+which says what each takes): what a form asks for, whether an entry answers
+it, and the entry as a row. table-core's are in `packages/core/src/forms.ts`,
+which also asks a `pattern`. An entry comes from a stranger: it's given as its
+text, its size is bounded before it's read, and a value is written only to a
+field the form asks for. [`conformance/forms`](../conformance/forms) has the
+cases.
+
 A file can come from anyone, so nothing it says is allocated before it's
 checked: a size its bytes can't be is corrupt, and memory is asked for
 (`try_reserve`), never assumed. A file the engine can't hold is an error, and

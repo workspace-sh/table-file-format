@@ -92,7 +92,7 @@ const EDITS: u32 = u32::MAX;
 pub struct Rows {
     names: Vec<String>,
     by_name: HashMap<String, usize>,
-    files: Vec<(String, Vec<u8>)>,
+    files: Vec<(String, String)>,
     /// By slot.
     rows: Vec<RowAt>,
     /// By slot.
@@ -113,7 +113,7 @@ pub struct Rows {
     /// The first place whose row's place may be out of date, when they aren't made.
     places_from: usize,
     /// The lines edits wrote.
-    edits: Vec<u8>,
+    edits: String,
     /// The slot as read of each row an edit wrote: what its line is written from, so values
     /// nobody changed keep their bytes.
     origin: HashMap<u32, u32>,
@@ -199,7 +199,7 @@ impl Rows {
             places: Vec::new(),
             places_made: true,
             places_from: usize::MAX,
-            edits: Vec::new(),
+            edits: String::new(),
             origin: HashMap::new(),
             gone: HashMap::new(),
             id_log: None,
@@ -227,7 +227,7 @@ impl Rows {
 
     /// The bytes of the files read, given back for another use: the rows are let go.
     pub fn into_bytes(self) -> Vec<Vec<u8>> {
-        self.files.into_iter().map(|(_, b)| b).collect()
+        self.files.into_iter().map(|(_, b)| b.into_bytes()).collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -261,13 +261,17 @@ impl Rows {
     /// A slot's line.
     pub fn slot_line(&self, slot: usize) -> &[u8] {
         let r = self.rows[slot];
-        let bytes = if r.file == EDITS { &self.edits } else { &self.files[r.file as usize].1 };
-        &bytes[r.start as usize..(r.start + r.len) as usize]
+        &self.file_of(r).as_bytes()[r.start as usize..(r.start + r.len) as usize]
+    }
+
+    /// What a row's line is in: the file it was read from, or the lines edits wrote.
+    fn file_of(&self, r: RowAt) -> &str {
+        if r.file == EDITS { &self.edits } else { &self.files[r.file as usize].1 }
     }
 
     /// A line that isn't a row, as read.
     pub fn unread(&self, l: &Line) -> &[u8] {
-        &self.files[l.file as usize].1[l.start as usize..(l.start + l.len) as usize]
+        &self.files[l.file as usize].1.as_bytes()[l.start as usize..(l.start + l.len) as usize]
     }
 
     /// A row's id.
@@ -321,6 +325,14 @@ impl Rows {
     /// A cell's bytes in its row.
     pub fn raw(&self, row: usize, c: Cell) -> &[u8] {
         &self.line(row)[c.start as usize..(c.start + c.len) as usize]
+    }
+
+    /// A cell in its row, as text: the file was read as text whole, so a cell of it isn't again. None
+    /// when the cell's ends aren't between characters, which no cell read from a line has.
+    pub fn raw_text(&self, row: usize, c: Cell) -> Option<&str> {
+        let r = self.rows[self.slot(row)];
+        let start = r.start as usize + c.start as usize;
+        self.file_of(r).get(start..start + c.len as usize)
     }
 
     /// A text cell's value, unescaped. None for a cell that isn't text.
@@ -383,7 +395,7 @@ impl Rows {
     /// A row's id, its line in `reading` when it's a row of the file being read.
     fn id_reading(&self, row: usize, reading: (u32, &[u8])) -> Option<String> {
         let r = self.rows[row];
-        let file: &[u8] = if r.file == reading.0 { reading.1 } else { &self.files[r.file as usize].1 };
+        let file: &[u8] = if r.file == reading.0 { reading.1 } else { self.files[r.file as usize].1.as_bytes() };
         let line = &file[r.start as usize..(r.start + r.len) as usize];
         let c = self.ids[row];
         match c.kind {
@@ -426,7 +438,7 @@ impl Rows {
             return Err(format!("{name} can't be read into a table that has been edited"));
         }
         let mut bytes = lossy(bytes)?;
-        if strip_bom && bytes.starts_with("\u{feff}".as_bytes()) {
+        if strip_bom && bytes.starts_with('\u{feff}') {
             bytes.drain(..3);
         }
         if bytes.len() > limits.max_file {
@@ -435,11 +447,11 @@ impl Rows {
         let before = (self.rows.len(), self.cells.len(), self.extras.len(), self.lines.len());
         let read = self.read_lines(name, &bytes, &limits);
         if let Err(e) = read {
-            self.undo(before, &bytes);
+            self.undo(before, bytes.as_bytes());
             return Err(e);
         }
         if self.files.try_reserve(1).is_err() {
-            self.undo(before, &bytes);
+            self.undo(before, bytes.as_bytes());
             return Err(format!("{name} is too large to hold"));
         }
         self.files.push((name.to_string(), bytes));
@@ -469,7 +481,8 @@ impl Rows {
         self.lines.truncate(before.3);
     }
 
-    fn read_lines(&mut self, name: &str, bytes: &[u8], limits: &Limits) -> Result<(), String> {
+    fn read_lines(&mut self, name: &str, text: &str, limits: &Limits) -> Result<(), String> {
+        let bytes = text.as_bytes();
         let too_large = || format!("{name} is too large to hold");
         let file = self.files.len() as u32;
         let n = self.names.len();
@@ -486,6 +499,7 @@ impl Rows {
         while start <= bytes.len() {
             let end = bytes[start..].iter().position(|b| *b == b'\n').map_or(bytes.len(), |i| start + i);
             let line = &bytes[start..end];
+            let whole = &text[start..end];
             let at = (start as u32, (end - start) as u32);
             start = end + 1;
             let this = number;
@@ -500,7 +514,7 @@ impl Rows {
             seen_extras.clear();
             let mut id: Option<Cell> = None;
             let read = {
-                let mut de = serde_json::Deserializer::from_slice(line);
+                let mut de = serde_json::Deserializer::from_str(whole);
                 let got = de.deserialize_any(RowVisitor { line, by_name: &self.by_name, cells: &mut cells, extras: &mut extras, seen_extras: &mut seen_extras, id: &mut id });
                 got.and_then(|is_row| de.end().map(|()| is_row))
             };
@@ -604,7 +618,7 @@ impl Rows {
     /// The line a row an edit wrote was written from, as read (or as inserted).
     pub fn origin_line(&self, slot: usize) -> &[u8] {
         match self.read_at.get(&(slot as u32)) {
-            Some(r) => &self.files[r.file as usize].1[r.start as usize..(r.start + r.len) as usize],
+            Some(r) => &self.files[r.file as usize].1.as_bytes()[r.start as usize..(r.start + r.len) as usize],
             None => self.slot_line(self.origin_of(slot)),
         }
     }
@@ -622,13 +636,14 @@ impl Rows {
         if self.order.is_some() || !self.slot_extras(slot).is_empty() {
             return Ok(false);
         }
+        let Ok(text) = std::str::from_utf8(line) else { return Ok(false) };
         let n = self.names.len();
         let mut cells = vec![Cell::default(); n];
         let mut extras: Vec<(String, Cell)> = Vec::new();
         let mut seen_extras: HashMap<String, usize> = HashMap::new();
         let mut id: Option<Cell> = None;
         let read = {
-            let mut de = serde_json::Deserializer::from_slice(line);
+            let mut de = serde_json::Deserializer::from_str(text);
             let got = de.deserialize_any(RowVisitor { line, by_name: &self.by_name, cells: &mut cells, extras: &mut extras, seen_extras: &mut seen_extras, id: &mut id });
             got.and_then(|is_row| de.end().map(|()| is_row))
         };
@@ -647,7 +662,7 @@ impl Rows {
             }
             self.edits.try_reserve(line.len()).map_err(|_| "the table is too large to edit".to_string())?;
             let start = self.edits.len() as u32;
-            self.edits.extend_from_slice(line);
+            self.edits.push_str(text);
             RowAt { file: EDITS, start, len: line.len() as u32 }
         };
         let first = !self.read_at.contains_key(&(slot as u32));
@@ -713,13 +728,14 @@ impl Rows {
         if self.rows.len() >= u32::MAX as usize - 1 || self.edits.len() + line.len() > u32::MAX as usize {
             return Err(too_large());
         }
+        let text = std::str::from_utf8(line).map_err(|_| "an edit wrote a line that isn't UTF-8")?;
         let n = self.names.len();
         let mut cells = vec![Cell::default(); n];
         let mut extras: Vec<(String, Cell)> = Vec::new();
         let mut seen_extras: HashMap<String, usize> = HashMap::new();
         let mut id: Option<Cell> = None;
         let read = {
-            let mut de = serde_json::Deserializer::from_slice(line);
+            let mut de = serde_json::Deserializer::from_str(text);
             let got = de.deserialize_any(RowVisitor { line, by_name: &self.by_name, cells: &mut cells, extras: &mut extras, seen_extras: &mut seen_extras, id: &mut id });
             got.and_then(|is_row| de.end().map(|()| is_row))
         };
@@ -730,7 +746,9 @@ impl Rows {
         // table is read would otherwise reserve as much again as it holds (72 MB of cells for a
         // million rows of eight fields).
         let more = (self.rows.len() / 16).max(64);
-        grow(&mut self.edits, line.len(), more * 64).map_err(|_| too_large())?;
+        if self.edits.capacity() - self.edits.len() < line.len() {
+            self.edits.try_reserve_exact((more * 64).max(line.len())).map_err(|_| too_large())?;
+        }
         grow(&mut self.rows, 1, more).map_err(|_| too_large())?;
         grow(&mut self.ids, 1, more).map_err(|_| too_large())?;
         grow(&mut self.cells, n, more * n).map_err(|_| too_large())?;
@@ -739,7 +757,7 @@ impl Rows {
         grow(&mut self.places, 1, more).map_err(|_| too_large())?;
         let slot = self.rows.len() as u32;
         let start = self.edits.len() as u32;
-        self.edits.extend_from_slice(line);
+        self.edits.push_str(text);
         self.rows.push(RowAt { file: EDITS, start, len: line.len() as u32 });
         self.ids.push(id.unwrap_or_default());
         self.cells.extend_from_slice(&cells);
@@ -985,9 +1003,9 @@ impl Default for Limits {
 
 /// `bytes` as UTF-8, each sequence that isn't replaced by U+FFFD as `TextDecoder` (and
 /// `String::from_utf8_lossy`) replaces it; what that takes asked for first, not assumed.
-fn lossy(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+fn lossy(bytes: Vec<u8>) -> Result<String, String> {
     let bytes = match String::from_utf8(bytes) {
-        Ok(s) => return Ok(s.into_bytes()),
+        Ok(s) => return Ok(s),
         Err(e) => e.into_bytes(),
     };
     let size = bytes.utf8_chunks().map(|c| c.valid().len() + if c.invalid().is_empty() { 0 } else { 3 }).sum();
@@ -999,7 +1017,7 @@ fn lossy(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
             out.push('\u{fffd}');
         }
     }
-    Ok(out.into_bytes())
+    Ok(out)
 }
 
 /// Reads one line: true when it's an object (a row), false when it's JSON of
@@ -1184,6 +1202,26 @@ mod tests {
         assert_eq!(is, vec![(1, LineIs::NotJson, 1), (2, LineIs::NotRow, 1), (3, LineIs::NoId, 1), (4, LineIs::NoId, 1), (6, LineIs::Repeat(0), 1)]);
         assert_eq!(r.unread(&r.lines()[0]), b"not json");
         assert_eq!(r.len(), 2);
+    }
+
+    #[test]
+    fn a_cells_text_is_its_bytes_whatever_the_file_had() {
+        let mut r = Rows::new(&["s".into()]);
+        r.read("rows", b"{\"id\":\"a\",\"s\":\"\xe9\xff x\"}\r\n{\"id\":\"b\",\"s\":\"\xf0\x9f\x91\xa9\xe2\x80\x8d\xc3\xa9\"}\n{\"id\":\"c\",\"s\":\"\"}".to_vec(), true).unwrap();
+        r.push_line("{\"id\":\"d\",\"s\":\"日本\"}".as_bytes(), None).unwrap();
+        let texts: Vec<_> = (0..3).map(|row| r.raw_text(row, r.cells(row)[0]).unwrap()).collect();
+        assert_eq!(texts, ["\u{fffd}\u{fffd} x", "\u{1f469}\u{200d}\u{e9}", ""]);
+        for row in 0..3 {
+            assert_eq!(r.raw_text(row, r.cells(row)[0]).unwrap().as_bytes(), r.raw(row, r.cells(row)[0]));
+        }
+        // Inside a character there's no text, and no panic.
+        let c = r.cells(1)[0];
+        assert_eq!(r.raw_text(1, Cell { start: c.start + 1, ..c }), None);
+        // What isn't UTF-8 is refused as an edit's line, with nothing held.
+        let held = r.bytes();
+        assert!(r.push_line(b"{\"id\":\"e\",\"s\":\"\xff\"}", None).is_err());
+        assert_eq!(r.overwrite(0, b"{\"id\":\"a\",\"s\":\"\xff\"}", false), Ok(false));
+        assert_eq!(r.bytes(), held);
     }
 
     #[test]

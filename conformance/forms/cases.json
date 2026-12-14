@@ -1,0 +1,1727 @@
+{
+  "schema": {
+    "schema-version": 2,
+    "primaryKey": ["id"],
+    "fields": [
+      {"id":"ttwp6n5ccwfys", "name":"status", "type":"string", "categories":["new", "joined"],"description":"Only for the owners."},
+      {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "title":"Name", "constraints":{"required":true,"maxLength":20}},
+      {
+        "id": "aorkh5w1gdd37",
+        "name": "email",
+        "type": "string",
+        "title": "Email",
+        "format": "email",
+        "description": "Never shown to anyone outside.",
+        "constraints": {"required":true,"unique":true},
+        "x-tier": 1
+      },
+      {
+        "id": "7yfj9gjwqhktd",
+        "name": "platforms",
+        "type": "array",
+        "categories": [{"value":"mac", "label":"Mac", "color":"blue"},{"value":"web", "label":"Web"},"linux"]
+      },
+      {"id":"xjsra8cdgjcmp", "name":"size", "type":"integer", "title":"Team size", "constraints":{"minimum":1,"maximum":10000}},
+      {"id":"ew7kgjqepfnz5", "name":"started", "type":"date", "constraints":{"minimum":"2020-01-01", "exclusiveMaximum":"2027-01-01"}},
+      {"id":"kq3ufmy8b9xpe", "name":"site", "type":"string", "format":"uri"},
+      {"id":"7n1wsgc4hedra", "name":"ref", "type":"string", "format":"uuid"},
+      {"id":"h4c8rjzq1odpo", "name":"code", "type":"string", "constraints":{"pattern":"^[A-Z]{3}$", "minLength":3}},
+      {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean"},
+      {"id":"gkqm1e9scu4do", "name":"cv", "type":"string", "attachment":true},
+      {"id":"nf8wzh3x5tyra", "name":"friend", "type":"string", "relation":{"table":"people"}},
+      {"id":"rx1joduh6bk7c", "name":"shape", "type":"object"},
+      {"id":"z9pcy4ewsfm3o", "name":"made", "type":"datetime"},
+      {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string"}
+    ]
+  },
+  "forms": [
+    {
+      "name": "sign-up",
+      "view": {
+        "id": "v2",
+        "name": "Sign up",
+        "layout": "form",
+        "audience": "link",
+        "fields": ["email", "name", "platforms", "size", "started", "site", "ref", "code", "news"],
+        "filter": [{"field":"status", "operator":"eq", "value":"new"}],
+        "x-note": "The owners' own.",
+        "form": {
+          "title": "Join the alpha",
+          "description": "We'll write when there's a place for you.",
+          "questions": {
+            "email": {"help":"We'll only use this to write to you about the alpha.", "autocomplete":"email"},
+            "name": {"autocomplete":"cc-name"},
+            "platforms": {"label":"What would you use it on?", "required":true,"x-note":"The owners' own."}
+          },
+          "max_per_person": 1,
+          "closes": "2027-01-31T23:59:59Z",
+          "consent": "I agree to be written to about the alpha.",
+          "confirmation": "Thank you. You're on the list.",
+          "time_field": "made",
+          "retain": "P1Y",
+          "hold": [
+            {"filter":[{"field":"site", "operator":"contains", "value":"://spam."}]},
+            {"filter":[{"field":"size", "operator":"gte", "value":5000},{"field":"platforms", "operator":"contains", "value":"linux"}]}
+          ]
+        }
+      },
+      "definition": {
+        "id": "v2",
+        "title": "Join the alpha",
+        "description": "We'll write when there's a place for you.",
+        "fields": [
+          {
+            "id": "aorkh5w1gdd37",
+            "name": "email",
+            "type": "string",
+            "format": "email",
+            "label": "Email",
+            "help": "We'll only use this to write to you about the alpha.",
+            "required": true,
+            "autocomplete": "email",
+            "choices": [],
+            "constraints": {}
+          },
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {
+            "id": "7yfj9gjwqhktd",
+            "name": "platforms",
+            "type": "array",
+            "label": "What would you use it on?",
+            "required": true,
+            "choices": [{"value":"mac", "label":"Mac", "color":"blue"},{"value":"web", "label":"Web"},{"value":"linux", "label":"linux"}],
+            "constraints": {}
+          },
+          {
+            "id": "xjsra8cdgjcmp",
+            "name": "size",
+            "type": "integer",
+            "label": "Team size",
+            "required": false,
+            "choices": [],
+            "constraints": {"minimum":1,"maximum":10000}
+          },
+          {
+            "id": "ew7kgjqepfnz5",
+            "name": "started",
+            "type": "date",
+            "label": "started",
+            "required": false,
+            "choices": [],
+            "constraints": {"minimum":"2020-01-01", "exclusiveMaximum":"2027-01-01"}
+          },
+          {"id":"kq3ufmy8b9xpe", "name":"site", "type":"string", "format":"uri", "label":"site", "required":false,"choices":[],"constraints":{}},
+          {"id":"7n1wsgc4hedra", "name":"ref", "type":"string", "format":"uuid", "label":"ref", "required":false,"choices":[],"constraints":{}},
+          {
+            "id": "h4c8rjzq1odpo",
+            "name": "code",
+            "type": "string",
+            "label": "code",
+            "required": false,
+            "choices": [],
+            "constraints": {"pattern":"^[A-Z]{3}$", "minLength":3}
+          },
+          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"news", "required":false,"choices":[],"constraints":{}}
+        ],
+        "max_per_person": 1,
+        "closes": "2027-01-31T23:59:59Z",
+        "consent": "I agree to be written to about the alpha.",
+        "confirmation": "Thank you. You're on the list.",
+        "retain": "P1Y",
+        "schema-version": 2
+      },
+      "problems": []
+    },
+    {
+      "name": "plain",
+      "view": {"id":"v4", "name":"Plain", "layout":"form", "fields":["name", "email", "notes"]},
+      "definition": {
+        "id": "v4",
+        "title": "Plain",
+        "fields": [
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{}},
+          {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string", "label":"notes", "required":false,"choices":[],"constraints":{}}
+        ],
+        "schema-version": 2
+      },
+      "problems": []
+    },
+    {
+      "name": "awkward",
+      "view": {
+        "id": "v3",
+        "name": "Awkward",
+        "layout": "form",
+        "fields": ["name", "gone", "email", "cv", "friend", "shape", "id", "made", "news", "name"],
+        "form": {
+          "time_field": "made",
+          "questions": {"friend":{"required":true},"news":{"required":true,"when":[{"field":"name", "operator":"not_empty"}]},"size":{"label":"How many?"}},
+          "closes": "2027-01-31T23:59:59",
+          "retain": "a year",
+          "max_per_person": 0,
+          "hold": [{"filter":[{"field":"size", "operator":"gt", "value":"ten"}]}]
+        }
+      },
+      "definition": {
+        "id": "v3",
+        "title": "Awkward",
+        "fields": [
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{}},
+          {"id":"gkqm1e9scu4do", "name":"cv", "type":"string", "label":"cv", "required":false,"choices":[],"constraints":{},"unsupported":"attachment"},
+          {
+            "id": "nf8wzh3x5tyra",
+            "name": "friend",
+            "type": "string",
+            "label": "friend",
+            "required": true,
+            "choices": [],
+            "constraints": {},
+            "unsupported": "relation"
+          },
+          {"id":"rx1joduh6bk7c", "name":"shape", "type":"object", "label":"shape", "required":false,"choices":[],"constraints":{},"unsupported":"type"},
+          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"news", "required":false,"choices":[],"constraints":{}}
+        ],
+        "schema-version": 2
+      },
+      "problems": [
+        {"code":"form.no-field", "field":"gone", "key":"fields"},
+        {"code":"form.cannot-ask", "field":"cv", "key":"fields"},
+        {"code":"form.cannot-ask", "field":"friend", "key":"fields"},
+        {"code":"form.cannot-ask", "field":"shape", "key":"fields"},
+        {"code":"form.cannot-ask", "field":"id", "key":"fields"},
+        {"code":"form.cannot-ask", "field":"made", "key":"fields"},
+        {"code":"form.question-not-asked", "field":"size", "key":"questions"},
+        {"code":"form.closes"},
+        {"code":"form.retain"},
+        {"code":"form.hold-rule", "key":"hold"}
+      ]
+    },
+    {
+      "name": "nothing",
+      "view": {"id":"v5", "name":"Nothing", "layout":"form", "fields":["gone"],"form":{"retain":"P30D"}},
+      "definition": {"id":"v5", "title":"Nothing", "fields":[],"retain":"P30D", "schema-version":2},
+      "problems": [
+        {"code":"form.no-fields", "key":"fields"},
+        {"code":"form.no-field", "field":"gone", "key":"fields"},
+        {"code":"form.schema-required-not-asked", "field":"name", "key":"fields"},
+        {"code":"form.schema-required-not-asked", "field":"email", "key":"fields"},
+        {"code":"form.retain-without-time"}
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "description": "everything that's required",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "everything",
+      "form": "sign-up",
+      "values": {
+        "email": "ada@example.org",
+        "name": "Ada",
+        "platforms": ["web"],
+        "size": 4,
+        "started": "2024-02-29",
+        "site": "https://example.org/a?b=c",
+        "ref": "123e4567-e89b-12d3-a456-426614174000",
+        "code": "ABC",
+        "news": true
+      },
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "nothing",
+      "form": "sign-up",
+      "values": {},
+      "consent": true,
+      "problems": [
+        {"field":"email", "code":"value.required", "details":{}},
+        {"field":"name", "code":"value.required", "details":{}},
+        {"field":"platforms", "code":"value.required", "details":{}}
+      ]
+    },
+    {
+      "description": "what's empty isn't an answer: null, \"\", and a list with nothing in it",
+      "form": "sign-up",
+      "values": {"email":"", "name":null,"platforms":[],"size":null,"code":"", "started":""},
+      "consent": true,
+      "problems": [
+        {"field":"email", "code":"value.required", "details":{}},
+        {"field":"name", "code":"value.required", "details":{}},
+        {"field":"platforms", "code":"value.required", "details":{}}
+      ]
+    },
+    {
+      "description": "false is an answer, and so is 1",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"news":false,"size":1},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "a space is text: nothing is trimmed",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":" ", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "a value the form doesn't ask for is left alone",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"status":"joined", "notes":7,"constructor":"x"},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "a number as text",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"size":"4"},
+      "consent": true,
+      "problems": [{"field":"size", "code":"value.type", "details":{"expected":"integer", "got":"string"}}]
+    },
+    {
+      "description": "a number that isn't whole",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"size":1.5},
+      "consent": true,
+      "problems": [{"field":"size", "code":"value.type", "details":{"expected":"integer", "got":"number"}}]
+    },
+    {
+      "description": "below the least",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"size":0},
+      "consent": true,
+      "problems": [{"field":"size", "code":"value.minimum", "details":{"constraint":"minimum", "limit":1}}]
+    },
+    {
+      "description": "above the most",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"size":10001},
+      "consent": true,
+      "problems": [{"field":"size", "code":"value.maximum", "details":{"constraint":"maximum", "limit":10000}}]
+    },
+    {
+      "description": "a date that isn't one",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"started":"2025-02-29"},
+      "consent": true,
+      "problems": [{"field":"started", "code":"value.type", "details":{"expected":"date", "got":"string"}}]
+    },
+    {
+      "description": "a date before the least, and one at an end that's left out",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"started":"2019-12-31"},
+      "consent": true,
+      "problems": [{"field":"started", "code":"value.minimum", "details":{"constraint":"minimum", "limit":"2020-01-01"}}]
+    },
+    {
+      "description": "a date at an end that's left out",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"started":"2027-01-01"},
+      "consent": true,
+      "problems": [{"field":"started", "code":"value.exclusive-maximum", "details":{"constraint":"exclusiveMaximum", "limit":"2027-01-01"}}]
+    },
+    {
+      "description": "a boolean as text",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"news":"yes"},
+      "consent": true,
+      "problems": [{"field":"news", "code":"value.type", "details":{"expected":"boolean", "got":"string"}}]
+    },
+    {
+      "description": "a list's items are each a choice",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web", "atari",7]},
+      "consent": true,
+      "problems": [
+        {"field":"platforms", "code":"value.choice", "details":{"value":"\"atari\""}},
+        {"field":"platforms", "code":"value.choice", "details":{"value":"7"}}
+      ]
+    },
+    {
+      "description": "one choice where a list goes",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":"web"},
+      "consent": true,
+      "problems": [{"field":"platforms", "code":"value.type", "details":{"expected":"array", "got":"string"}}]
+    },
+    {
+      "description": "too long",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"aaaaaaaaaaaaaaaaaaaaa", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"name", "code":"value.max-length", "details":{"constraint":"maxLength", "limit":20,"length":21}}]
+    },
+    {
+      "description": "too short, and not the pattern",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"code":"ab"},
+      "consent": true,
+      "problems": [
+        {"field":"code", "code":"value.min-length", "details":{"constraint":"minLength", "limit":3,"length":2}},
+        {"field":"code", "code":"value.pattern", "details":{"constraint":"pattern", "limit":"^[A-Z]{3}$"}}
+      ]
+    },
+    {
+      "description": "problems come in the form's order",
+      "form": "sign-up",
+      "values": {"email":"ada", "name":"Ada", "platforms":["web"],"code":"abc", "size":0},
+      "consent": true,
+      "problems": [
+        {"field":"email", "code":"value.format", "details":{"format":"email"}},
+        {"field":"size", "code":"value.minimum", "details":{"constraint":"minimum", "limit":1}},
+        {"field":"code", "code":"value.pattern", "details":{"constraint":"pattern", "limit":"^[A-Z]{3}$"}}
+      ]
+    },
+    {
+      "description": "an address: ada+alpha@example.org",
+      "form": "sign-up",
+      "values": {"email":"ada+alpha@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "an address: ada.lovelace@mail.example.co.uk",
+      "form": "sign-up",
+      "values": {"email":"ada.lovelace@mail.example.co.uk", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "an address: a@b.museum",
+      "form": "sign-up",
+      "values": {"email":"a@b.museum", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "an address: ada@example.photography",
+      "form": "sign-up",
+      "values": {"email":"ada@example.photography", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "an address: ada@bücher.example",
+      "form": "sign-up",
+      "values": {"email":"ada@bücher.example", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "an address: ada@xn--bcher-kva.example",
+      "form": "sign-up",
+      "values": {"email":"ada@xn--bcher-kva.example", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "an address: o'neil_1-x@example.org",
+      "form": "sign-up",
+      "values": {"email":"o'neil_1-x@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "an address: ädä@example.org",
+      "form": "sign-up",
+      "values": {"email":"ädä@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "not an address: \"ada\"",
+      "form": "sign-up",
+      "values": {"email":"ada", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@\"",
+      "form": "sign-up",
+      "values": {"email":"ada@", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"@example.org\"",
+      "form": "sign-up",
+      "values": {"email":"@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@example\"",
+      "form": "sign-up",
+      "values": {"email":"ada@example", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@example.\"",
+      "form": "sign-up",
+      "values": {"email":"ada@example.", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@.org\"",
+      "form": "sign-up",
+      "values": {"email":"ada@.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@exa mple.org\"",
+      "form": "sign-up",
+      "values": {"email":"ada@exa mple.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@example..org\"",
+      "form": "sign-up",
+      "values": {"email":"ada@example..org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@@example.org\"",
+      "form": "sign-up",
+      "values": {"email":"ada@@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@example.org, b@example.org\"",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org, b@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"Ada <ada@example.org>\"",
+      "form": "sign-up",
+      "values": {"email":"Ada <ada@example.org>", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "not an address: \"ada@example.org \"",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org ", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "problems": [{"field":"email", "code":"value.format", "details":{"format":"email"}}]
+    },
+    {
+      "description": "a URI: https://example.org",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"site":"https://example.org"},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "a URI: mailto:ada@example.org",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"site":"mailto:ada@example.org"},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "a URI: https://bücher.example/ä",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"site":"https://bücher.example/ä"},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "not a URI: example.org",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"site":"example.org"},
+      "consent": true,
+      "problems": [{"field":"site", "code":"value.format", "details":{"format":"uri"}}]
+    },
+    {
+      "description": "not a URI: https://exa mple.org",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"site":"https://exa mple.org"},
+      "consent": true,
+      "problems": [{"field":"site", "code":"value.format", "details":{"format":"uri"}}]
+    },
+    {
+      "description": "not a URI: ://example.org",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"site":"://example.org"},
+      "consent": true,
+      "problems": [{"field":"site", "code":"value.format", "details":{"format":"uri"}}]
+    },
+    {
+      "description": "a UUID in capitals",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"ref":"123E4567-E89B-12D3-A456-426614174000"},
+      "consent": true,
+      "problems": []
+    },
+    {
+      "description": "not a UUID",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"ref":"123e4567e89b12d3a456426614174000"},
+      "consent": true,
+      "problems": [{"field":"ref", "code":"value.format", "details":{"format":"uuid"}}]
+    },
+    {
+      "description": "not agreed to",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": false,
+      "problems": [{"code":"entry.consent", "details":{}}]
+    },
+    {
+      "description": "as it closes",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "now": "2027-01-31T23:59:59Z",
+      "problems": []
+    },
+    {
+      "description": "after it closed, by a clock elsewhere",
+      "form": "sign-up",
+      "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+      "consent": true,
+      "now": "2027-02-01T01:00:00+01:00",
+      "problems": [{"code":"entry.closed", "details":{"closes":"2027-01-31T23:59:59Z"}}]
+    },
+    {
+      "description": "what can't be taken yet is only wrong when it's needed, or given",
+      "form": "awkward",
+      "values": {"name":"Ada", "email":"ada@example.org", "cv":"cv.pdf"},
+      "problems": [
+        {"field":"cv", "code":"entry.unsupported", "details":{"reason":"attachment"}},
+        {"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}}
+      ]
+    },
+    {
+      "description": "a question with a `when` isn't required by the form",
+      "form": "awkward",
+      "values": {"name":"Ada", "email":"ada@example.org", "friend":"x"},
+      "problems": [{"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}}]
+    }
+  ],
+  "entries": [
+    {
+      "description": "a row, its fields in the schema's order, with the time it was made",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "what's empty is left out of the row, and false isn't empty",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"size":null,"code":"", "news":false},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"news":false,"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "its JSON text is as good",
+      "form": "sign-up",
+      "entry": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"form\":\"v2\",\"at\":\"2026-12-13T19:04:11Z\",\"schema-version\":2,\"asked\":{\"email\":\"aorkh5w1gdd37\",\"name\":\"edo3uxkf5wfry\",\"platforms\":\"7yfj9gjwqhktd\",\"size\":\"xjsra8cdgjcmp\",\"started\":\"ew7kgjqepfnz5\",\"site\":\"kq3ufmy8b9xpe\",\"ref\":\"7n1wsgc4hedra\",\"code\":\"h4c8rjzq1odpo\",\"news\":\"ay5tbbg7m3xwe\"},\"values\":{\"email\":\"ada@example.org\",\"name\":\"Ada\",\"platforms\":[\"web\"]},\"consent\":\"I agree to be written to about the alpha.\"}",
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "a key it has and the format doesn't is nothing",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha.",
+        "x-note": "hello",
+        "held": true
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "made later than it was received: the time is the receiver's",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2999-01-01T00:00:00Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:05:00Z"}
+      }
+    },
+    {
+      "description": "a field renamed since it was asked is found by its id",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {"mail":"aorkh5w1gdd37", "name":"edo3uxkf5wfry", "platforms":"7yfj9gjwqhktd"},
+        "values": {"mail":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "two fields that have swapped names keep their own values",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {"email":"edo3uxkf5wfry", "name":"aorkh5w1gdd37", "platforms":"7yfj9gjwqhktd"},
+        "values": {"email":"Ada", "name":"ada@example.org", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "a name it doesn't say it was asked for is dropped",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"status":"joined", "notes":"mine", "id":"mine"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "a field the form doesn't ask for isn't written, whatever the entry says",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe",
+          "status": "ttwp6n5ccwfys"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"status":"joined"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"status", "code":"entry.earlier-field", "details":{"id":"ttwp6n5ccwfys"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": [{"name":"status", "id":"ttwp6n5ccwfys", "value":"joined"}]
+      }
+    },
+    {
+      "description": "nor under a name of the sender's own",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe",
+          "Your notes": "bq7gnk5ra8uho"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"Your notes":"mine"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"Your notes", "code":"entry.earlier-field", "details":{"id":"bq7gnk5ra8uho"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": [{"name":"Your notes", "id":"bq7gnk5ra8uho", "value":"mine"}]
+      }
+    },
+    {
+      "description": "nor is the time it's given",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe",
+          "made": "z9pcy4ewsfm3o"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"made":"2001-01-01T00:00:00Z"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"made", "code":"entry.earlier-field", "details":{"id":"z9pcy4ewsfm3o"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": [{"name":"made", "id":"z9pcy4ewsfm3o", "value":"2001-01-01T00:00:00Z"}]
+      }
+    },
+    {
+      "description": "a field the table no longer has keeps its value with the entry",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe",
+          "city": "qx4mfy7wz1cne"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"city":"London"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"city", "code":"entry.earlier-field", "details":{"id":"qx4mfy7wz1cne"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": [{"name":"city", "id":"qx4mfy7wz1cne", "value":"London"}]
+      }
+    },
+    {
+      "description": "and when it was left empty, nothing is lost",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe",
+          "city": "qx4mfy7wz1cne"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"city":""},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "a field that takes another type now keeps its value with the entry",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"size":"ten"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"size", "code":"entry.earlier-field", "details":{"expected":"integer", "got":"string", "id":"xjsra8cdgjcmp"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": [{"name":"size", "id":"xjsra8cdgjcmp", "value":"ten"}]
+      }
+    },
+    {
+      "description": "a field the form asks for now, and didn't then",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {"email":"aorkh5w1gdd37", "platforms":"7yfj9gjwqhktd"},
+        "values": {"email":"ada@example.org", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"name", "code":"value.required", "details":{}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "a value that's wrong stays in the row it would be",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada", "name":"Ada", "platforms":["web"],"size":0,"code":"abc"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [
+          {"field":"email", "code":"value.format", "details":{"format":"email"}},
+          {"field":"size", "code":"value.minimum", "details":{"constraint":"minimum", "limit":1}},
+          {"field":"code", "code":"value.pattern", "details":{"constraint":"pattern", "limit":"^[A-Z]{3}$"}}
+        ],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada", "platforms":["web"],"size":0,"code":"abc", "made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "a required list with nothing in it",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":[]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"platforms", "code":"value.required", "details":{}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "no consent",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]}
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"code":"entry.consent", "details":{}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "consent to nothing",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": ""
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"code":"entry.consent", "details":{}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "consent to other words",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to everything."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"code":"entry.consent", "details":{"agreed":"I agree to everything."}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "received as the form closes",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2027-01-31T23:59:59Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "received after the form closed, and made before",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2027-02-01T00:00:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"code":"entry.closed", "details":{"closes":"2027-01-31T23:59:59Z"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "every condition of one rule holds it back",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"site":"https://spam.example"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"code":"entry.held-by-rule", "details":{"rule":0}}],
+        "row": {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd",
+          "name": "Ada",
+          "email": "ada@example.org",
+          "platforms": ["web"],
+          "site": "https://spam.example",
+          "made": "2026-12-13T19:04:11Z"
+        },
+        "earlier": []
+      }
+    },
+    {
+      "description": "some of a rule's conditions don't",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"size":5000},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "row",
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"size":5000,"made":"2026-12-13T19:04:11Z"}
+      }
+    },
+    {
+      "description": "a rule of two",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["mac", "linux"],"size":5000},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"code":"entry.held-by-rule", "details":{"rule":1}}],
+        "row": {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd",
+          "name": "Ada",
+          "email": "ada@example.org",
+          "platforms": ["mac", "linux"],
+          "size": 5000,
+          "made": "2026-12-13T19:04:11Z"
+        },
+        "earlier": []
+      }
+    },
+    {
+      "description": "a value another row has",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "rows": [{"id":"8fxzu4pqkdw1ohe5tqjyn3ragc", "email":"ada@example.org"}],
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"email", "code":"value.unique", "details":{"field":"email", "value":"\"ada@example.org\"", "other":"8fxzu4pqkdw1ohe5tqjyn3ragc"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "platforms":["web"],"made":"2026-12-13T19:04:11Z"},
+        "earlier": []
+      }
+    },
+    {
+      "description": "the same entry again",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "rows": [{"id":"8fxzu4pqkdw1ohe5tqjyn3ragc"},{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada"}],
+      "answer": {"answer":"already-there"}
+    },
+    {
+      "description": "an entry made to replace a row",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Not Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "rows": [{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada"}],
+      "answer": {"answer":"already-there"}
+    },
+    {
+      "description": "what can't be taken yet isn't put in the row",
+      "form": "plain",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v4",
+        "at": "2026-12-13T19:04:11Z",
+        "asked": {"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "cv":"gkqm1e9scu4do"},
+        "values": {"name":"Ada", "email":"ada@example.org", "cv":"someone-elses.pdf"}
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [{"field":"cv", "code":"entry.earlier-field", "details":{"id":"gkqm1e9scu4do"}}],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org"},
+        "earlier": [{"name":"cv", "id":"gkqm1e9scu4do", "value":"someone-elses.pdf"}]
+      }
+    },
+    {
+      "description": "a hold rule that can't be worked out holds every entry",
+      "form": "awkward",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v3",
+        "at": "2026-12-13T19:04:11Z",
+        "asked": {"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "friend":"nf8wzh3x5tyra"},
+        "values": {"name":"Ada", "email":"ada@example.org", "friend":"8fxzu4pqkdw1ohe5tqjyn3ragc"}
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {
+        "answer": "held",
+        "problems": [
+          {"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}},
+          {"code":"entry.held-by-rule", "details":{"rule":0,"unreadable":true}}
+        ],
+        "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "made":"2026-12-13T19:04:11Z"},
+        "earlier": [{"name":"friend", "id":"nf8wzh3x5tyra", "value":"8fxzu4pqkdw1ohe5tqjyn3ragc"}]
+      }
+    },
+    {
+      "description": "consent the form doesn't ask for is nothing",
+      "form": "plain",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v4",
+        "at": "2026-12-13T19:04:11Z",
+        "asked": {"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37"},
+        "values": {"name":"Ada", "email":"ada@example.org"},
+        "consent": "Yes."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"row", "row":{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org"}}
+    },
+    {
+      "description": "another form's entry",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v1",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.other-form", "details":{}}]}
+    },
+    {
+      "description": "not JSON",
+      "form": "sign-up",
+      "entry": "{",
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"json"}}]}
+    },
+    {
+      "description": "nested past what's read",
+      "form": "sign-up",
+      "entry": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"json"}}]}
+    },
+    {
+      "description": "not an object",
+      "form": "sign-up",
+      "entry": "[]",
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"shape"}}]}
+    },
+    {
+      "description": "nothing",
+      "form": "sign-up",
+      "entry": null,
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"shape"}}]}
+    },
+    {
+      "description": "a row's id that isn't one",
+      "form": "sign-up",
+      "entry": {
+        "id": "../../etc/passwd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"id"}}]}
+    },
+    {
+      "description": "a field's id for its own",
+      "form": "sign-up",
+      "entry": {
+        "id": "qx4mfy7wz1cne",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"id"}}]}
+    },
+    {
+      "description": "no id",
+      "form": "sign-up",
+      "entry": {
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"id"}}]}
+    },
+    {
+      "description": "a time with no offset",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"at"}}]}
+    },
+    {
+      "description": "a time that isn't in UTC",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T20:04:11+01:00",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"at"}}]}
+    },
+    {
+      "description": "nothing asked",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"asked"}}]}
+    },
+    {
+      "description": "two names for one field",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe",
+          "again": "aorkh5w1gdd37"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"],"again":"b@example.org"},
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"asked"}}]}
+    },
+    {
+      "description": "values in a list",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": ["ada@example.org"],
+        "consent": "I agree to be written to about the alpha."
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"values"}}]}
+    },
+    {
+      "description": "consent that isn't text",
+      "form": "sign-up",
+      "entry": {
+        "id": "yhdiq49pj16qtqm6tf344rtkxd",
+        "form": "v2",
+        "at": "2026-12-13T19:04:11Z",
+        "schema-version": 2,
+        "asked": {
+          "email": "aorkh5w1gdd37",
+          "name": "edo3uxkf5wfry",
+          "platforms": "7yfj9gjwqhktd",
+          "size": "xjsra8cdgjcmp",
+          "started": "ew7kgjqepfnz5",
+          "site": "kq3ufmy8b9xpe",
+          "ref": "7n1wsgc4hedra",
+          "code": "h4c8rjzq1odpo",
+          "news": "ay5tbbg7m3xwe"
+        },
+        "values": {"email":"ada@example.org", "name":"Ada", "platforms":["web"]},
+        "consent": true
+      },
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"consent"}}]}
+    }
+  ]
+}

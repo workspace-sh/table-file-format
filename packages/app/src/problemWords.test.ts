@@ -87,3 +87,23 @@ test("an indexed table's checked problems name their rows as the table in memory
   assert.deepEqual(said(got), said(want).slice(0, said(got).length));
   assert.ok(said(got).length > 10, `compared ${said(got).length}`);
 });
+
+test("a form that can't work says so in words, each problem its own item, and has nothing to fix in one tap", () => {
+  const t = {
+    path: "people",
+    schema: { fields: [{ name: "name", type: "string", constraints: { required: true } }, { name: "size", type: "integer" }] },
+    rows: [],
+    views: [{ id: "v1", name: "Sign up", layout: "form", fields: ["gone", "lost"], form: { time_field: "size", closes: "soon", retain: "a year", questions: { size: {} }, hold: [{}] } }],
+  } as unknown as ParsedTable;
+  const problems = problemsOf(t, "people").filter((p) => p.code.startsWith("form."));
+  const items = problemItems(t, problems);
+  assert.equal(new Set(items.map((i) => i.id)).size, problems.length);
+  assert.equal(new Set(problems.map((p) => p.code)).size, 9);
+  for (const i of items) {
+    assert.deepEqual([i.group, i.severity, i.where, i.fixes.length], ["notes", "warning", "Sign up", 0], i.title);
+    assert.ok(!`${i.title} ${i.explain}`.includes("undefined") && i.explain.endsWith("."), i.title);
+    // Its words are for a person: never the message for logs.
+    assert.ok(!problems.some((p) => p.message === i.title), i.title);
+  }
+  assert.ok(items.some((i) => i.title === "The form names gone, which isn’t a field"));
+});

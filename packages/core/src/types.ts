@@ -406,7 +406,7 @@ export interface ViewForm {
   [key: string]: unknown;
 }
 
-/** One of a form's filters: an entry that meets every condition is held. */
+/** How a form asks for one field. */
 export interface ViewFormQuestion {
   /** What the field is called in this form; its title, or its name, when absent. */
   label?: string;
@@ -418,6 +418,8 @@ export interface ViewFormQuestion {
   autocomplete?: string;
   [key: string]: unknown;
 }
+
+/** One of a form's `hold` rules: an entry that meets every condition is held. */
 export interface ViewFormRule {
   filter: ViewFilter[];
   [key: string]: unknown;

@@ -27,7 +27,21 @@ export {
   tableNameIn,
   tablePath,
 } from "./layout.js";
-export { FIRST_ROWS_FILE, LEGACY_ROWS_FILE, ROWS_DIR, ROWS_FILE_BYTES, estimateRows, isRowsFileName, layoutRows, nameAfter, nameBetween, rowsFileOrder, utf8Length, type RowFile } from "./rowFiles.js";
+export { FIRST_ROWS_FILE, LEGACY_ROWS_FILE, ROWS_DIR, ROWS_FILE_BYTES, estimateRows, isRowsFileName, layoutRows, nameAfter, nameBetween, rowsFileOrder, utf8Length, appendedRow, type RowFile } from "./rowFiles.js";
+export { appendRow } from "./appendRow.js";
+export {
+  formProblems,
+  formDefinition,
+  checkEntry,
+  makeEntry,
+  acceptEntry,
+  type FormField,
+  type FormDefinition,
+  type FormEntry,
+  type EntryProblem,
+  type FormProblem,
+  type EntryAnswer,
+} from "./forms.js";
 export { validate, validateBodies, valueProblems, type ValueProblem } from "./validator.js";
 export {
   isDate,

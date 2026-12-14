@@ -17,6 +17,7 @@
 //! export it serves (`encoding.isDate`); `OPS` lists them all.
 
 pub mod edit;
+pub mod forms;
 pub mod held;
 pub mod problems;
 pub mod rows;
@@ -58,6 +59,12 @@ pub const OPS: &[&str] = &[
     "check.finish",
     "check.free",
     "check.rules",
+    "forms.problems",
+    "forms.definition",
+    "forms.check",
+    "forms.entry",
+    "forms.accept",
+    "rowFiles.appendedRow",
 ];
 
 /// The operations `call_bytes` knows: a file's bytes in.
@@ -151,7 +158,7 @@ pub fn window(op: &str, input: &str) -> Result<held::Window, String> {
 }
 
 fn dispatch(op: &str, input: &J) -> Result<Answer, String> {
-    if let Some(r) = held::call(op, input) {
+    if let Some(r) = held::call(op, input).or_else(|| forms::call(op, input)) {
         return r.map(Answer::Json);
     }
     if let Some(f) = checks(op) {
@@ -165,6 +172,7 @@ fn dispatch(op: &str, input: &J) -> Result<Answer, String> {
             let raw = text(input, "raw")?;
             Ok(Answer::Text(encoding::complete_seconds(text(input, "type")?, raw).unwrap_or_else(|| raw.to_string())))
         }
+        "rowFiles.appendedRow" => save::appended(input).map(Answer::Json),
         _ => Err(format!("{op:?} isn't an operation; there are {}", OPS.join(", "))),
     }
 }

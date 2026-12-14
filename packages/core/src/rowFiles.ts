@@ -5,7 +5,8 @@
 // numbers by value: four digits for files added at the end, letters added
 // for a file split in the middle (`0002m` between `0002` and `0003`).
 
-import type { Row, UnreadLine } from "./types.js";
+import { call } from "./engine.js";
+import type { Row, TableSchema, UnreadLine } from "./types.js";
 
 /** A table's rows folder, inside its directory. */
 export const ROWS_DIR = "rows";
@@ -176,4 +177,24 @@ export function layoutRows(
   // A table with no rows keeps one empty file: git keeps no empty folder, and a table needs its rows/.
   if (out.length === 0) out.push({ name: files[0]!.name, text: "" });
   return out;
+}
+
+/**
+ * Where a row added at the end of a table goes, and the bytes it adds there: what `layoutRows` gives
+ * for the whole table, from the sizes of its rows files alone. The text goes at the end of the file
+ * `name`, or is all of it (`starts`: the file isn't there, or is empty). Wherever a table's rows files
+ * are kept (a folder, an object store, a database), asking this gives the same files.
+ *
+ * `files` are the table's rows files, in any order: how many bytes each has, and whether its last line
+ * has its line end (`ended`, true when absent). Only the last with anything in it matters, and any
+ * after it. The line is canonical (SPEC section 3, "Canonical write order"): `id`, the schema's fields
+ * in order, then any other key.
+ */
+export function appendedRow(
+  files: readonly { name: string; bytes: number; ended?: boolean }[],
+  row: Row,
+  schema: Pick<TableSchema, "fields">,
+  options: { limit?: number } = {},
+): { name: string; text: string; starts: boolean } {
+  return call("rowFiles.appendedRow", { files, row, schema: { fields: schema.fields.map((f) => ({ name: f.name, ...(f.computed ? { computed: true } : {}) })) }, ...options });
 }

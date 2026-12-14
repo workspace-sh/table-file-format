@@ -30,6 +30,11 @@
       "react-native": "./src/tableFileView.tsx",
       "default": "./src/tableFileView.tsx"
     },
+    "./form-view": {
+      "source": "./src/formView.ts",
+      "react-native": "./src/formView.ts",
+      "default": "./src/formView.ts"
+    },
     "./worker": {
       "source": "./src/worker.ts",
       "default": "./src/worker.ts"

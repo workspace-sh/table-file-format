@@ -341,6 +341,43 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
         where = at.kind === "file" ? at.path : "";
         explain = "It’s in the table, but no row has it attached.";
         break;
+      case "form.no-fields":
+      case "form.no-field":
+      case "form.cannot-ask":
+      case "form.question-not-asked":
+      case "form.schema-required-not-asked":
+      case "form.time-field":
+      case "form.retain-without-time":
+      case "form.closes":
+      case "form.retain":
+      case "form.hold-rule":
+        group = "notes";
+        title = {
+          "form.no-fields": "A form that asks for nothing",
+          "form.no-field": `The form names ${field}, which isn’t a field`,
+          "form.cannot-ask": `The form can’t ask for ${field}`,
+          "form.question-not-asked": `${field} has a question, but isn’t asked for`,
+          "form.schema-required-not-asked": `The form doesn’t ask for ${field}`,
+          "form.time-field": "The form can’t keep the time of an entry",
+          "form.retain-without-time": "The form can’t tell how old an entry is",
+          "form.closes": "The form never closes",
+          "form.retain": "The form doesn’t say how long entries are kept",
+          "form.hold-rule": "The form holds every entry",
+        }[p.code];
+        where = String(d["view"] ?? "");
+        explain = {
+          "form.no-fields": "None of its fields is one a person can fill in. Add the fields it asks for.",
+          "form.no-field": `The table has no field called ${field}, so the form leaves it out.`,
+          "form.cannot-ask": `${field} isn’t something a person filling in the form can give yet.`,
+          "form.question-not-asked": `The form says how to ask for ${field}, but ${field} isn’t among the fields it asks for.`,
+          "form.schema-required-not-asked": `Every row needs a ${field}, so each entry is held until someone fills it in.`,
+          "form.time-field": field === undefined ? "Its time field isn’t the name of a field." : `${field} isn’t a date and time that the form can fill in.`,
+          "form.retain-without-time": "Entries are kept for a set time, counted from when they were made, and the form has no field for that.",
+          "form.closes": "The time it closes isn’t a date and time with a time zone, so it takes entries for good.",
+          "form.retain": "How long entries are kept isn’t a duration, so none is deleted.",
+          "form.hold-rule": "One of its rules for holding entries can’t be worked out, so every entry waits for someone to look at it.",
+        }[p.code];
+        break;
       case "rows.not-checked":
         group = "notes";
         title = "Not checked row by row";
@@ -381,7 +418,8 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
     const fixes = p.fixes.filter(canApplyFix).map((f) => fixWords(f, field));
     const quick = fixes.find((f) => !f.rule && !f.removes);
     items.push({
-      id: `${p.code}:${JSON.stringify(at)}:${d["value"] ?? ""}`,
+      // A form's problems are all of one view: told apart by what they're about.
+      id: `${p.code}:${JSON.stringify(at)}:${d["value"] ?? (at.kind === "view" ? `${d["field"] ?? ""}:${d["key"] ?? ""}` : "")}`,
       severity: p.severity,
       group,
       title,

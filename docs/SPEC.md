@@ -1306,8 +1306,10 @@ A form view asks for a new row, and shows none:
   `time_field`, which a form that has it MUST name.
 - `hold`: what holds an entry back for an owner to look at, as a list of
   rules, each with a `filter` written as a colour rule's is ("Colour rules"
-  above): an entry that meets every condition of one rule is held. An app
-  MUST leave `hold` out of what it gives anyone filling in the form.
+  above): an entry that meets every condition of one rule is held. A rule
+  that can't be worked out (an operator the reader doesn't know, text where
+  a number is compared, no conditions) holds every entry. An app MUST leave
+  `hold` out of what it gives anyone filling in the form.
 
 **What an entry has to be**
 
@@ -1315,6 +1317,11 @@ A form view asks for a new row, and shows none:
   as a row's is (section 9), and against what the form requires. A form adds
   no other rules about values but one: a value in a field whose `format` is
   `email`, `uri` or `uuid` has to be written as one.
+- A value that's empty (absent, `null`, `""`, or a list with nothing in it)
+  is no answer: an entry leaves it out, and a field that has to be filled in
+  isn't. `false` is an answer. A control with two states gives `false` while
+  it's unticked, so a `boolean` that has to be filled in has to be answered,
+  not ticked; what has to be agreed to is `consent`.
 - It is checked before it's sent, for the person filling it in, and again
   by whoever adds it to the table, who MUST NOT take the sender's word for
   it. An entry that passes becomes a row; one that doesn't, or that
@@ -1341,7 +1348,7 @@ A form view asks for a new row, and shows none:
 
 ```json
 {
-  "id": "qx4mfy7wz1cne",
+  "id": "yhdiq49pj16qtqm6tf344rtkxd",
   "form": "v2",
   "at": "2026-12-13T19:04:11Z",
   "schema-version": 1,
@@ -1352,19 +1359,33 @@ A form view asks for a new row, and shows none:
 ```
 
 - `id` is minted by the sender as a row's is (section 3), and becomes the
-  row's. An entry whose `id` is already a row's adds nothing: it is the same
-  entry delivered twice, or one made to replace a row it may not.
-- `form` is the form view's `id`. `at` is when it was made, in UTC.
+  row's. An entry's MUST be 26 characters of that alphabet: it comes from a
+  stranger, and an id is used in file names. An entry whose `id` is already
+  a row's adds nothing: it is the same entry delivered twice, or one made to
+  replace a row it may not.
+- `form` is the form view's `id`. `at` is when it was made, in UTC, ending
+  in `Z`. The row's `time_field` is given `at`, or the time the entry was
+  received when `at` is later than that.
 - `asked` is every field the form asked for: the name it had, and its `id`
   (section 2, "A field's id"). Values go into the fields with those ids,
   so a field renamed since is still found.
 - `values` holds what was filled in, by the names in `asked`. Any other name
   in it is dropped: an entry never writes a field it wasn't asked for.
-- `consent` is the text agreed to, as it was shown.
+- **`asked` is the sender's word too.** A value goes only into a field the
+  form asks for as it is when the entry is added. An id that is any other
+  field's of the table writes nothing there, whether the form asked for it
+  once or never did: a sender can name the owners' own fields, and a reader
+  can't tell the two apart. Its value is kept with the entry, which is held.
+  An entry in which two names have one id is refused.
+- `consent` is the text agreed to, as it was shown. When the form has a
+  `consent` that isn't the same text, or the entry has none, it is held.
 - `schema-version` is a hint (section 12). `asked` is what says which fields
   an entry was made against: one the table no longer has, or whose type the
   value no longer fits, keeps its value with the entry, which is held, and is
   shown as from an earlier version of the form.
+- What isn't written as an entry is refused, not held. So is one larger than
+  a reader takes, which says how large that is (reference: 256 KiB of JSON,
+  1,000 fields asked for).
 
 **Reserved, and not written yet.** `when` in a question, for one asked only
 after certain answers. Such a question won't also be `required`, so a reader
@@ -1802,9 +1823,13 @@ A `.table/` is **valid** when:
 Validators MAY surface warnings for: orphaned attachments, dangling
 relations (cross-table reference to a missing id), unused enum values, and
 a form that can't work as it's written (section 4, "Forms"): it asks for a
-field the table hasn't or that nobody can fill in, it requires one it
-doesn't ask for, it leaves out one the schema requires, or it has `retain`
-and no `time_field`. None of these block validity.
+field the table hasn't or that nobody can fill in, it has a question about
+one it doesn't ask for, it leaves out one the schema requires, its
+`time_field` can't hold a time, it has `retain` and no `time_field`, its
+`closes` or `retain` can't be read, or a rule of its `hold` can't be worked
+out. None of these block validity. The cases in
+[`conformance/forms/`](../conformance/forms/) say what a form asks for, what
+is wrong with an answer, and what an entry comes to.
 
 ### JSON Schema
 

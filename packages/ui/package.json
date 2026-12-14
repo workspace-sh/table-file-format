@@ -15,6 +15,11 @@
       "react-native": "./src/shared.ts",
       "default": "./src/shared.ts"
     },
+    "./form": {
+      "source": "./src/TableForm.tsx",
+      "react-native": "./src/TableForm.tsx",
+      "default": "./src/TableForm.tsx"
+    },
     "./fieldKey": {
       "source": "./src/fieldKey.ts",
       "react-native": "./src/fieldKey.ts",
