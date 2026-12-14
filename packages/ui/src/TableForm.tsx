@@ -722,10 +722,11 @@ const styles = css.create({
     width: "100%",
     maxWidth: "38rem",
     marginInline: "auto",
-    paddingTop: { default: "calc(2rem + env(safe-area-inset-top, 0px))", "@media (min-width: 700px)": "calc(4rem + env(safe-area-inset-top, 0px))" },
+    // A page with a bar of its own over the form sets these, so the form starts where its other pages do.
+    paddingTop: { default: "var(--form-top, calc(2rem + env(safe-area-inset-top, 0px)))", "@media (min-width: 700px)": "var(--form-top, calc(4rem + env(safe-area-inset-top, 0px)))" },
     paddingBottom: "calc(3rem + env(safe-area-inset-bottom, 0px))",
-    paddingLeft: "max(20px, env(safe-area-inset-left, 0px))",
-    paddingRight: "max(20px, env(safe-area-inset-right, 0px))",
+    paddingLeft: "max(var(--form-margin, 20px), env(safe-area-inset-left, 0px))",
+    paddingRight: "max(var(--form-margin, 20px), env(safe-area-inset-right, 0px))",
   },
 
   previewPage: {
