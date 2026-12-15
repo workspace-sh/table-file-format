@@ -59,6 +59,8 @@ export interface FormWords {
   units: Record<DurationUnit, string>;
   localTime: string;
   onePerLine: string;
+  /** Where a date is picked with the platform's own control, which always shows one: the switch that says one is given. */
+  giveDate: Record<"date" | "time" | "datetime", string>;
   charactersLeft(left: number): string;
   charactersOver(over: number): string;
 
@@ -123,6 +125,7 @@ export const FORM_WORDS: FormWords = {
   units: { minutes: "minutes", hours: "hours", days: "days", weeks: "weeks", months: "months", years: "years" },
   localTime: "In your local time.",
   onePerLine: "Put each one on its own line.",
+  giveDate: { date: "Choose a date", time: "Choose a time", datetime: "Choose a date and time" },
   charactersLeft: (n) => (n === 1 ? "1 character left" : `${n} characters left`),
   charactersOver: (n) => (n === 1 ? "1 character too many" : `${n} characters too many`),
 
