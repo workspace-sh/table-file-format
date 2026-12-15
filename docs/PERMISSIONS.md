@@ -1,402 +1,365 @@
 # Permissions
 
-How Workspace's permission model applies across file types. This document
-covers the intended access-control semantics per format, the underlying
-cryptographic approach, and the engineering patterns that make it work
-without third-party infrastructure.
+Who can read or write a `.table`, and what the format carries for it.
 
-Permissions are **not yet implemented**. This document captures the
-intended design so that format and app decisions made today don't close
-off the P2P permission model planned for later.
+The `.table` format names no host app and carries no access list. A reader
+of a table either has a value or it doesn't. An app that shares tables
+between people decides who gets which values, and enforces it.
 
----
+Workspace is one such app. Its rules are specified in the
+[Workspace Protocol](https://github.com/workspace-sh/workspace-protocol):
 
-## Background
+- [`roles-and-sharing.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/roles-and-sharing.md):
+  roles, levels, tables, members, groups and embeds.
+- [`permissions-model.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/permissions-model.md):
+  keys, how they are delivered, and how access is taken back.
+- [`join-by-link.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/join-by-link.md):
+  how a person joins.
 
-The Workspace Protocol ([`workspace-sh/workspace-protocol`](https://github.com/workspace-sh/workspace-protocol),
-which began as the P2P data layer spike) established that Hypercore +
-UCAN + Autobase is a viable foundation for Workspace's sync and
-permission model. The protocol itself is specified there, in
-[`docs/permissions/permissions-model.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/permissions-model.md);
-this document is the per-format view of it. The key findings relevant
-here:
+This document says what those rules mean for a table, and which keys a
+table's files carry for them. How the rules are enforced is the protocol's,
+and it is not repeated here. Where the two differ, the protocol is right and
+this document is out of date.
 
-- Each peer's identity is a standards-compliant `did:key:z6Mk…` derived
-  from an ed25519 keypair — the same format UCAN tooling expects (the
-  protocol uses UCAN 1.0 through `iso-ucan`, which superseded its
-  [ADR 0001](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/adr/0001-ucan-library.md)).
-- Permissions travel peer-to-peer as UCAN delegations. No relay or
-  central server is required for the data, key distribution, or
-  authorisation paths.
-- Hypercore's append-only replication is the sync layer; UCAN is the
-  authorisation layer; Autobase is the multi-writer layer. They compose
-  at different levels.
-- Revocation is **forward-only** by design and by necessity: once a peer
-  has received and decrypted data, that exposure is accepted. Revocation
-  prevents access to *new* data; it cannot retrieve data already received.
-  This is the same contract as any system that delivers data to a client.
+## Status
 
-See [`workspace-protocol/FINDINGS.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/FINDINGS.md)
-and [`workspace-protocol/docs/permissions/ucan-prior-research.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/ucan-prior-research.md)
-for the full technical background.
+| | Specified | Built |
+|---|---|---|
+| Roles on a whole workspace | Yes | Yes, in Workspace |
+| Sharing a folder or a file with a person | Yes | See the protocol |
+| Column tiers (`x-tier`) | Yes | No |
+| Row audiences | Yes | No |
+| Cell keys (row audience and column tier together) | Yes | No |
+| Who edits a column, narrower than who reads it | Yes | No |
+| Person fields (`"x-workspace": "member"`) and "Me" | Yes | No |
+| Groups | Yes | No |
+| Form answers sealed to their readers | Yes | No |
+| Embeds that show only what the reader can see | Yes | No |
+| A view's `audience` (SPEC section 4) | Yes | Yes. Presentation only, not a permission |
 
----
-
-## Two layers of keys
-
-Every document uses two unrelated kinds of cryptographic key. Conflating
-them leads to confusion — they do different jobs.
-
-### Layer 1 — Hypercore writer keypair (ed25519)
-
-Each Hypercore log has a keypair generated when the log is created.
-
-- The **public half** is the log's address (32 bytes). Anyone with this
-  value can ask the network for the log's blocks.
-- The **secret half** authorises appends. Only the writer holds it.
-- Blocks are signed with the secret key; peers verify with the public
-  key during replication.
-
-This layer controls **who can write** and is how the log is **discovered
-and replicated**. It does not encrypt content.
-
-### Layer 2 — symmetric encryption keys (`K0`, `K1`, `K2`, …)
-
-Block *contents* are encrypted with symmetric keys (AES-256 or
-equivalent) before being written.
-
-- These keys are unrelated to the Hypercore writer keypair.
-- Multiple tiers can coexist within a single log (different fields
-  encrypted with different keys).
-- They're distributed peer-to-peer via UCAN delegation (see *Key
-  distribution* below).
-
-This layer controls **who can read what**.
-
-A block on disk looks roughly like:
-
-```
-[ block header — signed with Hypercore writer secret key ]
-[ block body   — ciphertext( contents, encrypted with K_n ) ]
-```
-
-Replication checks the signature. Decryption uses the symmetric key.
-**Two independent gates.**
+Today a person who can read a table in Workspace can read all of it.
 
 ---
 
-## Permission tiers by file type
+## Roles
 
-### Simple formats — `.md`, `.canvas`
+Workspace's roles follow Google Drive's shared drives. Its Manager, Content
+manager and Viewer are Manager, Collaborator and Viewer here.
 
-Markdown documents and JSON Canvas files have a flat permission model.
-There are no fields, no rows, no sub-document structure that warrants
-tiered access.
+| Role | In apps | With a table they hold |
+|---|---|---|
+| **Owner** | Owner | Reads and edits every row and column. One per workspace. |
+| **Admin** | Admin | Reads and edits every row and column. Manages everyone but the Owner. |
+| **Manager** | Manager | Edits what it is given, shares it and makes links for it. Also manages people and settings. Holds only the keys it is given. |
+| **Collaborator** (code name `editor`) | Can edit | Edits what it is given, shares it with existing members and makes links for it. |
+| **Viewer** (code name `viewer`) | Can view | Reads what it is given. |
 
-| Role   | Can do |
-|--------|--------|
-| `read` | View the document |
-| `edit` | Read + write |
-| `admin`| Edit + grant/revoke roles for this document |
+- A role can be given on the whole workspace, a folder, or one file. A `.table`
+  folder is one file. A role on a folder covers everything in it.
+- A grant only adds. A person's access to a table is the highest role any of
+  their grants gives on it or on a folder above it.
+- A person shares only what they hold, at their role or below.
+- Inside a table, rows and columns narrow what a role reaches (below). They
+  never widen it.
 
-**Cryptographic shape:** one symmetric key per document. The Hypercore
-public address is shared among permitted peers via UCAN delegation; the
-encryption key is wrapped and delivered alongside.
+These replace the per-file `read`, `edit` and `admin` roles an earlier version
+of this document described. The full rules are in
+[`roles-and-sharing.md` § Roles](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/roles-and-sharing.md#roles)
+and § Levels.
 
-For multi-writer editing (multiple peers with `edit`), the document is
-backed by Autobase — each writer has their own Hypercore log, and the
-merged view is computed locally on every peer.
+Roles live in the workspace, not in the table. A table's files say nothing
+about who holds it.
 
 ---
 
-### Structured data — `.table/`
+## Rows and columns
 
-`.table/` files have a richer internal structure (rows, fields, bodies,
-attachments) and can carry fields of varying sensitivity within the same
-table. The permission model is tiered.
+Whether a person can see a cell is whether they can see its row and its
+column. This follows Airtable and Coda.
 
-#### Default: document-level roles (same as simple formats)
+### Columns: tiers
 
-For most tables — project trackers, task lists, shared knowledge bases —
-document-level roles are sufficient. The same `read / edit / admin` model
-applies. One encryption key per `.table/`; all fields visible to anyone
-with `read`.
-
-#### Field-level tiering (opt-in, for sensitive tables)
-
-For tables that carry sensitive fields alongside public ones — HR
-records, compensation data, personal details — fields can be assigned
-to a named tier via the `x-tier` extension key in `schema.json` (the
-`x-` prefix is defined in the spec as the extension namespace; readers
-must ignore unknown keys):
+A field can name a tier with the `x-tier` extension key in `schema.json`:
 
 ```json
 {
   "fields": [
-    { "name": "name",       "type": "string"  },
-    { "name": "team",       "type": "string"  },
-    { "name": "manager",    "type": "string"  },
-    { "name": "start_date", "type": "date",    "x-tier": 1 },
-    { "name": "notes",      "type": "string",  "x-tier": 1, "format": "markdown" },
-    { "name": "salary",     "type": "number",  "x-tier": 2 },
-    { "name": "personal",   "type": "object",  "x-tier": 2 }
+    { "name": "name",   "type": "string" },
+    { "name": "team",   "type": "string" },
+    { "name": "notes",  "type": "string", "x-tier": 1, "format": "markdown" },
+    { "name": "salary", "type": "number", "x-tier": 2 }
   ]
 }
 ```
 
-Fields without `x-tier` are tier 0 — visible to everyone in the org.
+- A field without `x-tier` is readable by everyone who can read the table.
+- A field with one is sealed with that tier's key. Only people given the
+  tier can read it.
+- Everyone who can read a column sees the same values in it. A tier limits
+  who has access. It is not a per-person view of the data (see
+  [PRIOR-ART](PRIOR-ART.md), "no private layer").
+- `schema.json` itself is not sealed, so every reader knows which columns
+  exist. A column whose name is itself sensitive can be hidden too: the
+  protocol's hidden schema entries (`x-hiddenFields`), in
+  [`workspace-format.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/format/workspace-format.md#hidden-schema-entries--protecting-field-names).
 
-Within a tier, every key-holder sees identical data — `x-tier` scopes
-*access*, not a per-user *view*. This is consistent with `.table/`'s
-"no private layer" stance (docs/PRIOR-ART.md): the format carries no
-hidden per-user state, only per-field access.
+### Rows: audiences
 
-A row in a table's rows files is written as a single JSON object, but each
-field's value is encrypted with its tier's key before being written to
-the Hypercore log. A peer without `K2` replicates all blocks — the
-Hypercore log is fully distributed — but decrypts only the fields their
-keys cover. The `schema.json` is unencrypted so every peer knows which
-fields exist and which tier they belong to, even when they cannot read
-the values.
+Each row has an audience:
 
----
+- **Everyone** who can read the table. This is the default.
+- **The people in a person field** of the row, such as "Owner" or
+  "Assignee" (see [Person fields](#person-fields)).
+- **A group** (see [Groups](#groups)).
 
-## Worked example — a 54-person org
+A row's values are sealed with its audience's key.
 
-To make the model concrete, here's a small org:
+A table can let someone add rows while seeing only the rows they added, or
+their group's. The new row's audience is the adder's group, plus whoever the
+table names as its own readers. They edit only the rows they can see.
 
-> 1 admin, 3 managers, 50 employees, with HR as a separate role (held
-> alongside admin in small orgs, separable for larger orgs).
+The format key a table uses to name its rows' audience is not specified yet.
+It will be an `x-` extension key, like the others here.
 
-### Keys
+### Cells
 
-```
-K0_org           — 1 key, all 54 people hold it
-K1_<manager>     — 1 key per manager, 3 total
-K2_<employee>    — 1 key per employee, 50 total
-────────────────────────────────────────────
-54 symmetric keys
-```
+A cell whose row and column are both restricted is sealed with a key derived
+from both: its row audience's key and its column tier's key. It opens only
+for someone who holds both.
 
-Admin is not a separate key — admin is the peer who issued all the
-others and retained copies. "Admin" is a role, not a tier.
+Keys are made per audience and per tier, never per row or per cell. A table
+of 10,000 rows with three audiences has three row keys.
 
-### Who holds what
+### Editing
 
-| Role     | Keys held                                    | Can read                                                                  |
-|----------|----------------------------------------------|---------------------------------------------------------------------------|
-| Admin    | `K0_org` + all `K1`s + all `K2`s             | Everything, for everyone                                                  |
-| Manager  | `K0_org` + `K1_<self>`                       | Public info (everyone's) + sensitive info (own reports only)              |
-| Employee | `K0_org` + `K2_<self>`                       | Public info (everyone's) + own private info                               |
-| HR       | `K0_org` + all `K2`s                         | Public info (everyone's) + private info (everyone's)                      |
+- A person edits a row and a column they can see, at Collaborator or above
+  on the table.
+- Who edits a column can be narrower than who reads it. A column can be
+  editable only by the row's own person, or only by Admins.
+- The format key that names a column's editors is not specified yet.
 
-### Multi-writer collaboration — Autobase
+### What a person can't see is not drawn
 
-A single Hypercore has exactly one writer. The employee database
-requires multiple writers (Alice edits her own contact info; HR edits
-salary; her manager edits notes). This is what **Autobase** is for.
+- Rows and columns a person can't open are left out of the grid, its counts,
+  its totals and its sorting.
+- There are no placeholders for them. An employee who opens `Employees.table`
+  sees a table of one row, in the columns they can read.
+- Only a relation into another table shows a restricted link (see
+  [Tables that reference tables](#tables-that-reference-tables)).
 
-Each contributing peer keeps their own Hypercore log of edits. The
-document's current state is a merged view computed locally on every peer:
+### A view is not a permission
 
-```
-Alice's edits  → Hypercore A  ┐
-HR's edits     → Hypercore H  ├── Autobase merge → "Alice's current record"
-Manager's edits→ Hypercore B  ┘
-```
+- **A view's filter is not a permission.** A filter hides rows from a view
+  and protects nothing. Only a row audience or a column tier does. Apps must
+  not present a filter as access control.
+- **A view's `audience` is not a permission either.** It says who an app
+  offers the view to (SPEC section 4, "Audience"; DECISIONS D69). It is not a
+  row audience, and it hides nothing from someone who holds the rows.
+- **A view's `fields` hide nothing.** A column left out of a view is still in
+  the reader's copy.
 
-Encryption tiers still apply: each writer encrypts their fields with
-the appropriate `K_n` before appending to their own log.
-
-Autobase is part of the Holepunch stack, in production at Keet. Same
-DHT, same Hyperswarm, no central server.
-
----
-
-## Key distribution
-
-UCAN delegations and the symmetric keys they authorise are *two
-different artefacts*. The doc deliberately separates them.
-
-### What UCAN carries
-
-A UCAN is a signed capability token. It says:
-
-> *"Issued by `did:key:zABC…` (the admin), the peer `did:key:zXYZ…` (the
-> new employee) is authorised to access resource `<log-key>` at tier
-> `K1`."*
-
-UCANs are short-lived, chainable, and verifiable offline. They carry
-*authorisation*, not the key itself.
-
-### How the symmetric key actually arrives
-
-The symmetric key (e.g. `K1_<manager>`) is delivered as a separate
-**wrapped key blob**: the key material encrypted to the recipient's
-ed25519 public key via X25519 ECDH. Only the recipient's matching secret
-key can unwrap it.
-
-Each delivery is a self-contained payload:
+### Example: an employee directory
 
 ```
+Operations/
+  Employees.table   rows: the employee named in the row, and Admins
+                    givenName, familyName, dateOfBirth: read by the row, edited by Admins
+                    address, telephone: read and edited by the row
+                    salary: Admins only (a tier)
+```
+
+```json
 {
-  ucan:          <signed delegation token>,
-  wrapped_key:   <symmetric key, sealed to recipient's public key>,
-  resource:      <hypercore log address this key applies to>
+  "fields": [
+    { "name": "employee",    "type": "string", "x-workspace": "member" },
+    { "name": "givenName",   "type": "string" },
+    { "name": "familyName",  "type": "string" },
+    { "name": "dateOfBirth", "type": "date" },
+    { "name": "address",     "type": "string" },
+    { "name": "telephone",   "type": "string" },
+    { "name": "salary",      "type": "number", "x-tier": 2 }
+  ]
 }
 ```
 
-### The delivery channel — also a Hypercore
-
-Key delivery uses the **same protocol as the documents themselves.**
-There is no separate mailbox server, relay, or third-party infrastructure.
-
-The org has a "key delivery" Hypercore log, replicated to every member.
-Each block is one delivery payload addressed to one peer's DID. On
-joining or coming online, a peer scans the log for blocks addressed to
-them, unwraps the keys, and ignores the rest.
-
-```
-Key delivery Hypercore log (replicated to all org peers):
-
-Block 0: { ucan: ..., wrapped_key: ..., recipient: did:key:zABC… }
-Block 1: { ucan: ..., wrapped_key: ..., recipient: did:key:zDEF… }
-Block 2: { ucan: ..., wrapped_key: ..., recipient: did:key:zGHI… }
-...
-```
-
-Properties:
-- Sender and recipient never need to be online simultaneously
-- Any peer carries the message — it's just another Hypercore log
-- Wrapped key blobs are tiny (~100 bytes each)
-- No central infrastructure; the same DHT carries everything
-
-This is the asynchronous secure messaging pattern, applied to key
-distribution. It's how the system scales without requiring always-on
-peers.
-
----
-
-## Revocation — two levers
-
-Revocation is forward-only at every layer. What an ex-peer *already
-received* cannot be unsent. The design accepts this and provides two
-independent levers to control what they receive *next*.
-
-### Lever 1 — Encryption-layer revocation
-
-1. The departing peer's UCAN for the affected key is invalidated.
-2. The key is **rotated for future writes** — new blocks use a fresh
-   symmetric key, distributed to remaining peers via the key delivery
-   log above. (Past blocks remain encrypted with the old key; this is
-   not re-encrypted, see *Two layers of keys* above.)
-3. The departing peer retains the old key locally. They can still
-   decrypt historical blocks they had already replicated. They cannot
-   decrypt any new writes.
-
-### Lever 2 — Topic-layer revocation
-
-The Hypercore *public addresses* and the Hyperswarm *topic identifier*
-are themselves a kind of metadata leak: even without decryption,
-someone with these values can connect to the org's swarm, observe block
-arrival timing, log lengths, and write patterns.
-
-To close this lever:
-
-1. The departing peer is dropped from the Hyperswarm topic via
-   connection-time authentication. Org peers reject connections from
-   peers that cannot present a current valid UCAN proving org
-   membership.
-2. The topic identifier may be rotated alongside `K0_org` on departure
-   to invalidate the discoverability path entirely.
-
-Encryption alone is not enough for full post-departure revocation.
-**Topic membership is the second lever** — network-layer access,
-distinct from encryption-layer access.
+An Admin sees every row and column. Each employee sees one row, their own,
+without the salary column. They can change their address and telephone, and
+can read but not change their name and date of birth. The schema doesn't
+show the row audience (`employee`) or the columns' editors, because their
+keys are not specified yet.
 
 ### Bodies and attachments
 
-Long-form bodies (`bodies/{title}--{id}.md`) and attachments inherit the
-permission of the row they belong to. If a row contains only tier-0
-fields, its body is unencrypted (within the org). If a row contains
-tier-1 or tier-2 fields, its body is encrypted with the highest tier
-present on that row.
+- A row's body (`bodies/`, SPEC section 7) belongs to its row. It is sealed
+  with the row's audience key.
+- An attachment (`attachments/`, SPEC section 6) is a cell's value. It is
+  sealed as its cell is.
+
+### Tables that reference tables
+
+Tables linked by relations (SPEC: `relation` fields and `related` formulas)
+each keep their own rules.
+
+- A relation shows a related row only as far as the reader can see that row
+  and that column in its own table.
+- A related row the reader can't see shows as a restricted link. It never
+  shows its values, and it is never drawn as missing, so nobody mistakes it
+  for a broken link.
+- A `related` value or a rollup is worked out on each reader's device, over
+  the rows and columns they can see. A rollup can't reveal what it
+  summarises, so two people can see different totals.
+- A total that must include rows some readers can't see is stored as a
+  value by someone who can see them, sealed for the people it is meant for.
+  How such a value is kept current is an open question.
 
 ---
 
-## Scaling
+## Person fields
 
-The simple model — one `K0_org` shared across all members, rotated on
-every membership change — scales roughly to:
+A person field is a `string` field marked as holding members, with an
+extension key:
 
-| Org size       | Approach                                              |
-|----------------|-------------------------------------------------------|
-| ≤ 500          | Simple `K0_org` + peer-to-peer UCAN delivery          |
-| 500 – 10,000   | Same + asynchronous key delivery via Hypercore log    |
-| 10,000+        | Add MLS (Messaging Layer Security) for group keys     |
+```json
+{ "name": "employee", "type": "string", "x-workspace": "member" }
+```
 
-The cost of `K0_org` rotation grows linearly with org size. At a few
-hundred peers, that's trivial. At 10,000+, daily turnover means
-constant rotation; the simple model becomes painful.
+- Its values are person IDs: the `did:key` a person's devices are bound to.
+  A row keeps pointing at the same person across their devices, renames and
+  role changes.
+- Workspace shows each value as the member's name, from the workspace's list
+  of members, and offers members to pick from.
+- **"Me"** is the member whose ID is the reader's own. A view's filter can say
+  "is me" (an employee's own row, "My actions"). A row audience can be "the
+  people in this person field".
+- **People invited but not yet joined** are listed by their invite, so a
+  table can name someone before they accept. When they join, every value
+  naming the invite is read as naming them.
+- **People who leave** stay listed, so rows that name them still say who they
+  were.
+- **Outside Workspace** the values are plain text. Another tool sees
+  `did:key:…` in an ordinary column, and keeps it.
 
-**MLS** ([RFC 9420](https://datatracker.ietf.org/doc/rfc9420/)) is the
-IETF standard for group key agreement with frequent membership changes,
-used by Signal/WhatsApp/Wickr. It does the same job in O(log n) per
-change instead of O(n). It composes cleanly with the rest of the
-design: replace the `K0_org` distribution mechanism with MLS group
-state; everything else stays the same.
-
-For Workspace's likely audience (small-to-medium teams), the simple
-model is sufficient. Enterprise scale needs MLS as an upgrade path. Both
-keep the system P2P.
-
----
-
-## Metadata leakage — what's still observable
-
-Encryption hides contents. It does not hide:
-
-- The existence of a Hypercore log (the public address is visible to
-  any peer on the topic)
-- Log length and growth rate
-- Block size and timing
-- Writer identity (with Autobase, each writer's contributions are
-  identifiable by their log)
-
-Within the org, this is acceptable — active members already have
-legitimate insight into colleagues' activity.
-
-Post-departure, the topic-layer revocation (above) cuts off this
-observation channel entirely.
-
-For documents whose *existence itself* is sensitive (severance
-discussions, redundancy planning), the answer is a separate Hyperswarm
-topic with restricted membership — the document's public address is
-never shared with the wider org.
+The list of members comes from the workspace, not from the table
+([`roles-and-sharing.md` § Members](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/roles-and-sharing.md#members)).
 
 ---
 
-## Open questions (tracked in `workspace-protocol`)
+## Groups
 
-- **Scoped key delivery for `K_n` keys** — the protocol delivers keys
-  as UCAN 1.0 delegations with wrapped keys, on a key delivery log
-  (permissions-model.md, "Key distribution"). What's left is tuning it
-  and clearing out old deliveries ([#9](https://github.com/workspace-sh/workspace-protocol/issues/9); the epic is
-  [#5](https://github.com/workspace-sh/workspace-protocol/issues/5)).
-- **Merging concurrent edits to the rows files** — decided in the
-  protocol's [ADR 0002](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/adr/0002-autobase-merge-strategy.md):
-  last writer wins per row and per column over Autobase, ties broken
-  by timestamp and then the writer's key, so different columns of one
-  row both survive. The format still defers this (D14). Not built yet
-  ([#11](https://github.com/workspace-sh/workspace-protocol/issues/11), [#12](https://github.com/workspace-sh/workspace-protocol/issues/12)).
-- **Topic-layer connection authentication** — built: a peer must
-  present a current UCAN proving membership before replication
-  begins. Changing the discovery topic when someone leaves is still to
-  do ([#10](https://github.com/workspace-sh/workspace-protocol/issues/10)).
-- **Mobile path** — react-native-bare-kit as the Hypercore host on iOS
-  and Android ([#6](https://github.com/workspace-sh/workspace-protocol/issues/6)).
-- **MLS integration** — the upgrade path for enterprise-scale orgs.
-  Out of scope for v1; design must not foreclose it.
-- **`history.ndjson`** — the reserved extension (D14) for an audit log
-  maps naturally to an additional Hypercore log per `.table/`. Parked
-  until a concrete UX motivates it.
+A group is a named set of members, such as a team or an agency. It is kept in
+the workspace, not in the table.
+
+- A group can be a row audience, or be given a role on a workspace, folder or
+  file, as a person can.
+- A Manager or above changes a group. Changing a group needs reach over every
+  role it holds: a group given Admin is changed only by Admins and the Owner.
+- Each group has a key, delivered to its members. The key is replaced
+  lazily: when someone leaves, the next member to write for the group makes a
+  new key for those who remain. Nothing is written under the old key after a
+  removal.
+
+See [`roles-and-sharing.md` § Groups](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/roles-and-sharing.md#groups).
+
+---
+
+## Form answers
+
+A form is a view (SPEC section 4, "Forms"). Its answers are rows of its
+table.
+
+- **Who reads them:** the Owner, the Admins, and any group given the table.
+- **Each answer is sealed on its own**, per block, to those readers. It is
+  not sealed under a shared tier key, so a person who can add an answer holds
+  no key that opens another.
+- **The person answering** needs only `/workspace/files/edit/add` on the
+  table, which a form link gives. They can add an answer, and can't read it
+  back or read any other row.
+- **The member who made the form** reads its answers only through one of the
+  roles above, not because they made it.
+
+A form's `audience: "link"` says who the app offers the form to. It grants
+nothing. How an entry is sealed is reserved in the SPEC and not written into
+the format yet. The protocol specifies it in
+[`roles-and-sharing.md` § Content keys](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/roles-and-sharing.md#content-keys)
+("Entries sealed to their readers").
+
+---
+
+## Embeds
+
+A table can be drawn inside a document (SPEC section 10, "A view drawn in
+place"). An embed never gives more access than the embedded file.
+
+- Each reader sees the embedded table as their own access to it allows: all
+  of it, only the rows and columns they can see, or a placeholder that names
+  the file and offers **Request access**.
+- When a document is shared with people who can't see a table it embeds, the
+  app says so and offers to share the table with them too.
+- Publishing a snapshot of an embed to the document's readers is not in the
+  first version.
+
+---
+
+## What the format carries
+
+| Key | Where | What it means |
+|---|---|---|
+| `x-tier` | A field in `schema.json` | The column's tier. Absent: everyone who can read the table. |
+| `x-hiddenFields` | `schema.json` | Columns whose names are sealed (the protocol's hidden schema entries). |
+| `"x-workspace": "member"` | A `string` field | A person field. Its values are person IDs. |
+| A row's audience | Not specified yet | Everyone, a person field, or a group. |
+| A column's editors | Not specified yet | Who may change a column, when narrower than who reads it. |
+| `audience` | A view in `views.json` | Who an app offers the view to. Not a permission. |
+
+Every Workspace key here uses the format's extension mechanism (SPEC
+section 2): its name starts with `x-`. Readers outside Workspace ignore these
+keys, and writers keep them on round-trip. The format gives them no meaning
+of its own.
+
+A copy of a table holds only what its holder was given. In a workspace, the
+values a person can't read are never written to their disk in plain text
+([`workspace-format.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/format/workspace-format.md),
+"Tier-gated content lives only in the encrypted store"). A reader must
+therefore accept a schema that names a field no row has a value for.
+
+---
+
+## How it is enforced
+
+Briefly, and only to say where to look:
+
+- **Reading** is enforced by encryption. Without a key there is no
+  plaintext.
+- **Writing** is checked by every device when it applies the workspace's log.
+  A change from someone without the role is refused everywhere.
+- **Every check is local.** Nothing asks a server what a person can see.
+- **Taking access back is forward-only.** What reached a device before stays
+  there. Nothing new is written under a key the removed person holds.
+
+The design is in
+[`roles-and-sharing.md` § How each rule is enforced](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/roles-and-sharing.md#how-each-rule-is-enforced)
+and
+[`permissions-model.md`](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/permissions/permissions-model.md).
+
+---
+
+## Open questions
+
+- **Format keys for a row's audience and a column's editors.** Specified in
+  the protocol, not yet named in the format.
+- **Bodies.** Whether a row's body can be tiered like a column. A body's file
+  name carries its row's title (SPEC section 7), so how that name is written
+  when the title's column is tiered is open too.
+- **Published totals.** Who keeps a stored total current when the rows under
+  it change, and how a reader can tell how recent it is.
+- **Replication by scope.** Today a member's device receives all of a
+  workspace's sealed data, so it can count rows it can't open. Sending each
+  device only what it was given is needed before outside parties, such as
+  agencies, are invited.
+- **Merging concurrent edits to the rows files.** The protocol has decided
+  last writer wins per row and per column
+  ([ADR 0002](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/adr/0002-autobase-merge-strategy.md)).
+  The format still leaves merging to the app (D14).
+- **History.** `history.ndjson` (SPEC section 14) records cell values as
+  they change. An event can't be readable by more people than the cell it
+  names, and how its events are sealed is not specified yet.
