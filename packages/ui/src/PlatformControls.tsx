@@ -33,7 +33,7 @@ const defaults: PlatformControls = {
 const Context = createContext<PlatformControls>(defaults);
 
 export function PlatformControlsProvider({ value, children }: { value: Partial<PlatformControls>; children: ReactNode }) {
-  const { RowActions: rowActions, Select: select, DateInput: dateInput, Toggle: toggle, Sheet: sheet, SettingsForm: settingsForm, ChooseMany: chooseMany, ChooseOne: chooseOne, CellProblem: cellProblem, PageMark: pageMark, CalendarControls: calendarControls, PageEditor: pageEditor } = value;
+  const { RowActions: rowActions, Select: select, DateInput: dateInput, Toggle: toggle, Sheet: sheet, SettingsForm: settingsForm, ChooseMany: chooseMany, ChooseOne: chooseOne, CellProblem: cellProblem, PageMark: pageMark, CalendarControls: calendarControls, PageEditor: pageEditor, Form: form } = value;
   const merged = useMemo<PlatformControls>(
     () => ({
       RowActions: rowActions ?? defaults.RowActions,
@@ -49,8 +49,9 @@ export function PlatformControlsProvider({ value, children }: { value: Partial<P
       PageMark: pageMark !== undefined ? pageMark : defaults.PageMark,
       CalendarControls: calendarControls ?? defaults.CalendarControls,
       PageEditor: pageEditor ?? null,
+      Form: form ?? null,
     }),
-    [rowActions, select, dateInput, toggle, sheet, settingsForm, chooseMany, chooseOne, cellProblem, pageMark, calendarControls, pageEditor],
+    [rowActions, select, dateInput, toggle, sheet, settingsForm, chooseMany, chooseOne, cellProblem, pageMark, calendarControls, pageEditor, form],
   );
   return <Context.Provider value={merged}>{children}</Context.Provider>;
 }

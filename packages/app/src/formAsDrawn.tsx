@@ -8,6 +8,7 @@
 
 import { useMemo } from "react";
 import { acceptEntry, checkEntry, formDefinition, makeEntry } from "@workspace.sh/table-core";
+import { usePlatformControls } from "@workspace.sh/table-ui";
 import { TableForm, type FormAnswer } from "@workspace.sh/table-ui/form";
 import { FORM_WORDS, type ViewProps } from "@workspace.sh/table-ui/shared";
 
@@ -28,5 +29,7 @@ export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow 
     for (const [name, value] of Object.entries(answer.row)) if (name !== "id") onUpdateRow?.(id, name, value);
     return { ok: true };
   };
-  return <TableForm preview form={form} check={(values, given) => checkEntry(form, values, given)} closed={closed} {...(canAdd ? { onSubmit: add } : {})} />;
+  // The platform's own grouped form where the host gives one (the Mac's), else TableForm.
+  const Drawn = usePlatformControls().Form ?? TableForm;
+  return <Drawn preview form={form} check={(values, given) => checkEntry(form, values, given)} closed={closed} {...(canAdd ? { onSubmit: add } : {})} />;
 }

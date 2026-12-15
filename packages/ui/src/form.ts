@@ -3,3 +3,4 @@
 // on the iPhone (SwiftUI's grouped form), TableForm.tsx elsewhere.
 
 export * from "./TableForm";
+export { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureContent, type PictureRow, type PictureSection } from "./formPicture";
