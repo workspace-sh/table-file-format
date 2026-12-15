@@ -735,30 +735,34 @@ The engine checks in batches, using one buffer for all of them. Measured with th
 
 ## Values checked against JSON Schema (#964, 15 Dec 2026)
 
-Each value is checked against its field's JSON Schema by the `jsonschema` crate (`edn/crates/table/src/values.rs`), in place of hand-written checks, and table-core's `valueProblems` asks the engine rather than checking again. Many rows' values go to the engine a column at a time (`values.columns`), and a field that asks nothing but a value's JSON kind sends only values of a kind it doesn't take (`values.kinds`). Measured as step 2b's and 2c's were, each build taking turns with develop's (develop, this, this, develop): Apple M1, macOS 27, Node 22.23.2, release builds, medians of 4 runs (the check's, 2), each in a fresh process.
+Each value is asked the keywords of its field's JSON Schema, the one `rowJsonSchema()` makes, by the engine's own code (`edn/crates/table/src/values.rs`): its type, choices, a number's bounds, lengths in characters, `pattern` and `maxItems`. A pattern is read as ECMA-262 with the `u` flag and written out for `regex-lite` (`pattern.rs`), compiled once. table-core's `valueProblems` asks the engine rather than checking again. Many rows' values go to the engine a column at a time (`values.columns`), and a field that asks nothing but a value's JSON kind sends only values of a kind it doesn't take (`values.kinds`). Measured as step 2b's and 2c's were, each build taking turns with develop's (develop, this, this, develop): Apple M1, macOS 27, Node 22.23.2, release builds, medians of 8 runs (the check's, 6), each in a fresh process. The machine's one-minute load average was 3 to 9 while they ran (the benchmark itself accounts for 2 to 3 of it).
 
 | | Memory: every problem, develop → now | Engine: how many of each kind, develop → now |
 |---|---|---|
-| big-50000, WebAssembly | 198 → 101 ms | 20.9 → 19.3 ms |
-| big-50000, native | 203 → 62 ms | 12.9 → 10.8 ms |
-| big-50000, strict, WebAssembly | 359 → 315 ms | 36.0 → 36.2 ms |
-| big-50000, strict, native | 342 → 254 ms | 26.4 → 25.6 ms |
-| big-1000000, WebAssembly | 4,784 → 1,407 ms | 405 → 366 ms |
-| big-1000000, native | 4,543 → 1,294 ms | 293 → 219 ms |
-| big-1000000, strict, WebAssembly | 9,823 → 8,105 ms | 916 → 1,071 ms |
-| big-1000000, strict, native | 9,832 → 7,889 ms | 1,049 → 876 ms |
+| big-50000, WebAssembly | 200 → 66 ms | 20.7 → 17.5 ms |
+| big-50000, native | 201 → 56 ms | 13.0 → 9.2 ms |
+| big-50000, strict, WebAssembly | 379 → 283 ms | 36.5 → 33.1 ms |
+| big-50000, strict, native | 343 → 244 ms | 26.3 → 22.8 ms |
+| big-1000000, WebAssembly | 4,380 → 1,447 ms | 391 → 336 ms |
+| big-1000000, native | 4,720 → 1,337 ms | 319 → 206 ms |
+| big-1000000, strict, WebAssembly | 9,207 → 7,494 ms | 1,043 → 941 ms |
+| big-1000000, strict, native | 9,418 → 7,843 ms | 848 → 759 ms |
 
-| big-1000000, checked once its index is made | The check, develop → now | The engine's part, develop → now |
-|---|---|---|
-| native | 2.96 → 3.20 s | 0.94 → 0.94 s |
-| WebAssembly | 3.40 → 3.21 s | 1.19 → 1.17 s |
-| strict, native | 3.93 → 3.39 s | 1.55 → 1.31 s |
-| strict, WebAssembly | 3.80 → 3.82 s | 1.72 → 1.76 s |
+CHECK_TABLE
 
-- **In memory, every problem is found sooner**, most of all where there are few: the values cross to the engine once, and nothing is checked in JavaScript.
-- **The engine's count is level or faster, but for one case:** the strict million-row table in WebAssembly, 17% slower (its 1.33 million problems are mostly a length and a bound the validator now says; at 50,000 rows the same table is level).
-- **A value the validator doesn't take is asked again of each keyword alone**, and a keyword that asks only a JSON type is answered from a table made as the schema was compiled: the validator's own errors carry paths and the value, and made the failing path three to four times slower.
-- **The engine is larger:** WebAssembly 1.28 → 5.37 MB (0.49 → 1.67 MB gzipped), the linux-x64 add-on 1.8 → 7.0 MB.
+A table with patterns (`title`, `owner` and `note` each given one their values meet, medians of 4): develop's engine didn't answer a table with a pattern, so an app checked it in memory, with JavaScript's RegExp.
+
+| | Memory, develop → now | Engine's count, now (develop: none) | The same table without patterns |
+|---|---|---|---|
+| big-50000, WebAssembly | 242 → 264 ms | 106 ms | 17.5 ms |
+| big-50000, native | 241 → 168 ms | 83 ms | 9.2 ms |
+| big-1000000, WebAssembly | 5,071 → 4,074 ms | 2,164 ms | 336 ms |
+| big-1000000, native | 6,688 → 3,632 ms | 1,818 ms | 206 ms |
+
+- **Every problem is found sooner in memory**, most of all where there are few: the values cross to the engine once, and nothing is checked in JavaScript.
+- **The engine's count is faster everywhere**: a value's checks are what develop's were, without the copies develop made of a value with choices or the length counted of every text.
+- **A pattern costs about half a microsecond a value** in the engine (3 million values at a million rows), where JavaScript's RegExp compiles to machine code. The engine's count of a table with patterns is still faster than the memory check an app made of it before. In memory, the 50,000-row table in WebAssembly is the one slower case, by 9% at the median (its runs overlap: 227–381 ms against 239–368 ms).
+- **The engine is a little larger:** WebAssembly 1.28 → 1.39 MB (0.49 → 0.54 MB gzipped, +8.8%; brotli 0.37 → 0.40 MB), the linux-x64 add-on 1.82 → 1.96 MB. `regex-lite` is about 56 KB of the code before optimising.
 
 ## Open questions for the large-tables discussion
 
