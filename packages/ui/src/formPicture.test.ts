@@ -136,3 +136,10 @@ test("a switch says what it is, with no heading over it saying it again", () => 
   assert.equal(p.sections[0]!.header, undefined);
   assert.equal(p.sections[1]!.header, "name (optional)");
 });
+
+test("where it can't be sent, Send says why: the table can only be viewed here", () => {
+  const form = formOf(ask("name", "string"));
+  assert.equal(picture(form, EMPTY_FORM, { canSubmit: false }).send?.why, FORM_WORDS.viewOnly);
+  assert.equal(picture(form).send?.why, undefined);
+  assert.equal(picture(form, EMPTY_FORM, { canSubmit: false, closed: true }).send?.why, undefined);
+});

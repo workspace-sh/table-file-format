@@ -165,7 +165,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
         </Section>
       ) : null}
       {send ? (
-        <Section modifiers={CARD} footer={send.summary ? <Wrong text={send.summary} /> : send.failure ? <Wrong text={send.failure} /> : undefined}>
+        <Section modifiers={CARD} footer={send.summary ? <Wrong text={send.summary} /> : send.failure ? <Wrong text={send.failure} /> : send.why ? <Text>{send.why}</Text> : undefined}>
           <Button onPress={() => act({ type: "send" })} modifiers={[disabled(!send.enabled)]}>
             <Text modifiers={[font({ weight: "semibold" })]}>{send.label}</Text>
           </Button>

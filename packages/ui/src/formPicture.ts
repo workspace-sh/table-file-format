@@ -152,6 +152,8 @@ export interface FormPicture {
     troubles: { at: string; label: string }[];
     /** Why it wasn't sent. */
     failure?: string;
+    /** Why it can't be sent from here at all (the table can only be viewed here). */
+    why?: string;
   };
   /** Once sent: the form's confirmation, and sending another if one may. */
   sent?: { paragraphs: string[]; another?: string };
@@ -409,6 +411,7 @@ export function formPictureOf({
         troubles: summary ? said.map((t) => ({ at: t.at, label: t.at === CONSENT ? (plainParagraphs(form.consent ?? "")[0] ?? "") : (fieldOf(t.at)?.label ?? "") })) : [],
         ...(summary ? { summary } : {}),
         ...(!summary && failure ? { failure } : {}),
+        ...(onSubmit === undefined && !closedSince ? { why: words.viewOnly } : {}),
       };
     }
   }

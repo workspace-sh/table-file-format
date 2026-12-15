@@ -45,6 +45,8 @@ export interface FormWords {
   preview: string;
   previewAdds: string;
   previewLooks: string;
+  /** Under Send, where this form can't be sent: the table can be looked at here, not added to. */
+  viewOnly: string;
   /** In a preview: one of the form's `hold` rules kept the entry out of the table. */
   previewHeld: string;
 
@@ -113,6 +115,7 @@ export const FORM_WORDS: FormWords = {
   previewAdds: "This is what people see. What you send here is added to the table.",
   previewHeld: "One of this form’s rules holds an answer like this one back for you to look at, so it wasn’t added to the table.",
   previewLooks: "This is what people see. Nothing can be sent from here.",
+  viewOnly: "You can only view this table, so this form can’t be sent from here.",
 
   chooseOne: "Choose one",
   clearAnswer: "Clear answer",

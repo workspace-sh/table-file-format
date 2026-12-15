@@ -19,6 +19,8 @@ struct FormPicture: Decodable {
     let summary: String?
     let troubles: [Trouble]
     let failure: String?
+    /// Why it can't be sent from here at all: the table can only be viewed here.
+    let why: String?
   }
   struct Sent: Decodable { let paragraphs: [String]; let another: String? }
   struct Focus: Decodable, Equatable { let at: String; let n: Int }
@@ -179,7 +181,7 @@ struct TableFormContent: View {
             Button(trouble.label) { model.act(["type": "goTo", "at": trouble.at]) }.buttonStyle(.link)
           }
         } footer: {
-          if let summary = send.summary { Wrong(text: summary) } else if let failure = send.failure { Wrong(text: failure) }
+          if let summary = send.summary { Wrong(text: summary) } else if let failure = send.failure { Wrong(text: failure) } else if let why = send.why { SwiftUI.Text(why) }
         }
       }
     }
