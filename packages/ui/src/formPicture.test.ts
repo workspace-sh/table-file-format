@@ -130,3 +130,9 @@ test("a date picked is the draft the web's inputs write, in local time", () => {
   assert.equal(draftNow("time", d), "19:30");
   assert.equal(draftNow("datetime", d), "2027-03-04T19:30");
 });
+
+test("a switch says what it is, with no heading over it saying it again", () => {
+  const p = picture(formOf(ask("stay", "boolean"), ask("name", "string")));
+  assert.equal(p.sections[0]!.header, undefined);
+  assert.equal(p.sections[1]!.header, "name (optional)");
+});

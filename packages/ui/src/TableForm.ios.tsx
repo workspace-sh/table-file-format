@@ -5,8 +5,8 @@
 // formPicture's, which the Mac draws the same way; this only draws. Only
 // system colours, so it follows Light and Dark and the reader's text size.
 
-import { useEffect, useRef } from "react";
-import { StyleSheet } from "react-native";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Dimensions, PlatformColor, StyleSheet, View } from "react-native";
 import { Button, DatePicker, Form, HStack, Host, Image, Picker, Section, Spacer, Text, TextField, Toggle, VStack, useNativeState } from "@expo/ui/swift-ui";
 import type { TextFieldRef } from "@expo/ui/swift-ui";
 import {
@@ -15,17 +15,22 @@ import {
   disabled,
   font,
   foregroundStyle,
+  frame,
+  listRowBackground,
   keyboardType,
   labelsHidden,
   lineLimit,
   onSubmit as whenReturned,
   pickerStyle,
+  scrollContentBackground,
   submitLabel,
   tag,
   textContentType,
   textInputAutocapitalization,
 } from "@expo/ui/swift-ui/modifiers";
 
+import { PageGutter } from "./pageGutter";
+import { PageScrollContext } from "./pageScroll";
 import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
 
 export type { FormAnswer, FormCheck, FormWords, TableFormProps } from "./formPicture";
@@ -46,23 +51,78 @@ export function TableForm(props: TableFormProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n]);
 
+  // The system's form scrolls itself, so on a page that scrolls it takes the
+  // room left below what's above it, and the page itself doesn't move.
+  const page = useContext(PageScrollContext);
+  // The form's own sections keep its margins: it runs to the page's edges.
+  const gutter = useContext(PageGutter);
+  const box = useRef<View>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  useEffect(() => {
+    if (!page) return;
+    // From where it starts on screen to the screen's foot, measured with the page at rest.
+    const fit = () => {
+      if (page.now().offset > 0) return;
+      box.current?.measureInWindow((_x, y) => {
+        if (Number.isFinite(y)) setRoom(Math.max(MIN_ROOM, Math.floor(Dimensions.get("window").height - y)));
+      });
+    };
+    fit();
+    return page.subscribe((what) => {
+      if (what === "resize") fit();
+    });
+  }, [page]);
+
   return (
-    <Host style={styles.host}>
-      <Form>
-        <Heading picture={picture} />
-        <Body picture={picture} act={act} hold={hold} />
-      </Form>
-    </Host>
+    <View ref={box} style={[page ? { height: room ?? MIN_ROOM } : styles.fill, { marginHorizontal: -gutter }]}>
+      <Host style={styles.fill}>
+        <Form modifiers={[scrollContentBackground("hidden")]}>
+          <Heading picture={picture} />
+          <Body picture={picture} act={act} hold={hold} />
+          {page ? (
+            // Room to scroll the last of it clear of the screen's bottom bar.
+            <Section>
+              <Spacer modifiers={[frame({ height: BOTTOM_ROOM }), listRowBackground("clear")]} />
+            </Section>
+          ) : null}
+        </Form>
+      </Host>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({ host: { flex: 1 } });
+/** Under the last section on a page: the screen's bottom bar and home indicator. */
+const BOTTOM_ROOM = 72;
+
+/** The least room a form is given on a page, so a short screen still shows some of it. */
+const MIN_ROOM = 320;
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });
 
 const SECONDARY = foregroundStyle({ type: "hierarchical", style: "secondary" });
 
+/**
+ * The page shows through the form, so it meets the title above it with no
+ * seam; its sections are the system's secondary background on it.
+ */
+// Expo UI reads a PlatformColor natively (expo-modules-core's Color convertible); its type leaves it out.
+const CARD = [listRowBackground(PlatformColor("secondarySystemBackground") as unknown as string)];
+
+/** Text takes the row's width before it wraps. */
+const WIDE = frame({ maxWidth: 100_000, alignment: "leading" });
+
 function Heading({ picture }: { picture: FormPicture }) {
   return (
-    <Section footer={picture.preview ? <Text>{picture.preview}</Text> : undefined}>
+    <Section modifiers={CARD}
+      footer={
+        picture.preview || picture.note ? (
+          <VStack alignment="leading" spacing={8}>
+            {picture.preview ? <Text>{picture.preview}</Text> : null}
+            {picture.note && !picture.sent && !picture.message ? <Text>{picture.note}</Text> : null}
+          </VStack>
+        ) : undefined
+      }
+    >
       <VStack alignment="leading" spacing={8}>
         <Text modifiers={[font({ textStyle: "title", weight: "bold" })]}>{picture.title}</Text>
         {picture.description ? <Paragraphs paragraphs={picture.description} quiet /> : null}
@@ -75,7 +135,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
   if (picture.sent) {
     const { paragraphs, another } = picture.sent;
     return (
-      <Section>
+      <Section modifiers={CARD}>
         <HStack spacing={12} alignment="top">
           <Image systemName="checkmark.circle.fill" size={28} modifiers={[foregroundStyle("green")]} />
           <Paragraphs paragraphs={paragraphs} />
@@ -86,7 +146,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
   }
   if (picture.message) {
     return (
-      <Section>
+      <Section modifiers={CARD}>
         <Text modifiers={[SECONDARY]}>{picture.message}</Text>
       </Section>
     );
@@ -94,23 +154,18 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
   const { consent, send } = picture;
   return (
     <>
-      {picture.note ? (
-        <Section>
-          <Text modifiers={[SECONDARY]}>{picture.note}</Text>
-        </Section>
-      ) : null}
       {picture.sections.map((s) => (
         <Question key={s.id} section={s} act={act} hold={hold} />
       ))}
       {consent ? (
-        <Section footer={consent.wrong ? <Wrong text={consent.wrong} /> : undefined}>
+        <Section modifiers={CARD} footer={consent.wrong ? <Wrong text={consent.wrong} /> : undefined}>
           <Toggle isOn={consent.on} onIsOnChange={(on) => act({ type: "consent", on })}>
             <Paragraphs paragraphs={consent.paragraphs} />
           </Toggle>
         </Section>
       ) : null}
       {send ? (
-        <Section footer={send.summary ? <Wrong text={send.summary} /> : send.failure ? <Wrong text={send.failure} /> : undefined}>
+        <Section modifiers={CARD} footer={send.summary ? <Wrong text={send.summary} /> : send.failure ? <Wrong text={send.failure} /> : undefined}>
           <Button onPress={() => act({ type: "send" })} modifiers={[disabled(!send.enabled)]}>
             <Text modifiers={[font({ weight: "semibold" })]}>{send.label}</Text>
           </Button>
@@ -128,7 +183,7 @@ function Paragraphs({ paragraphs, quiet = false }: { paragraphs: string[]; quiet
   return (
     <VStack alignment="leading" spacing={8}>
       {paragraphs.map((p, i) => (
-        <Text key={i} markdownEnabled modifiers={quiet ? [SECONDARY] : []}>
+        <Text key={i} markdownEnabled modifiers={[...(quiet ? [SECONDARY] : []), WIDE]}>
           {p}
         </Text>
       ))}
@@ -155,7 +210,7 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
       </VStack>
     ) : undefined;
   return (
-    <Section {...(section.header ? { header: <Text>{section.header}</Text> } : {})} footer={footer}>
+    <Section modifiers={CARD} {...(section.header ? { header: <Text>{section.header}</Text> } : {})} footer={footer}>
       {section.rows.map((row, i) => (
         <Row key={i} row={row} act={act} hold={hold} />
       ))}
@@ -175,7 +230,7 @@ function Row({ row, act, hold }: { row: PictureRow; act: Act; hold: Hold }) {
           {row.options.map((o) => (
             <Button key={o.value} onPress={() => act({ type: "choose", at: row.at, value: o.value })} modifiers={[accessibilityLabel(o.label)]}>
               <HStack>
-                <Text modifiers={[foregroundStyle({ type: "hierarchical", style: "primary" })]}>{o.label}</Text>
+                <Text modifiers={[foregroundStyle("primary")]}>{o.label}</Text>
                 <Spacer />
                 {o.on ? <Image systemName="checkmark" modifiers={[font({ weight: "semibold" })]} /> : null}
               </HStack>

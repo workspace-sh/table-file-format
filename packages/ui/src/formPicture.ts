@@ -436,6 +436,8 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
   if (kind === "unsupported") {
     section.rows.push({ kind: "note", text: `${words.unsupported[field.unsupported ?? "type"]}${field.required ? "" : ` ${words.withoutIt}`}` });
   } else if (kind === "checkbox") {
+    // The switch says what it is: no heading over it saying it again.
+    delete section.header;
     section.rows.push({ kind: "toggle", at, label: field.label, on: draft === true, role: "answer" });
   } else if (kind === "one" || kind === "yesNo" || kind === "many") {
     const many = kind === "many";
