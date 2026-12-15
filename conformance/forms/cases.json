@@ -80,7 +80,7 @@
             "required": true,
             "autocomplete": "email",
             "choices": [],
-            "constraints": {}
+            "constraints": {"maxLength":254}
           },
           {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
           {
@@ -90,7 +90,7 @@
             "label": "What would you use it on?",
             "required": true,
             "choices": [{"value":"mac", "label":"Mac", "color":"blue"},{"value":"web", "label":"Web"},{"value":"linux", "label":"linux"}],
-            "constraints": {}
+            "constraints": {"maxItems":3}
           },
           {
             "id": "xjsra8cdgjcmp",
@@ -108,10 +108,10 @@
             "label": "started",
             "required": false,
             "choices": [],
-            "constraints": {"minimum":"2020-01-01", "exclusiveMaximum":"2027-01-01"}
+            "constraints": {"minimum":"2020-01-01", "exclusiveMaximum":"2027-01-01", "maxLength":10}
           },
-          {"id":"kq3ufmy8b9xpe", "name":"site", "type":"string", "format":"uri", "label":"site", "required":false,"choices":[],"constraints":{}},
-          {"id":"7n1wsgc4hedra", "name":"ref", "type":"string", "format":"uuid", "label":"ref", "required":false,"choices":[],"constraints":{}},
+          {"id":"kq3ufmy8b9xpe", "name":"site", "type":"string", "format":"uri", "label":"site", "required":false,"choices":[],"constraints":{"maxLength":2048}},
+          {"id":"7n1wsgc4hedra", "name":"ref", "type":"string", "format":"uuid", "label":"ref", "required":false,"choices":[],"constraints":{"maxLength":255}},
           {
             "id": "h4c8rjzq1odpo",
             "name": "code",
@@ -119,7 +119,7 @@
             "label": "code",
             "required": false,
             "choices": [],
-            "constraints": {"pattern":"^[A-Z]{3}$", "minLength":3}
+            "constraints": {"pattern":"^[A-Z]{3}$", "minLength":3, "maxLength":255}
           },
           {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"news", "required":false,"choices":[],"constraints":{}}
         ],
@@ -140,8 +140,8 @@
         "title": "Plain",
         "fields": [
           {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
-          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{}},
-          {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string", "label":"notes", "required":false,"choices":[],"constraints":{}}
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
+          {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string", "label":"notes", "required":false,"choices":[],"constraints":{"maxLength":255}}
         ],
         "schema-version": 2
       },
@@ -168,8 +168,8 @@
         "title": "Awkward",
         "fields": [
           {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
-          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{}},
-          {"id":"gkqm1e9scu4do", "name":"cv", "type":"string", "label":"cv", "required":false,"choices":[],"constraints":{},"unsupported":"attachment"},
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
+          {"id":"gkqm1e9scu4do", "name":"cv", "type":"string", "label":"cv", "required":false,"choices":[],"constraints":{"maxLength":255},"unsupported":"attachment"},
           {
             "id": "nf8wzh3x5tyra",
             "name": "friend",
@@ -177,7 +177,7 @@
             "label": "friend",
             "required": true,
             "choices": [],
-            "constraints": {},
+            "constraints": {"maxLength":255},
             "unsupported": "relation"
           },
           {"id":"rx1joduh6bk7c", "name":"shape", "type":"object", "label":"shape", "required":false,"choices":[],"constraints":{},"unsupported":"type"},

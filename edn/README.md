@@ -136,10 +136,10 @@ tables by handle, and two more shapes reach them:
 Forms (SPEC section 4, "Forms") are `forms.problems`, `forms.definition`,
 `forms.check`, `forms.entry` and `forms.accept` (`crates/table/src/forms.rs`,
 which says what each takes): what a form asks for, whether an entry answers
-it, and the entry as a row. table-core's are in `packages/core/src/forms.ts`,
-which also asks a `pattern`. An entry comes from a stranger: it's given as its
-text, its size is bounded before it's read, and a value is written only to a
-field the form asks for. [`conformance/forms`](../conformance/forms) has the
+it, and the entry as a row. table-core's are in `packages/core/src/forms.ts`.
+An entry comes from a stranger: it's given as its text, its size is bounded
+before it's read (by what its form's questions can hold, each of which has a
+limit), and a value is written only to a field the form asks for. [`conformance/forms`](../conformance/forms) has the
 cases.
 
 A file can come from anyone, so nothing it says is allocated before it's
