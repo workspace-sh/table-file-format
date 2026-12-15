@@ -5,6 +5,7 @@
 // formPicture's, which the Mac draws the same way; this only draws. Only
 // system colours, so it follows Light and Dark and the reader's text size.
 
+import type React from "react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Dimensions, PlatformColor, StyleSheet, View } from "react-native";
 import { Button, DatePicker, Form, HStack, Host, Image, Picker, Section, Spacer, Text, TextField, Toggle, VStack, useNativeState } from "@expo/ui/swift-ui";
@@ -56,14 +57,14 @@ export function TableForm(props: TableFormProps) {
   const page = useContext(PageScrollContext);
   // The form's own sections keep its margins: it runs to the page's edges.
   const gutter = useContext(PageGutter);
-  const box = useRef<View>(null);
+  const box = useRef<React.ComponentRef<typeof View>>(null);
   const [room, setRoom] = useState<number | null>(null);
   useEffect(() => {
     if (!page) return;
     // From where it starts on screen to the screen's foot, measured with the page at rest.
     const fit = () => {
       if (page.now().offset > 0) return;
-      box.current?.measureInWindow((_x, y) => {
+      box.current?.measureInWindow((_x: number, y: number) => {
         if (Number.isFinite(y)) setRoom(Math.max(MIN_ROOM, Math.floor(Dimensions.get("window").height - y)));
       });
     };
