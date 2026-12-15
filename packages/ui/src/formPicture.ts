@@ -342,7 +342,7 @@ export function formPictureOf({
   form,
   state,
   check,
-  words,
+  words: given,
   locale,
   round = 0,
   tries = 0,
@@ -368,6 +368,8 @@ export function formPictureOf({
   canSubmit: boolean;
   focus?: { at: string; n: number };
 }): FormPicture {
+  // Agreeing is a switch on the platforms that draw this picture.
+  const words = { ...given, consent: given.consentSwitch };
   const context = { form, check, ...(locale ? { locale } : {}) };
   const format = formFormat(locale);
   const blocked = cannotSend(form);

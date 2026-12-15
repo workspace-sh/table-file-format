@@ -12,8 +12,9 @@ const formOf = (...fields: FormField[]): FormDefinition => ({ id: "f", title: "D
 
 /** Stands in for the engine's check: what's required. */
 let asked: FormDefinition;
-const check: FormCheck = (values) => {
+const check: FormCheck = (values, { consent }) => {
   const problems: EntryProblem[] = [];
+  if (asked.consent && !consent) problems.push({ code: "entry.consent", details: {}, message: "" });
   for (const f of asked.fields) if (f.required && (values[f.name] === "" || values[f.name] === undefined)) problems.push({ field: f.name, code: "value.required", details: {}, message: "" });
   return problems;
 };
@@ -142,4 +143,11 @@ test("where it can't be sent, Send says why: the table can only be viewed here",
   assert.equal(picture(form, EMPTY_FORM, { canSubmit: false }).send?.why, FORM_WORDS.viewOnly);
   assert.equal(picture(form).send?.why, undefined);
   assert.equal(picture(form, EMPTY_FORM, { canSubmit: false, closed: true }).send?.why, undefined);
+});
+
+test("agreeing is a switch here, and the words say so", () => {
+  const form = { ...formOf(ask("name", "string")), consent: "I agree." };
+  asked = form;
+  const tried = formReduce(EMPTY_FORM, { type: "tried" }, { form, check });
+  assert.equal(picture(form, tried, { tries: 1 }).consent?.wrong, FORM_WORDS.consentSwitch);
 });

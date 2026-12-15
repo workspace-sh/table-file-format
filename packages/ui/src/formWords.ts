@@ -74,6 +74,8 @@ export interface FormWords {
   wrongKind(field: FormField): string;
   unfinished(field: FormField): string;
   consent: string;
+  /** The same, where agreeing is a switch (the iPhone's and the Mac's own forms). */
+  consentSwitch: string;
   /** "Enter a number from 1 to 10": both ends when there are both. */
   bounds(field: FormField, format: FormFormat): string;
   tooShort(least: number, format: FormFormat): string;
@@ -165,6 +167,7 @@ export const FORM_WORDS: FormWords = {
     }
   },
   consent: "Select the box to agree before you send this",
+  consentSwitch: "Turn this on to agree before you send this",
   bounds: (field, format) => {
     const c = field.constraints;
     const say = (limit: string | number) => format.bound(field.type, limit);

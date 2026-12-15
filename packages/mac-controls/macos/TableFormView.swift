@@ -121,7 +121,10 @@ struct TableFormContent: View {
             if let description = picture.description { Paragraphs(paragraphs: description, quiet: true) }
           }
         } footer: {
-          if let preview = picture.preview { SwiftUI.Text(preview) }
+          VStack(alignment: .leading, spacing: 6) {
+            if let preview = picture.preview { SwiftUI.Text(preview) }
+            if let note = picture.note, picture.sent == nil, picture.message == nil { SwiftUI.Text(note) }
+          }
         }
         content(picture)
       }
@@ -144,7 +147,6 @@ struct TableFormContent: View {
     } else if let message = picture.message {
       SwiftUI.Section { SwiftUI.Text(message).foregroundStyle(.secondary) }
     } else {
-      if let note = picture.note { SwiftUI.Section { SwiftUI.Text(note).foregroundStyle(.secondary) } }
       ForEach(picture.sections) { section in
         SwiftUI.Section {
           ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in RowView(row: row, act: model.act, focused: $focused) }
