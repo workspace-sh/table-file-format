@@ -190,9 +190,12 @@ section 13.
 
 Per-user state (open view, scroll position, column widths tweaked
 locally, pinned views), ACLs, and computed view results. `views.json`
-is shared/team state only (DECISIONS D4). Access control is a
-consumer/sync concern (docs/PERMISSIONS.md — design stage); the
-format itself has no private layer (docs/PRIOR-ART.md).
+is shared/team state only (DECISIONS D4). Access control is the host
+app's concern (docs/PERMISSIONS.md); the format itself has no private
+layer (docs/PRIOR-ART.md). A table from a host that restricts access
+can carry `x-` keys such as `x-tier`, and a schema field that no row
+has a value for: ignore the keys, keep them when you write, and expect
+the empty column.
 
 ## Platform notes
 

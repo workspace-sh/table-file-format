@@ -210,7 +210,7 @@ docs/                       the specification and everything behind it
 | [LARGE-TABLES](docs/LARGE-TABLES.md) | Measurements from 10,000 to 1,000,000 rows. |
 | [BENCHMARKING](docs/BENCHMARKING.md) | How to measure, so numbers can be compared. |
 | [STORAGE-AND-SYNC](docs/STORAGE-AND-SYNC.md) | How the files relate to a database and to sync. |
-| [PERMISSIONS](docs/PERMISSIONS.md) | A design for access control under sync. Not implemented. |
+| [PERMISSIONS](docs/PERMISSIONS.md) | Who can read or write a table in Workspace, and the format's keys for it. Mostly not built. |
 | [VERSIONING](docs/VERSIONING.md) | Version and build numbers. |
 | [DEVELOPING](docs/DEVELOPING.md) | Every command. |
 | [SCREENSHOTS](docs/SCREENSHOTS.md) | The web app, showing the sample files. |

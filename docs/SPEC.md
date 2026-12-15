@@ -1390,9 +1390,9 @@ A form view asks for a new row, and shows none:
 **Reserved, and not written yet.** `when` in a question, for one asked only
 after certain answers. Such a question won't also be `required`, so a reader
 that doesn't know `when` asks it of everyone and insists on it from no one.
-How an entry is encrypted so that only a
-table's owners can read it; a receipt, with which its sender can change or
-delete it; and `held: true`, a table view for `owners` that shows a table's
+How an entry is sealed so that only the people who read the table's
+answers can open it (docs/PERMISSIONS.md, "Form answers"); a receipt,
+with which its sender can change or delete it; and `held: true`, a table view for `owners` that shows a table's
 held entries in place of its rows. A reader that meets a view with
 `held: true` and can't show held entries says so, and doesn't show the
 table's rows as if they were.
