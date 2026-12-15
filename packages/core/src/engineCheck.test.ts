@@ -173,16 +173,11 @@ test("a line the engine can't read ends the check, saying where, and nothing is 
   check.endFile("rows/0003.ndjson");
   assert.equal(check.finish(), null);
   assert.match(check.failed ?? "", /rows\/0002\.ndjson: line 2/);
-  // A table whose cells have their own formulas, or a pattern, isn't checked at all.
+  // A table whose cells have their own formulas isn't checked at all; one with a pattern is (#964).
   assert.equal(startCheck({ ...table, cells: [{ id: "a", field: "n", expr: "(+ 1 1)" }] }), null);
-  assert.equal(
-    startCheck({
-      schema: {
-        fields: [{ name: "s", type: "string", constraints: { pattern: "x" } }],
-      },
-    }),
-    null,
-  );
+  const patterned = startCheck({ schema: { fields: [{ name: "s", type: "string", constraints: { pattern: "x" } }] } });
+  assert.notEqual(patterned, null);
+  patterned?.free();
 });
 
 // node:sqlite arrived in Node 22.5; where it's missing the index's part is untested.

@@ -6,15 +6,17 @@
 //!
 //! Each problem is held as a few numbers (its code, row, field, and what it
 //! points at), so a million of them stay small, and its details are written
-//! only for a window asked for. A table it can't promise memory's answer for
-//! (a `pattern` constraint, a JavaScript RegExp) isn't answered.
+//! only for a window asked for. A value is checked against what its field's JSON Schema asks of it
+//! (`values.rs`, table-file-format#964).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use serde_json::Value as J;
 
 use crate::encoding::{instant_of, is_date, is_date_time, is_duration, is_geojson, is_geopoint, is_time, is_year_month};
 use crate::rows::Rows;
+use crate::values::{column_of, Column};
 use crate::view::{self, js, utf16_cmp, Js};
 use workspace_edn::formula::json_string;
 
@@ -30,6 +32,10 @@ pub(crate) enum Code {
     ExclusiveMaximum,
     MinLength,
     MaxLength,
+    /// Not matching its field's `pattern`.
+    Pattern,
+    /// A list longer than its field allows: asked of a form's entries only.
+    MaxItems,
     /// Not written as its field's `format` says: asked of a form's entries only.
     Format,
     Unique,
@@ -53,6 +59,8 @@ impl Code {
             Code::ExclusiveMaximum => "value.exclusive-maximum",
             Code::MinLength => "value.min-length",
             Code::MaxLength => "value.max-length",
+            Code::Pattern => "value.pattern",
+            Code::MaxItems => "value.max-items",
             Code::Format => "value.format",
             Code::Unique => "value.unique",
             Code::KeyPrimary => "key.primary",
@@ -83,17 +91,30 @@ pub struct Found {
 pub(crate) struct Field {
     pub(crate) name: String,
     pub(crate) ty: String,
-    computed: bool,
-    relation_many: bool,
+    pub(crate) computed: bool,
+    pub(crate) relation_many: bool,
     relation_table: Option<String>,
     attachment: bool,
     pub(crate) required: bool,
     unique: bool,
-    choices: Vec<String>,
-    bounds: [Option<J>; 4],
-    min_length: Option<f64>,
-    max_length: Option<f64>,
+    pub(crate) choices: Vec<String>,
+    pub(crate) bounds: [Option<J>; 4],
+    pub(crate) min_length: Option<f64>,
+    pub(crate) max_length: Option<f64>,
+    /// Its `pattern`, as written.
+    pub(crate) pattern: Option<J>,
+    /// How many items a list may have: a form's several choices.
+    pub(crate) max_items: Option<f64>,
     index: Option<usize>,
+    /// Its pattern, compiled the first time a value is checked against it.
+    column: OnceLock<Column>,
+}
+
+impl Field {
+    /// What's compiled of it: its pattern.
+    pub(crate) fn column(&self) -> &Column {
+        self.column.get_or_init(|| column_of(self))
+    }
 }
 
 /// JavaScript truthiness of a JSON value.
@@ -128,7 +149,7 @@ pub type Targets = HashMap<String, HashSet<String>>;
 /// The version of what a check finds: raised whenever a change here finds something else in the
 /// same rows (a rule added, a problem's details said otherwise), so a check kept from before reads
 /// as not checked.
-pub const RULES: u32 = 1;
+pub const RULES: u32 = 2;
 
 fn strings(v: Option<&J>) -> Vec<String> {
     v.and_then(J::as_array).map(|x| x.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default()
@@ -138,10 +159,6 @@ fn strings(v: Option<&J>) -> Vec<String> {
 pub(crate) fn spec(r: &Rows, schema: &J) -> Result<Option<Spec>, String> {
     let mut fields = Vec::new();
     for f in schema.get("fields").and_then(J::as_array).ok_or("the schema needs \"fields\"")? {
-        // A pattern is a JavaScript RegExp: the engine doesn't promise to read it as JavaScript does.
-        if !truthy(f.get("computed")) && f.get("constraints").and_then(|c| c.get("pattern")).is_some() {
-            return Ok(None);
-        }
         let choices = f.get("choices").and_then(J::as_array).map(|x| x.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let Some(mut field) = field_of(f, choices) else { return Ok(None) };
         field.index = r.field(&field.name);
@@ -176,6 +193,9 @@ pub(crate) fn field_of(f: &J, choices: Vec<String>) -> Option<Field> {
         bounds: ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"].map(|k| get(k).cloned()),
         min_length,
         max_length,
+        pattern: get("pattern").cloned(),
+        max_items: None,
+        column: OnceLock::new(),
     })
 }
 
@@ -583,7 +603,10 @@ fn counted(found: &[Found]) -> Vec<(&'static str, usize)> {
     counts
 }
 
-/// valueProblems, as codes: each found is said to `push` with its item's place in a list (NONE for none).
+/// valueProblems, as codes: each found is said to `push` with its item's place in a list (NONE for
+/// none). Each is a keyword of the JSON Schema a filled value of the field is checked against
+/// (`values.rs`), in that schema's order; whether a value is empty, a date's real day, GeoJSON kept
+/// as text and the bounds of dates and times are asked beside them (SPEC section 9).
 pub(crate) fn value_problems(field: &Field, v: &Js, push: &mut impl FnMut(Code, u32)) {
     if view::is_empty(v) {
         if field.required {
@@ -591,10 +614,19 @@ pub(crate) fn value_problems(field: &Field, v: &Js, push: &mut impl FnMut(Code, 
         }
         return;
     }
+    // A list, its items read.
+    let items = || match v {
+        Js::Json(raw) if raw.first() == Some(&b'[') => view::items(raw),
+        _ => None,
+    };
     if field.relation_many {
-        let ok = matches!(v, Js::Json(raw) if view::items(raw).is_some_and(|xs| xs.iter().all(|x| matches!(x, Js::Str(_)))));
-        if !ok {
-            push(Code::Type, NONE);
+        match items() {
+            Some(xs) if xs.iter().all(|x| matches!(x, Js::Str(_))) => {
+                if field.required && xs.is_empty() {
+                    push(Code::Required, NONE);
+                }
+            }
+            _ => push(Code::Type, NONE),
         }
         return;
     }
@@ -603,49 +635,67 @@ pub(crate) fn value_problems(field: &Field, v: &Js, push: &mut impl FnMut(Code, 
         return;
     }
     if !field.choices.is_empty() {
-        let items: Vec<(u32, Js)> = match v {
-            Js::Json(raw) => match view::items(raw) {
-                Some(xs) => xs.into_iter().enumerate().map(|(n, x)| (n as u32, x)).collect(),
-                None => vec![(NONE, v.clone())],
-            },
-            _ => vec![(NONE, v.clone())],
-        };
-        for (n, item) in items {
-            if !matches!(&item, Js::Str(s) if field.choices.iter().any(|c| c == s.as_ref())) {
-                push(Code::Choice, n);
+        let chosen = |x: &Js| matches!(x, Js::Str(s) if field.choices.iter().any(|c| c == s.as_ref()));
+        if field.ty == "array" {
+            // A multi-select: each item a choice, and a required one not empty.
+            let xs = items().unwrap_or_default();
+            if field.required && xs.is_empty() {
+                push(Code::Required, NONE);
+                return;
             }
+            for (n, x) in xs.iter().enumerate() {
+                if !chosen(x) {
+                    push(Code::Choice, n as u32);
+                }
+            }
+        } else if !chosen(v) {
+            push(Code::Choice, NONE);
         }
     }
+    let number = matches!(field.ty.as_str(), "number" | "integer" | "year");
     let codes = [Code::Minimum, Code::Maximum, Code::ExclusiveMinimum, Code::ExclusiveMaximum];
     for (i, code) in codes.into_iter().enumerate() {
-        let Some(limit) = &field.bounds[i] else { continue };
-        if let Some(order) = compare_bound(&field.ty, v, limit) {
-            let fails = match code {
-                Code::Minimum => order < 0.0,
-                Code::Maximum => order > 0.0,
-                Code::ExclusiveMinimum => order <= 0.0,
-                _ => order >= 0.0,
-            };
-            if fails {
-                push(code, NONE);
-            }
+        let order = match (&field.bounds[i], v) {
+            (Some(J::Number(limit)), Js::Num(x)) if number => limit.as_f64().map(|l| x - l),
+            // A date's, a datetime's, a time's and a year-month's are compared as those values.
+            (Some(limit @ J::String(_)), _) => compare_bound(&field.ty, v, limit),
+            _ => None,
+        };
+        let fails = order.is_some_and(|order| match code {
+            Code::Minimum => order < 0.0,
+            Code::Maximum => order > 0.0,
+            Code::ExclusiveMinimum => order <= 0.0,
+            _ => order >= 0.0,
+        });
+        if fails {
+            push(code, NONE);
         }
     }
+    // Lengths, in characters (Unicode code points), and a pattern hold any value that's text.
     if let Js::Str(s) = v {
-        let length = s.encode_utf16().count() as f64;
-        if field.min_length.is_some_and(|n| length < n) {
-            push(Code::MinLength, NONE);
+        if field.min_length.is_some() || field.max_length.is_some() {
+            let length = s.chars().count() as f64;
+            if field.min_length.is_some_and(|n| length < n) {
+                push(Code::MinLength, NONE);
+            }
+            if field.max_length.is_some_and(|n| length > n) {
+                push(Code::MaxLength, NONE);
+            }
         }
-        if field.max_length.is_some_and(|n| length > n) {
-            push(Code::MaxLength, NONE);
+        if field.pattern.is_some() && field.column().pattern.as_ref().is_some_and(|p| !p.is_match(s)) {
+            push(Code::Pattern, NONE);
+        }
+    }
+    if let Some(most) = field.max_items {
+        if items().is_some_and(|xs| xs.len() as f64 > most) {
+            push(Code::MaxItems, NONE);
         }
     }
 }
 
-/// compareBound: negative below, 0 at, positive above; None when they can't be compared.
+/// compareBound, of text: negative below, 0 at, positive above; None when they can't be compared.
 fn compare_bound(ty: &str, v: &Js, limit: &J) -> Option<f64> {
     match (v, limit) {
-        (Js::Num(x), J::Number(l)) => Some(x - l.as_f64()?),
         (Js::Str(x), J::String(l)) => match ty {
             "date" | "time" | "yearmonth" => Some(match utf16_cmp(x, l) {
                 std::cmp::Ordering::Less => -1.0,
@@ -673,7 +723,8 @@ fn json_of(v: &Js) -> J {
     }
 }
 
-/// typeMatches.
+/// typeMatches: what a value of the type is (with the value encodings' own checks, which say what
+/// their patterns do, and a date's or datetime's real day).
 fn type_matches(ty: &str, v: &Js) -> bool {
     match ty {
         "string" => matches!(v, Js::Str(_)),
@@ -820,8 +871,22 @@ pub(crate) fn value_details<'a>(code: Code, field: &Field, at: u32, value: &dyn 
             let (k, limit) = if code == Code::MinLength { ("minLength", field.min_length) } else { ("maxLength", field.max_length) };
             put("constraint", &quoted(k));
             put("limit", &view::number_text(limit.unwrap_or(0.0)));
+            // In characters (Unicode code points), as JSON Schema counts them.
             let length = match value() {
-                Js::Str(s) => s.encode_utf16().count(),
+                Js::Str(s) => s.chars().count(),
+                _ => 0,
+            };
+            put("length", &length.to_string());
+        }
+        Code::Pattern => {
+            put("constraint", &quoted("pattern"));
+            put("limit", &serde_json::to_string(field.pattern.as_ref().unwrap_or(&J::Null)).unwrap_or_default());
+        }
+        Code::MaxItems => {
+            put("constraint", &quoted("maxItems"));
+            put("limit", &view::number_text(field.max_items.unwrap_or(0.0)));
+            let length = match value() {
+                Js::Json(raw) => view::items(raw).map_or(0, |xs| xs.len()),
                 _ => 0,
             };
             put("length", &length.to_string());
@@ -886,7 +951,7 @@ fn render(out: &mut String, f: &Found, spec: &Spec, bodies: &[String], attachmen
     };
     match f.code {
         Code::Format => {}
-        Code::Required | Code::Type | Code::Choice | Code::Minimum | Code::Maximum | Code::ExclusiveMinimum | Code::ExclusiveMaximum | Code::MinLength | Code::MaxLength => {
+        Code::Required | Code::Type | Code::Choice | Code::Minimum | Code::Maximum | Code::ExclusiveMinimum | Code::ExclusiveMaximum | Code::MinLength | Code::MaxLength | Code::Pattern | Code::MaxItems => {
             let field = field.expect("a value problem has its field");
             value_details(f.code, field, f.at, &|| cell(f.row, field), &mut put);
         }
@@ -1291,8 +1356,8 @@ mod tests {
         // A key that's a lone surrogate, on line 4, in the second batch: JavaScript's JSON.parse reads it, and the engine doesn't.
         let err = c.piece(b"{\"id\":\"a\"}\n\n{\"id\":\"b\"}\n{\"id\":\"c\",\"\\ud800\":1}\n{\"id\":\"d\"}").and_then(|()| c.end_file("rows/0001.ndjson").map(|_| ())).unwrap_err();
         assert_eq!(err, "rows/0001.ndjson: line 4 isn't JSON the engine reads");
-        // A pattern isn't checked at all.
-        assert!(Checker::new(&serde_json::from_str(r#"{"schema":{"fields":[{"name":"s","constraints":{"pattern":"x"}}]}}"#).unwrap()).unwrap().is_none());
+        // A pattern is checked, as every other constraint is.
+        assert!(Checker::new(&serde_json::from_str(r#"{"schema":{"fields":[{"name":"s","constraints":{"pattern":"x"}}]}}"#).unwrap()).unwrap().is_some());
     }
 
 }

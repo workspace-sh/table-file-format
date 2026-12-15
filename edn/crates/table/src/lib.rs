@@ -19,9 +19,11 @@
 pub mod edit;
 pub mod forms;
 pub mod held;
+mod pattern;
 pub mod problems;
 pub mod rows;
 pub mod save;
+pub mod values;
 pub mod view;
 
 use serde_json::Value as J;
@@ -64,6 +66,10 @@ pub const OPS: &[&str] = &[
     "forms.check",
     "forms.entry",
     "forms.accept",
+    "values.check",
+    "values.kinds",
+    "values.columns",
+    "values.unchecked",
     "rowFiles.appendedRow",
 ];
 
@@ -158,7 +164,7 @@ pub fn window(op: &str, input: &str) -> Result<held::Window, String> {
 }
 
 fn dispatch(op: &str, input: &J) -> Result<Answer, String> {
-    if let Some(r) = held::call(op, input).or_else(|| forms::call(op, input)) {
+    if let Some(r) = held::call(op, input).or_else(|| forms::call(op, input)).or_else(|| values::call(op, input)) {
         return r.map(Answer::Json);
     }
     if let Some(f) = checks(op) {
