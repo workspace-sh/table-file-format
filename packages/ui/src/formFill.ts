@@ -17,8 +17,11 @@ import { inputHints, inputModeOf, type InputHints } from "./inputHints";
  */
 export type FormControl = "line" | "lines" | "number" | "checkbox" | "yesNo" | "date" | "datetime" | "time" | "month" | "duration" | "one" | "pick" | "many" | "list" | "unsupported";
 
-/** Text allowed to be longer than this gets several lines to be written in. */
-export const LONG_TEXT = 120;
+/**
+ * Text allowed to be longer than this gets several lines to be written in: past the 255 characters
+ * every one-line answer is allowed unless its form says otherwise (SPEC section 4).
+ */
+export const LONG_TEXT = 255;
 /** More choices than this, for one answer, open as a list rather than filling the page. */
 export const MOST_SHOWN_CHOICES = 8;
 
@@ -240,7 +243,8 @@ export function entryValues(form: FormDefinition, drafts: FormDrafts, locale?: s
 export function roomLeft(field: FormField, draft: FormDraft | undefined): number | null {
   const most = field.constraints.maxLength;
   if (most === undefined || typeof draft !== "string") return null;
-  const left = most - draft.trim().length;
+  // Characters as the check counts them: Unicode code points, not UTF-16's units.
+  const left = most - Array.from(draft.trim()).length;
   return left <= Math.max(10, Math.min(50, Math.floor(most / 5))) ? left : null;
 }
 

@@ -27,8 +27,13 @@ export interface FormField {
   required: boolean;
   /** Its choices, in order; empty for none. On an `array` field, any number of them. */
   choices: { value: string; label: string; color?: string }[];
-  /** The bounds its schema sets (SPEC section 2), for a control to show; checking them is `checkEntry`'s. */
-  constraints: Pick<NonNullable<Field["constraints"]>, "minimum" | "maximum" | "exclusiveMinimum" | "exclusiveMaximum" | "minLength" | "maxLength" | "pattern">;
+  /**
+   * The bounds its schema sets (SPEC section 2), for a control to show; checking them is `checkEntry`'s.
+   * `maxLength` is always there for text: the form's creator's, up to 20,000 characters, or one sized
+   * to what the question asks (SPEC section 4, "Every question has a limit"). `maxItems` is a list's:
+   * as many as its choices.
+   */
+  constraints: Pick<NonNullable<Field["constraints"]>, "minimum" | "maximum" | "exclusiveMinimum" | "exclusiveMaximum" | "minLength" | "maxLength" | "pattern"> & { maxItems?: number };
   /**
    * Set when entries can't hold this kind of value yet, and why. It's still
    * shown, saying so (SPEC: never left out silently).

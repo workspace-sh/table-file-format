@@ -32,7 +32,7 @@ test("a bound is said with the other one, as the reader writes numbers and dates
 });
 
 test("no word shown is a rule's key, and none shouts", () => {
-  const codes: (EntryProblem["code"] | "value.unfinished")[] = ["value.required", "value.type", "value.choice", "value.format", "value.unfinished", "value.minimum", "value.min-length", "value.max-length", "value.pattern", "entry.consent", "entry.unsupported", "entry.closed", "value.unique", "key.primary", "key.unique", "entry.malformed", "entry.other-form"];
+  const codes: (EntryProblem["code"] | "value.unfinished")[] = ["value.required", "value.type", "value.choice", "value.format", "value.unfinished", "value.minimum", "value.min-length", "value.max-length", "value.max-items", "value.pattern", "entry.consent", "entry.unsupported", "entry.closed", "value.unique", "key.primary", "key.unique", "entry.malformed", "entry.other-form"];
   for (const type of ["string", "integer", "number", "boolean", "date", "datetime", "time", "year", "yearmonth", "duration", "array"] as const) {
     for (const code of codes) {
       const said = say(ask(type), code, { limit: 3, length: 5 });

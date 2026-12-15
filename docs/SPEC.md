@@ -1331,8 +1331,9 @@ A form view asks for a new row, and shows none:
 
 - Each value is checked against its field's type, constraints and choices,
   as a row's is (section 9), and against what the form requires. A form adds
-  no other rules about values but one: a value in a field whose `format` is
-  `email`, `uri` or `uuid` has to be written as one.
+  no other rules about values but two: a value in a field whose `format` is
+  `email`, `uri` or `uuid` has to be written as one, and every question has
+  a limit (below).
 - A value that's empty (absent, `null`, `""`, or a list with nothing in it)
   is no answer: an entry leaves it out, and a field that has to be filled in
   isn't. `false` is an answer. A control with two states gives `false` while
@@ -1345,6 +1346,38 @@ A form view asks for a new row, and shows none:
   owner adds or deletes it.
 - `unique`, `primaryKey` and `uniqueKeys` compare rows the person filling
   in the form can't see, so only the second check asks them.
+
+**Every question has a limit**, sized to what it asks, so a form of short
+or multiple-choice questions can never take a large entry:
+
+| Question | At most, unless the form's creator says |
+|---|---|
+| A name (`autocomplete` `name`, `given-name`, `family-name`, `additional-name`, `honorific-prefix`, `honorific-suffix`, `nickname`) | 70 characters |
+| An email address (`format: email`) | 254 characters |
+| A web address (`format: uri`) | 2,048 characters |
+| A phone number (`display: phone`, or an `autocomplete` from `tel`) | 32 characters |
+| Any other one-line answer | 255 characters |
+| A long answer (`display: markdown`) | 4,000 characters |
+| A choice | One of its options |
+| Several choices | As many as there are options |
+| A date, year-month, time, datetime, duration | 10, 7, 18, 35 and 64 characters |
+| A number or yes or no | Its type |
+
+- The schema's `maxLength` is the form's creator's: lower or higher than
+  the question's own, but never past **20,000 characters** for any one
+  answer (under the 32,767 a spreadsheet cell holds, so exports keep it
+  whole).
+- A form's definition gives them as `maxLength`, and `maxItems` for several
+  choices, so the person filling it in is shown them; they're checked as the
+  field's other constraints are, before an entry is sent and again by
+  whoever receives it.
+- **An entry is no larger than its questions can hold**: the most each
+  answer can be as JSON, added up in bytes with each field's name (a choice
+  as its longest option, a character of text as the six bytes JSON writes
+  at most for one), and what the entry says of itself (`asked`, `consent`
+  and the rest), never more than 256 KiB. One larger is refused unread.
+  Fifty multiple-choice questions with options up to 100 characters come
+  to under 8 KiB.
 
 **What a form can promise**
 
@@ -1400,8 +1433,9 @@ A form view asks for a new row, and shows none:
   value no longer fits, keeps its value with the entry, which is held, and is
   shown as from an earlier version of the form.
 - What isn't written as an entry is refused, not held. So is one larger than
-  a reader takes, which says how large that is (reference: 256 KiB of JSON,
-  1,000 fields asked for).
+  its form's questions can hold ("Every question has a limit", above) or than
+  a reader takes, which says how large that is (reference: 256 KiB of JSON
+  at most, 1,000 fields asked for).
 
 **Reserved, and not written yet.** `when` in a question, for one asked only
 after certain answers. Such a question won't also be `required`, so a reader
