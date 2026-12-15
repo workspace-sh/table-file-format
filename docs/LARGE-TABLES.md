@@ -125,7 +125,7 @@ Options for a large table:
 **Being worked on in the workspace repo:**
 
 - **workspace-sh/workspace#610** covers the whole tree on join, contents on open, and placeholders.
-- **workspace-sh/workspace#612** is a spike on per-tier Hyperdrives instead of Workspace's own encryption layer. Both are with the Linux rig, and #610 waits on #612.
+- **workspace-sh/workspace#612** is a spike on per-tier Hyperdrives instead of Workspace's own encryption layer. #610 waits on #612.
 
 ## In the apps today (2 Oct 2026)
 
