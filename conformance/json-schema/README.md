@@ -11,6 +11,6 @@ Cases for the JSON Schemas of a `.table`'s files ([`schema/`](../../schema/)) an
 
 Each case has a `description`, the `rule` of the spec that decides it (as `SPEC 2, Field constraints`), whether it is `valid`, and the document: `data`, or for rows, a `row` of the table whose `schema` the group gives. An implementation passes when it agrees with every case's `valid`.
 
-`packages/core/src/jsonSchemas.test.ts` runs them with Ajv (strict, union types allowed), runs every example table against the schemas, and checks that the reference validator agrees with every rows case.
+`packages/core/src/jsonSchemas.test.ts` runs them with Ajv (strict, union types allowed), runs every example table against the schemas, and checks that the reference validator agrees with every rows case. The engine checks each value against the same schema with the `jsonschema` crate, and `edn/crates/table/src/values.rs` runs the rows cases there too.
 
-One case differs from the reference validator: `a required multi-select that's empty`. The spec says `required` rejects an empty list there (section 2, "Multi-select"), and `valueProblems` doesn't yet.
+The patterns' cases are read as ECMA-262 with the `u` flag, as Ajv and the engine read them. A pattern the engine can't read exactly so (a lookaround, a backreference, `\b`, `\p{…}`) has no case here: the engine says its field's pattern isn't checked.

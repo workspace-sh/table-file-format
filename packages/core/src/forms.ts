@@ -1,8 +1,7 @@
 // Forms (SPEC section 4, "Forms"; D69): what a form asks for, whether an
 // entry answers it, and an entry as a row. No UI and no networking. The
 // engine answers (edn/crates/table/src/forms.rs), so every app and the form
-// service accept and refuse the same entries; only `pattern`, which is a
-// JavaScript RegExp, is asked here.
+// service accept and refuse the same entries.
 
 import { RowsNotLoadedError } from "./changes.js";
 import { call } from "./engine.js";
@@ -82,7 +81,7 @@ export interface EntryProblem {
   code:
     | "value.required" | "value.type" | "value.choice" | "value.format"
     | "value.minimum" | "value.maximum" | "value.exclusive-minimum" | "value.exclusive-maximum"
-    | "value.min-length" | "value.max-length" | "value.pattern"
+    | "value.min-length" | "value.max-length" | "value.pattern" | "value.max-items"
     /** It has to be agreed to, and wasn't; `details.agreed` is what was agreed to, when that was other words than the form has now. */
     | "entry.consent"
     /** Asked for, but entries can't hold this kind of value yet; `details.reason` is the field's `unsupported`. */
@@ -189,9 +188,7 @@ export function formDefinition(schema: TableSchema, view: View): FormDefinition 
 export function checkEntry(form: FormDefinition, values: Values, given: { consent?: boolean; now?: string } = {}): EntryProblem[] {
   const found = call<Found[]>("forms.check", { form, values: jsonOf(values), consent: given.consent === true, ...(given.now !== undefined ? { now: given.now } : {}) });
   if (found.some((p) => p.code === "entry.malformed")) return found.map((p) => said(p));
-  const misfits = new Set(found.filter((p) => p.code === "value.type" || p.code === "entry.unsupported").map((p) => p.field));
-  const patterns = form.fields.filter((f) => !misfits.has(f.name) && !f.unsupported).flatMap((f) => failsPattern(f.name, f.constraints.pattern, own(values, f.name)));
-  return inOrder(found, patterns, form.fields.map((f) => f.name)).map((p) => said(p, own(values, p.field ?? "")));
+  return found.map((p) => said(p, own(values, p.field ?? "")));
 }
 
 /**
@@ -236,17 +233,10 @@ export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows">, view: V
   if (answer.answer === "already-there") return answer;
   if (answer.answer === "refused") return { answer: "refused", problems: answer.problems.map((p) => said(p)) };
 
+  if (answer.answer === "row") return answer;
   const { row } = answer;
-  const patterns = table.schema.fields.filter((f) => !f.computed).flatMap((f) => failsPattern(f.name, f.constraints?.pattern, own(row, f.name)));
-  const problems = answer.answer === "held" ? answer.problems : [];
-  if (patterns.length === 0 && problems.length === 0) return { answer: "row", row };
   const field = new Map(table.schema.fields.map((f) => [f.name, f]));
-  return {
-    answer: "held",
-    problems: inOrder(problems, patterns, view.fields ?? []).map((p) => said(p, own(row, p.field ?? ""), field.get(p.field ?? ""))),
-    row,
-    earlier: answer.answer === "held" ? answer.earlier : [],
-  };
+  return { answer: "held", problems: answer.problems.map((p) => said(p, own(row, p.field ?? ""), field.get(p.field ?? ""))), row, earlier: answer.earlier };
 }
 
 /** What the engine asks of a table's rows: whether one has the id, and which hold a unique field's value or a key's values already. */
@@ -290,32 +280,8 @@ function jsonOf(value: unknown): string {
   }
 }
 
-/** `pattern` is a JavaScript RegExp (Table Schema's), so it's asked here and not by the engine. One that isn't a RegExp checks nothing. */
-function failsPattern(field: string, pattern: unknown, value: unknown): Found[] {
-  if (typeof pattern !== "string" || typeof value !== "string" || value === "") return [];
-  try {
-    return new RegExp(pattern).test(value) ? [] : [{ field, code: "value.pattern", details: { constraint: "pattern", limit: pattern } }];
-  } catch {
-    return [];
-  }
-}
-
-/** The engine's problems with the patterns' among them: each after its own field's, in the form's `order`. */
-function inOrder(found: readonly Found[], patterns: readonly Found[], order: readonly string[]): Found[] {
-  const at = (p: Found) => {
-    const i = p.field === undefined ? -1 : order.indexOf(p.field);
-    return i < 0 ? order.length : i;
-  };
-  const out = [...found];
-  for (const p of patterns) {
-    const after = out.findIndex((other) => at(other) > at(p));
-    out.splice(after < 0 ? out.length : after, 0, p);
-  }
-  return out;
-}
-
 const VALUE_CODES: ReadonlySet<string> = new Set<ValueProblem["code"]>([
-  "value.required", "value.type", "value.choice", "value.minimum", "value.maximum", "value.exclusive-minimum", "value.exclusive-maximum", "value.min-length", "value.max-length", "value.pattern",
+  "value.required", "value.type", "value.choice", "value.minimum", "value.maximum", "value.exclusive-minimum", "value.exclusive-maximum", "value.min-length", "value.max-length", "value.pattern", "value.max-items",
 ]);
 
 /** A problem with its words, in English, for logs. */

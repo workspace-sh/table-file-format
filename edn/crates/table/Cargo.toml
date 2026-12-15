@@ -17,3 +17,8 @@ miniz_oxide = "0.8"
 crc32fast = "1"
 # A number as JavaScript writes it (Number.prototype.toString), for a group named by a number.
 ryu-js = "1"
+# Each value checked against its column's JSON Schema (table-file-format#964): a maintained
+# validator, run against the JSON Schema Test Suite. No fetching of remote or local schemas.
+jsonschema = { version = "0.66", default-features = false }
+# Whether a pattern is ECMA-262 (with the u flag), as the validator reads it: the same crate it uses.
+jsonschema-regex = "0.66"

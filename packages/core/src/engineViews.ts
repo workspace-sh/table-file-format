@@ -104,7 +104,7 @@ export interface HeldProblems {
  * A held table's problems from its rows, pages and optional warnings: what problemsOf gives of them
  * (foundInRows), the engine finding them and this side saying them (problemOf), for a window at a
  * time. Null when the engine can't promise memory's answer: a table whose cells have their own
- * formulas, or a field with a `pattern` (a JavaScript RegExp). `heldTargets` names the tables
+ * formulas. `heldTargets` names the tables
  * related ones are held as; a relation's target in memory gives its ids.
  */
 export function heldProblems(

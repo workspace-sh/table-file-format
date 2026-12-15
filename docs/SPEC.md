@@ -257,6 +257,21 @@ year-months. These are Table Schema's constraints, under its names
 (absent, `null`, `""`) don't count, so a field that isn't `required`
 can be empty in any number of rows. Values compare as their JSON.
 
+`minLength` and `maxLength` count characters (Unicode code points), as
+JSON Schema does: an emoji is one, though JavaScript's `length` says 2.
+They, and `pattern`, hold any value written as text.
+
+`pattern` is an ECMA-262 regular expression, read as JSON Schema reads
+one: with the `u` flag, and found anywhere in the text unless `^` and
+`$` anchor it (`\d` is `0`–`9` only, `\w` ASCII letters, digits and `_`,
+and `.` one character, never a line break). A checker that can't read a
+pattern exactly so says the field's pattern isn't checked, and checks
+nothing against it rather than guessing. The reference engine matches in
+time linear in the text, so no pattern can stall a check, and says that
+of a pattern with a lookaround, a backreference, a word boundary (`\b`,
+`\B`) or a Unicode property (`\p{…}`), or one that isn't a regular
+expression at all.
+
 #### Choices: `categories`
 
 A field that offers a list of choices lists them in `categories`, as
@@ -1821,7 +1836,8 @@ A `.table/` is **valid** when:
    without one isn't invalid: readers give it the id its name derives.
 
 Validators MAY surface warnings for: orphaned attachments, dangling
-relations (cross-table reference to a missing id), unused enum values, and
+relations (cross-table reference to a missing id), unused enum values, a
+field whose `pattern` they can't check (section 2, "Field constraints"), and
 a form that can't work as it's written (section 4, "Forms"): it asks for a
 field the table hasn't or that nobody can fill in, it has a question about
 one it doesn't ask for, it leaves out one the schema requires, its
@@ -1838,7 +1854,10 @@ Each JSON file of a `.table` has a JSON Schema (2020-12) in
 `views.schema.json` for `views.json`, and `meta.schema.json` for both
 `meta.json` files. A table's rows have one made from its `schema.json`
 (reference: `rowJsonSchema()` in `@workspace.sh/table-core`), which checks
-each value against its field's type and constraints (rule 2). The cases in
+each value against its field's type and constraints (rule 2). The reference
+engine checks each value against the same schema with a maintained JSON
+Schema validator, and what it can't say (the list below) with its own code.
+The cases in
 [`conformance/json-schema/`](../conformance/json-schema/) say, for each
 file, what is valid and what isn't, and which rule decides it; every
 example table passes.

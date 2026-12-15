@@ -733,6 +733,33 @@ The build is level with develop's. Of the check's time, the engine's own part is
 
 The engine checks in batches, using one buffer for all of them. Measured with the check fed from the build, holding a whole 25 MB rows file added 200 MB at peak natively, and a new buffer for each batch 95 MB.
 
+## Values checked against JSON Schema (#964, 15 Dec 2026)
+
+Each value is checked against its field's JSON Schema by the `jsonschema` crate (`edn/crates/table/src/values.rs`), in place of hand-written checks, and table-core's `valueProblems` asks the engine rather than checking again. Many rows' values go to the engine a column at a time (`values.columns`), and a field that asks nothing but a value's JSON kind sends only values of a kind it doesn't take (`values.kinds`). Measured as step 2b's and 2c's were, each build taking turns with develop's (develop, this, this, develop): Apple M1, macOS 27, Node 22.23.2, release builds, medians of 4 runs (the check's, 2), each in a fresh process.
+
+| | Memory: every problem, develop → now | Engine: how many of each kind, develop → now |
+|---|---|---|
+| big-50000, WebAssembly | 198 → 101 ms | 20.9 → 19.3 ms |
+| big-50000, native | 203 → 62 ms | 12.9 → 10.8 ms |
+| big-50000, strict, WebAssembly | 359 → 315 ms | 36.0 → 36.2 ms |
+| big-50000, strict, native | 342 → 254 ms | 26.4 → 25.6 ms |
+| big-1000000, WebAssembly | 4,784 → 1,407 ms | 405 → 366 ms |
+| big-1000000, native | 4,543 → 1,294 ms | 293 → 219 ms |
+| big-1000000, strict, WebAssembly | 9,823 → 8,105 ms | 916 → 1,071 ms |
+| big-1000000, strict, native | 9,832 → 7,889 ms | 1,049 → 876 ms |
+
+| big-1000000, checked once its index is made | The check, develop → now | The engine's part, develop → now |
+|---|---|---|
+| native | 2.96 → 3.20 s | 0.94 → 0.94 s |
+| WebAssembly | 3.40 → 3.21 s | 1.19 → 1.17 s |
+| strict, native | 3.93 → 3.39 s | 1.55 → 1.31 s |
+| strict, WebAssembly | 3.80 → 3.82 s | 1.72 → 1.76 s |
+
+- **In memory, every problem is found sooner**, most of all where there are few: the values cross to the engine once, and nothing is checked in JavaScript.
+- **The engine's count is level or faster, but for one case:** the strict million-row table in WebAssembly, 17% slower (its 1.33 million problems are mostly a length and a bound the validator now says; at 50,000 rows the same table is level).
+- **A value the validator doesn't take is asked again of each keyword alone**, and a keyword that asks only a JSON type is answered from a table made as the schema was compiled: the validator's own errors carry paths and the value, and made the failing path three to four times slower.
+- **The engine is larger:** WebAssembly 1.28 → 5.37 MB (0.49 → 1.67 MB gzipped), the linux-x64 add-on 1.8 → 7.0 MB.
+
 ## Open questions for the large-tables discussion
 
 - Will people keep `.table` files in git and on GitHub, or mainly in Workspace? D31 says Workspace doesn't sync `.table` through git. The answer decides how much the git findings above matter.

@@ -489,7 +489,7 @@ fn answer(v: Option<&J>) -> Option<&J> {
 }
 
 /// A value as a row's cell is held, for the checks they share: `raw` is its JSON.
-fn js<'a>(v: &'a J, raw: &'a str) -> Js<'a> {
+pub(crate) fn js<'a>(v: &'a J, raw: &'a str) -> Js<'a> {
     match v {
         J::Null => Js::Null,
         J::Bool(b) => Js::Bool(*b),

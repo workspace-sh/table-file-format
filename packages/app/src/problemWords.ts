@@ -399,6 +399,14 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
         explain = "A table this large is read through its index, and its rows are being checked one by one.";
         nothing = "There’s nothing to do: its problems show here when it’s done.";
         break;
+      case "pattern.not-checked":
+        group = "notes";
+        title = "Pattern not checked";
+        where = field ?? "";
+        explain = `${field}’s pattern uses something that can’t be checked exactly as it’s meant (a lookaround, a backreference, a word boundary or a Unicode class), so its values aren’t checked against it.`;
+        rule.push(["Pattern", String(d["pattern"])]);
+        nothing = "Write the pattern without them, and its values are checked.";
+        break;
       case "rows.links-not-checked":
         group = "notes";
         title = "Links not checked";

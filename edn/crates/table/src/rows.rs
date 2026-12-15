@@ -160,7 +160,7 @@ fn blank(line: &[u8]) -> bool {
         Some(&b) if b.is_ascii() && !matches!(b, b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ') => return false,
         _ => {}
     }
-    std::str::from_utf8(line).map_or(false, |s| {
+    std::str::from_utf8(line).is_ok_and(|s| {
         s.chars().all(|c| matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'))
     })
 }
@@ -414,10 +414,13 @@ impl Rows {
                 }
             }
         }
-        if self.by_id.contains_key(&h) {
-            self.by_id_rest.insert(id.as_bytes().into(), row);
-        } else {
-            self.by_id.insert(h, row);
+        match self.by_id.entry(h) {
+            std::collections::hash_map::Entry::Occupied(_) => {
+                self.by_id_rest.insert(id.as_bytes().into(), row);
+            }
+            std::collections::hash_map::Entry::Vacant(at) => {
+                at.insert(row);
+            }
         }
         None
     }

@@ -29,7 +29,7 @@ export const CHECK_WINDOW = 200;
 
 /**
  * A check of a table's rows, or null when there's none to make: no engine, or a table the engine
- * can't promise memory's answer for (cells with their own formulas, a `pattern`).
+ * can't promise memory's answer for (cells with their own formulas).
  * `attachments`: the files of its `attachments/`, when they're known.
  */
 export function startCheck(table: Pick<ParsedTable, "schema" | "bodies" | "cells">, options: { attachments?: readonly string[]; /** Bytes of whole lines checked at a time: for tests. */ batch?: number } = {}): RowsCheck | null {
