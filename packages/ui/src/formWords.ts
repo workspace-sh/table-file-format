@@ -45,6 +45,8 @@ export interface FormWords {
   preview: string;
   previewAdds: string;
   previewLooks: string;
+  /** Under Send, where this form can't be sent: the table can be looked at here, not added to. */
+  viewOnly: string;
   /** In a preview: one of the form's `hold` rules kept the entry out of the table. */
   previewHeld: string;
 
@@ -59,6 +61,8 @@ export interface FormWords {
   units: Record<DurationUnit, string>;
   localTime: string;
   onePerLine: string;
+  /** Where a date is picked with the platform's own control, which always shows one: the switch that says one is given. */
+  giveDate: Record<"date" | "time" | "datetime", string>;
   charactersLeft(left: number): string;
   charactersOver(over: number): string;
 
@@ -70,6 +74,8 @@ export interface FormWords {
   wrongKind(field: FormField): string;
   unfinished(field: FormField): string;
   consent: string;
+  /** The same, where agreeing is a switch (the iPhone's and the Mac's own forms). */
+  consentSwitch: string;
   /** "Enter a number from 1 to 10": both ends when there are both. */
   bounds(field: FormField, format: FormFormat): string;
   tooShort(least: number, format: FormFormat): string;
@@ -113,6 +119,7 @@ export const FORM_WORDS: FormWords = {
   previewAdds: "This is what people see. What you send here is added to the table.",
   previewHeld: "One of this form’s rules holds an answer like this one back for you to look at, so it wasn’t added to the table.",
   previewLooks: "This is what people see. Nothing can be sent from here.",
+  viewOnly: "You can only view this table, so this form can’t be sent from here.",
 
   chooseOne: "Choose one",
   clearAnswer: "Clear answer",
@@ -125,6 +132,7 @@ export const FORM_WORDS: FormWords = {
   units: { minutes: "minutes", hours: "hours", days: "days", weeks: "weeks", months: "months", years: "years" },
   localTime: "In your local time.",
   onePerLine: "Put each one on its own line.",
+  giveDate: { date: "Choose a date", time: "Choose a time", datetime: "Choose a date and time" },
   charactersLeft: (n) => (n === 1 ? "1 character left" : `${n} characters left`),
   charactersOver: (n) => (n === 1 ? "1 character too many" : `${n} characters too many`),
 
@@ -161,6 +169,7 @@ export const FORM_WORDS: FormWords = {
     }
   },
   consent: "Select the box to agree before you send this",
+  consentSwitch: "Turn this on to agree before you send this",
   bounds: (field, format) => {
     const c = field.constraints;
     const say = (limit: string | number) => format.bound(field.type, limit);

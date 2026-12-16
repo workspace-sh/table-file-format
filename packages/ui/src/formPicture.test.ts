@@ -1,0 +1,153 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import type { EntryProblem, FormDefinition, FormField } from "@workspace.sh/table-core";
+import { EMPTY_FORM, formReduce, type FormCheck, type FormState } from "./formFill";
+import { draftNow, formPictureOf, type PictureRow } from "./formPicture";
+import { FORM_WORDS } from "./formWords";
+
+const ask = (name: string, type: FormField["type"], more: Partial<FormField> = {}): FormField => ({ id: name, name, type, label: name, required: false, choices: [], constraints: {}, ...more });
+const some = (...values: string[]) => values.map((value) => ({ value, label: value }));
+const formOf = (...fields: FormField[]): FormDefinition => ({ id: "f", title: "Dinner", description: "Come along.\n\nBring a friend.", fields });
+
+/** Stands in for the engine's check: what's required. */
+let asked: FormDefinition;
+const check: FormCheck = (values, { consent }) => {
+  const problems: EntryProblem[] = [];
+  if (asked.consent && !consent) problems.push({ code: "entry.consent", details: {}, message: "" });
+  for (const f of asked.fields) if (f.required && (values[f.name] === "" || values[f.name] === undefined)) problems.push({ field: f.name, code: "value.required", details: {}, message: "" });
+  return problems;
+};
+
+const picture = (form: FormDefinition, state: FormState = EMPTY_FORM, more: Partial<Parameters<typeof formPictureOf>[0]> = {}) => ((asked = form), formPictureOf({ form, state, check, words: FORM_WORDS, canSubmit: true, ...more }));
+const rowsOf = (form: FormDefinition, state?: FormState) => picture(form, state).sections.map((s) => s.rows);
+
+test("each question is a section: its words, (optional) where it is, and its help", () => {
+  const p = picture(formOf(ask("name", "string", { required: true, help: "As on your passport." }), ask("note", "string")));
+  assert.equal(p.title, "Dinner");
+  assert.deepEqual(p.description, ["Come along.", "Bring a friend."]);
+  assert.deepEqual(
+    p.sections.map((s) => [s.header, s.help]),
+    [
+      ["name", "As on your passport."],
+      ["note (optional)", undefined],
+    ],
+  );
+  assert.equal(p.note, FORM_WORDS.skipOptional);
+  assert.equal(p.send?.label, FORM_WORDS.send);
+  assert.equal(p.send?.enabled, true);
+});
+
+test("each kind of answer is the control the platform asks it with", () => {
+  const form = formOf(
+    ask("name", "string", { autocomplete: "name" }),
+    ask("email", "string", { format: "email" }),
+    ask("count", "integer", { constraints: { minimum: 0 } }),
+    ask("stay", "boolean"),
+    ask("meal", "string", { choices: some("Meat", "Fish") }),
+    ask("tags", "array", { choices: some("a", "b") }),
+    ask("day", "date"),
+    ask("for", "duration"),
+  );
+  const kinds = rowsOf(form).map((rows) => rows.map((r) => r.kind));
+  assert.deepEqual(kinds, [["text"], ["text"], ["text"], ["toggle"], ["options"], ["options"], ["toggle"], ["pair"]]);
+  const [name, email, count] = rowsOf(form) as [PictureRow[], PictureRow[], PictureRow[]];
+  assert.deepEqual(name[0], { kind: "text", at: "name", key: "0:name", seed: "", placeholder: "name", keyboard: "default", capitalize: "words", autocorrect: false, several: false, content: "name", returns: "next" });
+  assert.equal(email[0]!.kind === "text" && email[0]!.keyboard, "email");
+  assert.equal(count[0]!.kind === "text" && count[0]!.keyboard, "integer");
+});
+
+test("the last question's Return sends", () => {
+  const rows = rowsOf(formOf(ask("a", "string"), ask("b", "string")));
+  assert.equal(rows[0]![0]!.kind === "text" && rows[0]![0]!.returns, "next");
+  assert.equal(rows[1]![0]!.kind === "text" && rows[1]![0]!.returns, "send");
+});
+
+test("a date is a switch, and the system's picker once it's on", () => {
+  const form = formOf(ask("day", "date"));
+  assert.deepEqual(rowsOf(form)[0], [{ kind: "toggle", at: "day", label: FORM_WORDS.giveDate.date, on: false, role: "giveDate" }]);
+  const answered = formReduce(EMPTY_FORM, { type: "answer", at: "day", draft: "2027-03-04" }, { form, check });
+  assert.deepEqual(rowsOf(form, answered)[0], [
+    { kind: "toggle", at: "day", label: FORM_WORDS.giveDate.date, on: true, role: "giveDate" },
+    { kind: "date", at: "day", label: "day", mode: "date", draft: "2027-03-04" },
+  ]);
+});
+
+test("choices are ticked, and an optional one can be let go of", () => {
+  const form = formOf(ask("meal", "string", { choices: some("Meat", "Fish") }));
+  const chosen = formReduce(EMPTY_FORM, { type: "answer", at: "meal", draft: "Fish" }, { form, check });
+  assert.deepEqual(rowsOf(form, chosen)[0], [
+    {
+      kind: "options",
+      at: "meal",
+      many: false,
+      options: [
+        { value: "Meat", label: "Meat", on: false },
+        { value: "Fish", label: "Fish", on: true },
+      ],
+      clear: FORM_WORDS.clearAnswer,
+    },
+  ]);
+});
+
+test("what's wrong is said under its question, and listed by Send once it's been pressed", () => {
+  const form = formOf(ask("name", "string", { required: true }));
+  asked = form;
+  const tried = formReduce(EMPTY_FORM, { type: "tried" }, { form, check });
+  const p = picture(form, tried, { tries: 1 });
+  assert.ok(p.sections[0]!.wrong);
+  assert.equal(p.send?.summary, FORM_WORDS.summary(1));
+  assert.deepEqual(p.send?.troubles, [{ at: "name", label: "name" }]);
+});
+
+test("sent, closed and already answered say so in place of the questions", () => {
+  const form = formOf(ask("name", "string"));
+  const sent = formReduce(formReduce(EMPTY_FORM, { type: "sending" }, { form, check }), { type: "answered", answer: { ok: true } }, { form, check });
+  assert.deepEqual(picture(form, sent).sent, { paragraphs: [FORM_WORDS.confirmation], another: FORM_WORDS.sendAnother });
+  assert.equal(picture(form, sent).description, undefined);
+  assert.equal(picture(form, EMPTY_FORM, { closed: true }).message, FORM_WORDS.closed);
+  assert.equal(picture(form, EMPTY_FORM, { alreadySent: true }).message, FORM_WORDS.alreadySent);
+  assert.deepEqual(picture(form, EMPTY_FORM, { closed: true }).sections, []);
+});
+
+test("a preview says what sending does, and can't send with nowhere to send to", () => {
+  const form = formOf(ask("name", "string"));
+  assert.match(picture(form, EMPTY_FORM, { preview: true }).preview ?? "", new RegExp(FORM_WORDS.previewAdds.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(picture(form, EMPTY_FORM, { canSubmit: false }).send?.enabled, false);
+});
+
+test("another entry is a new set of text fields", () => {
+  const form = formOf(ask("name", "string"));
+  const key = (round: number) => {
+    const row = picture(form, EMPTY_FORM, { round }).sections[0]!.rows[0]!;
+    return row.kind === "text" ? row.key : null;
+  };
+  assert.notEqual(key(0), key(1));
+});
+
+test("a date picked is the draft the web's inputs write, in local time", () => {
+  const d = new Date(2027, 2, 4, 19, 30);
+  assert.equal(draftNow("date", d), "2027-03-04");
+  assert.equal(draftNow("time", d), "19:30");
+  assert.equal(draftNow("datetime", d), "2027-03-04T19:30");
+});
+
+test("a switch says what it is, with no heading over it saying it again", () => {
+  const p = picture(formOf(ask("stay", "boolean"), ask("name", "string")));
+  assert.equal(p.sections[0]!.header, undefined);
+  assert.equal(p.sections[1]!.header, "name (optional)");
+});
+
+test("where it can't be sent, Send says why: the table can only be viewed here", () => {
+  const form = formOf(ask("name", "string"));
+  assert.equal(picture(form, EMPTY_FORM, { canSubmit: false }).send?.why, FORM_WORDS.viewOnly);
+  assert.equal(picture(form).send?.why, undefined);
+  assert.equal(picture(form, EMPTY_FORM, { canSubmit: false, closed: true }).send?.why, undefined);
+});
+
+test("agreeing is a switch here, and the words say so", () => {
+  const form = { ...formOf(ask("name", "string")), consent: "I agree." };
+  asked = form;
+  const tried = formReduce(EMPTY_FORM, { type: "tried" }, { form, check });
+  assert.equal(picture(form, tried, { tries: 1 }).consent?.wrong, FORM_WORDS.consentSwitch);
+});

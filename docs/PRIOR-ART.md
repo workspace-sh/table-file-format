@@ -25,10 +25,11 @@ sidebar) live OUTSIDE the `.table/` — they're the consuming app's
 problem, not the data format's.
 
 "No private layer" refers to per-user *state* — there is no hidden,
-per-user divergent view of the data. Per-field *access control* (see
-docs/PERMISSIONS.md) is a separate concern: a reader either holds a
-field's key or does not, and all key-holders for a field see identical
-values. Access granularity is not the same as hidden state.
+per-user divergent view of the data. *Access control* by row and column
+(see docs/PERMISSIONS.md) is a separate concern: a reader either holds
+the keys to a cell's row and column or does not, and everyone who can
+open a cell sees the same value. Access granularity is not the same as
+hidden state.
 
 The dividing line `.table/` draws on display semantics is Notion's:
 visual meaning gets encoded as **schema**, not as marks scattered
@@ -515,7 +516,9 @@ Spelling out the negative space, because it informs several of the
 - **Authentication / permissions** — who's allowed to read or write
   this `.table/`. Out of band — handled by the surrounding workspace,
   filesystem permissions, or sync-engine ACLs. The file format itself
-  doesn't carry an ACL.
+  doesn't carry an ACL. A host may add `x-` keys that say how it seals
+  a column or names a person (docs/PERMISSIONS.md); other readers
+  ignore them and keep them.
 - **Computed view results** — if a view filters down to N rows or
   groups them by status, the *result* of that computation isn't stored;
   the view *definition* is stored in `views.json` and re-applied on

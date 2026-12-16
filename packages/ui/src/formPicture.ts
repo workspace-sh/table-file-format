@@ -1,0 +1,544 @@
+// A form as a platform draws it with its own grouped form (SwiftUI's on the
+// iPhone and the Mac): what's on screen, as plain data, and what can be done
+// in it, as actions. Everything about filling it in is here once, so each
+// platform's drawing (TableForm.ios.tsx, and the Mac's TableFormView.swift
+// through table-mac-controls) only draws: what each question is answered
+// with and when what's wrong is said are formFill's, the words are
+// formWords', whether an answer is right is `check`'s, and where an entry
+// goes is the host's `onSubmit`. The web's TableForm.tsx draws with the
+// browser's own controls and keeps its own.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormDefinition, FormField } from "@workspace.sh/table-core";
+
+import { useDisplaySettings } from "./DisplaySettings";
+import {
+  CONSENT,
+  DURATION_UNITS,
+  EMPTY_FORM,
+  cannotSend,
+  durationDraft,
+  durationParts,
+  entryValues,
+  formControl,
+  formInputHints,
+  formReduce,
+  formStops,
+  formTroubles,
+  monthDraft,
+  monthParts,
+  nextStop,
+  requiredNote,
+  roomLeft,
+  tidyAddress,
+  troublesSaid,
+  type FormAnswer,
+  type FormCheck,
+  type FormDraft,
+  type FormEvent,
+  type FormState,
+} from "./formFill";
+import { FORM_WORDS, formFormat, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormWords } from "./formWords";
+
+export type { FormAnswer, FormCheck, FormWords };
+
+/** What a form view is given, on every platform (TableForm.tsx's props). */
+export interface TableFormProps {
+  form: FormDefinition;
+  /** Everything wrong with an entry: table-core's `checkEntry`, over this form. Asked as it's filled in, and before it's sent. */
+  check: FormCheck;
+  /** Send an entry `check` found nothing wrong with. Absent only in a preview that can't send. */
+  onSubmit?: (values: Record<string, unknown>, given: { consent: boolean }) => Promise<FormAnswer>;
+  /** The web's: draws the form's markdown. A native form draws it with the system's own inline markdown, a paragraph at a time. */
+  renderMarkdown?: (markdown: string) => unknown;
+  closed?: boolean;
+  alreadySent?: boolean;
+  /** Shown to someone with the table open, said to be the form and not the table. */
+  preview?: boolean;
+  words?: Partial<FormWords>;
+  locale?: string;
+}
+
+/** The keyboard a text answer asks for, by the names SwiftUI's UIKit and AppKit share. */
+/** `signed`: a number that may be negative, so the keyboard has a minus. */
+export type PictureKeyboard = "default" | "email" | "url" | "phone" | "integer" | "decimal" | "signed";
+
+/** What iOS and macOS call the content a text field holds, for autofill (never a password, a code or a card). */
+export type PictureContent =
+  | "name"
+  | "givenName"
+  | "middleName"
+  | "familyName"
+  | "nickname"
+  | "namePrefix"
+  | "nameSuffix"
+  | "organizationName"
+  | "jobTitle"
+  | "fullStreetAddress"
+  | "streetAddressLine1"
+  | "streetAddressLine2"
+  | "addressCity"
+  | "addressState"
+  | "postalCode"
+  | "countryName"
+  | "emailAddress"
+  | "telephoneNumber"
+  | "URL"
+  | "username"
+  | "birthdate";
+
+export type PictureRow =
+  /** Typed: one line, several, a number, or one item a line. `seed` is its text when it's first drawn; after that the field holds its own. */
+  | {
+      kind: "text";
+      at: string;
+      /** Changes when the field starts again (another entry): a new field, seeded afresh. */
+      key: string;
+      seed: string;
+      placeholder: string;
+      keyboard: PictureKeyboard;
+      capitalize: "never" | "sentences" | "words";
+      autocorrect: boolean;
+      content?: PictureContent;
+      several: boolean;
+      maxLength?: number;
+      /** What Return does: on to the next question, or send. Absent where Return is a new line. */
+      returns?: "next" | "send";
+      /** The part of a two-part answer it is (a month's year, a duration's amount): said to assistive technology. */
+      label?: string;
+    }
+  /** On or off: a yes/no box, or the switch that gives a date. */
+  | { kind: "toggle"; at: string; label: string; on: boolean; role: "answer" | "giveDate" }
+  /** Every option a row of its own, the chosen ones ticked: one of them, or several. */
+  | { kind: "options"; at: string; many: boolean; options: { value: string; label: string; on: boolean }[]; clear?: string }
+  /** One choice from a menu. `part` says which of a two-part answer it is. */
+  | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string }[]; part?: "month" | "unit" }
+  /** The system's date picker, over a draft as the web's inputs write it (`2027-03-04`, `2027-03-04T19:30`, `19:30`). */
+  | { kind: "date"; at: string; label: string; mode: "date" | "time" | "datetime"; draft: string }
+  /** Two controls side by side that make one answer (a month and its year, an amount and its unit). */
+  | { kind: "pair"; at: string; parts: [PictureRow, PictureRow] }
+  /** Words in place of a control: a kind of answer that can't be given here. */
+  | { kind: "note"; text: string };
+
+export interface PictureSection {
+  id: string;
+  /** The question's words, with "(optional)" where it is. */
+  header?: string;
+  rows: PictureRow[];
+  /** Under it: the question's help, how much room is left, and what's wrong with the answer. */
+  help?: string;
+  room?: { text: string; over: boolean };
+  wrong?: string;
+}
+
+export interface FormPicture {
+  title: string;
+  /** The description, a paragraph each, as markdown. Absent once sent, closed or already answered. */
+  description?: string[];
+  /** In a preview: what it is and what sending does. */
+  preview?: string;
+  /** Said in place of the questions: closed, already answered, nothing to ask. */
+  message?: string;
+  /** Said above the questions: what's required, or why it can't be sent. */
+  note?: string;
+  sections: PictureSection[];
+  consent?: { paragraphs: string[]; on: boolean; wrong?: string };
+  send?: {
+    label: string;
+    sending: boolean;
+    enabled: boolean;
+    /** What's wrong, after Send was tried: how many, then each, to go to. */
+    summary?: string;
+    troubles: { at: string; label: string }[];
+    /** Why it wasn't sent. */
+    failure?: string;
+    /** Why it can't be sent from here at all (the table can only be viewed here). */
+    why?: string;
+  };
+  /** Once sent: the form's confirmation, and sending another if one may. */
+  sent?: { paragraphs: string[]; another?: string };
+  /** A question to put the cursor in, asked for afresh each time `focus.n` changes. */
+  focus?: { at: string; n: number };
+}
+
+/** What's done in a native form, from its drawing. */
+export type PictureAction =
+  | { type: "text"; at: string; text: string }
+  /** A month's year, or a duration's amount, typed. */
+  | { type: "part"; at: string; text: string }
+  | { type: "toggle"; at: string; on: boolean }
+  | { type: "choose"; at: string; value: string }
+  | { type: "menu"; at: string; value: string; part?: "month" | "unit" }
+  | { type: "date"; at: string; draft: string }
+  | { type: "clear"; at: string }
+  | { type: "focus"; at: string; focused: boolean }
+  | { type: "return"; at: string }
+  | { type: "consent"; on: boolean }
+  | { type: "send" }
+  | { type: "goTo"; at: string }
+  | { type: "another" };
+
+/** As on the web: what's wrong with a question is said a moment after it's left, so a press that follows lands where it was aimed. */
+const LEAVE_MS = 200;
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** Now, as a draft of a date question, in local time. */
+export function draftNow(mode: "date" | "time" | "datetime", d: Date = new Date()): string {
+  const day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return mode === "date" ? day : mode === "time" ? time : `${day}T${time}`;
+}
+
+/** A form, filled in on a native platform: its picture and what to do with an action. */
+export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
+  const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
+  const settings = useDisplaySettings().locale;
+  const locale = asked ?? settings;
+  const context = { form, check, ...(locale ? { locale } : {}) };
+
+  const [state, setState] = useState<FormState>(EMPTY_FORM);
+  // Native text fields hold their own text, seeded once: another entry is a new set of them.
+  const [round, setRound] = useState(0);
+  const [focus, setFocus] = useState<{ at: string; n: number } | undefined>(undefined);
+  const [tries, setTries] = useState(0);
+  const latest = useRef({ state, context, onSubmit });
+  latest.current.context = context;
+  latest.current.onSubmit = closed ? undefined : onSubmit;
+
+  const tell = useCallback((event: FormEvent): FormState => {
+    const next = formReduce(latest.current.state, event, latest.current.context);
+    latest.current.state = next;
+    setState(next);
+    return next;
+  }, []);
+  const goTo = useCallback((at: string) => setFocus((was) => ({ at, n: (was?.n ?? 0) + 1 })), []);
+
+  const leaving = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const stay = (at: string) => {
+    clearTimeout(leaving.current.get(at));
+    leaving.current.delete(at);
+  };
+  const leave = (at: string) => {
+    stay(at);
+    leaving.current.set(
+      at,
+      setTimeout(() => {
+        leaving.current.delete(at);
+        const field = latest.current.context.form.fields.find((f) => f.name === at);
+        const draft = latest.current.state.drafts[at];
+        if (field?.format === "uri" && typeof draft === "string" && tidyAddress(draft) !== draft) tell({ type: "answer", at, draft: tidyAddress(draft) });
+        tell({ type: "leave", at });
+      }, LEAVE_MS),
+    );
+  };
+  useEffect(() => {
+    const timers = leaving.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
+
+  const send = useCallback(() => {
+    const { context: now, onSubmit: submit } = latest.current;
+    if (!submit || latest.current.state.phase !== "filling" || latest.current.state.failed?.code === "entry.closed") return;
+    leaving.current.forEach(clearTimeout);
+    leaving.current.clear();
+    setTries((n) => n + 1);
+    for (const at of formStops(now.form)) if (latest.current.state.unfinished[at]) tell({ type: "leave", at });
+    const first = formTroubles(latest.current.state, now)[0];
+    if (first) {
+      tell({ type: "tried" });
+      goTo(first.at);
+      return;
+    }
+    const entry = latest.current.state;
+    tell({ type: "sending" });
+    // Started in a promise, so a host that throws is a failure to send like any other.
+    Promise.resolve()
+      .then(() => submit(entryValues(now.form, entry.drafts, now.locale), { consent: entry.consent }))
+      .catch((): FormAnswer => ({ ok: false }))
+      .then((answer) => {
+        const after = tell({ type: "answered", answer });
+        const at = formStops(latest.current.context.form).find((s) => after.said[s]);
+        if (at) goTo(at);
+      });
+  }, [tell, goTo]);
+
+  const act = useCallback(
+    (a: PictureAction) => {
+      const field = () => latest.current.context.form.fields.find((f) => f.name === ("at" in a ? a.at : ""));
+      const draft = () => ("at" in a ? latest.current.state.drafts[a.at] : undefined);
+      const answer = (at: string, value: FormDraft | undefined) => tell({ type: "answer", at, draft: value });
+      switch (a.type) {
+        case "text":
+          return void answer(a.at, a.text);
+        case "part": {
+          const f = field();
+          if (!f) return;
+          if (formControl(f) === "duration") answer(a.at, durationDraft(a.text, durationParts(f, draft()).unit));
+          else answer(a.at, monthDraft(a.text, monthParts(draft()).month));
+          return;
+        }
+        case "menu": {
+          const f = field();
+          if (!f) return;
+          if (a.part === "unit") answer(a.at, durationDraft(durationParts(f, draft()).amount, a.value as DurationUnit));
+          else if (a.part === "month") answer(a.at, monthDraft(monthParts(draft()).year, a.value));
+          else answer(a.at, a.value === "" ? undefined : a.value);
+          return;
+        }
+        case "toggle": {
+          const f = field();
+          if (!f) return;
+          const kind = formControl(f);
+          if (kind === "date" || kind === "time" || kind === "datetime") answer(a.at, a.on ? draftNow(kind) : undefined);
+          else answer(a.at, a.on);
+          return;
+        }
+        case "choose": {
+          const f = field();
+          if (!f) return;
+          if (formControl(f) === "many") {
+            const was = Array.isArray(draft()) ? (draft() as readonly string[]) : [];
+            answer(a.at, was.includes(a.value) ? was.filter((v) => v !== a.value) : [...was, a.value]);
+          } else answer(a.at, a.value);
+          return;
+        }
+        case "date":
+          return void answer(a.at, a.draft);
+        case "clear":
+          return void answer(a.at, undefined);
+        case "focus":
+          return a.focused ? stay(a.at) : leave(a.at);
+        case "return": {
+          const after = nextStop(latest.current.context.form, a.at);
+          if (after !== null) goTo(after);
+          else if (!cannotSend(latest.current.context.form)) send();
+          return;
+        }
+        case "consent":
+          return void tell({ type: "consent", agreed: a.on });
+        case "send":
+          return send();
+        case "goTo":
+          return goTo(a.at);
+        case "another":
+          tell({ type: "another" });
+          setRound((n) => n + 1);
+          setTries(0);
+          return;
+      }
+    },
+    // stay and leave only read refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tell, goTo, send],
+  );
+
+  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
+  return { picture, act };
+}
+
+/** What a form shows, given how far it's been filled in: the picture a platform draws. */
+export function formPictureOf({
+  form,
+  state,
+  check,
+  words: given,
+  locale,
+  round = 0,
+  tries = 0,
+  closed = false,
+  alreadySent = false,
+  preview = false,
+  canSubmit,
+  focus,
+}: {
+  form: FormDefinition;
+  state: FormState;
+  check: FormCheck;
+  words: FormWords;
+  locale?: string | undefined;
+  /** How many entries have been started here: each a new set of text fields. */
+  round?: number;
+  /** How many times Send was pressed: what's wrong is listed once it has been. */
+  tries?: number;
+  closed?: boolean;
+  alreadySent?: boolean;
+  preview?: boolean;
+  /** There's somewhere to send it (a preview may have nowhere). */
+  canSubmit: boolean;
+  focus?: { at: string; n: number };
+}): FormPicture {
+  // Agreeing is a switch on the platforms that draw this picture.
+  const words = { ...given, consent: given.consentSwitch };
+  const context = { form, check, ...(locale ? { locale } : {}) };
+  const format = formFormat(locale);
+  const blocked = cannotSend(form);
+  const onSubmit = canSubmit ? true : undefined;
+  const fieldOf = (at: string) => form.fields.find((f) => f.name === at);
+  const said = troublesSaid(state, formTroubles(state, context));
+  const wordsFor = (at: string): string | undefined => {
+    const trouble = said.find((t) => t.at === at);
+    return trouble && troubleWords(trouble, fieldOf(at), words, format);
+  };
+  const sending = state.phase === "sending";
+  const closedSince = closed || state.failed?.code === "entry.closed";
+  const failure = closedSince ? words.closedSince : state.failed ? (state.failed.message ?? words.notSent) : null;
+  const note = requiredNote(form);
+  const begun = Object.keys(state.drafts).length > 0;
+  const canSend = onSubmit !== undefined && !closedSince;
+
+  const picture: FormPicture = { title: form.title, sections: [], ...(focus ? { focus } : {}) };
+  if (preview) picture.preview = `${words.preview}. ${onSubmit ? words.previewAdds : words.previewLooks}`;
+  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description) picture.description = plainParagraphs(form.description);
+
+  if (state.phase === "sent") {
+    picture.sent = { paragraphs: plainParagraphs(form.confirmation?.trim() ? form.confirmation : words.confirmation) };
+    if (form.max_per_person !== 1 && !alreadySent && !closed) picture.sent.another = words.sendAnother;
+  } else if ((closed && !begun) || alreadySent || form.fields.length === 0) {
+    picture.message = closed && !begun ? words.closed : alreadySent ? words.alreadySent : words.noFields;
+  } else {
+    if (blocked) picture.note = words.cannotSend;
+    else if (note) picture.note = note === "all" ? words.answerAll : words.skipOptional;
+    picture.sections = form.fields.map((field) => question(field, state.drafts[field.name], wordsFor(field.name), words, locale, round, nextStop(form, field.name) === null));
+    if (form.consent) {
+      const wrong = wordsFor(CONSENT);
+      picture.consent = { paragraphs: plainParagraphs(form.consent), on: state.consent, ...(wrong ? { wrong } : {}) };
+    }
+    if (!blocked) {
+      const summary = said.length > 0 && tries > 0 ? words.summary(said.length) : undefined;
+      picture.send = {
+        label: sending ? words.sending : words.send,
+        sending,
+        enabled: canSend && !sending,
+        troubles: summary ? said.map((t) => ({ at: t.at, label: t.at === CONSENT ? (plainParagraphs(form.consent ?? "")[0] ?? "") : (fieldOf(t.at)?.label ?? "") })) : [],
+        ...(summary ? { summary } : {}),
+        ...(!summary && failure ? { failure } : {}),
+        ...(onSubmit === undefined && !closedSince ? { why: words.viewOnly } : {}),
+      };
+    }
+  }
+  return picture;
+}
+
+function question(field: FormField, draft: FormDraft | undefined, trouble: string | undefined, words: FormWords, locale: string | undefined, round: number, last: boolean): PictureSection {
+  const at = field.name;
+  const kind = formControl(field);
+  const typed = typeof draft === "string" ? draft : "";
+  const hint = kind === "datetime" ? words.localTime : kind === "list" ? words.onePerLine : undefined;
+  const room = kind === "line" || kind === "lines" ? roomLeft(field, draft) : null;
+  const help = [field.help, hint].filter(Boolean).join(" ");
+  const section: PictureSection = {
+    id: field.id || at,
+    header: field.required ? field.label : `${field.label} ${words.optional}`,
+    rows: [],
+    ...(help ? { help } : {}),
+    ...(room !== null ? { room: { text: room < 0 ? words.charactersOver(-room) : words.charactersLeft(room), over: room < 0 } } : {}),
+    ...(trouble ? { wrong: trouble } : {}),
+  };
+  const key = `${round}:${field.id || at}`;
+  const returns = last ? ("send" as const) : ("next" as const);
+
+  if (kind === "unsupported") {
+    section.rows.push({ kind: "note", text: `${words.unsupported[field.unsupported ?? "type"]}${field.required ? "" : ` ${words.withoutIt}`}` });
+  } else if (kind === "checkbox") {
+    // The switch says what it is: no heading over it saying it again.
+    delete section.header;
+    section.rows.push({ kind: "toggle", at, label: field.label, on: draft === true, role: "answer" });
+  } else if (kind === "one" || kind === "yesNo" || kind === "many") {
+    const many = kind === "many";
+    const options = kind === "yesNo" ? [{ value: "yes", label: words.yes }, { value: "no", label: words.no }] : field.choices;
+    const chosen: readonly string[] = many ? (Array.isArray(draft) ? (draft as readonly string[]) : []) : typed === "" ? [] : [typed];
+    section.rows.push({
+      kind: "options",
+      at,
+      many,
+      options: options.map((o) => ({ value: o.value, label: o.label, on: chosen.includes(o.value) })),
+      ...(!many && !field.required && chosen.length > 0 ? { clear: words.clearAnswer } : {}),
+    });
+  } else if (kind === "pick") {
+    section.rows.push({ kind: "menu", at, label: field.label, value: typed, options: [{ value: "", label: words.chooseOne }, ...field.choices.map((o) => ({ value: o.value, label: o.label }))] });
+  } else if (kind === "date" || kind === "time" || kind === "datetime") {
+    section.rows.push({ kind: "toggle", at, label: words.giveDate[kind], on: typed !== "", role: "giveDate" });
+    if (typed !== "") section.rows.push({ kind: "date", at, label: field.label, mode: kind, draft: typed });
+  } else if (kind === "month" || kind === "duration") {
+    const amount: PictureRow = {
+      kind: "text",
+      at,
+      key,
+      seed: kind === "duration" ? durationParts(field, draft).amount : monthParts(draft).year,
+      placeholder: kind === "duration" ? words.amount : words.year,
+      label: kind === "duration" ? words.amount : words.year,
+      keyboard: kind === "duration" ? "decimal" : "integer",
+      capitalize: "never",
+      autocorrect: false,
+      several: false,
+      returns,
+    };
+    const list: PictureRow =
+      kind === "duration"
+        ? { kind: "menu", at, part: "unit", label: words.unit, value: durationParts(field, draft).unit, options: DURATION_UNITS.map((u) => ({ value: u, label: words.units[u] })) }
+        : { kind: "menu", at, part: "month", label: words.month, value: monthParts(draft).month, options: [{ value: "", label: words.month }, ...monthNames(locale).map((label, i) => ({ value: two(i + 1), label }))] };
+    section.rows.push({ kind: "pair", at, parts: kind === "duration" ? [amount, list] : [list, amount] });
+  } else {
+    const hints = formInputHints(field);
+    const several = kind === "lines" || kind === "list";
+    const content = contentOf(hints.autocomplete);
+    section.rows.push({
+      kind: "text",
+      at,
+      key,
+      seed: typed,
+      placeholder: field.label,
+      keyboard: keyboardOf(hints.autocomplete, hints.kind),
+      capitalize: hints.autocapitalize === "none" ? "never" : hints.autocapitalize,
+      autocorrect: hints.autocorrect,
+      several,
+      ...(content ? { content } : {}),
+      ...(field.constraints.maxLength !== undefined ? { maxLength: field.constraints.maxLength } : {}),
+      ...(several ? {} : { returns }),
+    });
+  }
+  return section;
+}
+
+function keyboardOf(autocomplete: string | undefined, kind: string): PictureKeyboard {
+  if (autocomplete === "email") return "email";
+  if (autocomplete === "url") return "url";
+  if (autocomplete !== undefined && /^tel/.test(autocomplete)) return "phone";
+  if (kind === "integer") return "integer";
+  if (kind === "decimal") return "decimal";
+  if (kind === "signed-decimal") return "signed";
+  if (kind === "phone") return "phone";
+  if (kind === "email") return "email";
+  if (kind === "url") return "url";
+  return "default";
+}
+
+/** HTML's autofill names as Apple's content types, for the ones a form may ask (never a password, a code or a card). */
+const CONTENT: Record<string, PictureContent> = {
+  name: "name",
+  "given-name": "givenName",
+  "additional-name": "middleName",
+  "family-name": "familyName",
+  nickname: "nickname",
+  "honorific-prefix": "namePrefix",
+  "honorific-suffix": "nameSuffix",
+  organization: "organizationName",
+  "organization-title": "jobTitle",
+  "street-address": "fullStreetAddress",
+  "address-line1": "streetAddressLine1",
+  "address-line2": "streetAddressLine2",
+  "address-level2": "addressCity",
+  "address-level1": "addressState",
+  "postal-code": "postalCode",
+  "country-name": "countryName",
+  email: "emailAddress",
+  tel: "telephoneNumber",
+  url: "URL",
+  username: "username",
+  bday: "birthdate",
+};
+
+function contentOf(autocomplete: string | undefined): PictureContent | undefined {
+  return autocomplete === undefined ? undefined : CONTENT[autocomplete];
+}
