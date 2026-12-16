@@ -25,6 +25,8 @@ import {
   pickerStyle,
   scrollContentBackground,
   scrollDismissesKeyboard,
+  createModifier,
+  id as scrollId,
   submitLabel,
   tag,
   textContentType,
@@ -33,6 +35,7 @@ import {
 
 import { PageGutter } from "./pageGutter";
 import { PageScrollContext } from "./pageScroll";
+import { CONSENT } from "./formFill";
 import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
 
 export type { FormAnswer, FormCheck, FormWords, TableFormProps } from "./formPicture";
@@ -46,12 +49,20 @@ export function TableForm(props: TableFormProps) {
   // Text fields by question, for the picture's focus.
   const fields = useRef(new Map<string, TextFieldRef>());
   const hold: Hold = (at, el) => void (el ? fields.current.set(at, el) : fields.current.delete(at));
+  // The system's form only makes the rows near the screen, so a question
+  // scrolled out of sight has no text field to focus until it has been
+  // brought back into view: the form scrolls there (`tableScrollTo`, from
+  // table-files), then the field is focused once it has been made.
   const n = picture.focus?.n;
   useEffect(() => {
-    if (picture.focus) void fields.current.get(picture.focus.at)?.focus();
+    const at = picture.focus?.at;
+    if (at === undefined) return;
+    const focus = setTimeout(() => void fields.current.get(at)?.focus(), 400);
+    return () => clearTimeout(focus);
     // Asked for afresh each time its count changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n]);
+  const goTo = createModifier("tableScrollTo", { target: picture.focus ? SCROLL_ID(picture.focus.at) : "", n: n ?? 0 });
 
   // The system's form scrolls itself, so on a page that scrolls it takes the
   // room left below what's above it, and the page itself doesn't move.
@@ -79,7 +90,7 @@ export function TableForm(props: TableFormProps) {
     <View ref={box} style={[page ? { height: room ?? MIN_ROOM } : styles.fill, { marginHorizontal: -gutter }]}>
       <Host style={styles.fill}>
         {/* A drag down the form puts the keyboard away, as Settings and Contacts do. */}
-        <Form modifiers={[scrollContentBackground("hidden"), scrollDismissesKeyboard("interactively")]}>
+        <Form modifiers={[scrollContentBackground("hidden"), scrollDismissesKeyboard("interactively"), goTo]}>
           <Heading picture={picture} />
           <Body picture={picture} act={act} hold={hold} />
           {page ? (
@@ -114,6 +125,9 @@ const CARD = [listRowBackground(PlatformColor("secondarySystemBackground") as un
 /** The system's red and green, which follow dark and light, not the web's fixed ones. */
 const RED = foregroundStyle(PlatformColor("systemRed") as unknown as string);
 const GREEN = foregroundStyle(PlatformColor("systemGreen") as unknown as string);
+
+/** What a question's section is known by to the form's scroll position. */
+const SCROLL_ID = (at: string) => `question:${at}`;
 
 /** Text takes the row's width before it wraps. */
 const WIDE = frame({ maxWidth: 100_000, alignment: "leading" });
@@ -165,7 +179,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
         <Question key={s.id} section={s} act={act} hold={hold} />
       ))}
       {consent ? (
-        <Section modifiers={CARD} footer={consent.wrong ? <Wrong text={consent.wrong} /> : undefined}>
+        <Section modifiers={[...CARD, scrollId(SCROLL_ID(CONSENT))]} footer={consent.wrong ? <Wrong text={consent.wrong} /> : undefined}>
           <Toggle isOn={consent.on} onIsOnChange={(on) => act({ type: "consent", on })}>
             <Paragraphs paragraphs={consent.paragraphs} />
           </Toggle>
@@ -215,7 +229,7 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
       </VStack>
     ) : undefined;
   return (
-    <Section modifiers={CARD} {...(section.header ? { header: <Text>{section.header}</Text> } : {})} footer={footer}>
+    <Section modifiers={[...CARD, scrollId(SCROLL_ID(section.at))]} {...(section.header ? { header: <Text>{section.header}</Text> } : {})} footer={footer}>
       {section.rows.map((row, i) => (
         <Row key={i} row={row} act={act} hold={hold} />
       ))}
