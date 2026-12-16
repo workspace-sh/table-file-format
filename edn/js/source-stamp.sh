@@ -6,7 +6,7 @@
 # to the Rust can't land with a binary built before it. Hashes the files as
 # they are on disk, committed or not.
 set -eu
-cd "$(dirname "$0")/.."
+cd -P "$(dirname "$0")/.."
 git ls-files --cached --others --exclude-standard -- Cargo.toml Cargo.lock crates | LC_ALL=C sort | while IFS= read -r f; do
   if [ -f "$f" ]; then printf '%s %s\n' "$(git hash-object "$f")" "$f"; fi
 done | git hash-object --stdin

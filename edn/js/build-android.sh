@@ -9,7 +9,7 @@
 # the four Rust targets on Rust 1.90 or later (ordered-float 5.5 needs it);
 # the script names any targets that are missing.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd -P "$(dirname "$0")/.."
 stamp="$(sh js/source-stamp.sh)"
 # Dependencies' and the standard library's paths are written into the binary
 # (their panic messages): name them /cargo and /rustc there, not this machine's.

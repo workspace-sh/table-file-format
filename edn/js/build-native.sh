@@ -7,7 +7,7 @@
 # with cargo-zigbuild (`cargo install cargo-zigbuild`, and zig) against glibc
 # 2.28, so it loads on older distributions too.
 set -eu
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(cd -P "$(dirname "$0")" && pwd)
 target=""
 if [ "${1:-}" = "--linux-x64" ]; then
   target=x86_64-unknown-linux-gnu
