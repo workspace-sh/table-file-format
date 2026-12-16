@@ -23,6 +23,9 @@ public class TableFilesModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TableFiles")
 
+    // A form scrolled to a question (TableScrollTo.swift), for Expo UI's forms.
+    OnCreate { registerTableScrollTo() }
+
     /// The phone was shaken, and nothing that edits text (which has its own Undo) took the shake.
     Events("onShake")
 
