@@ -11,13 +11,11 @@ import SwiftUI
 
 struct FormPicture: Decodable {
   struct Consent: Decodable { let paragraphs: [String]; let on: Bool; let wrong: String? }
-  struct Trouble: Decodable { let at: String; let label: String }
   struct Send: Decodable {
     let label: String
     let sending: Bool
     let enabled: Bool
     let summary: String?
-    let troubles: [Trouble]
     let failure: String?
     /// Why it can't be sent from here at all: the table can only be viewed here.
     let why: String?
@@ -178,9 +176,6 @@ struct TableFormContent: View {
               .buttonStyle(.borderedProminent)
               .keyboardShortcut(.defaultAction)
               .disabled(!send.enabled)
-          }
-          ForEach(send.troubles, id: \.at) { trouble in
-            Button(trouble.label) { model.act(["type": "goTo", "at": trouble.at]) }.buttonStyle(.link)
           }
         } footer: {
           if let summary = send.summary { Wrong(text: summary) } else if let failure = send.failure { Wrong(text: failure) } else if let why = send.why { SwiftUI.Text(why) }

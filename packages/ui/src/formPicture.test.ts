@@ -97,7 +97,6 @@ test("what's wrong is said under its question, and listed by Send once it's been
   const p = picture(form, tried, { tries: 1 });
   assert.ok(p.sections[0]!.wrong);
   assert.equal(p.send?.summary, FORM_WORDS.summary(1));
-  assert.deepEqual(p.send?.troubles, [{ at: "name", label: "name" }]);
 });
 
 test("sent, closed and already answered say so in place of the questions", () => {

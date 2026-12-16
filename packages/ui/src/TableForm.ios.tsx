@@ -24,6 +24,7 @@ import {
   onSubmit as whenReturned,
   pickerStyle,
   scrollContentBackground,
+  scrollDismissesKeyboard,
   submitLabel,
   tag,
   textContentType,
@@ -77,7 +78,8 @@ export function TableForm(props: TableFormProps) {
   return (
     <View ref={box} style={[page ? { height: room ?? MIN_ROOM } : styles.fill, { marginHorizontal: -gutter }]}>
       <Host style={styles.fill}>
-        <Form modifiers={[scrollContentBackground("hidden")]}>
+        {/* A drag down the form puts the keyboard away, as Settings and Contacts do. */}
+        <Form modifiers={[scrollContentBackground("hidden"), scrollDismissesKeyboard("interactively")]}>
           <Heading picture={picture} />
           <Body picture={picture} act={act} hold={hold} />
           {page ? (
@@ -109,6 +111,10 @@ const SECONDARY = foregroundStyle({ type: "hierarchical", style: "secondary" });
 // Expo UI reads a PlatformColor natively (expo-modules-core's Color convertible); its type leaves it out.
 const CARD = [listRowBackground(PlatformColor("secondarySystemBackground") as unknown as string)];
 
+/** The system's red and green, which follow dark and light, not the web's fixed ones. */
+const RED = foregroundStyle(PlatformColor("systemRed") as unknown as string);
+const GREEN = foregroundStyle(PlatformColor("systemGreen") as unknown as string);
+
 /** Text takes the row's width before it wraps. */
 const WIDE = frame({ maxWidth: 100_000, alignment: "leading" });
 
@@ -138,7 +144,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
     return (
       <Section modifiers={CARD}>
         <HStack spacing={12} alignment="top">
-          <Image systemName="checkmark.circle.fill" size={28} modifiers={[foregroundStyle("green")]} />
+          <Image systemName="checkmark.circle.fill" size={28} modifiers={[GREEN]} />
           <Paragraphs paragraphs={paragraphs} />
         </HStack>
         {another ? <Button label={another} onPress={() => act({ type: "another" })} /> : null}
@@ -170,9 +176,6 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
           <Button onPress={() => act({ type: "send" })} modifiers={[disabled(!send.enabled)]}>
             <Text modifiers={[font({ weight: "semibold" })]}>{send.label}</Text>
           </Button>
-          {send.troubles.map((t) => (
-            <Button key={t.at} label={t.label} onPress={() => act({ type: "goTo", at: t.at })} />
-          ))}
         </Section>
       ) : null}
     </>
@@ -195,8 +198,9 @@ function Paragraphs({ paragraphs, quiet = false }: { paragraphs: string[]; quiet
 function Wrong({ text }: { text: string }) {
   return (
     <HStack spacing={4} alignment="top">
-      <Image systemName="exclamationmark.circle.fill" modifiers={[foregroundStyle("red")]} />
-      <Text modifiers={[foregroundStyle("red")]}>{text}</Text>
+      {/* The size of the footnote it sits in. */}
+      <Image systemName="exclamationmark.circle.fill" size={13} modifiers={[RED]} />
+      <Text modifiers={[RED]}>{text}</Text>
     </HStack>
   );
 }
@@ -206,7 +210,7 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
     section.help || section.room || section.wrong ? (
       <VStack alignment="leading" spacing={4}>
         {section.help ? <Text>{section.help}</Text> : null}
-        {section.room ? <Text modifiers={section.room.over ? [foregroundStyle("red")] : []}>{section.room.text}</Text> : null}
+        {section.room ? <Text modifiers={section.room.over ? [RED] : []}>{section.room.text}</Text> : null}
         {section.wrong ? <Wrong text={section.wrong} /> : null}
       </VStack>
     ) : undefined;
