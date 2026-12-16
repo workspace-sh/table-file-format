@@ -5,6 +5,8 @@
 // sends them here as JSON with their words, and what's changed, pressed,
 // removed or moved comes back as an event naming the row.
 
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 public struct SettingsOptionData: Decodable, Equatable {
@@ -13,7 +15,7 @@ public struct SettingsOptionData: Decodable, Equatable {
   var disabled: Bool?
 }
 
-/// One row, of any kind: "text", "info", "choice", "toggle", "compound" or "action".
+/// One row, of any kind: "text", "info", "choice", "toggle", "compound", "action", "link" or "qr".
 public struct SettingsRowData: Decodable, Equatable, Identifiable {
   var kind: String
   public var id: String
@@ -194,9 +196,54 @@ private struct RowView: View {
         }
       }
       .disabled(row.disabled == true)
+    case "link":
+      // A row that opens a page of its own: its label, its value under it, and a chevron, as System Settings has.
+      Button {
+        send(["what": "press", "id": row.id])
+      } label: {
+        HStack {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(row.label ?? "").foregroundStyle(.primary)
+            if let value = row.value, !value.isEmpty { Text(value).font(.caption).foregroundStyle(.secondary) }
+          }
+          Spacer(minLength: 8)
+          Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .disabled(row.disabled == true)
+    case "qr":
+      // A link as a code for someone with you to scan: black on white whatever the theme, as cameras read it.
+      if let image = QRImage.of(row.value ?? "") {
+        HStack {
+          Spacer()
+          Image(nsImage: image)
+            .interpolation(.none)
+            .resizable()
+            .frame(width: 220, height: 220)
+            .padding(12)
+            .background(Color.white)
+            .accessibilityLabel(row.label ?? "QR code")
+          Spacer()
+        }
+      }
     default:
       EmptyView()
     }
+  }
+}
+
+/// A string as a QR code, at one pixel a module: drawn larger without smoothing.
+private enum QRImage {
+  static func of(_ text: String) -> NSImage? {
+    guard !text.isEmpty else { return nil }
+    let filter = CIFilter.qrCodeGenerator()
+    filter.message = Data(text.utf8)
+    filter.correctionLevel = "M"
+    guard let output = filter.outputImage,
+          let cg = CIContext().createCGImage(output, from: output.extent) else { return nil }
+    return NSImage(cgImage: cg, size: output.extent.size)
   }
 }
 
