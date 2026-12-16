@@ -12,7 +12,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { parseBundle } from "./parser.js";
 import { readTableArchive } from "./archive.js";
 import { rowJsonSchema, VALUE_PATTERNS } from "./rowSchema.js";
-import { valueProblems } from "./validator.js";
+import { patternsNotChecked, valueProblems } from "./validator.js";
 import { fixturesDir, PROBLEM_FIXTURES } from "./test-fixtures.js";
 import type { Row, TableSchema } from "./types.js";
 
@@ -59,16 +59,12 @@ function validatorSays(schema: TableSchema, row: Record<string, unknown>): boole
   return schema.fields.every((f) => f.computed || valueProblems(f, row[f.name]).length === 0);
 }
 
-// Where the reference validator and the spec part: SPEC section 2, "Multi-select", says a required
-// multi-select rejects an empty list, and valueProblems counts only absent, null and "" as empty.
-const VALIDATOR_DIFFERS = new Set(["a required multi-select that's empty"]);
-
+// The engine checks each value against its field's JSON Schema (#964), and Ajv is a second opinion:
+// both agree with every case.
 test("rows: the validator agrees with every conformance case", () => {
   for (const t of rowTables) {
-    for (const c of t.cases) {
-      if (VALIDATOR_DIFFERS.has(c.description)) continue;
-      assert.equal(validatorSays(t.schema, c.row), c.valid, `${t.description}: ${c.description}`);
-    }
+    assert.deepEqual(patternsNotChecked(t.schema), [], `${t.description}: a pattern the engine doesn't check`);
+    for (const c of t.cases) assert.equal(validatorSays(t.schema, c.row), c.valid, `${t.description}: ${c.description}`);
   }
 });
 

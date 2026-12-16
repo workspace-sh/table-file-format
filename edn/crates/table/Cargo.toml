@@ -17,3 +17,6 @@ miniz_oxide = "0.8"
 crc32fast = "1"
 # A number as JavaScript writes it (Number.prototype.toString), for a group named by a number.
 ryu-js = "1"
+# A field's pattern (table-file-format#964), written out from ECMA-262 for a small engine whose time
+# is linear in the text.
+regex-lite = "0.1"

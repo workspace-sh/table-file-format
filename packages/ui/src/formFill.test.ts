@@ -173,6 +173,8 @@ test("room left is said near the limit, and past it", () => {
   assert.equal(roomLeft(field, "x".repeat(85)), 15);
   assert.equal(roomLeft(field, "x".repeat(104)), -4);
   assert.equal(roomLeft(ask("a", "string"), "x"), null);
+  // Characters as the check counts them: an emoji is one.
+  assert.equal(roomLeft(field, "😀".repeat(95)), 5);
 });
 
 test("what's wrong is said once someone leaves an answer, not while they type it", () => {

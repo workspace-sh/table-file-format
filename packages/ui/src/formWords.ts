@@ -80,6 +80,8 @@ export interface FormWords {
   bounds(field: FormField, format: FormFormat): string;
   tooShort(least: number, format: FormFormat): string;
   tooLong(most: number, has: number, format: FormFormat): string;
+  /** More of the choices chosen than a question takes. */
+  tooMany(most: number, format: FormFormat): string;
   pattern: string;
   choice: string;
   /** Someone else's entry has this value, and no two can. */
@@ -180,6 +182,7 @@ export const FORM_WORDS: FormWords = {
   },
   tooShort: (least, format) => `Use at least ${characters(format.number(least))}`,
   tooLong: (most, has, format) => `Use ${characters(format.number(most))} or fewer. This has ${format.number(has)}`,
+  tooMany: (most, format) => `Choose ${format.number(most)} or fewer`,
   pattern: "Check how this is written. It isn’t in the form that’s expected",
   choice: "Choose one of the answers listed",
   taken: "This has already been used. Enter a different one",
@@ -255,6 +258,8 @@ export function troubleWords(trouble: Pick<FormTrouble, "code" | "details">, fie
       return words.tooShort(limit, format);
     case "value.max-length":
       return words.tooLong(limit, Number(details["length"] ?? limit), format);
+    case "value.max-items":
+      return words.tooMany(limit, format);
     case "value.pattern":
       return words.pattern;
     case "value.choice":

@@ -14,16 +14,20 @@
 //!   the entry is refused; with `taken`, what was found, it answers for good.
 //!
 //! The schema's fields need their ids (SPEC section 2: a reader gives one to a field without).
-//! What's asked about `pattern`, a JavaScript RegExp, isn't answered here: the caller asks it.
 //! Nothing here reads a clock: every time is given.
 //!
 //! **An entry comes from a stranger, and nothing it says is taken on trust.** What it is (its id, its
 //! form, the time) is checked before anything is made of it. A value goes into a field only when the
 //! form, as it is now, asks for that field: an `asked` naming any other field of the table, whether the
 //! form asked for it once or never did (there's no telling which), writes nothing there, and its value
-//! is kept apart with the entry. Sizes are bounded before they're used (`MOST_BYTES`, `MOST_ASKED`,
-//! `MOST_PROBLEMS`), and serde_json refuses text nested past 128 levels. A key written twice is its
-//! last, as JavaScript reads it.
+//! is kept apart with the entry. Sizes are bounded before they're used (an entry by what its form's
+//! questions can hold, `Form::most_bytes`; `MOST_ASKED`, `MOST_PROBLEMS`), and serde_json refuses
+//! text nested past 128 levels. A key written twice is its last, as JavaScript reads it.
+//!
+//! **Every question has a limit** (table-file-format#964): a text answer as many characters as what
+//! it asks needs (`default_length`), or what the form's creator sets, never past `MOST_CHARACTERS`;
+//! several choices as many as there are. The definition says them (`maxLength`, `maxItems`), so the
+//! person filling it in is shown them, and they're checked as the field's JSON Schema.
 
 use serde_json::{Map, Value as J};
 
@@ -31,10 +35,17 @@ use crate::encoding::{instant_of, is_date_time, is_duration, is_email, is_uri, i
 use crate::problems::{field_of, keys_of, stringify, truthy, value_details, value_problems, write_js, Code, Field};
 use crate::view::{kind_of, Js, Kind, Order, Test};
 
-/// The largest entry read, in bytes of its JSON: past it, it's refused unread.
+/// The largest entry any form takes, in bytes of its JSON: past what its own questions can hold
+/// (`Form::most_bytes`), and never past this, it's refused unread.
 pub const MOST_BYTES: usize = 256 * 1024;
-/// The most bytes of answers a form takes: what's left of `MOST_BYTES` is for what an entry says of itself.
+/// The most bytes of answers read to be checked for the person filling a form in: past its questions'
+/// limits, so each is said of its own question. What's left of `MOST_BYTES` is for what an entry says of itself.
 pub const MOST_VALUES_BYTES: usize = 192 * 1024;
+/// The most characters any one text answer may have, whatever a form's creator sets: under the
+/// 32,767 a spreadsheet's cell holds, so an export keeps it whole.
+pub const MOST_CHARACTERS: f64 = 20_000.0;
+/// The most bytes a number takes as JSON: `-1.7976931348623157e+308`.
+const NUMBER_BYTES: usize = 24;
 /// The most fields an entry may say it was asked for.
 pub const MOST_ASKED: usize = 1000;
 /// The most problems said of one entry: past them there are more, and the entry is no better for it.
@@ -133,6 +144,39 @@ fn format(field: &J) -> Option<&'static str> {
         ("string", "uuid") => Some("uuid"),
         _ => None,
     }
+}
+
+/// How many characters an answer may have when the form's creator hasn't said, sized to what the
+/// question asks (table-file-format#964). None for one with choices, whose options are its limit, and
+/// for numbers and yes or no, whose type is.
+fn default_length(field: &J, autocomplete: Option<&str>) -> Option<u64> {
+    if choices(field).next().is_some() {
+        return None;
+    }
+    let display = said(field.get("display"));
+    Some(match said(field.get("type")).unwrap_or("string") {
+        "string" => match format(field) {
+            // The email standards' limit on an address.
+            Some("email") => 254,
+            // What browsers take.
+            Some("uri") => 2048,
+            // E.164's 15 digits, with room for a +, spaces and an extension.
+            _ if display == Some("phone") || autocomplete.is_some_and(|a| a.starts_with("tel")) => 32,
+            // Microsoft Forms' long answer.
+            _ if display == Some("markdown") => 4000,
+            // The UK Government Data Standards Catalogue's person full name.
+            _ if matches!(autocomplete, Some("name" | "given-name" | "additional-name" | "family-name" | "honorific-prefix" | "honorific-suffix" | "nickname")) => 70,
+            // Any other one-line answer: Zoho Creator's single line, the classic text column.
+            _ => 255,
+        },
+        // The value encodings' own lengths, a fraction of a second with nine digits.
+        "date" => 10,
+        "yearmonth" => 7,
+        "time" => 18,
+        "datetime" => 35,
+        "duration" => 64,
+        _ => return None,
+    })
 }
 
 /// Why an entry can't hold a value of this field yet: None when it can.
@@ -359,8 +403,9 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
             put(&mut f, key::HELP, h);
         }
         // One HTML has and a form may ask for; any other is as if it weren't there (SPEC section 4).
-        if let Some(a) = said(question(key::AUTOCOMPLETE)).and_then(|a| AUTOFILL.iter().find(|n| a.eq_ignore_ascii_case(n))) {
-            put(&mut f, key::AUTOCOMPLETE, *a);
+        let autocomplete = said(question(key::AUTOCOMPLETE)).and_then(|a| AUTOFILL.iter().find(|n| a.eq_ignore_ascii_case(n))).copied();
+        if let Some(a) = autocomplete {
+            put(&mut f, key::AUTOCOMPLETE, a);
         }
         let c = field.get("constraints");
         put(&mut f, key::REQUIRED, truthy(c.and_then(|c| c.get("required"))) || (question(key::REQUIRED) == Some(&J::Bool(true)) && question(key::WHEN).is_none()));
@@ -387,6 +432,20 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
                 if fits {
                     put(&mut bounds, k, v.clone());
                 }
+            }
+        }
+        // A creator's limit, up to the ceiling, or the question's own.
+        let most = match bounds.get("maxLength").and_then(J::as_f64) {
+            Some(set) => Some(set.min(MOST_CHARACTERS)),
+            None => default_length(field, autocomplete).map(|n| n as f64),
+        };
+        if let Some(n) = most {
+            put(&mut bounds, "maxLength", if n.fract() == 0.0 { J::from(n as u64) } else { J::from(n) });
+        }
+        if said(field.get("type")) == Some("array") {
+            let n = choices(field).count();
+            if n > 0 {
+                put(&mut bounds, "maxItems", n);
             }
         }
         put(&mut f, key::CONSTRAINTS, bounds);
@@ -443,9 +502,49 @@ impl Form {
             let choices = f.get(key::CHOICES).and_then(J::as_array).into_iter().flatten().filter_map(|c| c.get("value").and_then(J::as_str)).map(str::to_string).collect();
             let mut field = field_of(f, choices).ok_or("a field's length constraint isn't a number")?;
             field.required = truthy(f.get(key::REQUIRED));
+            field.max_items = f.get(key::CONSTRAINTS).and_then(|c| c.get("maxItems")).and_then(J::as_f64);
             asks.push(Ask { id: text(f, key::ID).ok_or("a form's field needs its \"id\"")?, format: text(f, key::FORMAT), unsupported: text(f, key::UNSUPPORTED), field });
         }
         Ok(Form { id: text(form, key::ID).ok_or("the form needs its \"id\"")?, asks, closes: text(form, key::CLOSES), consent: text(form, key::CONSENT), schema_version: form.get(key::SCHEMA_VERSION).filter(|v| v.is_number()).cloned() })
+    }
+
+    /// The most bytes an entry to this form can take: the most each question's answer can, added up,
+    /// with its name, and what the entry says of itself, as `entry` writes it; never past `MOST_BYTES`.
+    /// A choice counts as its longest option.
+    fn most_bytes(&self) -> usize {
+        let quoted = |s: &str| written(&J::from(s)).len();
+        let mut asked = Map::new();
+        for ask in &self.asks {
+            put(&mut asked, &ask.field.name, ask.id.as_str());
+        }
+        let mut e = Map::new();
+        put(&mut e, key::ID, "x".repeat(ID_LENGTH));
+        put(&mut e, key::FORM, self.id.as_str());
+        put(&mut e, key::AT, "x".repeat(MOST_AT));
+        if let Some(v) = &self.schema_version {
+            put(&mut e, key::SCHEMA_VERSION, v.clone());
+        }
+        put(&mut e, key::ASKED, asked);
+        put(&mut e, key::VALUES, Map::new());
+        if let Some(c) = &self.consent {
+            put(&mut e, key::CONSENT, c.as_str());
+        }
+        let mut most = written(&J::Object(e)).len();
+        for ask in self.asks.iter().filter(|a| a.unsupported.is_none()) {
+            let f = &ask.field;
+            let longest = f.choices.iter().map(|c| quoted(c)).max();
+            // `"name":value,`
+            let answer = match (f.ty.as_str(), longest) {
+                ("array", Some(l)) => f.max_items.map_or(f.choices.len(), |n| n as usize).saturating_mul(l + 1).saturating_add(2),
+                (_, Some(l)) => l,
+                ("number" | "integer" | "year", _) => NUMBER_BYTES,
+                ("boolean", _) => "false".len(),
+                // A character is at most six bytes of JSON (`\u001f`).
+                _ => f.max_length.map_or(MOST_BYTES, |n| (n as usize).saturating_mul(6).saturating_add(2)),
+            };
+            most = most.saturating_add(quoted(&f.name) + 2).saturating_add(answer);
+        }
+        most.min(MOST_BYTES)
     }
 
     /// Whether the form is closed at `now`: after `closes`, not at it.
@@ -489,7 +588,7 @@ fn answer(v: Option<&J>) -> Option<&J> {
 }
 
 /// A value as a row's cell is held, for the checks they share: `raw` is its JSON.
-fn js<'a>(v: &'a J, raw: &'a str) -> Js<'a> {
+pub(crate) fn js<'a>(v: &'a J, raw: &'a str) -> Js<'a> {
     match v {
         J::Null => Js::Null,
         J::Bool(b) => Js::Bool(*b),
@@ -594,9 +693,12 @@ fn is_id(id: &str) -> bool {
     id.len() == ID_LENGTH && id.bytes().all(|b| ID_ALPHABET.as_bytes().contains(&b))
 }
 
+/// The longest an entry's `at` is written.
+const MOST_AT: usize = 40;
+
 /// The time an entry was made: an instant in UTC, written no longer than one needs to be.
 fn made_at(text: &str) -> Option<f64> {
-    (text.len() <= 40 && text.ends_with('Z')).then(|| instant(text)).flatten()
+    (text.len() <= MOST_AT && text.ends_with('Z')).then(|| instant(text)).flatten()
 }
 
 fn entry(form: &Form, input: &J) -> Result<J, String> {
@@ -623,9 +725,9 @@ fn entry(form: &Form, input: &J) -> Result<J, String> {
         put(&mut out, key::CONSENT, text);
     }
     let out = J::Object(out);
-    let size = written(&out).len();
-    if size > MOST_BYTES {
-        return Err(format!("the entry is {size} bytes, and one can be {MOST_BYTES}"));
+    let (size, most) = (written(&out).len(), form.most_bytes());
+    if size > most {
+        return Err(format!("the entry is {size} bytes, and one to this form can be {most}"));
     }
     Ok(out)
 }
@@ -642,8 +744,9 @@ struct Entry {
 }
 
 impl Entry {
-    fn read(text: &str) -> Result<Entry, Map<String, J>> {
-        let J::Object(mut e) = read(text, MOST_BYTES)? else { return Err(malformed("shape")) };
+    /// An entry of at most `most` bytes.
+    fn read(text: &str, most: usize) -> Result<Entry, Map<String, J>> {
+        let J::Object(mut e) = read(text, most)? else { return Err(malformed("shape")) };
         let text = |e: &Map<String, J>, k: &str| said(e.get(k)).map(str::to_string).ok_or_else(|| malformed(k));
         let id = text(&e, key::ID)?;
         if !is_id(&id) {
@@ -688,7 +791,9 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
     let received_at = said(input.get("receivedAt")).ok_or("the input needs \"receivedAt\", as text")?;
     let received = instant(received_at).ok_or("\"receivedAt\" has to be a datetime with an offset")?;
     let table = Table::of(schema)?;
-    let entry = match Entry::read(input.get("entry").and_then(J::as_str).ok_or("the input needs \"entry\", as its JSON text")?) {
+    // As large as an entry to the form as it is now can be.
+    let most = if is_form(view) { definition(schema, view).ok().and_then(|d| Form::read(&d).ok()).map_or(MOST_BYTES, |f| f.most_bytes()) } else { MOST_BYTES };
+    let entry = match Entry::read(input.get("entry").and_then(J::as_str).ok_or("the input needs \"entry\", as its JSON text")?, most) {
         Ok(entry) => entry,
         Err(why) => return Ok(refused("entry.malformed", why)),
     };
@@ -923,7 +1028,7 @@ mod tests {
         }
         assert_eq!((&d["title"], &d["max_per_person"]), (&json!("Sign up"), &json!(2.0)));
         assert_eq!(d["fields"][1]["label"], "How many?");
-        assert_eq!(d["fields"][2], json!({"id": "ddddddddddddd", "name": "platforms", "type": "array", "label": "platforms", "required": true, "choices": [{"value": "mac", "label": "Mac", "color": "blue"}, {"value": "web", "label": "web"}], "constraints": {}}));
+        assert_eq!(d["fields"][2], json!({"id": "ddddddddddddd", "name": "platforms", "type": "array", "label": "platforms", "required": true, "choices": [{"value": "mac", "label": "Mac", "color": "blue"}, {"value": "web", "label": "web"}], "constraints": {"maxItems": 2}}));
         assert!(definition(&schema(), &json!({"id": "v", "name": "All", "layout": "table"})).is_err());
         for (said, given) in [(json!("email"), json!("email")), (json!("Given-Name"), json!("given-name"))] {
             let mut v = view();
@@ -1008,7 +1113,8 @@ mod tests {
             ("asked", |e| e["asked"] = json!(["email"])),
             ("asked", |e| e["asked"]["email"] = json!({"id": "bbbbbbbbbbbbb"})),
             ("asked", |e| e["asked"]["again"] = json!("bbbbbbbbbbbbb")),
-            ("asked", |e| e["asked"] = (0..1001).map(|n| (format!("f{n}"), json!(format!("{n}")))).collect::<Map<String, J>>().into()),
+            // Past what the form's questions can hold, before the most fields an entry may name.
+            ("size", |e| e["asked"] = (0..1001).map(|n| (format!("f{n}"), json!(format!("{n}")))).collect::<Map<String, J>>().into()),
             ("values", |e| e["values"] = json!([1])),
             ("values", |e| e["values"] = J::Null),
             ("consent", |e| e["consent"] = json!(true)),
@@ -1033,8 +1139,14 @@ mod tests {
     fn a_key_written_twice_is_its_last_and_lists_of_anything_are_bounded() {
         let text = sent(|_| {}).to_string().replace(r#""size":4"#, r#""size":"x","size":4"#);
         assert_eq!(answer_to(&schema(), &view(), &text, json!({}), NOW)["answer"], "row");
+        // Past what the form's questions can hold, an entry is refused unread; checked for the person
+        // filling it in, every item is said, up to the most there's any use in saying.
         let a = accepted(&sent(|e| e["values"]["platforms"] = vec![json!("atari"); 5000].into()));
-        assert_eq!(a["problems"].as_array().unwrap().len(), MOST_PROBLEMS);
+        assert_eq!((a["answer"].as_str(), a["problems"][0]["details"]["reason"].as_str()), (Some("refused"), Some("size")));
+        let d = definition(&schema(), &view()).unwrap();
+        let values = json!({"platforms": vec![json!("atari"); 5000]}).to_string();
+        let found: J = serde_json::from_str(&call("forms.check", &json!({"form": d, "values": values})).unwrap().unwrap()).unwrap();
+        assert_eq!(found.as_array().unwrap().len(), MOST_PROBLEMS);
         // Nested as deep as JSON is read, in a field that takes a list and in one that's gone.
         let deep = format!("{}{}", "[".repeat(120), "]".repeat(120));
         let text = sent(|e| e["asked"]["gone"] = json!("zzzzzzzzzzzzz")).to_string().replace(r#"["web"]"#, &format!(r#"{deep},"gone":{deep}"#));
@@ -1189,6 +1301,76 @@ mod tests {
                 assert!(a["answer"] == "row" || a["answer"] == "held");
             }
         }
+    }
+
+    #[test]
+    fn every_question_has_a_limit_sized_to_what_it_asks() {
+        let schema = json!({"fields": [
+            {"id": "a1", "name": "name", "type": "string"},
+            {"id": "a2", "name": "email", "type": "string", "format": "email"},
+            {"id": "a3", "name": "site", "type": "string", "format": "uri"},
+            {"id": "a4", "name": "phone", "type": "string", "display": "phone"},
+            {"id": "a5", "name": "about", "type": "string", "display": "markdown"},
+            {"id": "a6", "name": "line", "type": "string"},
+            {"id": "a7", "name": "short", "type": "string", "constraints": {"maxLength": 12}},
+            {"id": "a8", "name": "huge", "type": "string", "constraints": {"maxLength": 1_000_000}},
+            {"id": "a9", "name": "stage", "type": "string", "categories": ["a", "b"]},
+            {"id": "b1", "name": "tags", "type": "array", "categories": ["a", "b", "c"]},
+            {"id": "b2", "name": "n", "type": "integer"},
+            {"id": "b3", "name": "day", "type": "date"}
+        ]});
+        let view = json!({"id": "f", "name": "F", "layout": "form", "fields": ["name", "email", "site", "phone", "about", "line", "short", "huge", "stage", "tags", "n", "day"], "form": {"questions": {"name": {"autocomplete": "name"}}}});
+        let d = definition(&schema, &view).unwrap();
+        let most: Vec<(String, J, J)> = d["fields"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap().to_string(), f["constraints"]["maxLength"].clone(), f["constraints"]["maxItems"].clone())).collect();
+        let want = [("name", json!(70)), ("email", json!(254)), ("site", json!(2048)), ("phone", json!(32)), ("about", json!(4000)), ("line", json!(255)), ("short", json!(12)), ("huge", json!(20000)), ("stage", J::Null), ("tags", J::Null), ("n", J::Null), ("day", json!(10))];
+        for ((name, length, _), (n, l)) in most.iter().zip(want) {
+            assert_eq!((name.as_str(), length), (n, &l));
+        }
+        assert_eq!(most[9].2, json!(3));
+        // Checked as the field's JSON Schema, for the person filling it in and for whoever receives it.
+        let check = |values: J| -> Vec<String> {
+            let found: J = serde_json::from_str(&call("forms.check", &json!({"form": d, "values": values.to_string()})).unwrap().unwrap()).unwrap();
+            codes(&json!({"problems": found}))
+        };
+        assert_eq!(check(json!({"name": "x".repeat(71), "line": "x".repeat(255), "tags": ["a", "a", "b", "c"]})), ["value.max-length name", "value.max-items tags"]);
+        // An entry as large as its questions allow, every character the most JSON writes for one, is taken.
+        let form = Form::read(&d).unwrap();
+        let mut values = Map::new();
+        for f in &form.asks {
+            let v = match f.field.ty.as_str() {
+                "string" if f.field.choices.is_empty() => J::from("\u{1}".repeat(f.field.max_length.unwrap() as usize)),
+                "string" => J::from("a"),
+                "array" => json!(["a", "b", "c"]),
+                "integer" => json!(-9_007_199_254_740_991_i64),
+                _ => json!("2026-12-15"),
+            };
+            values.insert(f.field.name.clone(), v);
+        }
+        let e = call("forms.entry", &json!({"form": d, "values": J::Object(values).to_string(), "id": ID, "at": "2026-12-15T10:00:00.123456789012345678Z"})).unwrap();
+        assert!(e.is_ok(), "{e:?}");
+        assert!(written(&serde_json::from_str(&e.unwrap()).unwrap()).len() <= form.most_bytes());
+        assert!(form.most_bytes() < MOST_BYTES);
+    }
+
+    #[test]
+    fn a_form_of_fifty_choices_takes_a_small_entry() {
+        let options: Vec<J> = (0..6).map(|n| J::from(format!("{n}{}", "o".repeat(99)))).collect();
+        let fields: Vec<J> = (0..50).map(|n| json!({"id": format!("q{n:012}"), "name": format!("question_{n}"), "type": "string", "categories": options})).collect();
+        let names: Vec<J> = (0..50).map(|n| J::from(format!("question_{n}"))).collect();
+        let view = json!({"id": "f", "name": "F", "layout": "form", "fields": names});
+        let form = Form::read(&definition(&json!({"fields": fields}), &view).unwrap()).unwrap();
+        let most = form.most_bytes();
+        assert!(most < 8 * 1024, "{most}");
+        // And an entry answering every one, at its longest, is taken.
+        let mut s = json!({"fields": fields});
+        s["fields"][0]["constraints"] = json!({"required": true});
+        let values: Map<String, J> = (0..50).map(|n| (format!("question_{n}"), options[5].clone())).collect();
+        let ids: Map<String, J> = (0..50).map(|n| (format!("question_{n}"), J::from(format!("q{n:012}")))).collect();
+        let entry = json!({"id": ID, "form": "f", "at": NOW, "asked": ids, "values": values});
+        assert_eq!(answer_to(&s, &view, &entry.to_string(), json!({}), NOW)["answer"], "row");
+        let mut over = entry.clone();
+        over["values"]["question_0"] = J::from("x".repeat(most));
+        assert_eq!(answer_to(&s, &view, &over.to_string(), json!({}), NOW)["problems"][0]["details"]["reason"], "size");
     }
 
     fn answered(ops: &[&str], schema: &J, view: &J, shape: &J) -> usize {

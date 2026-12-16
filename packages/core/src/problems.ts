@@ -8,7 +8,7 @@ import { cellFormulas } from "./cells.js";
 import { formulaEngineSet } from "./engine.js";
 import { formProblems, type FormProblem } from "./forms.js";
 import { enumValues, type Field, type ParsedBundle, type ParsedTable, type Row, type TableSchema, type ValidationError } from "./types.js";
-import { valueMessage, valueProblems, type ValueProblem } from "./validator.js";
+import { patternsNotChecked, rowValueProblems, valueMessage, type ValueProblem } from "./validator.js";
 
 export type ProblemCode =
   // Section 9: the table isn't valid.
@@ -24,6 +24,7 @@ export type ProblemCode =
   | "value.min-length"
   | "value.max-length"
   | "value.pattern"
+  | "value.max-items"
   | "value.unique"
   | "key.primary"
   | "key.unique"
@@ -31,6 +32,8 @@ export type ProblemCode =
   | "cell.no-row"
   | "cell.no-field"
   | "field.id-repeated"
+  // A field whose pattern the engine can't read as JavaScript does, so its values aren't checked against it.
+  | "pattern.not-checked"
   // What the reader kept and couldn't use (section 3, "Reader error contract").
   | "line.not-json"
   | "line.not-row"
@@ -135,6 +138,7 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "rows.more-problems": "notice",
   "rows.checking": "notice",
   "rows.links-not-checked": "notice",
+  "pattern.not-checked": "warning",
   "cell.repeated": "warning",
   "bundle.not-a-table": "warning",
   "relation.dangling": "warning",
@@ -276,6 +280,13 @@ export function problemsOf(table: ParsedTable, name: string, context: ProblemCon
     else fieldIds.set(f.id, f.name);
   }
 
+  // A pattern the engine can't read as JavaScript does: its values aren't checked against it (#964).
+  if (formulaEngineSet()) {
+    for (const f of patternsNotChecked(schema)) {
+      push("pattern.not-checked", { kind: "field", field: f }, `the pattern of ${f} can't be checked here (it uses a lookaround, a backreference, a word boundary or a Unicode property, or isn't a regular expression), so its values aren't checked against it`, { pattern: String(fields.get(f)?.constraints?.pattern ?? "") });
+    }
+  }
+
   // The cells, then each row's values (a cell with its own formula is checked as a computed field's is: not at all).
   const ids = new Set(rows.map((r) => r.id));
   for (const c of table.cells ?? []) {
@@ -348,8 +359,9 @@ export function foundInRows(table: ParsedTable, context: ProblemContext = {}): F
   const seenIds = new Set<string>();
   const uniques = schema.fields.filter((f) => f.constraints?.unique && !f.computed).map((f) => ({ field: f, seen: new Map<string, Row>() }));
   const keys = keysOf(schema).map((k) => ({ ...k, seen: new Map<string, Row>() }));
+  const values = rowValueProblems(schema, rows);
 
-  for (const row of rows) {
+  for (const [i, row] of rows.entries()) {
     if (typeof row.id !== "string" || row.id === "") {
       out.push({ code: "id.missing", details: {} });
       continue;
@@ -357,9 +369,9 @@ export function foundInRows(table: ParsedTable, context: ProblemContext = {}): F
     if (seenIds.has(row.id)) out.push({ code: "id.repeated", row: row.id, details: { id: row.id } });
     seenIds.add(row.id);
 
-    for (const field of schema.fields) {
-      if (field.computed || own.get(row.id)?.has(field.name)) continue;
-      for (const p of valueProblems(field, row[field.name])) out.push({ code: p.code, row: row.id, field: field.name, details: p.details });
+    for (const p of values[i]!) {
+      if (own.get(row.id)?.has(p.field)) continue;
+      out.push({ code: p.code, row: row.id, field: p.field, details: p.details });
     }
 
     for (const u of uniques) {
@@ -538,7 +550,8 @@ function valueFixes(code: ProblemCode, field: Field, row: Row, details: Problem[
       break;
     }
     case "value.max-length":
-      set(String(value).slice(0, Number(details["limit"])), `Cut it to ${details["limit"]} characters`);
+      // Characters as JSON Schema counts them: Unicode code points.
+      set(Array.from(String(value)).slice(0, Number(details["limit"])).join(""), `Cut it to ${details["limit"]} characters`);
       widen({ maxLength: details["length"] }, `Allow ${details["length"]} characters`);
       break;
     case "value.min-length":

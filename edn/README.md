@@ -101,8 +101,7 @@ tables by handle, and two more shapes reach them:
 - `rows.problems {handle, schema, bodies, attachments, targets, from, to}`
   finds a held table's problems (`crates/table/src/problems.rs`): how many
   of each kind, and the window `from` up to `to` as table-core's `Found`s,
-  which `heldProblems` says in words with their fixes. Null for a `pattern`
-  constraint, a JavaScript RegExp.
+  which `heldProblems` says in words with their fixes.
 - `check.new {schema, bodies, attachments?, window}` begins a check of a
   table's rows (step 2c): `check.begin {handle, file}` names the rows read,
   `check.piece` (with `callBytes`) gives them a piece at a time, `check.file`
@@ -115,6 +114,20 @@ tables by handle, and two more shapes reach them:
   once it's built, a step at a time, through `startCheck`
   (`packages/core/src/engineCheck.ts`).
 
+- `values.check {field, value}` is what's wrong with a value of a field, by
+  its type and constraints (`crates/table/src/values.rs`): each keyword of
+  the JSON Schema `rowJsonSchema` makes for the field asked of the value, a
+  `pattern` read as ECMA-262 with the `u` flag and written out for the
+  linear-time `regex-lite` (`crates/table/src/pattern.rs`, compiled once a
+  pattern), and what JSON Schema can't say (a date's real day, bounds on
+  dates and times) beside them. `values.columns {schema, columns}` does it for many rows at
+  once, a column at a time, and `values.kinds {schema}` says, of each field
+  that asks nothing of a value but its JSON kind, which kinds it takes, so a
+  caller sends only the values of other kinds,
+  `values.unchecked {schema}` names the fields whose `pattern` it can't read
+  as JavaScript does (a lookaround, a backreference, `\p{…}`), and so
+  doesn't check. table-core's `valueProblems` asks it.
+
 - `rowFiles.appendedRow {files, schema, row, limit?}` is where a row added at
   the end of a table goes and the bytes it adds there, from the sizes of its
   rows files alone (`crates/table/src/save.rs`): the files writing the whole
@@ -123,10 +136,10 @@ tables by handle, and two more shapes reach them:
 Forms (SPEC section 4, "Forms") are `forms.problems`, `forms.definition`,
 `forms.check`, `forms.entry` and `forms.accept` (`crates/table/src/forms.rs`,
 which says what each takes): what a form asks for, whether an entry answers
-it, and the entry as a row. table-core's are in `packages/core/src/forms.ts`,
-which also asks a `pattern`. An entry comes from a stranger: it's given as its
-text, its size is bounded before it's read, and a value is written only to a
-field the form asks for. [`conformance/forms`](../conformance/forms) has the
+it, and the entry as a row. table-core's are in `packages/core/src/forms.ts`.
+An entry comes from a stranger: it's given as its text, its size is bounded
+before it's read (by what its form's questions can hold, each of which has a
+limit), and a value is written only to a field the form asks for. [`conformance/forms`](../conformance/forms) has the
 cases.
 
 A file can come from anyone, so nothing it says is allocated before it's

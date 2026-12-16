@@ -12,7 +12,8 @@ export const VALUE_PATTERNS = {
   datetime: "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?$",
   time: "^([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?$",
   yearmonth: "^[0-9]{4}-(0[1-9]|1[0-2])$",
-  duration: "^P(?!$)([0-9]+([.,][0-9]+)?Y)?([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?(T(?=[0-9])([0-9]+([.,][0-9]+)?H)?([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?)?$",
+  // Written without lookarounds, so a linear-time engine reads it (table-file-format#964).
+  duration: "^P(([0-9]+([.,][0-9]+)?Y([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?W([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?D)(T([0-9]+([.,][0-9]+)?H([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?S))?|T([0-9]+([.,][0-9]+)?H([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?S))$",
 } as const;
 
 /** ±(2⁵³−1): the integers every JSON parser reads exactly (SPEC section 2, "Numbers"). */
@@ -67,7 +68,10 @@ function typeSchema(type: Field["type"]): JsonSchema {
   }
 }
 
-/** A value of `field`, filled: its type, choices and the constraints JSON Schema can check. */
+/**
+ * A value of `field`, filled: its type, choices and the constraints JSON Schema can check. The
+ * engine asks each value the same keywords (table-file-format#964).
+ */
 function filledSchema(field: Field): JsonSchema {
   const c = field.constraints ?? {};
   if (field.relation?.cardinality === "many") {
@@ -88,13 +92,12 @@ function filledSchema(field: Field): JsonSchema {
     }
     if (Object.keys(bounds).length > 0) parts.push({ type: "number", ...bounds });
   }
-  if (field.type === "string" || field.type === "any") {
-    const text: JsonSchema = {};
-    if (c.minLength !== undefined) text["minLength"] = c.minLength;
-    if (c.maxLength !== undefined) text["maxLength"] = c.maxLength;
-    if (c.pattern !== undefined) text["pattern"] = c.pattern;
-    if (Object.keys(text).length > 0) parts.push(field.type === "any" ? { if: { type: "string" }, then: { type: "string", ...text } } : { type: "string", ...text });
-  }
+  // Lengths and a pattern hold any value written as text: on a field of another type, a value that's text.
+  const text: JsonSchema = {};
+  if (c.minLength !== undefined) text["minLength"] = c.minLength;
+  if (c.maxLength !== undefined) text["maxLength"] = c.maxLength;
+  if (c.pattern !== undefined) text["pattern"] = c.pattern;
+  if (Object.keys(text).length > 0) parts.push(field.type === "string" ? { type: "string", ...text } : { if: { type: "string" }, then: { type: "string", ...text } });
   return parts.length === 1 ? parts[0]! : { allOf: parts };
 }
 

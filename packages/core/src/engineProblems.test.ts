@@ -46,10 +46,11 @@ test("a held table's problems are problemsOf's, in order, with their words, deta
 });
 
 test("a table the engine can't promise memory's answer for isn't answered", () => {
-  const rows = [{ id: "a", name: "x" }];
+  const rows = [{ id: "a", name: "x" }, { id: "b", name: "X" }];
   const held = holdRows(["name"], rows);
+  // A pattern is the engine's to check (#964).
   const patterned: TableSchema = { fields: [{ name: "name", type: "string", constraints: { pattern: "^[a-z]+$" } }] };
-  assert.equal(heldProblems(held, { schema: patterned }, "t"), null);
+  assert.deepEqual(heldProblems(held, { schema: patterned }, "t")?.counts, { "value.pattern": 1 });
   const plain: TableSchema = { fields: [{ name: "name", type: "string" }] };
   assert.equal(heldProblems(held, { schema: plain, cells: [{ id: "a", field: "name", expr: "(+ 1 1)", dialect: "table-expr-v1" }] }, "t"), null);
   assert.equal(heldProblems(held, { schema: plain }, "t")?.total, 0);
