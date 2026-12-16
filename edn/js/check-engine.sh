@@ -8,7 +8,7 @@
 #
 #   check-engine.sh <the engine's stamp> <the script that builds it>
 set -eu
-here="$(cd "$(dirname "$0")" && pwd)"
+here="$(cd -P "$(dirname "$0")" && pwd)"
 # Nothing to compare with outside a checkout of the repository.
 [ -d "$here/../crates" ] && git -C "$here" rev-parse --git-dir >/dev/null 2>&1 || exit 0
 [ "$(cat "$here/$1" 2>/dev/null)" = "$(sh "$here/source-stamp.sh")" ] && exit 0

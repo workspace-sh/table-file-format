@@ -3,7 +3,7 @@
 # apple/WorkspaceEdnCore.xcframework: the iPhone, the simulator, and the Mac,
 # Apple silicon only: no Intel slice. Runs on a Mac with Xcode and rustup.
 set -eu
-cd "$(dirname "$0")/.."
+cd -P "$(dirname "$0")/.."
 stamp=$(sh js/source-stamp.sh)
 # Dependencies' and the standard library's paths are written into the binary
 # (their panic messages): name them /cargo and /rustc there, not this machine's.
