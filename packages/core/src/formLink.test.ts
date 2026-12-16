@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { applyChanges } from "./changes.js";
-import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry } from "./formLink.js";
+import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry } from "./formLink.js";
 import { makeEntry, type FormDefinition } from "./forms.js";
 import type { ParsedBundle, ParsedTable, TableSchema, View } from "./types.js";
 
@@ -126,4 +126,19 @@ test("no such form, or two with one id: nothing is answered", () => {
     assert.equal(formLinkQuestions(at, view, { now: NOW }), null);
     assert.equal(takeLinkedEntry(at, view, JSON.stringify(entry), { id: entry.id, receivedAt: LATER }), null);
   }
+});
+
+test("a member's entry to a form for members becomes a row, where a link's is turned away (workspace-protocol#166)", () => {
+  const bundle = bundleOf({ audience: "members" });
+  const entry = makeEntry(questions(bundleOf()), { name: "Grace", email: "grace@example.org" }, { at: NOW, consent: true });
+  // Not a form for links: a link can't send to it.
+  assert.deepEqual(take(bundle, entry), { answer: "closed" });
+  const taken = takeMemberEntry(bundle, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER });
+  assert.ok(taken?.answer === "added");
+  const after = applyChanges(bundle, taken.changes) as ParsedBundle;
+  assert.equal(after.tables["people"]!.rows.at(-1)!.id, entry.id);
+  assert.deepEqual(takeMemberEntry(after, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER }), { answer: "already" });
+  // Checked as a link's entry is: one that doesn't answer the form isn't added.
+  const missing = makeEntry(questions(bundleOf()), { email: "grace@example.org" }, { at: NOW, consent: true });
+  assert.deepEqual(takeMemberEntry(bundle, "f1", JSON.stringify(missing), { id: missing.id, receivedAt: LATER }), { answer: "invalid" });
 });

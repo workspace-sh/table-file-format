@@ -42,7 +42,7 @@ export {
   type FormProblem,
   type EntryAnswer,
 } from "./forms.js";
-export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
+export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
 export { validate, validateBodies, valueProblems, type ValueProblem } from "./validator.js";
 export {
   isDate,

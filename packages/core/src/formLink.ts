@@ -102,8 +102,25 @@ export function formLinkQuestions(bundle: Tables, view: string, given: { now: st
 export function takeLinkedEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string }): TakenEntry | null {
   const at = formIn(bundle, view);
   if (at === null) return null;
+  if (!isForLinks(at.table, at.view)) return { answer: "closed" };
+  return taken(at, entry, given);
+}
+
+/**
+ * An entry a workspace member sent to form `view`, published to the
+ * workspace's members (workspace-protocol#166), as a device that writes the
+ * table takes it: the same checks as an entry from a link, for a form view
+ * whoever its link audience is. Who could send it was the workspace's to
+ * decide, before it reached here.
+ */
+export function takeMemberEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string }): TakenEntry | null {
+  const at = formIn(bundle, view);
+  if (at === null) return null;
+  return taken(at, entry, given);
+}
+
+function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string }): TakenEntry {
   const { name, table } = at;
-  if (!isForLinks(table, at.view)) return { answer: "closed" };
   const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt });
   if (idOf(entry) !== given.id) return { answer: "invalid" };
   switch (result.answer) {
