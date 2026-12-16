@@ -147,9 +147,8 @@ export interface FormPicture {
     label: string;
     sending: boolean;
     enabled: boolean;
-    /** What's wrong, after Send was tried: how many, then each, to go to. */
+    /** How many answers are wrong, after Send was tried. Each says so itself, and Send goes to the first. */
     summary?: string;
-    troubles: { at: string; label: string }[];
     /** Why it wasn't sent. */
     failure?: string;
     /** Why it can't be sent from here at all (the table can only be viewed here). */
@@ -410,7 +409,6 @@ export function formPictureOf({
         label: sending ? words.sending : words.send,
         sending,
         enabled: canSend && !sending,
-        troubles: summary ? said.map((t) => ({ at: t.at, label: t.at === CONSENT ? (plainParagraphs(form.consent ?? "")[0] ?? "") : (fieldOf(t.at)?.label ?? "") })) : [],
         ...(summary ? { summary } : {}),
         ...(!summary && failure ? { failure } : {}),
         ...(onSubmit === undefined && !closedSince ? { why: words.viewOnly } : {}),
