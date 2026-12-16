@@ -27,3 +27,14 @@ export async function renderHook<P, R>(hook: (props: P) => R, props: NoInfer<P>)
 
 /** Lets promises the hook started settle, inside act(). */
 export const settle = (): Promise<void> => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+
+/**
+ * Settles until `done` says the hook has its answer, for work that reads the
+ * disk: one fixed wait is enough on a laptop and not on a busy CI runner.
+ * Gives up after `ms`, leaving the test's own assertion to say what's missing.
+ */
+export async function settleUntil(done: () => boolean, ms = 2000): Promise<void> {
+  const until = Date.now() + ms;
+  do await settle();
+  while (!done() && Date.now() < until);
+}
