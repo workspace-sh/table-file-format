@@ -10,7 +10,7 @@ import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
 import type { PreviewStore } from "./embedPreview.ts";
 import { useEmbedPreview } from "./embedPreviewHook.ts";
-import { renderHook, settle } from "./testing/hook.ts";
+import { renderHook, settle, settleUntil } from "./testing/hook.ts";
 
 function memoryStore(): PreviewStore {
   const held = new Map<string, string>();
@@ -50,7 +50,7 @@ test("with a store, its preview is looked for, drawn, and the table read once it
     const h = await renderHook(previewing, { store: memoryStore(), address: "b.table#table=t&rows=5&embed=1", baseDir: root });
     assert.equal(h.current().previewed, undefined, "looked for");
     assert.equal(h.current().readTable, false);
-    await settle();
+    await settleUntil(() => h.current().previewed != null);
     assert.deepEqual(h.current().previewed?.preview.rows.map((r) => r.id), ["r0", "r1", "r2", "r3", "r4"]);
     assert.equal(h.current().previewed?.preview.count, 30);
     assert.equal(h.current().readTable, false);
@@ -66,7 +66,7 @@ test("a link that isn't there has no preview: the table is read, and says so", a
   const root = written();
   try {
     const h = await renderHook(previewing, { store: memoryStore(), address: "gone.table#rows=5&embed=1", baseDir: root });
-    await settle();
+    await settleUntil(() => h.current().readTable);
     assert.equal(h.current().previewed, null);
     assert.equal(h.current().readTable, true);
     await h.unmount();
@@ -85,7 +85,7 @@ test("another link in its place is looked for afresh, and isn't wanted until it'
     assert.equal(h.current().readTable, true);
     await h.update({ store, address: "b.table#table=t&rows=3&embed=1", baseDir: root });
     assert.equal(h.current().readTable, false);
-    await settle();
+    await settleUntil(() => h.current().previewed?.preview.rows.length === 3);
     assert.equal(h.current().previewed?.preview.rows.length, 3);
     assert.equal(h.current().readTable, false);
     await h.unmount();
@@ -99,7 +99,7 @@ test("a store that fails keeps nothing, but the preview is still drawn", async (
   try {
     const failing: PreviewStore = { get: () => Promise.reject(new Error("no cache")), set: () => Promise.reject(new Error("no cache")), remove: async () => {} };
     const h = await renderHook(previewing, { store: failing, address: "b.table#table=t&rows=5&embed=1", baseDir: root });
-    await settle();
+    await settleUntil(() => h.current().previewed != null);
     assert.equal(h.current().previewed?.preview.rows.length, 5);
     await h.unmount();
   } finally {
@@ -112,7 +112,7 @@ test("files that can't be read have no preview: the table is read, and says what
   try {
     const broken = Object.fromEntries(Object.entries(nodeFs).map(([k, v]) => [k, typeof v === "function" ? () => Promise.reject(new Error("unreadable")) : v])) as typeof nodeFs;
     const h = await renderHook(({ store, address, baseDir }: Props) => useEmbedPreview(store, broken, { address, baseDir }, {}, 480), { store: memoryStore(), address: "b.table#table=t&rows=5&embed=1", baseDir: root });
-    await settle();
+    await settleUntil(() => h.current().readTable);
     assert.equal(h.current().previewed, null);
     assert.equal(h.current().readTable, true);
     await h.unmount();
