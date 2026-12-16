@@ -45,6 +45,7 @@ export { loadingViewRows, remoteEdits, remoteViewRows, rowsServer, type RemoteVi
 export { buildLabel, currentBuild, type BuildInfo } from "./buildInfo.ts";
 export { asStored, ingestingText, readingText } from "./reading.ts";
 export * from "./problemWords.ts";
+export { addFormEntry, type FormEntryTarget } from "./formEntry.ts";
 export * from "./unreadableWords.ts";
 export { rowsFilling, type EmbedPreview, type PreviewStore } from "./embedPreview.ts";
 export { previewLinkAddress, previewLinked, previewRows, readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";

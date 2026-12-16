@@ -1,0 +1,275 @@
+// A form view drawn as libadwaita draws a form: each question a group of
+// boxed rows, its words above and its help and what's wrong with it below,
+// as GNOME's own settings ask for things. What's drawn and what each control
+// does are table-ui's formPicture, which iOS and the Mac draw the same way;
+// this only draws. libadwaita's own colours and type throughout, so it
+// follows the system's light and dark.
+
+import * as Gtk from "@gtkx/gi/gtk";
+import type * as Adw from "@gtkx/gi/adw";
+import { AdwActionRow, AdwButtonRow, AdwClamp, AdwComboRow, AdwEntryRow, AdwPreferencesGroup, AdwSwitchRow } from "@gtkx/jsx/adw";
+import { GtkBox, GtkButton, GtkEventControllerFocus, GtkImage, GtkLabel, GtkListBoxRow, GtkScrolledWindow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
+import { useFormPicture, type FormPicture, type PictureAction, type PictureRow, type PictureSection, type TableFormProps } from "@workspace.sh/table-ui/shared";
+import { useEffect, useRef, useState } from "react";
+
+import { StringList } from "./StringList.js";
+import { useSelected } from "./useSelected.js";
+
+type Act = (action: PictureAction) => void;
+/** Where each question's first control is, for the picture's focus. */
+type Hold = (at: string, widget: Gtk.Widget | null) => void;
+
+export function TableForm(props: TableFormProps) {
+  const { picture, act } = useFormPicture(props);
+
+  const widgets = useRef(new Map<string, Gtk.Widget>());
+  const hold: Hold = (at, widget) => {
+    if (widget) {
+      if (!widgets.current.has(at)) widgets.current.set(at, widget);
+    } else widgets.current.delete(at);
+  };
+  const n = picture.focus?.n;
+  useEffect(() => {
+    // The scrolled window brings the focused row into view.
+    if (picture.focus) widgets.current.get(picture.focus.at)?.grabFocus();
+    // Asked for afresh each time its count changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [n]);
+
+  return (
+    <GtkScrolledWindow vexpand hexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
+      <AdwClamp maximumSize={640} tighteningThreshold={480}>
+        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={24} marginTop={24} marginBottom={32} marginStart={12} marginEnd={12}>
+          <Heading picture={picture} />
+          <Body picture={picture} act={act} hold={hold} />
+        </GtkBox>
+      </AdwClamp>
+    </GtkScrolledWindow>
+  );
+}
+
+function Heading({ picture }: { picture: FormPicture }) {
+  return (
+    <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8}>
+      <GtkLabel label={picture.title} xalign={0} wrap cssClasses={["title-1"]} />
+      {picture.description?.map((p, i) => <GtkLabel key={i} label={p} xalign={0} wrap cssClasses={["dim-label"]} />)}
+      {picture.preview ? <GtkLabel label={picture.preview} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
+      {picture.note && !picture.sent && !picture.message ? <GtkLabel label={picture.note} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
+    </GtkBox>
+  );
+}
+
+function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Hold }) {
+  if (picture.sent) {
+    const { paragraphs, another } = picture.sent;
+    return (
+      <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12}>
+        <GtkBox spacing={12}>
+          <GtkImage iconName="emblem-ok-symbolic" pixelSize={24} valign={Gtk.Align.START} cssClasses={["success"]} />
+          <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8} hexpand>
+            {paragraphs.map((p, i) => (
+              <GtkLabel key={i} label={p} xalign={0} wrap />
+            ))}
+          </GtkBox>
+        </GtkBox>
+        {another ? <GtkButton label={another} halign={Gtk.Align.START} onClicked={() => act({ type: "another" })} /> : null}
+      </GtkBox>
+    );
+  }
+  if (picture.message) return <GtkLabel label={picture.message} xalign={0} wrap cssClasses={["dim-label"]} />;
+  const { consent, send } = picture;
+  return (
+    <>
+      {picture.sections.map((s) => (
+        <Question key={s.id} section={s} act={act} hold={hold} />
+      ))}
+      {consent ? (
+        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+          <AdwPreferencesGroup>
+            <AdwSwitchRow useMarkup={false} title={consent.paragraphs.join("\n\n")} titleLines={0} active={consent.on} onNotifyActive={(on) => on !== consent.on && act({ type: "consent", on: !!on })} />
+          </AdwPreferencesGroup>
+          {consent.wrong ? <Wrong text={consent.wrong} /> : null}
+        </GtkBox>
+      ) : null}
+      {send ? (
+        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12}>
+          <GtkButton label={send.label} sensitive={send.enabled} halign={Gtk.Align.CENTER} cssClasses={["suggested-action", "pill"]} onClicked={() => act({ type: "send" })} />
+          {/* One line: how many need another look. Each says so itself, and Send went to the first. */}
+          {send.summary ? <Wrong text={send.summary} center /> : send.failure ? <Wrong text={send.failure} center /> : send.why ? <GtkLabel label={send.why} wrap justify={Gtk.Justification.CENTER} cssClasses={["caption", "dim-label"]} /> : null}
+        </GtkBox>
+      ) : null}
+    </>
+  );
+}
+
+/** What's wrong, in the system's error colour. */
+function Wrong({ text, center = false }: { text: string; center?: boolean }) {
+  return (
+    <GtkBox spacing={6} halign={center ? Gtk.Align.CENTER : Gtk.Align.FILL}>
+      <GtkImage iconName="dialog-error-symbolic" valign={Gtk.Align.START} cssClasses={["error"]} />
+      <GtkLabel label={text} xalign={0} wrap hexpand={!center} cssClasses={["error", "caption"]} />
+    </GtkBox>
+  );
+}
+
+function Question({ section, act, hold }: { section: PictureSection; act: Act; hold: Hold }) {
+  const wrong = section.wrong !== undefined;
+  return (
+    <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+      {section.header ? <GtkLabel label={section.header} xalign={0} wrap cssClasses={["heading"]} /> : null}
+      <AdwPreferencesGroup>
+        {section.rows.map((row, i) => (
+          <Row key={i} row={row} wrong={wrong} act={act} hold={hold} />
+        ))}
+      </AdwPreferencesGroup>
+      {section.help ? <GtkLabel label={section.help} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
+      {section.room ? <GtkLabel label={section.room.text} xalign={0} wrap cssClasses={["caption", section.room.over ? "error" : "dim-label"]} /> : null}
+      {section.wrong ? <Wrong text={section.wrong} /> : null}
+    </GtkBox>
+  );
+}
+
+/** Focus coming and going, for when what's wrong with a question is said. */
+function focusOf(at: string, act: Act) {
+  return <GtkEventControllerFocus onEnter={() => act({ type: "focus", at, focused: true })} onLeave={() => act({ type: "focus", at, focused: false })} />;
+}
+
+function Row({ row, wrong, act, hold }: { row: PictureRow; wrong: boolean; act: Act; hold: Hold }) {
+  switch (row.kind) {
+    case "note":
+      return <AdwActionRow useMarkup={false} title={row.text} titleLines={0} cssClasses={["dim-label"]} />;
+    case "toggle":
+      return (
+        <AdwSwitchRow
+          ref={(w: Adw.SwitchRow | null) => hold(row.at, w)}
+          useMarkup={false}
+          title={row.label}
+          titleLines={0}
+          active={row.on}
+          onNotifyActive={(on) => !!on !== row.on && act({ type: "toggle", at: row.at, on: !!on })}
+        />
+      );
+    case "options":
+      return (
+        <>
+          {row.options.map((o, i) => (
+            <AdwActionRow
+              key={o.value}
+              ref={i === 0 ? (w: Adw.ActionRow | null) => hold(row.at, w) : undefined}
+              useMarkup={false}
+              title={o.label}
+              titleLines={0}
+              activatable
+              onActivated={() => act({ type: "choose", at: row.at, value: o.value })}
+              suffix={<GtkImage iconName="object-select-symbolic" opacity={o.on ? 1 : 0} />}
+            />
+          ))}
+          {row.clear ? <AdwButtonRow useMarkup={false} title={row.clear} onActivated={() => act({ type: "clear", at: row.at })} /> : null}
+        </>
+      );
+    case "menu":
+      return <Menu row={row} act={act} hold={hold} />;
+    case "date":
+      // Typed as the picture keeps it (2027-03-04, 19:30): libadwaita has no date row.
+      return <Typed key={`${row.at}:${row.mode}`} row={{ kind: "text", at: row.at, key: row.at, seed: row.draft, placeholder: row.label, keyboard: row.mode === "time" ? "integer" : "default", capitalize: "never", autocorrect: false, several: false }} wrong={wrong} act={(a) => act(a.type === "text" ? { type: "date", at: a.at, draft: a.text } : a)} hold={hold} />;
+    case "pair":
+      return (
+        <>
+          <Row row={row.parts[0]} wrong={wrong} act={act} hold={hold} />
+          <Row row={row.parts[1]} wrong={wrong} act={act} hold={hold} />
+        </>
+      );
+    case "text":
+      return row.several ? <Lines key={row.key} row={row} act={act} hold={hold} /> : <Typed key={row.key} row={row} wrong={wrong} act={act} hold={hold} />;
+  }
+}
+
+function Menu({ row, act, hold }: { row: Extract<PictureRow, { kind: "menu" }>; act: Act; hold: Hold }) {
+  const at = Math.max(0, row.options.findIndex((o) => o.value === row.value));
+  const labels = row.options.map((o) => o.label);
+  const ref = useSelected<Adw.ComboRow>(at, labels.join("\u0000"));
+  return (
+    <AdwComboRow
+      ref={(w: Adw.ComboRow | null) => {
+        ref.current = w;
+        hold(row.at, w);
+      }}
+      useMarkup={false}
+      title={row.label}
+      model={<StringList strings={labels} />}
+      selected={at}
+      onNotifySelected={(index) => {
+        if (index === null || index === at || !row.options[index]) return;
+        act({ type: "menu", at: row.at, value: row.options[index].value, ...(row.part ? { part: row.part } : {}) });
+      }}
+    />
+  );
+}
+
+/** One line typed: its text is the row's own once seeded, and the form hears each change. */
+function Typed({ row, wrong, act, hold }: { row: Extract<PictureRow, { kind: "text" }>; wrong: boolean; act: Act; hold: Hold }) {
+  const [seed] = useState(row.seed);
+  // Part of a two-part answer (a year, an amount): its own kind of change.
+  const part = row.label !== undefined;
+  const { returns } = row;
+  return (
+    <AdwEntryRow
+      ref={(w: Adw.EntryRow | null) => hold(row.at, w)}
+      useMarkup={false}
+      title={row.placeholder}
+      text={seed}
+      inputPurpose={PURPOSE[row.keyboard] ?? Gtk.InputPurpose.FREE_FORM}
+      inputHints={hintsOf(row)}
+      {...(row.maxLength !== undefined ? { maxLength: row.maxLength } : {})}
+      cssClasses={wrong ? ["error"] : []}
+      onChanged={(w) => {
+        const text = w.getText();
+        act(part ? { type: "part", at: row.at, text } : { type: "text", at: row.at, text });
+      }}
+      onEntryActivated={returns ? () => act({ type: "return", at: row.at }) : undefined}
+      controllers={focusOf(row.at, act)}
+    />
+  );
+}
+
+/** Several lines typed (or one item a line): a text view in the group's box. */
+function Lines({ row, act, hold }: { row: Extract<PictureRow, { kind: "text" }>; act: Act; hold: Hold }) {
+  const [seed] = useState(row.seed);
+  return (
+    <GtkListBoxRow activatable={false} selectable={false}>
+      <GtkTextView
+        ref={(w: Gtk.TextView | null) => hold(row.at, w)}
+        wrapMode={Gtk.WrapMode.WORD_CHAR}
+        acceptsTab={false}
+        topMargin={12}
+        bottomMargin={12}
+        leftMargin={12}
+        rightMargin={12}
+        heightRequest={96}
+        inputHints={hintsOf(row)}
+        cssClasses={["inline"]}
+        tooltipText={row.placeholder}
+        controllers={focusOf(row.at, act)}
+      >
+        <GtkTextBuffer text={seed} onChanged={(buffer) => act({ type: "text", at: row.at, text: buffer.text })} />
+      </GtkTextView>
+    </GtkListBoxRow>
+  );
+}
+
+const PURPOSE: Record<Extract<PictureRow, { kind: "text" }>["keyboard"], Gtk.InputPurpose> = {
+  default: Gtk.InputPurpose.FREE_FORM,
+  email: Gtk.InputPurpose.EMAIL,
+  url: Gtk.InputPurpose.URL,
+  phone: Gtk.InputPurpose.PHONE,
+  integer: Gtk.InputPurpose.DIGITS,
+  decimal: Gtk.InputPurpose.NUMBER,
+  signed: Gtk.InputPurpose.NUMBER,
+};
+
+function hintsOf(row: Extract<PictureRow, { kind: "text" }>): Gtk.InputHints {
+  let flags = row.autocorrect ? Gtk.InputHints.SPELLCHECK | Gtk.InputHints.WORD_COMPLETION : Gtk.InputHints.NO_SPELLCHECK;
+  if (row.capitalize === "sentences") flags |= Gtk.InputHints.UPPERCASE_SENTENCES;
+  if (row.capitalize === "words") flags |= Gtk.InputHints.UPPERCASE_WORDS;
+  return flags as Gtk.InputHints;
+}

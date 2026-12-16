@@ -1,0 +1,28 @@
+// A form view, for whoever has the table open: the form as people sent a
+// link to it see it, said to be a preview, drawn as libadwaita draws a form
+// (TableForm.tsx). Sending adds a row through the same check an entry from
+// outside gets (table-app's addFormEntry), as on the web, the iPhone and the
+// Mac. A table read from its index, whose rows aren't all in memory, has its
+// form drawn with nothing to send.
+
+import { checkEntry, formDefinition } from "@workspace.sh/table-core";
+import { addFormEntry } from "@workspace.sh/table-app";
+import type { ViewProps } from "@workspace.sh/table-ui/shared";
+import { useMemo } from "react";
+
+import { TableForm } from "./TableForm.js";
+
+export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow }: ViewProps) {
+  const form = useMemo(() => formDefinition(schema, view), [schema, view]);
+  const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
+  const canAdd = onAddRow && onUpdateRow && allRows && !source;
+  return (
+    <TableForm
+      preview
+      form={form}
+      check={(values, given) => checkEntry(form, values, given)}
+      closed={closed}
+      {...(canAdd ? { onSubmit: async (values: Record<string, unknown>, given: { consent: boolean }) => addFormEntry({ schema, view, form, rows: allRows, onAddRow, onUpdateRow }, values, given) } : {})}
+    />
+  );
+}
