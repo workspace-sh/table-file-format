@@ -36,6 +36,24 @@ RCT_EXPORT_VIEW_PROPERTY(onCommand, RCTBubblingEventBlock)
 
 @end
 
+/// A .table form view as the system's grouped form (TableFormView.swift).
+@interface TableFormViewManager : RCTViewManager
+@end
+
+@implementation TableFormViewManager
+
+RCT_EXPORT_MODULE(TableFormView)
+
+- (RCTPlatformView *)view
+{
+  return [[TableFormView alloc] initWithFrame:NSZeroRect];
+}
+
+RCT_EXPORT_VIEW_PROPERTY(picture, NSString)
+RCT_EXPORT_VIEW_PROPERTY(onAction, RCTBubblingEventBlock)
+
+@end
+
 @interface TableMacControls : RCTEventEmitter
 @end
 

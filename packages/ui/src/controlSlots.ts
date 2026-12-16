@@ -4,6 +4,7 @@
 // Android, a pointer menu on the web and macOS), and an app passes its
 // own where it wants something else. Free of any renderer, as shared.ts.
 
+import type { TableFormProps } from "./formPicture";
 import type { ComponentType, ForwardRefExoticComponent, ReactElement, ReactNode, RefAttributes } from "react";
 import type { AnchorRect } from "./internal/anchorRect";
 
@@ -383,7 +384,17 @@ export interface PlatformControls {
    * word "page" in a chip. The platform's by default: iOS the `doc.text` symbol, elsewhere the chip.
    */
   PageMark?: PageMarkSlot | null;
+  /**
+   * A form view as the platform's own grouped form, drawn from table-ui's
+   * formPicture (the Mac's, from table-mac-controls). Absent or null: the
+   * platform's TableForm where there is one (the web, the iPhone), else the
+   * table the form adds to.
+   */
+  Form?: FormSlot | null;
 }
+
+/** A form view (PlatformControls.Form), given what any form view is. */
+export type FormSlot = (props: TableFormProps) => ReactElement;
 
 /** A row's page mark (PlatformControls.PageMark): small, about a line of text high. */
 export type PageMarkSlot = () => ReactElement | null;

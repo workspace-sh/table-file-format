@@ -12,8 +12,10 @@ import { Pressable, requireNativeComponent, View as ReactNativeView, type View, 
 import { html, css } from "react-strict-dom";
 import { dateOfStored, storedOfDate } from "@workspace.sh/table-ui/shared";
 import type { CalendarControlsProps, CellProblemProps, CellProblemSlot, ChooseManyProps, ChooseManySlot, ChooseOneProps, ChooseOneSlot, DateInputProps, DateInputSlot, MenuAction, PlatformControls, RowActionsProps, RowActionsSlot, SelectHandle, SelectProps, SelectSlot, ToggleProps, ToggleSlot } from "@workspace.sh/table-ui/shared";
+import { MacForm } from "./form";
 import { chooseMany, chooseManyClose, chooseOne, onContextMenu, pickDate, popUpMenu, showProblem, type PopUpItem } from "./native";
 
+export { MacForm } from "./form";
 export { useMacFormulaEditing } from "./formula";
 export { MacSettingsForm, cancelSettingsForm, dismissSettingsForm, macSheet, onSettingsFormEvent, settingsFormJson, settingsFormShown, setSettingsTransport, type SettingsFormEvent, type SettingsTransport } from "./settings";
 export { datePickerClose, datePickerSet, datePickerShown, onContextMenu, pickDate, popUpChoose, popUpMenu, popUpTitles, type PopUpItem } from "./native";
@@ -258,7 +260,7 @@ function MacCalendarControls({ range, onRange, canPrevious, canNext, canToday, o
   );
 }
 
-export const macControls: Partial<PlatformControls> = { CalendarControls: MacCalendarControls, Select: MacSelect, RowActions: MacRowActions, DateInput: MacDateInput, ChooseMany: MacChooseMany, ChooseOne: MacChooseOne, CellProblem: MacCellProblem, Toggle: MacToggle };
+export const macControls: Partial<PlatformControls> = { Form: MacForm, CalendarControls: MacCalendarControls, Select: MacSelect, RowActions: MacRowActions, DateInput: MacDateInput, ChooseMany: MacChooseMany, ChooseOne: MacChooseOne, CellProblem: MacCellProblem, Toggle: MacToggle };
 
 const styles = css.create({
   toggleRow: {

@@ -351,6 +351,11 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
             ) : null}
           </html.button>
         )}
+        {blocked || canSend || closedSince ? null : (
+          <html.p dir="auto" style={styles.notice}>
+            {words.viewOnly}
+          </html.p>
+        )}
       </html.form>
     );
   }
