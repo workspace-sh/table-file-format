@@ -7,6 +7,7 @@ import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { BoardView, GalleryView, ListView } from "./cards.js";
 import { CalendarView } from "./calendar.js";
 import { ChartView } from "./chart.js";
+import { FormView } from "./FormView.js";
 import { TableView, type GtkTableViewProps } from "./TableView.js";
 
 /** The table's own extras (its problem marks, the cell the keyboard is on) reach only a table. */
@@ -24,6 +25,8 @@ export function LayoutView({ layout, problemCells, onFocusCell, ...props }: View
       return <CalendarView {...props} />;
     case "chart":
       return <ChartView {...props} />;
+    case "form":
+      return <FormView {...props} />;
     default:
       return <TableView {...props} problemCells={problemCells} onFocusCell={onFocusCell} />;
   }
