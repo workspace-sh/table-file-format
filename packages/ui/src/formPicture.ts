@@ -122,6 +122,8 @@ export type PictureRow =
 
 export interface PictureSection {
   id: string;
+  /** The question it asks: what `focus.at` and a problem name. */
+  at: string;
   /** The question's words, with "(optional)" where it is. */
   header?: string;
   rows: PictureRow[];
@@ -427,6 +429,7 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
   const help = [field.help, hint].filter(Boolean).join(" ");
   const section: PictureSection = {
     id: field.id || at,
+    at,
     header: field.required ? field.label : `${field.label} ${words.optional}`,
     rows: [],
     ...(help ? { help } : {}),

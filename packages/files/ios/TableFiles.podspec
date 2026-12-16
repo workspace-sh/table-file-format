@@ -10,6 +10,8 @@ Pod::Spec.new do |s|
   s.source         = { git: '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  # Its form modifier is registered with Expo UI (TableScrollTo.swift).
+  s.dependency 'ExpoUI'
   s.swift_version  = '5.9'
   s.source_files   = '**/*.swift'
 end
