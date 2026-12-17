@@ -80,6 +80,7 @@ test("a send_label is given trimmed, and left out when it's empty or longer than
   assert.deepEqual(given(undefined), [undefined, false]);
   assert.deepEqual(given("  Join the waitlist "), ["Join the waitlist", false]);
   assert.deepEqual(given(""), [undefined, false]);
+  assert.deepEqual(given("   "), [undefined, false]);
   assert.deepEqual(given("x".repeat(40)), ["x".repeat(40), false]);
   assert.deepEqual(given("x".repeat(41)), [undefined, true]);
 });
