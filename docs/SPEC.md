@@ -1271,6 +1271,7 @@ A form view asks for a new row, and shows none:
     "closes": "2027-01-31T23:59:59Z",
     "consent": "I agree to be written to about the alpha.",
     "confirmation": "Thank you. You're on the list.",
+    "send_label": "Join the waitlist",
     "time_field": "signed_up_at",
     "retain": "P1Y",
     "hold": [{ "filter": [{ "field": "uses_today", "operator": "contains", "value": "://" }] }]
@@ -1317,6 +1318,11 @@ A form view asks for a new row, and shows none:
   entries.
 - `consent`: what a person agrees to by sending an entry. When it's there,
   an entry isn't sent until they say they do.
+- `send_label`: the send button's words, plain text of at most 40
+  characters, as "Join the waitlist" or "Submit idea". Absent: the app's own
+  ("Send"), in the reader's language, which a form written in one language
+  can't give. Spaces around it don't count; empty, or longer than 40, is as
+  if absent, and an app says the form has a problem.
 - `time_field`: the `datetime` field given the time an entry was made.
 - `retain`: an ISO 8601 `duration` an entry is kept for, counted from its
   `time_field`, which a form that has it MUST name.

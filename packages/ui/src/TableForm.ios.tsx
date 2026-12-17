@@ -8,16 +8,19 @@
 import type React from "react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Dimensions, PlatformColor, StyleSheet, View } from "react-native";
-import { Button, DatePicker, Form, HStack, Host, Image, Picker, Section, Spacer, Text, TextField, Toggle, VStack, useNativeState } from "@expo/ui/swift-ui";
+import { Button, DatePicker, Form, HStack, Host, Image, Picker, ProgressView, Section, Spacer, Text, TextField, Toggle, VStack, useNativeState } from "@expo/ui/swift-ui";
 import type { TextFieldRef } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
   autocorrectionDisabled,
+  buttonStyle,
+  controlSize,
   disabled,
   font,
   foregroundStyle,
   frame,
   listRowBackground,
+  listRowInsets,
   keyboardType,
   labelsHidden,
   lineLimit,
@@ -186,9 +189,16 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
         </Section>
       ) : null}
       {send ? (
-        <Section modifiers={CARD} footer={send.summary ? <Wrong text={send.summary} /> : send.failure ? <Wrong text={send.failure} /> : send.why ? <Text>{send.why}</Text> : undefined}>
-          <Button onPress={() => act({ type: "send" })} modifiers={[disabled(!send.enabled)]}>
-            <Text modifiers={[font({ weight: "semibold" })]}>{send.label}</Text>
+        // The form's one action: a filled, full-width button of its own, not a row in a card.
+        <Section modifiers={[listRowBackground("clear")]} footer={send.summary ? <Wrong text={send.summary} /> : send.failure ? <Wrong text={send.failure} /> : send.why ? <Text>{send.why}</Text> : undefined}>
+          <Button
+            onPress={() => act({ type: "send" })}
+            modifiers={[buttonStyle("glassProminent"), controlSize("large"), listRowInsets({ top: 0, leading: 0, bottom: 0, trailing: 0 }), disabled(!send.enabled), accessibilityLabel(send.label)]}
+          >
+            <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
+              {send.sending ? <ProgressView /> : null}
+              <Text modifiers={[font({ weight: "semibold" })]}>{send.label}</Text>
+            </HStack>
           </Button>
         </Section>
       ) : null}

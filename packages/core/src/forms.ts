@@ -59,6 +59,8 @@ export interface FormDefinition {
   consent?: string;
   /** Markdown, shown once an entry is sent. */
   confirmation?: string;
+  /** The send button's words, trimmed; the app's own when absent. */
+  send_label?: string;
   retain?: string;
   "schema-version"?: number;
 }
@@ -131,6 +133,8 @@ export interface FormProblem {
     | "form.closes"
     /** Its `retain` isn't a duration. */
     | "form.retain"
+    /** Its `send_label` isn't words of at most 40 characters, so the app's own are shown. */
+    | "form.send-label"
     /** A `hold` rule that can't be worked out, so every entry is held. */
     | "form.hold-rule";
   /** The field's name, when it's about one. */
@@ -343,6 +347,8 @@ function formMessage(p: Omit<FormProblem, "message">): string {
       return "the form's closes isn't a datetime with an offset, so it never closes";
     case "form.retain":
       return "the form's retain isn't an ISO 8601 duration";
+    case "form.send-label":
+      return "the form's send_label isn't words of at most 40 characters, so the app's own are shown";
     case "form.hold-rule":
       return "one of the form's hold rules can't be worked out, so it holds every entry";
   }
