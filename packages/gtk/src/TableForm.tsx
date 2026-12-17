@@ -65,7 +65,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
     return (
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12}>
         <GtkBox spacing={12}>
-          <GtkImage iconName="emblem-ok-symbolic" pixelSize={24} valign={Gtk.Align.START} cssClasses={["success"]} />
+          <GtkImage iconName="object-select-symbolic" pixelSize={24} valign={Gtk.Align.START} cssClasses={["success"]} />
           <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8} hexpand>
             {paragraphs.map((p, i) => (
               <GtkLabel key={i} label={p} xalign={0} wrap />
