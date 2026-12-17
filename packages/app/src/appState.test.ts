@@ -155,6 +155,16 @@ test("leaving: a reset and an opened file change the table on screen, so they cl
   assert.equal(opened.search, "");
 });
 
+test("a form view has nothing to search: arriving clears the search, and one typed there is ignored", () => {
+  const s0 = start();
+  const [key, form] = Object.entries(s0.tables).flatMap(([k, t]) => t.views.filter((v) => v.layout === "form").map((v) => [k, v.id] as const))[0]!;
+  const searched = run(s0, { type: "showTable", key }, { type: "search", text: "ship" });
+  const onForm = run(searched, { type: "showView", key, viewId: form });
+  assert.equal(onForm.search, "");
+  assert.equal(run(onForm, { type: "search", text: "Android" }).search, "");
+  assert.equal(derive(run(onForm, { type: "search", text: "Android" })).summary.found, derive(onForm).summary.found);
+});
+
 // Rule 2: history
 
 test("history: each view shown is recorded once, and back and forward walk it", () => {
