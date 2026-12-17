@@ -86,6 +86,8 @@ export interface TableFileProps {
 export interface TableNavigation {
   /** Where the reader is: the table, view and any open row page, as an address `at` can go back to. */
   address: string;
+  /** The view shown, and how it's laid out (a form's is `form`): what a host's menus are settled from before anyone taps them. */
+  view: { id: string; layout: string };
   canGoBack: boolean;
   canGoForward: boolean;
   goBack: () => void;
@@ -157,12 +159,13 @@ function Opened({
   useEffect(() => {
     navigate.current?.({
       address,
+      view: { id: view.id, layout: view.layout },
       canGoBack: derived.canGoBack,
       canGoForward: derived.canGoForward,
       goBack: () => dispatch({ type: "back" }),
       goForward: () => dispatch({ type: "forward" }),
     });
-  }, [address, derived.canGoBack, derived.canGoForward, dispatch]);
+  }, [address, view.id, view.layout, derived.canGoBack, derived.canGoForward, dispatch]);
   useEffect(() => () => navigate.current?.(null), []);
   // Read into memory with nowhere to be written (no path): to look at.
   const fromArchive = shown.library.paths[bundleOf(shown.key)] === undefined;
