@@ -358,7 +358,10 @@ export interface CalendarJumpProps {
   small?: boolean;
   /** The day it opens on, `YYYY-MM-DD`. */
   value: string;
+  /** The first day of the month chosen, `YYYY-MM-DD`. */
   onChange: (day: string) => void;
+  /** The years it offers (the calendar's bounds); fifty either side of the one shown when absent. */
+  years?: number[];
 }
 
 export type CalendarControlsSlot = (props: CalendarControlsProps) => ReactElement;

@@ -94,6 +94,8 @@ import {
   monthPosition,
   monthsAround,
   MONTHS_EITHER_SIDE,
+  monthStart,
+  pickerYears,
   weekDays,
   weekSegments,
   type CalendarEntry,
@@ -101,6 +103,7 @@ import {
   type WeekSegment,
 } from "./calendar";
 import { CalendarJump } from "./internal/CalendarJump";
+import { monthNames } from "./formWords";
 import { CalendarRangeInBar, setCalendarRange, useCalendarRange } from "./viewMemory";
 import type { CellCheck } from "./cellCheck";
 import { useDirection, useDisplaySettings } from "./DisplaySettings";
@@ -1423,6 +1426,8 @@ const styles = css.create({
     borderBottomColor: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
   },
   calendarJumpInput: { fontSize: 13 },
+  // A heading that's a menu (the web's month and year): the heading's type, none of a field's chrome.
+  calendarHeadingSelect: { appearance: "none", backgroundColor: "transparent", borderWidth: 0, padding: 0, cursor: "pointer", fontFamily: "inherit" },
   calendarUndatedList: { display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 },
   calendarUndatedChip: {
     display: "flex", flexDirection: "row", alignItems: "center", height: 26, maxWidth: 240, paddingInline: 10, borderRadius: 13, borderWidth: 0, cursor: "pointer",
@@ -7768,7 +7773,7 @@ const CALENDAR_HOUR = 44;
 export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
   const calField = view.calendar_field;
-  const { ChooseOne, CalendarControls, DateInput: DateInputControl } = usePlatformControls();
+  const { ChooseOne, CalendarControls, DateInput: DateInputControl, Select: SelectControl } = usePlatformControls();
   const searching = !!searchQuery;
   // A phone on its side keeps the grid clear of the Dynamic Island: the page's margin holds the safe area.
   const turned = useViewportWidth() > useCompactSide();
@@ -7863,6 +7868,10 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
         ? `${shortWeek} ${weekTo.getFullYear()}`
         : `${dayMonth(weekFrom)} – ${weekTo.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
       : `${monthNameLong(cursorDate)} ${cursorDate.getFullYear()}`;
+  // The month picker: the month's name and its year, each a choice, going to the first of the month chosen.
+  const pickYears = pickerYears(cursorDate.getFullYear(), minMonth, maxMonth);
+  const names = monthNames();
+  const jumpMonth = (year: number, month: number) => jumpTo(monthStart(year, month));
   // The month in bold and its year beside it, on both the Mac and a phone.
   const headingLine = (style: typeof styles.phoneHeading | typeof styles.calendarHeading) =>
     range === "week" ? (
@@ -8343,6 +8352,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
                 small={range === "week"}
                 value={chosenInView}
                 onChange={jumpTo}
+                years={pickYears}
               />
             ) : DateInputControl.available ? (
               <DateInputControl
@@ -8389,9 +8399,38 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
         </html.div>
       ) : (
       <html.div style={styles.calendarTopBar}>
-        {DateInputControl.available ? (
+        {PLATFORM_OS === "ios" ? (
+          // iPad: the same month and year picker as a phone's.
+          <CalendarJump
+            title={range === "week" ? heading : monthNameLong(cursorDate)}
+            detail={range === "week" ? undefined : String(cursorDate.getFullYear())}
+            small={range === "week"}
+            value={chosenInView}
+            onChange={jumpTo}
+            years={pickYears}
+          />
+        ) : PLATFORM_OS === "macos" && SelectControl.opensFromTrigger ? (
+          // The Mac: the month's name and its year, each opening a menu of its own.
           <html.div style={styles.calendarJump}>
-            {PLATFORM_OS === "ios" ? headingLine(styles.calendarHeading) : null}
+            <SelectControl
+              value={String(cursorDate.getMonth())}
+              options={names.map((name, m) => ({ value: String(m), label: name }))}
+              onChange={(m) => jumpMonth(cursorDate.getFullYear(), Number(m))}
+              label="Month"
+              trigger={<html.span style={[styles.calendarHeading, styles.calendarJumpTrigger]}>{range === "week" ? heading : monthNameLong(cursorDate)}</html.span>}
+            />
+            {range === "week" ? null : (
+              <SelectControl
+                value={String(cursorDate.getFullYear())}
+                options={pickYears.map((y) => ({ value: String(y), label: String(y) }))}
+                onChange={(y) => jumpMonth(Number(y), cursorDate.getMonth())}
+                label="Year"
+                trigger={<html.span style={[styles.calendarHeading, styles.calendarYear, styles.calendarJumpTrigger]}>{cursorDate.getFullYear()}</html.span>}
+              />
+            )}
+          </html.div>
+        ) : DateInputControl.available ? (
+          <html.div style={styles.calendarJump}>
             <DateInputControl
               kind="date"
               fit
@@ -8407,9 +8446,32 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
             />
           </html.div>
         ) : (
+          // The web: the month's name and its year are the browser's own menus, drawn as the heading.
           <html.div style={styles.calendarJump}>
-            {headingLine(styles.calendarHeading)}
-            <html.input type="date" aria-label="Go to date" value={chosenInView} onChange={(e: { target: { value: string } }) => jumpTo(e.target.value)} style={styles.calendarJumpInput} />
+            <html.select
+              aria-label="Month"
+              value={String(cursorDate.getMonth())}
+              onChange={(e: { target: { value: string } }) => jumpMonth(cursorDate.getFullYear(), Number(e.target.value))}
+              style={[styles.calendarHeading, styles.calendarHeadingSelect]}
+            >
+              {names.map((name, m) => (
+                <html.option key={m} value={String(m)}>
+                  {name}
+                </html.option>
+              ))}
+            </html.select>
+            <html.select
+              aria-label="Year"
+              value={String(cursorDate.getFullYear())}
+              onChange={(e: { target: { value: string } }) => jumpMonth(Number(e.target.value), cursorDate.getMonth())}
+              style={[styles.calendarHeading, styles.calendarYear, styles.calendarHeadingSelect]}
+            >
+              {pickYears.map((y) => (
+                <html.option key={y} value={String(y)}>
+                  {String(y)}
+                </html.option>
+              ))}
+            </html.select>
           </html.div>
         )}
         <CalendarControls

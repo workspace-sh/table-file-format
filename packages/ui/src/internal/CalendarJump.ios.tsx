@@ -1,19 +1,21 @@
 /**
- * iOS: the calendar's heading as a button, opening the system's month picker
- * in a popover from it, on Liquid Glass, as the bar's own popovers are.
+ * iOS: the calendar's heading as a button, opening a month and year picker
+ * (the system's wheels, as its own month-and-year picker has them) in a
+ * popover from it, on Liquid Glass, as the bar's own popovers are. The
+ * calendar goes to the month chosen when the popover closes.
  */
 import { useRef, useState } from "react";
-import { Button, DatePicker, Host, HStack, Image, Popover, Text } from "@expo/ui/swift-ui";
-import { buttonStyle, contentShape, datePickerStyle, font, foregroundStyle, frame, labelsHidden, lineLimit, padding, shapes } from "@expo/ui/swift-ui/modifiers";
+import { Button, Host, HStack, Image, Picker, Popover, Text } from "@expo/ui/swift-ui";
+import { buttonStyle, contentShape, font, foregroundStyle, frame, labelsHidden, lineLimit, padding, pickerStyle, shapes, tag } from "@expo/ui/swift-ui/modifiers";
 
-import { choseADay } from "../calendar";
+import { monthStart, pickerYears } from "../calendar";
+import { monthNames } from "../formWords";
 import type { CalendarJumpProps } from "../controlSlots";
-import { dateOfStored, storedOfDate } from "../dateEntry";
 
 /** How far the heading takes a tap beyond what it draws, about 45pt tall in all. Its margins take the room back. */
 const TAP_MARGIN = 8;
 
-export function CalendarJump({ title, detail, small, value, onChange }: CalendarJumpProps) {
+export function CalendarJump({ title, detail, small, value, onChange, years }: CalendarJumpProps) {
   const [open, setOpen] = useState(false);
   // Where the month and year wheels have reached: the calendar follows when the picker closes.
   const [turnedTo, setTurnedTo] = useState<string | null>(null);
@@ -46,22 +48,39 @@ export function CalendarJump({ title, detail, small, value, onChange }: Calendar
           </Button>
         </Popover.Trigger>
         <Popover.Content>
-          <DatePicker
-            title="Go to Date"
-            selection={dateOfStored("date", turnedTo ?? value) ?? new Date()}
-            displayedComponents={["date"]}
-            onDateChange={(date) => {
-              const to = storedOfDate("date", date);
-              if (!choseADay(turnedTo ?? value, to)) {
-                turn(to);
-                return;
-              }
-              turn(null);
-              onChange(to);
-              setOpen(false);
-            }}
-            modifiers={[datePickerStyle("graphical"), labelsHidden(), frame({ width: 320 }), padding({ all: 8 })]}
-          />
+          {(() => {
+            const shown = turnedTo ?? value;
+            const year = Number(shown.slice(0, 4));
+            const month = Number(shown.slice(5, 7)) - 1;
+            return (
+              <HStack spacing={0} modifiers={[padding({ all: 8 })]}>
+                <Picker
+                  label="Month"
+                  selection={month}
+                  onSelectionChange={(next: string | number) => turn(monthStart(year, Number(next)))}
+                  modifiers={[pickerStyle("wheel"), labelsHidden(), frame({ width: 180 })]}
+                >
+                  {monthNames().map((name, m) => (
+                    <Text key={m} modifiers={[tag(m)]}>
+                      {name}
+                    </Text>
+                  ))}
+                </Picker>
+                <Picker
+                  label="Year"
+                  selection={year}
+                  onSelectionChange={(next: string | number) => turn(monthStart(Number(next), month))}
+                  modifiers={[pickerStyle("wheel"), labelsHidden(), frame({ width: 110 })]}
+                >
+                  {(years ?? pickerYears(year)).map((y) => (
+                    <Text key={y} modifiers={[tag(y)]}>
+                      {String(y)}
+                    </Text>
+                  ))}
+                </Picker>
+              </HStack>
+            );
+          })()}
         </Popover.Content>
       </Popover>
     </Host>
