@@ -13,3 +13,7 @@ export { openWorkerIndexHost } from "./indexed/indexClient.js";
 export { FewRows, LAYOUT_ROWS } from "./indexed/FewRows.js";
 export { indexHostUsers, sharedIndexHosts } from "./indexed/sharedHosts.js";
 export { IndexedView, type IndexedViewProps } from "./indexed/IndexedView.js";
+// A form view's questions on their own, for an app that asks them of someone who can't read the table: a workspace
+// member sending to a form published to them (Workspace's forms, workspace-protocol#166).
+export { TableForm } from "./TableForm.js";
+export type { TableFormProps, FormAnswer } from "@workspace.sh/table-ui/shared";
