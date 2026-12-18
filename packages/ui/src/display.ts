@@ -445,6 +445,11 @@ export function describeCell(
   }
   // url / email / phone are links (SPEC "Field format").
   const kind = stringFormatKind(field);
+  // A web address opens only as a web page (http, https). Any other scheme a value claims (file:, javascript:,
+  // smb:, an app's own) is drawn as plain text, never a link someone could press.
+  if (kind === "url" && typeof value === "string" && value !== "" && !/^https?:\/\//i.test(value.trim())) {
+    return { kind: "text", text: value, oneToken: false };
+  }
   if ((kind === "url" || kind === "email" || kind === "phone") && typeof value === "string" && value !== "") {
     const href = kind === "url" ? value : kind === "email" ? `mailto:${value}` : `tel:${value.replace(/[^+\d]/g, "")}`;
     return { kind: "link", text: value, href, external: kind === "url" };

@@ -81,7 +81,9 @@ export function toCSV(
 
 function serialiseValue(value: unknown): string {
   if (value === undefined || value === null) return "";
-  if (typeof value === "string") return value;
+  // Text a spreadsheet would read as a formula (= + - @, or a tab or return first) is kept as text: an
+  // apostrophe in front, as spreadsheets themselves write it. Numbers aren't touched.
+  if (typeof value === "string") return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   // arrays (incl. multi-relation id lists) and objects → JSON
   return JSON.stringify(value);

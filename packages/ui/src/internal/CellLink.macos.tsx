@@ -4,7 +4,7 @@
  */
 import { Linking } from "react-native";
 import { html } from "react-strict-dom";
-import { OpenButton, type CellLinkProps } from "./cellLinkParts";
+import { OpenButton, opensSafely, type CellLinkProps } from "./cellLinkParts";
 
 export type { CellLinkProps } from "./cellLinkParts";
 
@@ -16,7 +16,7 @@ export function CellLink({ href, onOpen, label, style, children }: CellLinkProps
       aria-label={label}
       onClick={(e: { stopPropagation: () => void }) => {
         e.stopPropagation();
-        if (href) void Linking.openURL(href).catch(() => {});
+        if (opensSafely(href)) void Linking.openURL(href).catch(() => {});
       }}
       style={style}
     >

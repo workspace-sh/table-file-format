@@ -155,6 +155,10 @@ export function commitDraft(
   formula?: CellFormulaEntry,
 ): Commit {
   const keep = how === "blur" || queried === raw;
+  // Left as it was shown: nothing was edited, so nothing is saved. A value that already breaks the column's
+  // rules (150 where 100 is the most) would otherwise be read again from its text and kept as text. Checked
+  // first, so text that merely starts with "=" (a form's answer, say) isn't made a formula by opening its cell.
+  if (formula?.own === undefined && current !== undefined && current !== null && raw === draftOf(current)) return { kind: "unchanged" };
   // `=` begins a formula, in a stored field's cell, where the view can give it one (D52).
   if (formula && field && !field.computed && raw.trimStart().startsWith("=")) {
     const fields = formula.fields.map((f) => f.name);
@@ -163,9 +167,6 @@ export function commitDraft(
     const expr = compiled.ok ? compiled.stored : storedAsTyped(raw, fields, formula.grid);
     return expr === formula.own ? { kind: "unchanged" } : { kind: "formula", expr };
   }
-  // Left as it was shown: nothing was edited, so nothing is saved. A value that already breaks the column's
-  // rules (150 where 100 is the most) would otherwise be read again from its text and kept as text.
-  if (formula?.own === undefined && current !== undefined && current !== null && raw === draftOf(current)) return { kind: "unchanged" };
   const check = checkEntry(field, raw, keep);
   if (!check.ok) {
     if (!keep) return { kind: "problem", check: { ...check, message: check.confirmable ? check.message : `${check.message} ${AGAIN}` }, queried: raw };
