@@ -29,6 +29,7 @@ interface TableMenuModule {
   adoptToolbarInsets(): Promise<string[]>;
   setToolbarLabel(commandId: string, label: string): void;
   setFilesMode(files: boolean): void;
+  setSearchEnabled(enabled: boolean): void;
   setSearchText(text: string): void;
   focusSearch(): void;
   postCommand(commandId: string): void;
@@ -145,6 +146,11 @@ export function setToolbarFilesMode(files: boolean): void {
 /** The toolbar's search field's text, when the app changes it. */
 export function setSearchText(text: string): void {
   TableMenu?.setSearchText(text);
+}
+
+/** Whether the toolbar's search field can be used: a form view has nothing to search. */
+export function setSearchEnabled(enabled: boolean): void {
+  TableMenu?.setSearchEnabled(enabled);
 }
 
 /** Put the cursor in the toolbar's search field. */

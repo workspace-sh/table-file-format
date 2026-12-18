@@ -106,6 +106,7 @@ import {
   toBundle,
   tooLargeToArchiveText,
   viewCallbacks,
+  viewSearches,
   withNewFixtures,
   savedFrom,
   type AppCommand,
@@ -131,7 +132,7 @@ import { EmbedTest } from "./EmbedTest";
 import { desktopFs } from "./desktopFs";
 import { FileSystem } from "react-native-file-access";
 import { joinPath, writeBundleTo } from "@workspace.sh/table-core/io";
-import { chooseMenuItem, copyText, firstResponder, focusSearch, menuTitles, onMenu, onQuit, onSearch, postClick, postCommand, postKey, postSearch, pressAlertButton, postRightClick, postScroll, adoptToolbarInsets, setSearchText, setToolbarFilesMode, setToolbarLabel, toolbarInset, setUnsaved, setMenuItem, setUndo, setWindowTitle, setWindowWidth as resizeWindow } from "./menu";
+import { chooseMenuItem, copyText, firstResponder, focusSearch, menuTitles, onMenu, onQuit, onSearch, postClick, postCommand, postKey, postSearch, pressAlertButton, setSearchEnabled, postRightClick, postScroll, adoptToolbarInsets, setSearchText, setToolbarFilesMode, setToolbarLabel, toolbarInset, setUnsaved, setMenuItem, setUndo, setWindowTitle, setWindowWidth as resizeWindow } from "./menu";
 import { attachmentUrl } from "./attachments";
 import { fixtureAttachments } from "@workspace.sh/table-fixtures/native-attachments";
 import { FileView } from "./FileView";
@@ -1147,6 +1148,9 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   useEffect(() => onSearch((text) => dispatch({ type: "search", text })), []);
   const searchText = state.search;
   useEffect(() => setSearchText(searchText), [searchText]);
+  // A form view has nothing to search: the field is turned off while one is on screen.
+  const viewCanSearch = viewSearches(derived.view);
+  useEffect(() => setSearchEnabled(viewCanSearch), [viewCanSearch]);
   const commands: Record<AppCommandId | "new-row" | "new-field" | "view-settings" | "find" | "reset-demo", () => void> = {
     "new-row": () => void callbacks.onAddRow(),
     // A table's own: in another layout there's no header to add it from.

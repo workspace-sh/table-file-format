@@ -79,6 +79,7 @@ import {
   sheetReaders,
   asStored,
   ingestingText,
+  viewSearches,
 } from "@workspace.sh/table-app";
 import { useTableApp, type SaveState } from "@workspace.sh/table-app/react";
 import { loadClosed, saveClosed } from "./closedFiles.js";
@@ -347,7 +348,8 @@ function TablePane({
               </>
             ) : null}
           </GtkBox>
-          <GtkSearchEntry ref={searchRef} placeholderText="Search rows" sensitive={!building} onSearchChanged={(entry) => onSearch(entry.getText())} />
+          {/* A form view has no rows to search. */}
+          {viewSearches(derived.view) ? <GtkSearchEntry ref={searchRef} placeholderText="Search rows" sensitive={!building} onSearchChanged={(entry) => onSearch(entry.getText())} /> : null}
         </GtkBox>
         {building && !showReading ? (
           <AdwStatusPage

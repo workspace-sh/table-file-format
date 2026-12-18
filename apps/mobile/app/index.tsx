@@ -13,7 +13,7 @@ import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { html, css } from "react-strict-dom";
 import { isSheet, newId, newViewId } from "@workspace.sh/table-core";
 import type { Row } from "@workspace.sh/table-core";
-import { asStored, bundleOf, bundleTables, ingestingText, readingText, rowTitleFor, sheetReaders, tableNameOf, undoRedoMenu, viewCallbacks, viewsMenu } from "@workspace.sh/table-app";
+import { asStored, bundleOf, bundleTables, ingestingText, readingText, rowTitleFor, sheetReaders, tableNameOf, undoRedoMenu, viewCallbacks, viewSearches, viewsMenu } from "@workspace.sh/table-app";
 import { useDepartedToast } from "@workspace.sh/table-app/react";
 import { BodyEditor, CellEditorContext, PageGutter, PageScrollContext, PortalHost, ViewSettings, canInsertAt, pageScrollOver } from "@workspace.sh/table-ui";
 import type { PlaceMeasure } from "@workspace.sh/table-ui/shared";
@@ -118,6 +118,8 @@ export default function TableScreen() {
     onScrollBy: (dy) => scroller.current?.scrollTo({ y: scrollY.current + dy, animated: true }),
     query: search ?? "",
     onQuery: (text) => app?.dispatch({ type: "search", text }),
+    // A form view has no rows to search.
+    noSearch: app ? !viewSearches(app.derived.view) : false,
     onFilter: () => app?.dispatch({ type: "settings", open: !app.state.settingsOpen }),
     // Android: only a formula (a formula column's, or a cell's own) leaves its cell, for the bar above the keyboard; every other cell edits in place.
     formulasOnly: !GLASS,
@@ -490,8 +492,8 @@ export default function TableScreen() {
           </Stack.Toolbar>
         </>
       )}
-      {/* Android: search in the top app bar. */}
-      {!GLASS && (
+      {/* Android: search in the top app bar; a form view has no rows to search. */}
+      {!GLASS && viewSearches(derived.view) && (
         <Stack.SearchBar
           ref={searchBar}
           placeholder="Search"

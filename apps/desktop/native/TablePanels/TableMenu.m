@@ -382,6 +382,12 @@ RCT_EXPORT_METHOD(setSearchText:(NSString *)text)
   [TableToolbar.shared setSearch:text];
 }
 
+/// Whether the toolbar's search field can be used: not on a form view.
+RCT_EXPORT_METHOD(setSearchEnabled:(BOOL)enabled)
+{
+  [TableToolbar.shared setSearchEnabled:enabled];
+}
+
 /// Put the cursor in the toolbar's search field.
 RCT_EXPORT_METHOD(focusSearch)
 {

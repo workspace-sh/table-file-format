@@ -77,6 +77,11 @@ public class TableToolbar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     field.stringValue = text
   }
 
+  /// Whether the view on screen can be searched: a form view can't, so its field is turned off.
+  @objc public func setSearchEnabled(_ enabled: Bool) {
+    searchItem?.isEnabled = enabled
+  }
+
   /// Put the cursor in the search field, as Find (⌘F) does.
   @objc public func focusSearch() {
     searchItem?.beginSearchInteraction()

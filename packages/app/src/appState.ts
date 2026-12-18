@@ -410,6 +410,24 @@ export function initialAppState(input: AppStart): AppState {
 }
 
 /** The id of the view shown for the table under `key`: its chosen view while it's there, else its first. */
+/**
+ * Whether a view can be searched: a form asks questions and shows no rows,
+ * so it has nothing to search, and a search typed there would only hide its
+ * questions. Every app hides its search on a form view and the reducer
+ * ignores one.
+ */
+export function viewSearches(view: Pick<View, "layout"> | undefined): boolean {
+  return view?.layout !== "form";
+}
+
+/** The view on screen in `state`, or undefined while no table is held. */
+function viewOnScreen(state: Pick<AppState, "tables" | "viewIds" | "active">): View | undefined {
+  const table = state.tables[state.active];
+  if (!table) return undefined;
+  const id = viewIdOf(state, state.active);
+  return table.views.find((v) => v.id === id) ?? table.views[0];
+}
+
 export function viewIdOf(state: Pick<AppState, "tables" | "viewIds">, key: string): string {
   const views = state.tables[key]?.views ?? [];
   const chosen = state.viewIds[key];
@@ -441,7 +459,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
   const fromView = viewIdOf(prev, prev.active);
   const toView = viewIdOf(next, next.active);
   const left = leaving(prev.active, fromView, next.active, toView);
-  if (left.clearSearch && next.search !== "") next = { ...next, search: "" };
+  if ((left.clearSearch || !viewSearches(viewOnScreen(next))) && next.search !== "") next = { ...next, search: "" };
   if (left.closeSettings && next.settingsOpen && action.type !== "addView") next = { ...next, settingsOpen: false };
   if (next.settingsOpen && !prev.settingsOpen) {
     // A new view opens on its settings: Cancel there drops it, as a new
@@ -790,8 +808,10 @@ function step(state: AppState, action: AppAction): AppState {
     case "openPage":
       if (action.rowId !== null && !state.tables[state.active]?.rows.some((r) => r.id === action.rowId)) return state;
       return action.rowId === state.openPage ? state : { ...runEnded(state, state.active), openPage: action.rowId };
-    case "search":
-      return action.text === state.search ? state : { ...state, search: action.text };
+    case "search": {
+      const text = viewSearches(viewOnScreen(state)) ? action.text : "";
+      return text === state.search ? state : { ...state, search: text };
+    }
     case "settings": {
       if (action.open === state.settingsOpen) return state;
       const before = state.settingsBefore;

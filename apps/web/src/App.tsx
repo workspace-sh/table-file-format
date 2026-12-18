@@ -80,6 +80,7 @@ import {
   asStored,
   readingText,
   ingestingText,
+  viewSearches,
 } from "@workspace.sh/table-app";
 import { useIndexedTables, useSearchBehind, useTableApp } from "@workspace.sh/table-app/react";
 import { FormView } from "@workspace.sh/table-app/form-view";
@@ -1008,13 +1009,14 @@ export function App() {
           Download as a Single File
         </html.button>
       </Hinted>
-      <html.input
+      {/* A form view has no rows to search. */}
+      {viewSearches(view) ? <html.input
         type="search"
         placeholder="Search…"
         value={state.search}
         onChange={(e: { target: { value: string } }) => dispatch({ type: "search", text: e.target.value })}
         style={styles.searchInput}
-      />
+      /> : null}
     </>
   );
 
@@ -1038,7 +1040,7 @@ export function App() {
           </html.button>
           {!(shownFile && shownContent) && (
             <>
-              <html.input
+              {viewSearches(view) ? <html.input
                 type="search"
                 placeholder="Search"
                 aria-label="Search this view"
@@ -1046,7 +1048,7 @@ export function App() {
                 value={state.search}
                 onChange={(e: { target: { value: string } }) => dispatch({ type: "search", text: e.target.value })}
                 style={[styles.searchInput, styles.barSearch]}
-              />
+              /> : null}
               <html.button
                 aria-label={commandOf("undo").label}
                 disabled={commandOf("undo").enabled === false}

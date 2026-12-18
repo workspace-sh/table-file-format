@@ -33,6 +33,7 @@ import { useEmbeddedTable } from "./react.ts";
 import type { IndexDatabase } from "./indexHost.ts";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
+import { viewSearches } from "./appState.ts";
 import { askName } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
 
@@ -61,6 +62,8 @@ export interface TableFileChrome {
   found?: string;
   query: string;
   search: (text: string) => void;
+  /** Whether the view on screen can be searched: not a form, which has no rows to search. Hide search where it's false. */
+  canSearch: boolean;
   /** To look at only: nothing can be changed (a single-file .table, or a reader who can't write). */
   lookOnly: boolean;
   /** Opened from a single-file .table: its changes can't be saved. */
@@ -404,6 +407,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     found: derived.summary.found,
     query: state.search,
     search: (text) => dispatch({ type: "search", text }),
+    canSearch: viewSearches(view),
     lookOnly,
     fromArchive,
     addView: () => dispatch({ type: "addView", id: newViewId() }),
