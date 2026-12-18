@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { checkStamp, type BundleMeta, type IndexCheck, type ParsedTable } from "@workspace.sh/table-core";
+import { checkStamp, diffBundle, type BundleMeta, type IndexCheck, type ParsedTable } from "@workspace.sh/table-core";
 import { bundles as fixtures } from "@workspace.sh/table-fixtures";
 
 import { derive, initialAppState, isEditable, tableApp, viewCallbacks, viewIdOf, type AppAction, type AppState } from "./appState.ts";
@@ -1184,4 +1184,27 @@ test("fixes chosen together are one edit, undone at once, named as chosen", () =
   assert.equal(fixed.dirty.includes("crm"), true);
   const undone = run(fixed, { type: "undo" });
   assert.equal(undone.tables["crm/deals"], before.tables["crm/deals"]);
+});
+
+
+// Changes made elsewhere
+
+test("a table added or taken out elsewhere is applied in place: the other tables stand as they were", () => {
+  const s = start();
+  const bundle = "crm";
+  const meta = s.bundles[bundle]!;
+  const tables = Object.fromEntries(Object.keys(s.tables).filter((k) => k.startsWith(`${bundle}/`)).map((k) => [k.slice(bundle.length + 1), s.tables[k]!]));
+  const before = { path: bundle, meta, tables };
+  const names = Object.keys(tables);
+  const gone = names[names.length - 1]!;
+  const kept = names[0]!;
+  const after = { path: bundle, meta, tables: { ...Object.fromEntries(Object.entries(tables).filter(([n]) => n !== gone)), extra: { ...tables[kept]!, rows: [] } } };
+  const changes = diffBundle(before as never, after as never);
+  assert.ok(changes.some((c) => (c as { op: string }).op === "table-add"));
+  assert.ok(changes.some((c) => (c as { op: string }).op === "table-remove"));
+  const next = run(s, { type: "changesApplied", bundle, changes });
+  assert.ok(next.tables[`${bundle}/extra`], "the added table is held");
+  assert.equal(next.tables[`${bundle}/${gone}`], undefined, "the removed table is gone");
+  assert.equal(next.tables[`${bundle}/${kept}`], s.tables[`${bundle}/${kept}`], "an untouched table is the same object");
+  assert.ok(next.tables[next.active], "the table on screen is still a held one");
 });

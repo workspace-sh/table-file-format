@@ -1119,7 +1119,20 @@ function step(state: AppState, action: AppAction): AppState {
       const changed: string[] = [];
       for (const k of keys) {
         const table = next.tables[k.slice(prefix.length)];
-        if (table === undefined || table === tables[k]) continue;
+        // A table taken out elsewhere goes, in place: the rest stand as they are (scroll, selection, an editor).
+        if (table === undefined) {
+          delete tables[k];
+          changed.push(k);
+          continue;
+        }
+        if (table === tables[k]) continue;
+        tables[k] = table;
+        changed.push(k);
+      }
+      // A table added elsewhere joins, in place, rather than the whole file being read and drawn again.
+      for (const [name, table] of Object.entries(next.tables)) {
+        const k = `${prefix}${name}`;
+        if (tables[k] !== undefined) continue;
         tables[k] = table;
         changed.push(k);
       }
