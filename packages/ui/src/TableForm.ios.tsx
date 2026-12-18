@@ -51,17 +51,28 @@ export function TableForm(props: TableFormProps) {
 
   // Text fields by question, for the picture's focus.
   const fields = useRef(new Map<string, TextFieldRef>());
-  const hold: Hold = (at, el) => void (el ? fields.current.set(at, el) : fields.current.delete(at));
+  // A question asked to be focused before its field was made: focused the moment the field is made.
+  const pendingFocus = useRef<string | null>(null);
+  const hold: Hold = (at, el) => {
+    if (!el) return void fields.current.delete(at);
+    fields.current.set(at, el);
+    if (pendingFocus.current === at) {
+      pendingFocus.current = null;
+      void el.focus();
+    }
+  };
   // The system's form only makes the rows near the screen, so a question
   // scrolled out of sight has no text field to focus until it has been
   // brought back into view: the form scrolls there (`tableScrollTo`, from
-  // table-files), then the field is focused once it has been made.
+  // table-files), and the field is focused the moment it's made (no timer).
   const n = picture.focus?.n;
   useEffect(() => {
     const at = picture.focus?.at;
     if (at === undefined) return;
-    const focus = setTimeout(() => void fields.current.get(at)?.focus(), 400);
-    return () => clearTimeout(focus);
+    // Focused now if its field is made; otherwise as soon as it is (`hold`), once the form has scrolled to it.
+    const field = fields.current.get(at);
+    if (field) void field.focus();
+    else pendingFocus.current = at;
     // Asked for afresh each time its count changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n]);
