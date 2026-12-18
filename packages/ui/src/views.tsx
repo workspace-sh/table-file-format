@@ -3210,9 +3210,17 @@ function ListCell({
   const anchor = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const optionRefs = useRef<any[]>([]);
+  // Where the cell is, measured as the finger comes down, so the picker opens on the tap with nothing to wait for.
+  const measuredAtPress = useRef<AnchorRect | null>(null);
+  const measureOnPress = () => {
+    measuredAtPress.current = null;
+    void measureAnchor(anchor.current).then((r) => void (measuredAtPress.current = r));
+  };
   const openPicker = async () => {
     setText(listText(value));
-    setRect(await measureAnchor(anchor.current));
+    const ready = measuredAtPress.current;
+    measuredAtPress.current = null;
+    setRect(ready ?? (await measureAnchor(anchor.current)));
     setOpen(true);
   };
   useEffect(() => {
@@ -3250,6 +3258,7 @@ function ListCell({
       ref={(el: any) => {
         anchor.current = el;
       }}
+      onTouchStart={measureOnPress}
       onClick={() => {
         if (selected !== false) void openPicker();
         else onSelect?.();
@@ -4155,11 +4164,22 @@ export function TableView({
   };
   // A field's settings, at its header: from the header's menu (Field Settings…), or a tap where a
   // tap doesn't select the column.
+  // Each header, measured as the finger comes down on it: its settings then open on the tap, at once.
+  const headerAtPress = useRef(new Map<string, AnchorRect>());
+  const measureHeaderOnPress = (name: string) => {
+    headerAtPress.current.delete(name);
+    void measureAnchor(headerButtonRefs.current[name]).then((r) => void (r && headerAtPress.current.set(name, r)));
+  };
   const openFieldSettings = async (name: string) => {
-    if (settingsApart) {
+    const ready = headerAtPress.current.get(name);
+    headerAtPress.current.delete(name);
+    if (settingsApart || ready) {
+      if (ready) setAnchorRect(ready);
       setEditingFieldName(name);
-      const rect = await measureAnchor(headerButtonRefs.current[name]);
-      if (rect) setAnchorRect(rect);
+      if (!ready) {
+        const rect = await measureAnchor(headerButtonRefs.current[name]);
+        if (rect) setAnchorRect(rect);
+      }
     } else {
       const rect = await measureAnchor(headerButtonRefs.current[name]);
       if (rect) setAnchorRect(rect);
@@ -4750,6 +4770,7 @@ export function TableView({
           }}
           onTouchStart={() => {
             pressedAt.current = Date.now();
+            measureHeaderOnPress(name);
           }}
           onClick={async (e: { shiftKey?: boolean; nativeEvent?: { shiftKey?: boolean } }) => {
             // The click a touch and hold ends in: the hold was for the header's menu.
