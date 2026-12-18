@@ -51,6 +51,8 @@ RCT_EXPORT_MODULE(TableFormView)
 
 RCT_EXPORT_VIEW_PROPERTY(picture, NSString)
 RCT_EXPORT_VIEW_PROPERTY(onAction, RCTBubblingEventBlock)
+RCT_EXPORT_VIEW_PROPERTY(paged, BOOL)
+RCT_EXPORT_VIEW_PROPERTY(onContentHeight, RCTDirectEventBlock)
 
 @end
 

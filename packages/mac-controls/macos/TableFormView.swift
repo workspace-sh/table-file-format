@@ -98,7 +98,11 @@ struct FormPicture: Decodable {
 
 final class FormModel: ObservableObject {
   @Published var picture: FormPicture?
+  /// In a page that scrolls (a document's scroll view): the form doesn't scroll itself, and is as tall as what it holds.
+  @Published var paged = false
   var act: ([String: Any]) -> Void = { _ in }
+  /// How tall the form's content is, for a host that sizes it to fit.
+  var heightChanged: (CGFloat) -> Void = { _ in }
 }
 
 // MARK: - The form
@@ -127,6 +131,12 @@ struct TableFormContent: View {
         content(picture)
       }
       .formStyle(.grouped)
+      // In a page that scrolls, the page does the scrolling, and the form tells React how tall it is,
+      // since React sizes it: a view that fills (flex 1) in a scroll view's content is no height at all.
+      .scrollDisabled(model.paged)
+      .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, height in
+        model.heightChanged(height)
+      }
       .onChange(of: picture.focus) { _, focus in
         if let focus { focused = FieldFocus(at: focus.at) }
       }
@@ -370,9 +380,23 @@ public final class TableFormView: NSView {
   /// What's done in it: an action, as formPicture's PictureAction.
   @objc public var onAction: (([AnyHashable: Any]?) -> Void)?
 
+  /// In a page that scrolls: the form is as tall as its content, which `onContentHeight` says.
+  @objc public var paged: Bool = false {
+    didSet { model.paged = paged }
+  }
+
+  /// The form's content height, in points, each time it changes.
+  @objc public var onContentHeight: (([AnyHashable: Any]?) -> Void)?
+  private var lastHeight: CGFloat = -1
+
   public override init(frame: NSRect) {
     super.init(frame: frame)
     model.act = { [weak self] action in self?.onAction?(["action": action]) }
+    model.heightChanged = { [weak self] height in
+      guard let self, abs(height - self.lastHeight) >= 0.5 else { return }
+      self.lastHeight = height
+      self.onContentHeight?(["height": height])
+    }
     let host = NSHostingView(rootView: TableFormContent(model: model))
     host.sizingOptions = []
     host.frame = bounds
