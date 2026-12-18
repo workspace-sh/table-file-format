@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { computeRows, FormulaError, type Field, type ParsedTable } from "@workspace.sh/table-core";
-import { FIT_READ_ROWS, fittedColumnWidth, longestOf, shownLength, spreadPlaces, mapShapeText, objectParts, ROW_NUMBER_WIDTH, SQUEEZED_CELL_WIDTH, bodyExcerpt, columnWidths, squeezedWidthOf, roomiestWidthOf, columnsFill, describeCell, formulaErrorShow, relationLabel, rowNumberWidth, totalFor } from "./display.ts";
+import { FIT_READ_ROWS, fittedColumnWidth, longestOf, shownLength, spreadPlaces, mapShapeText, objectParts, ROW_NUMBER_WIDTH, SQUEEZED_CELL_WIDTH, bodyExcerpt, columnWidths, squeezedWidthOf, roomiestWidthOf, columnsFill, describeCell, formulaErrorShow, linkOpening, relationLabel, rowNumberWidth, totalFor } from "./display.ts";
 
 const plain = {};
 const status: Field = {
@@ -378,10 +378,14 @@ test("a fit measures the values drawn longest", () => {
   assert.deepEqual(longestOf(["a", "abc", "ab"], (s) => s.length, 2), ["abc", "ab"]);
 });
 
-test("a web address opens only as a web page: any other scheme a value claims is plain text", () => {
+test("any scheme is a link; it opens at once, asks first, or (code for the page itself) is never a link", () => {
   const site: Field = { name: "u", type: "string", format: "url" };
-  for (const unsafe of ["javascript:alert(1)", "file:///etc/passwd", "smb://host/share", "shortcuts://run-shortcut?name=x", "ftp://x.y"]) {
-    assert.equal(describeCell(site, unsafe, plain).kind, "text", unsafe);
+  for (const other of ["file:///etc/passwd", "smb://host/share", "shortcuts://run-shortcut?name=x", "ftp://x.y", "workspace://v1/abc"]) {
+    assert.equal(describeCell(site, other, plain).kind, "link", other);
   }
-  assert.equal(describeCell(site, "HTTPS://x.y", plain).kind, "link");
+  for (const code of ["javascript:alert(1)", "data:text/html,x", " VBScript:x"]) assert.equal(describeCell(site, code, plain).kind, "text", code);
+  for (const now of ["HTTPS://x.y", "http://x.y", "mailto:a@b.c", "tel:+44", "workspace://v1/abc"]) assert.equal(linkOpening(now), "open", now);
+  for (const ask of ["smb://h/s", "file:///x", "shortcuts://x", "ftp://x.y", "zoommtg://x"]) assert.equal(linkOpening(ask), "ask", ask);
+  assert.equal(linkOpening("javascript:x"), "script");
+  assert.equal(linkOpening(""), "none");
 });

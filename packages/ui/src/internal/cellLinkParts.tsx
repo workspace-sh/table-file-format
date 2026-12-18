@@ -32,7 +32,6 @@ export function OpenButton({ onOpen, style, children }: { onOpen: () => void; st
   );
 }
 
-/** Whether a cell's link may be opened: a web page, an email or a phone number, and nothing else (no file:, javascript:, smb: or an app's own scheme). */
-export function opensSafely(href: string | undefined): href is string {
-  return href !== undefined && /^(https?:\/\/|mailto:|tel:)/i.test(href.trim());
-}
+export { linkOpening, type LinkOpening } from "../display";
+
+export const ASK_BEFORE_OPENING = { title: "Open in another app?", open: "Open", cancel: "Cancel" } as const;

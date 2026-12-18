@@ -445,9 +445,9 @@ export function describeCell(
   }
   // url / email / phone are links (SPEC "Field format").
   const kind = stringFormatKind(field);
-  // A web address opens only as a web page (http, https). Any other scheme a value claims (file:, javascript:,
-  // smb:, an app's own) is drawn as plain text, never a link someone could press.
-  if (kind === "url" && typeof value === "string" && value !== "" && !/^https?:\/\//i.test(value.trim())) {
+  // Any scheme is a link (an app's own, workspace:, smb:…); how it opens, at once or after asking, is the
+  // link's to decide (cellLinkParts' linkOpening). Only code meant to run in the page itself is text.
+  if (kind === "url" && typeof value === "string" && /^\s*(javascript|data|vbscript):/i.test(value)) {
     return { kind: "text", text: value, oneToken: false };
   }
   if ((kind === "url" || kind === "email" || kind === "phone") && typeof value === "string" && value !== "") {
@@ -915,3 +915,20 @@ export function fittedRowHeight(cells: { show: CellShow; width: number }[]): num
   return heightForLines(cells.reduce((most, c) => Math.max(most, linesNeeded(c.show, c.width)), 1));
 }
 
+/**
+ * How a cell's link opens. No scheme is refused: a web page, an email, a phone number or a Workspace link
+ * opens at once; any other (an app's own, smb:, file:, shortcuts:…) asks first, naming the address, because
+ * a value can come from a stranger through a form. `script` (javascript:, data:, vbscript:) runs code in the
+ * page itself rather than opening anything, so it's never a link on the web; elsewhere it asks like any other.
+ */
+export type LinkOpening = "open" | "ask" | "script" | "none";
+
+export function linkOpening(href: string | undefined): LinkOpening {
+  const h = href?.trim() ?? "";
+  if (h === "") return "none";
+  if (/^(https?:\/\/|mailto:|tel:|workspace:)/i.test(h)) return "open";
+  if (/^(javascript|data|vbscript):/i.test(h)) return "script";
+  return "ask";
+}
+
+/** The words a confirmation uses before opening a link that leaves for another app. */
