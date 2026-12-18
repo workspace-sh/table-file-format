@@ -771,7 +771,14 @@ export function SchemaFieldEditor({
   };
   // The name, as it's being typed; renamed on Enter or on leaving the box, when it can be.
   const [nameDraft, setNameDraft] = useState(field.name);
-  useEffect(() => setNameDraft(field.name), [field.name]);
+  // Renamed elsewhere (synced, or by this person's own Enter): the box follows only if nothing has been typed
+  // in it since, so a name being typed is never wiped by a change from another device.
+  const shownName = useRef(field.name);
+  useEffect(() => {
+    const was = shownName.current;
+    shownName.current = field.name;
+    setNameDraft((draft) => (draft === was ? field.name : draft));
+  }, [field.name]);
   const nameProblem = nameDraft === field.name ? null : renameProblem({ schema: { fields: fields ?? [field] } }, field.name, nameDraft);
   const rename = () => {
     if (onRename && nameDraft !== field.name && nameProblem === null) onRename(nameDraft);
