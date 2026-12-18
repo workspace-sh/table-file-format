@@ -6,6 +6,8 @@ import { monthGrid, monthGridWeeks } from "./cards";
 import type { Row, View } from "@workspace.sh/table-core";
 
 import { choseADay,
+  monthStart,
+  pickerYears,
   addDays,
   agendaDays,
   calendarEntries,
@@ -200,3 +202,20 @@ test("a picker's wheel turning is not a day being chosen", () => {
   assert.equal(choseADay("2026-11-23", "2026-12-05"), true);
   assert.equal(choseADay("2026-01-31", "2026-02-27"), true);
 });
+
+test("a month picker offers the calendar's own years where it has bounds, else fifty either side", () => {
+  const years = pickerYears(2026);
+  assert.equal(years[0], 1976);
+  assert.equal(years.at(-1), 2076);
+  assert.equal(years.length, 101);
+  assert.deepEqual(pickerYears(2026, new Date(2025, 5, 1), new Date(2027, 0, 1)), [2025, 2026, 2027]);
+  // The year shown is always offered, even outside the bounds.
+  assert.deepEqual(pickerYears(2030, new Date(2025, 0, 1), new Date(2026, 0, 1)), [2025, 2026, 2027, 2028, 2029, 2030]);
+});
+
+test("a month picker goes to the first of the month chosen", () => {
+  assert.equal(monthStart(2026, 0), "2026-01-01");
+  assert.equal(monthStart(2026, 11), "2026-12-01");
+  assert.equal(monthStart(987, 2), "0987-03-01");
+});
+

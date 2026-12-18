@@ -25,6 +25,7 @@ import {
   GtkLabel,
   GtkListBox,
   GtkListBoxRow,
+  GtkDropDown,
   GtkMenuButton,
   GtkPopover,
   GtkScrolledWindow,
@@ -48,6 +49,9 @@ import {
   localDay,
   monthGrid,
   monthNameLong,
+  monthNames,
+  monthStart,
+  pickerYears,
   moveEntry,
   resizeEntry,
   retimeEntry,
@@ -68,6 +72,8 @@ import {
 import { useRef, useState, type ReactNode } from "react";
 import { scrollerHeight, useEmbedded, viewMargins } from "./embedded.js";
 import { useRowColors } from "./rowColors.js";
+import { StringList } from "./StringList.js";
+import { useSelected } from "./useSelected.js";
 import { styles, tintClass, useDark } from "./theme.js";
 
 /** Each choice colour at full strength, for the small marks a calendar draws: the web's and the Mac's. */
@@ -202,6 +208,11 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
     if (!localDay(day) || !inBounds(day)) return;
     setCursor(day);
   };
+  // The heading's popover: the month and the year as choices, then the days. A month chosen goes to its first day.
+  const names = monthNames(locale);
+  const pickYears = pickerYears(cursorDate.getFullYear(), minMonth, maxMonth);
+  const monthPicker = useSelected<Gtk.DropDown>(cursorDate.getMonth(), "months");
+  const yearPicker = useSelected<Gtk.DropDown>(pickYears.indexOf(cursorDate.getFullYear()), pickYears.join(","));
   const unit = range === "week" ? "week" : "month";
   const heading =
     range === "week"
@@ -541,6 +552,26 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
         cssClasses={["flat", styles.calendarHeading]}
         popover={
           <GtkPopover>
+            <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+            <GtkBox spacing={6} homogeneous>
+              <GtkDropDown
+                ref={monthPicker}
+                tooltipText="Month"
+                model={<StringList strings={names} />}
+                onNotifySelected={(index) => {
+                  if (index !== null && index !== cursorDate.getMonth()) jumpTo(monthStart(cursorDate.getFullYear(), index));
+                }}
+              />
+              <GtkDropDown
+                ref={yearPicker}
+                tooltipText="Year"
+                model={<StringList strings={pickYears.map(String)} />}
+                onNotifySelected={(index) => {
+                  const year = index === null ? undefined : pickYears[index];
+                  if (year !== undefined && year !== cursorDate.getFullYear()) jumpTo(monthStart(year, cursorDate.getMonth()));
+                }}
+              />
+            </GtkBox>
             <GtkCalendar
               {...(() => {
                 const shown = localDay(range === "week" ? cursor : firstOfCursor)!;
@@ -552,6 +583,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
                 jump.current?.popdown();
               }}
             />
+            </GtkBox>
           </GtkPopover>
         }
       />

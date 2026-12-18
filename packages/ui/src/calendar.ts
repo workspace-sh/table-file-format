@@ -364,3 +364,25 @@ export function monthsAround(centre: number, min?: number, max?: number): { firs
   const last = Math.min(centre + MONTHS_EITHER_SIDE, max ?? Infinity);
   return { first, last: Math.max(first, last) };
 }
+
+/** How many years either side of the one shown a month picker offers, where the calendar sets no bounds. */
+export const PICKER_YEARS_EITHER_SIDE = 50;
+
+/**
+ * The years a calendar's month picker offers, oldest first: the calendar's
+ * own bounds where it has them, else `PICKER_YEARS_EITHER_SIDE` either side
+ * of `year`, which is always among them.
+ */
+export function pickerYears(year: number, start?: Date | null, end?: Date | null): number[] {
+  const first = start ? start.getFullYear() : Math.min(year, year - PICKER_YEARS_EITHER_SIDE);
+  const last = end ? end.getFullYear() : Math.max(year, year + PICKER_YEARS_EITHER_SIDE);
+  const from = Math.min(first, year);
+  const to = Math.max(last, year);
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
+/** The day a month picker goes to: the first of `month` (0 for January) in `year`, `YYYY-MM-DD`. */
+export function monthStart(year: number, month: number): string {
+  return monthAtPosition(year * 12 + month);
+}
+
