@@ -391,6 +391,8 @@ export interface ViewForm {
   questions?: Record<string, ViewFormQuestion>;
   /** How many entries each person may add; any number when absent. */
   max_per_person?: number;
+  /** Entries don't say who sent them: members send the way anyone with the link does. Never with `max_per_person`. */
+  anonymous?: boolean;
   /** A datetime with an offset, after which the form takes no entries. */
   closes?: string;
   /** Markdown: what a person agrees to by sending an entry. */
