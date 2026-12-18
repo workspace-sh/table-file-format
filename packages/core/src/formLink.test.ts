@@ -42,7 +42,7 @@ test("an entry becomes a row named by its id, at the end, and once", () => {
   const after = applyChanges(bundle, taken.changes) as ParsedBundle;
   assert.deepEqual(after.tables["people"]!.rows, [
     { id: "r1", name: "Ada", notes: "ours" },
-    // Its time is when it arrived here, never the time the sender claims (NOW): a stranger can't backdate it.
+    // The time it arrived (LATER), never the time its sender claims (NOW).
     { id: entry.id, name: "Grace", email: "grace@example.org", sent: LATER },
   ]);
   assert.deepEqual(take(after, entry), { answer: "already" });

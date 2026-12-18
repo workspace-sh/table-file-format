@@ -480,7 +480,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000000,
-          "description": "The most entries the form's link takes in all, counted against the table's rows. Absent: the app's default."
+          "description": "The most entries taken through the form's links in all; rows added any other way never count. Absent: the app's default."
         },
         "closes": {
           "type": "string",

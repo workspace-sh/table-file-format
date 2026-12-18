@@ -393,7 +393,7 @@ export interface ViewForm {
   max_per_person?: number;
   /** Entries don't say who sent them: members send the way anyone with the link does. Never with `max_per_person`. */
   anonymous?: boolean;
-  /** The most entries the form's link takes in all (1 to 1,000,000); absent: the app's default. */
+  /** The most entries taken through the form's links in all (1 to 1,000,000); other rows never count. Absent: the app's default. */
   max_answers?: number;
   /** A datetime with an offset, after which the form takes no entries. */
   closes?: string;

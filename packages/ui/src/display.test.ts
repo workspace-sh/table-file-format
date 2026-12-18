@@ -377,3 +377,11 @@ test("a fit measures the values drawn longest", () => {
   assert.ok(shownLength({ kind: "pills", pills: [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }] }) > 9);
   assert.deepEqual(longestOf(["a", "abc", "ab"], (s) => s.length, 2), ["abc", "ab"]);
 });
+
+test("a web address opens only as a web page: any other scheme a value claims is plain text", () => {
+  const site: Field = { name: "u", type: "string", format: "url" };
+  for (const unsafe of ["javascript:alert(1)", "file:///etc/passwd", "smb://host/share", "shortcuts://run-shortcut?name=x", "ftp://x.y"]) {
+    assert.equal(describeCell(site, unsafe, plain).kind, "text", unsafe);
+  }
+  assert.equal(describeCell(site, "HTTPS://x.y", plain).kind, "link");
+});

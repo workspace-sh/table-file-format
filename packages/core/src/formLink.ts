@@ -106,8 +106,7 @@ export function takeLinkedEntry(bundle: Tables, view: string, entry: string, giv
   const at = formIn(bundle, view);
   if (at === null) return null;
   if (!isForLinks(at.table, at.view)) return { answer: "closed" };
-  // A stranger's word for when they sent it is never kept: the row's time is when it arrived here.
-  return taken(at, entry, given, true);
+  return taken(at, entry, given);
 }
 
 /**
@@ -123,7 +122,7 @@ export function takeMemberEntry(bundle: Tables, view: string, entry: string, giv
   return taken(at, entry, given);
 }
 
-function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string }, receivedTime = false): TakenEntry {
+function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string }): TakenEntry {
   const { name, table } = at;
   const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt });
   if (idOf(entry) !== given.id) return { answer: "invalid" };
@@ -138,8 +137,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
       return { answer: has("entry.earlier-field") || has("entry.consent") ? "changed" : "invalid" };
     }
     case "row": {
-      const timeField = (at.view as { form?: { time_field?: string } }).form?.time_field;
-      const row = receivedTime && timeField !== undefined && timeField in result.row ? { ...result.row, [timeField]: given.receivedAt } : result.row;
+      const { row } = result;
       return { answer: "added", changes: [{ op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }] };
     }
   }
