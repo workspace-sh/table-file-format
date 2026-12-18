@@ -1185,3 +1185,27 @@ test("fixes chosen together are one edit, undone at once, named as chosen", () =
   const undone = run(fixed, { type: "undo" });
   assert.equal(undone.tables["crm/deals"], before.tables["crm/deals"]);
 });
+
+// Whole tables that come or go while a file is open: taken in place, never by reading it again
+
+test("a table added to an open file by another device is held at once, and the one on screen stays", () => {
+  const s = start();
+  const before = s.active;
+  const content = { ...s.tables["crm/deals"]! } as unknown as Record<string, unknown>;
+  delete content["path"];
+  const next = run(s, { type: "changesApplied", bundle: "crm", changes: [{ op: "table-add", table: "leads", content } as never] });
+  assert.ok(next.tables["crm/leads"], "the new table is held");
+  assert.deepEqual(next.tables["crm/leads"]!.rows.map((r) => r.id), s.tables["crm/deals"]!.rows.map((r) => r.id));
+  assert.equal(next.active, before);
+});
+
+test("a table removed while it's on screen leaves, and another of the same file is shown, with no page open", () => {
+  const s = run(start(), { type: "showTable", key: "crm/deals" } as never);
+  assert.equal(s.active, "crm/deals");
+  const next = run(s, { type: "changesApplied", bundle: "crm", changes: [{ op: "table-remove", table: "deals" }] });
+  assert.equal(next.tables["crm/deals"], undefined);
+  assert.equal(next.active.startsWith("crm/"), true, `shows another of crm's tables, not ${next.active}`);
+  assert.ok(next.tables[next.active]);
+  assert.equal(next.openPage, null);
+  assert.equal(next.viewIds["crm/deals"], undefined);
+});
