@@ -5,6 +5,11 @@
 import type { CellFormula, Field, ParsedTable, Row, SheetRef, TableSchema, View, ViewRows } from "@workspace.sh/table-core";
 
 export interface ViewProps {
+  /**
+   * Fields a form of this table fills (core's formQuestionFields): they hold values only, so `=` typed
+   * there is text, never a formula.
+   */
+  formQuestions?: readonly string[];
   view: View;
   rows: Row[];
   /**

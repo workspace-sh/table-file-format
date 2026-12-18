@@ -296,6 +296,12 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
         where = cellWhere;
         explain = `${shownValue(value)} was typed over this cell’s formula, so the value is used.`;
         break;
+      case "cell.form-question":
+        group = "formulas";
+        title = "A formula in a column a form fills";
+        where = cellWhere;
+        explain = "A form fills this column, so it holds only values. Remove the formula to keep the value.";
+        break;
       case "cell.no-field":
       case "cell.no-row":
         group = "formulas";

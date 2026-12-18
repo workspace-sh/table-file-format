@@ -165,6 +165,22 @@ type Details = EntryProblem["details"];
 type Found = Omit<EntryProblem, "message">;
 
 /**
+ * The fields some form view of a table fills: its questions, and its `time_field`. Such a field holds
+ * only values of its type, never a formula (SPEC section 9, "Forms"): in an editor `=` there is plain text,
+ * and a cell formula there is a problem.
+ */
+export function formQuestionFields(views: readonly View[] | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const v of views ?? []) {
+    if (v.layout !== "form") continue;
+    for (const f of v.fields ?? []) out.add(f);
+    const time = (v as { form?: { time_field?: unknown } }).form?.time_field;
+    if (typeof time === "string") out.add(time);
+  }
+  return out;
+}
+
+/**
  * Why a form can't work as it's written, for whoever makes it (SPEC section 9): nothing when it can,
  * and nothing for a view that isn't a form. `tableProblems` says the same, as warnings.
  */
