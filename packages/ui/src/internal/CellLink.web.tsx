@@ -22,7 +22,6 @@ export function CellLink({ href, onOpen, external, style, children }: CellLinkPr
       href={href}
       target={external ? "_blank" : undefined}
       rel="noopener noreferrer"
-      title={how === "ask" ? `${ASK_BEFORE_OPENING.title} ${href}` : undefined}
       onClick={(e: { stopPropagation: () => void; preventDefault: () => void }) => {
         e.stopPropagation();
         if (how === "ask" && !asking) {
@@ -30,7 +29,6 @@ export function CellLink({ href, onOpen, external, style, children }: CellLinkPr
           setAsking(true);
         }
       }}
-      onBlur={() => setAsking(false)}
       style={style}
     >
       {how === "ask" && asking ? `${ASK_BEFORE_OPENING.open} ${href}?` : children}
