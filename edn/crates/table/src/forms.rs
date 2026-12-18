@@ -873,10 +873,11 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
         }
     }
 
-    // When it was made, as its sender says; but never later than it came.
+    // When it came, by the receiver's clock: nothing about when (or by whom) an entry was made is ever the
+    // sender's word, so a sender can't backdate a row, or date it to look like someone else's.
     let time = time_field(&table, settings);
     if let Some(field) = time.and_then(|f| field_of(f, Vec::new())) {
-        let at = J::from(if entry.made > received { received_at } else { entry.at.as_str() });
+        let at = J::from(received_at);
         value_said(&field, None, Some(&at), &mut |code, d| out.say(code.name(), Some(&field.name), d));
         set(&field, &at, &mut out);
     }
@@ -1082,10 +1083,10 @@ mod tests {
     #[test]
     fn an_entry_becomes_its_row_in_the_schemas_order() {
         let a = accepted(&sent(|_| {}));
-        assert_eq!(a.to_string(), format!(r#"{{"answer":"row","row":{{"id":"{ID}","email":"ada@example.org","size":4,"platforms":["web"],"made":"2026-12-13T19:04:11Z"}}}}"#));
+        assert_eq!(a.to_string(), format!(r#"{{"answer":"row","row":{{"id":"{ID}","email":"ada@example.org","size":4,"platforms":["web"],"made":"2026-12-13T19:05:00Z"}}}}"#));
         // An answer of no is an answer; nothing chosen, null and "" aren't.
         let a = accepted(&sent(|e| e["values"] = json!({"email": "ada@example.org", "platforms": ["mac"], "news": false, "size": null})));
-        assert_eq!(a["row"], json!({"id": ID, "email": "ada@example.org", "platforms": ["mac"], "made": "2026-12-13T19:04:11Z", "news": false}));
+        assert_eq!(a["row"], json!({"id": ID, "email": "ada@example.org", "platforms": ["mac"], "made": NOW, "news": false}));
         let a = accepted(&sent(|e| e["values"]["platforms"] = json!([])));
         assert_eq!(codes(&a), ["value.required platforms"]);
     }
@@ -1123,7 +1124,7 @@ mod tests {
             e["values"] = json!({"email": "ada", "size": "four", "platforms": ["mac", "atari"], "gone": {"a": [1]}});
         }));
         assert_eq!(codes(&a), ["value.format email", "entry.earlier-field size", "value.choice platforms", "entry.earlier-field gone"]);
-        assert_eq!(a["row"], json!({"id": ID, "email": "ada", "platforms": ["mac", "atari"], "made": "2026-12-13T19:04:11Z"}));
+        assert_eq!(a["row"], json!({"id": ID, "email": "ada", "platforms": ["mac", "atari"], "made": NOW}));
         assert_eq!(a["earlier"], json!([{"name": "size", "id": "ccccccccccccc", "value": "four"}, {"name": "gone", "id": "zzzzzzzzzzzzz", "value": {"a": [1]}}]));
         assert_eq!(a["problems"][1]["details"], json!({"expected": "integer", "got": "string", "id": "ccccccccccccc"}));
     }
@@ -1191,8 +1192,9 @@ mod tests {
         assert_eq!(late("2027-01-31T23:59:59Z")["answer"], "row");
         assert_eq!(codes(&late("2027-01-31T23:59:59.001Z")), ["entry.closed"]);
         assert_eq!(codes(&late("2027-02-01T01:00:00+01:00")), ["entry.closed"]);
+        // The row's time is when it came, whatever the entry says: neither later, nor earlier.
         assert_eq!(accepted(&sent(|e| e["at"] = json!("2999-01-01T00:00:00Z")))["row"]["made"], NOW);
-        assert_eq!(accepted(&sent(|e| e["at"] = json!("2026-11-01T00:00:00Z")))["row"]["made"], "2026-11-01T00:00:00Z");
+        assert_eq!(accepted(&sent(|e| e["at"] = json!("2026-11-01T00:00:00Z")))["row"]["made"], NOW);
         let input = json!({"schema": schema(), "view": view(), "entry": "{}", "receivedAt": "2026-12-13T19:05:00"});
         assert!(call("forms.accept", &input).unwrap().is_err());
     }
@@ -1254,7 +1256,7 @@ mod tests {
             e["values"] = json!({"size": 1, "cv": "someone-elses.pdf"});
         }).to_string(), json!({}), NOW);
         assert_eq!(codes(&a), ["entry.unsupported cv", "value.required email"]);
-        assert_eq!(a["row"], json!({"id": ID, "size": 1, "made": "2026-12-13T19:04:11Z"}));
+        assert_eq!(a["row"], json!({"id": ID, "size": 1, "made": NOW}));
         assert_eq!(a["earlier"][0]["value"], "someone-elses.pdf");
     }
 

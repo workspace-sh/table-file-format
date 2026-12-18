@@ -31,3 +31,8 @@ export function OpenButton({ onOpen, style, children }: { onOpen: () => void; st
     </html.button>
   );
 }
+
+/** Whether a cell's link may be opened: a web page, an email or a phone number, and nothing else (no file:, javascript:, smb: or an app's own scheme). */
+export function opensSafely(href: string | undefined): href is string {
+  return href !== undefined && /^(https?:\/\/|mailto:|tel:)/i.test(href.trim());
+}

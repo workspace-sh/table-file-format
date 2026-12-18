@@ -139,3 +139,12 @@ test("`=` typed in a stored field's cell is its own formula; typed over one, a v
     assert.deepEqual(r, { kind: "formula", expr: "(* price 2)" }, syntax);
   }
 });
+
+test("text that starts with = (a form's answer, say) isn't made a formula by opening its cell and leaving it", async () => {
+  const { commitDraft } = await import("./cellEdit");
+  const fields = [{ name: "notes", type: "string" as const }, { name: "price", type: "number" as const }];
+  const notes = fields[0]!;
+  const answer = '=HYPERLINK("x")';
+  assert.deepEqual(commitDraft(notes, answer, answer, "blur", null, { fields }), { kind: "unchanged" });
+  assert.deepEqual(commitDraft(notes, answer, answer, "key", null, { fields }), { kind: "unchanged" });
+});

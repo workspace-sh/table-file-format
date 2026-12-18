@@ -476,6 +476,12 @@
           "type": "boolean",
           "description": "Entries don't say who sent them: members send as anyone with the link does. Never with max_per_person."
         },
+        "max_answers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "The most entries taken through the form's links in all; rows added any other way never count. Absent: the app's default."
+        },
         "closes": {
           "type": "string",
           "description": "A datetime with an offset.",

@@ -1322,6 +1322,13 @@ A form view asks for a new row, and shows none:
   can't be counted, and an app that turns `anonymous` on turns
   `max_per_person` off. Absent or `false`: entries are sent as they would be
   otherwise.
+- `max_answers`: the most entries taken through the form's links in all, a
+  whole number from 1 to 1,000,000. Only entries that came through a link
+  count: rows already in the table, and rows added any other way, never do.
+  Past it, the link answers as if the form had closed. Absent: an app's own
+  default (500 in Workspace), so a link shared publicly can't fill every
+  member's device without end. An app counts in a way every device taking
+  entries agrees on (Workspace marks each such change in its log).
 - `closes`: a `datetime` with an offset, after which the form takes no
   entries.
 - `consent`: what a person agrees to by sending an entry. When it's there,
@@ -1431,9 +1438,11 @@ or multiple-choice questions can never take a large entry:
   stranger, and an id is used in file names. An entry whose `id` is already
   a row's adds nothing: it is the same entry delivered twice, or one made to
   replace a row it may not.
-- `form` is the form view's `id`. `at` is when it was made, in UTC, ending
-  in `Z`. The row's `time_field` is given `at`, or the time the entry was
-  received when `at` is later than that.
+- `form` is the form view's `id`. `at` is when its sender says it was made,
+  in UTC, ending in `Z`. It is the sender's word and nothing more: the row's
+  `time_field` is given the time the entry was received, by the receiver's
+  clock, whoever sent it (a member or anyone with the link). Nothing about
+  when or by whom an entry was made comes from the sender.
 - `asked` is every field the form asked for: the name it had, and its `id`
   (section 2, "A field's id"). Values go into the fields with those ids,
   so a field renamed since is still found.

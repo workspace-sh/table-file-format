@@ -272,3 +272,19 @@ test("a column mostly of numbers, with words among them, is `any`: each kept as 
   assert.equal(tableFromCSV("a\nx\ny\n").schema.fields[0]!.type, "string");
   assert.equal(tableFromCSV("a\n1\n2\n").schema.fields[0]!.type, "integer");
 });
+
+test("text a spreadsheet would run as a formula is exported as text; numbers as they are", () => {
+  const csv = toCSV({
+    schema: { fields: [{ name: "id", type: "string" }, { name: "answer", type: "string" }, { name: "n", type: "number" }] } as unknown as TableSchema,
+    rows: [
+      { id: "a", answer: "=HYPERLINK(1)", n: -3 },
+      { id: "b", answer: "@SUM(1)", n: 4 },
+      { id: "c", answer: "plain", n: 5 },
+    ] as Row[],
+  });
+  const lines = csv.trim().split("\n");
+  assert.ok(lines[1]!.includes("'=HYPERLINK(1)"));
+  assert.ok(lines[1]!.endsWith(",-3"));
+  assert.ok(lines[2]!.includes("'@SUM(1)"));
+  assert.ok(lines[3]!.includes(",plain,"));
+});
