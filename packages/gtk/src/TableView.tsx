@@ -548,6 +548,24 @@ export function TableView({
     // Only as an editor opens or closes: the schema changes under it as it edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingField]);
+  // The field whose editor is open, by id: renamed on another device while it's open, the editor follows it
+  // rather than closing.
+  const editingFieldId = useRef<string | null>(null);
+  useEffect(() => {
+    editingFieldId.current = editingField ? (schema.fields.find((f) => f.name === editingField)?.id ?? editingFieldId.current) : null;
+    // Only as the editor opens, closes or follows a rename.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingField]);
+  useEffect(() => {
+    if (!editingField || schema.fields.some((f) => f.name === editingField)) return;
+    const id = editingFieldId.current;
+    const now = id ? schema.fields.find((f) => f.id === id) : undefined;
+    if (!now) return;
+    renamedField.current = { from: editingField, to: now.name };
+    setEditingField(now.name);
+    // Followed as the schema changes under an open editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schema]);
   // Where the new field goes: at the end, or beside a column (its menu's Insert Field Left or Right).
   const [addingField, setAddingField] = useState<false | { place?: { name: string; side: "before" | "after" } }>(false);
   // The app's New Field (its menu): the same editor, each time it's asked for.

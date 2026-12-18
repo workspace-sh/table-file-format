@@ -3684,6 +3684,24 @@ export function TableView({
     // Only on opening and closing: what's changed since is what Cancel undoes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingFieldName]);
+  // The field whose settings are open, by id: renamed on another device while they're open, they follow it
+  // rather than closing (a field's name is how it's shown; its id is what it is).
+  const editingFieldId = useRef<string | null>(null);
+  useEffect(() => {
+    editingFieldId.current = editingFieldName ? (schema.fields.find((f) => f.name === editingFieldName)?.id ?? editingFieldId.current) : null;
+    // Only as settings open, close or follow a rename.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingFieldName]);
+  useEffect(() => {
+    if (!editingFieldName || schema.fields.some((f) => f.name === editingFieldName)) return;
+    const id = editingFieldId.current;
+    const now = id ? schema.fields.find((f) => f.id === id) : undefined;
+    if (!now) return;
+    renamedField.current = { from: editingFieldName, to: now.name };
+    setEditingFieldName(now.name);
+    // Followed as the schema changes under open settings.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schema]);
   const [anchorRect, setAnchorRect] = useState<AnchorRect | null>(null);
   // Ref typed loosely (`unknown`) because the underlying instance differs
   // per platform — HTMLButtonElement on web, a Pressable view ref on
