@@ -274,6 +274,10 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   const { table, view } = derived;
   const fromArchive = shown.library.paths[bundleOf(shown.key)] === undefined;
   const lookOnly = !!readOnly || fromArchive;
+  // Edits and the controls that make them are off until the table can take them: while a large table's
+  // index is built or its rows are still being read, as well as in a file only to look at. Settled before
+  // anything can be tapped, never refused after a tap.
+  const editsOff = lookOnly || !indexed.editable;
   const questions = ask ?? alertAsk;
 
   // The files each table's rows named when it was opened, and those attached since: what's
@@ -408,7 +412,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     query: state.search,
     search: (text) => dispatch({ type: "search", text }),
     canSearch: viewSearches(view),
-    lookOnly,
+    lookOnly: editsOff,
     fromArchive,
     addView: () => dispatch({ type: "addView", id: newViewId() }),
     openSettings: () => dispatch({ type: "settings", open: true }),
@@ -423,9 +427,9 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     standing: derived.summary.standing,
     problems: derived.summary.problems,
     problemItems: itemsOf(table, derived.summary.problems),
-    canFix: !lookOnly && !table.indexed,
+    canFix: !editsOff && !table.indexed,
     fix: (fixes, name) => {
-      if (!lookOnly) dispatch({ type: "applyFixes", fixes, name });
+      if (!editsOff) dispatch({ type: "applyFixes", fixes, name });
     },
     reveal: (rowId, field) => setSelect((was) => ({ place: { rowId, field }, n: (was?.n ?? 0) + 1, flash: true })),
     validity: derived.summary.validity,
@@ -434,13 +438,13 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     canGoForward: derived.canGoForward,
     goBack: () => dispatch({ type: "back" }),
     goForward: () => dispatch({ type: "forward" }),
-    canAddRow: !lookOnly,
-    canAddField: !lookOnly && view.layout === "table",
+    canAddRow: !editsOff,
+    canAddField: !editsOff && view.layout === "table",
     newRow: () => {
-      if (!lookOnly) void callbacks.onAddRow?.();
+      if (!editsOff) void callbacks.onAddRow?.();
     },
     newField: () => {
-      if (!lookOnly && view.layout === "table") setNewFieldAsk((n) => n + 1);
+      if (!editsOff && view.layout === "table") setNewFieldAsk((n) => n + 1);
     },
   };
 
@@ -464,8 +468,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(state.search ? { searchQuery: state.search } : {})}
         // A large table's rows: from its index, or as many as are read so far while it's made.
         {...(indexed.source ?? indexed.reading ? { source: (indexed.source ?? indexed.reading)! } : {})}
-        {...(lookOnly ? {} : callbacks)}
-        {...(attach && !lookOnly ? { onAttachFile: attachFile } : {})}
+        {...(editsOff ? {} : callbacks)}
+        {...(attach && !editsOff ? { onAttachFile: attachFile } : {})}
         // Copying reads, so it's offered in a file to look at only too.
         {...(onCopyText ? { onCopyText } : {})}
         {...(remoteImages ? { remoteImages } : {})}
@@ -473,7 +477,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         restorePlace={select}
         newFieldRequest={newFieldAsk}
       />
-      {state.settingsOpen && !lookOnly ? (
+      {state.settingsOpen && !editsOff ? (
         <ViewSettings
           key={view.id}
           view={derived.shown.view}
