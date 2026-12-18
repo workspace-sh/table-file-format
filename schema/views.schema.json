@@ -472,6 +472,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "anonymous": {
+          "type": "boolean",
+          "description": "Entries don't say who sent them: members send as anyone with the link does. Never with max_per_person."
+        },
         "closes": {
           "type": "string",
           "description": "A datetime with an offset.",

@@ -1314,6 +1314,14 @@ A form view asks for a new row, and shows none:
     payment cards, which a form is no place for.
 - `max_per_person`: how many entries each person may add, a whole number
   from 1. Absent: any number.
+- `anonymous`: `true` when an entry must not say who sent it. A member of the
+  table's workspace answering it sends the way anyone with the form's link
+  does, as a visitor with a key made for that one entry, never as
+  themselves, so nothing in the entry names them or their device. An app
+  MUST NOT keep `max_per_person` with it: who sent what can't be told, so it
+  can't be counted, and an app that turns `anonymous` on turns
+  `max_per_person` off. Absent or `false`: entries are sent as they would be
+  otherwise.
 - `closes`: a `datetime` with an offset, after which the form takes no
   entries.
 - `consent`: what a person agrees to by sending an entry. When it's there,
@@ -1389,6 +1397,9 @@ or multiple-choice questions can never take a large entry:
 
 **What a form can promise**
 
+- **`anonymous` holds for what the entry says, not for the network.** The
+  entry names no one, but whoever serves the link sees a connection arrive
+  through the relay when it's sent.
 - **`max_per_person` needs to know who is sending.** It holds where
   entries are signed or the sender is signed in. Anywhere else an app can
   only ask the same browser not to send again, and it MUST say so to the
