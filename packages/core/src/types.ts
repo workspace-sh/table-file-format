@@ -397,6 +397,8 @@ export interface ViewForm {
   consent?: string;
   /** Markdown, shown once an entry is sent. */
   confirmation?: string;
+  /** The send button's words, at most 40 characters; the app's own (in the reader's language) when absent. */
+  send_label?: string;
   /** The `datetime` field given the time an entry was made. Never asked for. */
   time_field?: string;
   /** How long an entry is kept, an ISO 8601 duration from its `time_field`. */

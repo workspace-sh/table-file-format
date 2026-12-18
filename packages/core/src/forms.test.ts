@@ -72,6 +72,19 @@ const view = form("sign-up").view;
 const good = { email: "ada@example.org", name: "Ada", platforms: ["web"] };
 const receivedAt = "2026-12-13T19:05:00Z";
 
+test("a send_label is given trimmed, and left out when it's empty or longer than 40 characters", () => {
+  const given = (label: unknown) => {
+    const v = { ...view, form: { ...(view as { form: object }).form, send_label: label } } as View;
+    return [formDefinition(schema, v).send_label, formProblems(schema, v).map((p) => p.code).includes("form.send-label")];
+  };
+  assert.deepEqual(given(undefined), [undefined, false]);
+  assert.deepEqual(given("  Join the waitlist "), ["Join the waitlist", false]);
+  assert.deepEqual(given(""), [undefined, false]);
+  assert.deepEqual(given("   "), [undefined, false]);
+  assert.deepEqual(given("x".repeat(40)), ["x".repeat(40), false]);
+  assert.deepEqual(given("x".repeat(41)), [undefined, true]);
+});
+
 test("an entry made is one that's accepted, with an id and a time of its own", () => {
   const entry = makeEntry(definition, { ...good, size: "", status: "joined" }, { consent: true });
   assert.match(entry.id, /^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$/);

@@ -48,8 +48,11 @@ function formIn(bundle: Tables, view: string): { name: string; table: ParsedTabl
   return found.length === 1 ? found[0]! : null;
 }
 
+/** A form's problems that change only how it looks, never whether it can be shared or answered: the app's own words stand in. */
+const COSMETIC: ReadonlySet<FormProblem["code"]> = new Set(["form.send-label"]);
+
 function problemsOf(table: ParsedTable, view: View): FormLinkProblem[] {
-  const out: FormLinkProblem[] = [...formProblems(table.schema, view)];
+  const out: FormLinkProblem[] = formProblems(table.schema, view).filter((p) => !COSMETIC.has(p.code));
   if (audienceOf(view) !== "link") out.push({ code: "link.audience", message: "the form isn't for anyone with a link to it" });
   if (view.form?.hold?.length) out.push({ code: "link.hold", message: "the form holds some entries back, and a linked form can't yet" });
   const keys = [...(table.schema.primaryKey ? [table.schema.primaryKey] : []), ...(table.schema.uniqueKeys ?? [])];

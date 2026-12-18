@@ -5,7 +5,7 @@
 // problem says what to do, never which rule was broken. Free of any renderer,
 // as shared.ts.
 
-import type { FormField } from "@workspace.sh/table-core";
+import type { FormDefinition, FormField } from "@workspace.sh/table-core";
 
 import { formControl, type FormTrouble } from "./formFill";
 
@@ -92,6 +92,11 @@ export interface FormWords {
 
 const answers = (n: number) => (n === 1 ? "1 answer needs" : `${n} answers need`);
 const characters = (n: string) => (n === "1" ? "1 character" : `${n} characters`);
+
+/** The send button's words: the form's own `send_label` where it has one, else the app's, in the reader's language. */
+export function sendLabel(form: Pick<FormDefinition, "send_label">, words: Pick<FormWords, "send">): string {
+  return form.send_label?.trim() || words.send;
+}
 
 export const FORM_WORDS: FormWords = {
   optional: "(optional)",

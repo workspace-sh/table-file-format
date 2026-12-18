@@ -49,6 +49,14 @@ test("an entry becomes a row named by its id, at the end, and once", () => {
   assert.equal((applyChanges(after, taken.changes) as ParsedBundle).tables["people"]!.rows.length, 2);
 });
 
+test("a send_label that's too long never stops a form being linked or answered: the app's own word stands in", () => {
+  const bundle = bundleOf({ form: { ...signUp.form, send_label: "x".repeat(41) } });
+  assert.deepEqual(codes(bundle), []);
+  assert.equal(questions(bundle).send_label, undefined);
+  assert.ok(take(bundle, entryFor(bundle))?.answer === "added");
+  assert.equal(questions(bundleOf({ form: { ...signUp.form, send_label: " Join " } })).send_label, "Join");
+});
+
 test("the questions hold nothing of the table but what's asked", () => {
   const said = JSON.stringify(questions(bundleOf()));
   for (const kept of ["notes", "ours", "Ada", "r1", "people"]) assert.ok(!said.includes(`"${kept}"`), kept);

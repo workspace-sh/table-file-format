@@ -43,7 +43,7 @@ import {
   type FormEvent,
   type FormState,
 } from "./formFill";
-import { FORM_WORDS, formFormat, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormWords } from "./formWords";
+import { FORM_WORDS, formFormat, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
 
 export type { FormAnswer, FormCheck, FormWords };
@@ -343,7 +343,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
             style={[styles.button, styles.sendButton, !canSend && styles.sendOff]}
           >
             {/* The words keep their place while it's sending, so the button keeps its size. */}
-            <html.span style={sending ? styles.sendingText : undefined}>{words.send}</html.span>
+            <html.span style={sending ? styles.sendingText : undefined}>{sendLabel(form, words)}</html.span>
             {sending ? (
               <html.span style={styles.sendingMark}>
                 <SendingMark />

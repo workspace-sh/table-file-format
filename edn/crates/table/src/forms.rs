@@ -44,6 +44,14 @@ pub const MOST_VALUES_BYTES: usize = 192 * 1024;
 /// The most characters any one text answer may have, whatever a form's creator sets: under the
 /// 32,767 a spreadsheet's cell holds, so an export keeps it whole.
 pub const MOST_CHARACTERS: f64 = 20_000.0;
+
+/// The longest a send button's words may be, in characters: a button, not a sentence.
+pub const MOST_SEND_LABEL: usize = 40;
+
+/// A form's `send_label` as a button shows it: trimmed, and absent when empty or too long.
+fn send_label(v: Option<&J>) -> Option<&str> {
+    v.and_then(J::as_str).map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= MOST_SEND_LABEL)
+}
 /// The most bytes a number takes as JSON: `-1.7976931348623157e+308`.
 const NUMBER_BYTES: usize = 24;
 /// The most fields an entry may say it was asked for.
@@ -88,6 +96,8 @@ mod key {
     pub const CLOSES: &str = "closes";
     pub const CONSENT: &str = "consent";
     pub const CONFIRMATION: &str = "confirmation";
+    /// The send button's words, in place of the app's own.
+    pub const SEND_LABEL: &str = "send_label";
     pub const TIME_FIELD: &str = "time_field";
     pub const RETAIN: &str = "retain";
     /// The rules that hold an entry back: a list of `{FILTER: conditions}`.
@@ -349,6 +359,9 @@ fn problems(schema: &J, view: &J) -> Result<J, String> {
     if of(key::CLOSES).is_some_and(|c| !c.is_null() && c.as_str().and_then(instant).is_none()) {
         say("form.closes", None, None);
     }
+    if of(key::SEND_LABEL).is_some_and(|l| !l.is_null() && !l.as_str().is_some_and(|t| t.trim().is_empty()) && send_label(Some(l)).is_none()) {
+        say("form.send-label", None, None);
+    }
     if let Some(r) = of(key::RETAIN).filter(|r| !r.is_null()) {
         if !r.as_str().is_some_and(is_duration) {
             say("form.retain", None, None);
@@ -465,6 +478,9 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
         if let Some(text) = said(of(k)) {
             put(&mut out, k, text);
         }
+    }
+    if let Some(words) = send_label(of(key::SEND_LABEL)) {
+        put(&mut out, key::SEND_LABEL, words);
     }
     if let Some(r) = said(of(key::RETAIN)).filter(|r| is_duration(r)) {
         put(&mut out, key::RETAIN, r);
@@ -1048,6 +1064,22 @@ mod tests {
     }
 
     #[test]
+    fn a_send_label_is_given_trimmed_and_left_out_when_empty_or_too_long() {
+        let given = |label: J| {
+            let mut v = view();
+            v["form"]["send_label"] = label;
+            (definition(&schema(), &v).unwrap().get("send_label").cloned(), problems(&schema(), &v).unwrap().to_string().contains("form.send-label"))
+        };
+        assert_eq!(definition(&schema(), &view()).unwrap().get("send_label"), None);
+        assert_eq!(given(json!("  Join the waitlist ")), (Some(json!("Join the waitlist")), false));
+        assert_eq!(given(json!("")), (None, false));
+        assert_eq!(given(json!("   ")), (None, false));
+        assert_eq!(given(json!("é".repeat(40))), (Some(json!("é".repeat(40))), false));
+        assert_eq!(given(json!("x".repeat(41))), (None, true));
+        assert_eq!(given(json!(7)), (None, true));
+    }
+
+    #[test]
     fn an_entry_becomes_its_row_in_the_schemas_order() {
         let a = accepted(&sent(|_| {}));
         assert_eq!(a.to_string(), format!(r#"{{"answer":"row","row":{{"id":"{ID}","email":"ada@example.org","size":4,"platforms":["web"],"made":"2026-12-13T19:04:11Z"}}}}"#));
@@ -1286,7 +1318,7 @@ mod tests {
                 s["fields"][1][k] = shape.clone();
                 let _ = answered(&ops, &s, &view(), shape);
             }
-            for k in ["questions", "consent", "closes", "time_field", "hold", "max_per_person", "confirmation", "retain"] {
+            for k in ["questions", "consent", "closes", "time_field", "hold", "max_per_person", "confirmation", "send_label", "retain"] {
                 let mut v = view();
                 v["form"][k] = shape.clone();
                 let _ = answered(&ops, &schema(), &v, shape);

@@ -154,6 +154,7 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "form.closes": "warning",
   "form.retain": "warning",
   "form.hold-rule": "warning",
+  "form.send-label": "warning",
 };
 const severityOf = (code: ProblemCode): Severity => SEVERITY[code] ?? "error";
 

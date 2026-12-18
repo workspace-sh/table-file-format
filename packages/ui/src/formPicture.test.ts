@@ -22,6 +22,13 @@ const check: FormCheck = (values, { consent }) => {
 const picture = (form: FormDefinition, state: FormState = EMPTY_FORM, more: Partial<Parameters<typeof formPictureOf>[0]> = {}) => ((asked = form), formPictureOf({ form, state, check, words: FORM_WORDS, canSubmit: true, ...more }));
 const rowsOf = (form: FormDefinition, state?: FormState) => picture(form, state).sections.map((s) => s.rows);
 
+test("Send says the form's own words where it has them, and the app's otherwise", () => {
+  const form = formOf(ask("name", "string"));
+  assert.equal(picture({ ...form, send_label: "Join the waitlist" }).send?.label, "Join the waitlist");
+  assert.equal(picture({ ...form, send_label: "   " }).send?.label, FORM_WORDS.send);
+  assert.equal(picture(form, EMPTY_FORM, { words: { ...FORM_WORDS, send: "Enviar" } }).send?.label, "Enviar");
+});
+
 test("each question is a section: its words, (optional) where it is, and its help", () => {
   const p = picture(formOf(ask("name", "string", { required: true, help: "As on your passport." }), ask("note", "string")));
   assert.equal(p.title, "Dinner");

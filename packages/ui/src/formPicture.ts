@@ -38,7 +38,7 @@ import {
   type FormEvent,
   type FormState,
 } from "./formFill";
-import { FORM_WORDS, formFormat, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormWords } from "./formWords";
+import { FORM_WORDS, formFormat, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 
 export type { FormAnswer, FormCheck, FormWords };
 
@@ -408,7 +408,7 @@ export function formPictureOf({
     if (!blocked) {
       const summary = said.length > 0 && tries > 0 ? words.summary(said.length) : undefined;
       picture.send = {
-        label: sending ? words.sending : words.send,
+        label: sending ? words.sending : sendLabel(form, words),
         sending,
         enabled: canSend && !sending,
         ...(summary ? { summary } : {}),
