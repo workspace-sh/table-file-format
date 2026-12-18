@@ -31,10 +31,28 @@ function listen(): void {
  * The cell editor for a table's views on the Mac: formulas are written in
  * the inspector. Give it to CellEditorContext around the views.
  */
-export function useMacFormulaEditing(): ReturnType<typeof useGlassEditor>["editor"] {
-  const glass = useGlassEditor({ query: "", onQuery: () => {}, onFilter: () => {}, formulasOnly: true });
+export function useMacFormulaEditing(opts: MacCellFixOptions = {}): ReturnType<typeof useGlassEditor>["editor"] {
+  const glass = useGlassEditor({ query: "", onQuery: () => {}, onFilter: () => {}, formulasOnly: true, ...(opts.cellFix ? { cellFix: opts.cellFix } : {}) });
   useMacFormulaEditor(glass.props, glass.bar);
+  // The selected cell's fix, told to the app as it changes: a Mac has no bar under the table, so the app
+  // says it where it says things (its window's bar), as the iPhone's bar does.
+  const state = glass.props.state;
+  const fix = state.kind === "selected" ? state.fix : undefined;
+  const onSelectedFix = useRef(opts.onSelectedFix);
+  onSelectedFix.current = opts.onSelectedFix;
+  const fixKey = fix ? `${fix.problem}\n${fix.label}` : "";
+  const latestFix = useRef(fix);
+  latestFix.current = fix;
+  useEffect(() => {
+    onSelectedFix.current?.(latestFix.current);
+  }, [fixKey]);
   return glass.editor;
+}
+
+/** A selected cell that breaks its table's rules: what's wrong and its fix (glass-bar's `cellFix`), and where the app hears it. */
+export interface MacCellFixOptions {
+  cellFix?: Parameters<typeof useGlassEditor>[0]["cellFix"];
+  onSelectedFix?: (fix: { problem: string; label: string; onPress: () => void } | undefined) => void;
 }
 
 function useMacFormulaEditor(props: GlassBarProps, bar: { current: GlassBarHandle | null }): void {
