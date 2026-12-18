@@ -1123,7 +1123,25 @@ function step(state: AppState, action: AppAction): AppState {
         tables[k] = table;
         changed.push(k);
       }
-      return { ...state, tables, bundles: { ...state.bundles, [action.bundle]: next.meta }, undo: without(state.undo, changed) };
+      // Whole tables that came or went (table-add, table-remove): taken in place, so the view on screen is
+      // never read again from scratch. One that went leaves; where it was on screen, another of the file's is.
+      for (const [name, table] of Object.entries(next.tables)) {
+        if (name in held) continue;
+        tables[`${prefix}${name}`] = table;
+        changed.push(`${prefix}${name}`);
+      }
+      const gone = keys.filter((k) => next.tables[k.slice(prefix.length)] === undefined);
+      for (const k of gone) delete tables[k];
+      const left = gone.includes(state.active);
+      const active = left ? (Object.keys(tables).find((k) => bundleOf(k) === action.bundle) ?? Object.keys(tables)[0] ?? state.active) : state.active;
+      return {
+        ...state,
+        tables,
+        bundles: { ...state.bundles, [action.bundle]: next.meta },
+        undo: without(state.undo, [...changed, ...gone]),
+        ...(gone.length > 0 ? { viewIds: without(state.viewIds, gone) } : {}),
+        ...(left ? { active, openPage: null } : {}),
+      };
     }
     case "written": {
       // A bundle edited again while it was being written stays to write.
