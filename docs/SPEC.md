@@ -1322,6 +1322,12 @@ A form view asks for a new row, and shows none:
   can't be counted, and an app that turns `anonymous` on turns
   `max_per_person` off. Absent or `false`: entries are sent as they would be
   otherwise.
+- `max_answers`: the most entries the form's link takes in all, a whole
+  number from 1 to 1,000,000, counted against the rows its table holds. Past
+  it, the link answers as if the form had closed. Absent: an app's own
+  default (500 in Workspace), so a link shared publicly can't fill every
+  member's device without end. It limits the link only; members adding rows
+  in the table aren't counted against it.
 - `closes`: a `datetime` with an offset, after which the form takes no
   entries.
 - `consent`: what a person agrees to by sending an entry. When it's there,
