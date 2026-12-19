@@ -1353,8 +1353,18 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
 
   // Which time it was opened: a sheet is made again for each.
   const [opening, setOpening] = useState(0);
+  // Where the "+" is, measured as the finger comes down, so the tap opens the editor with nothing to wait for.
+  const measuredAtPress = useRef<AnchorRect | null>(null);
+  const measureOnPress = () => {
+    measuredAtPress.current = null;
+    void measureAnchor(triggerRef.current).then((r) => void (measuredAtPress.current = r));
+  };
   const openAt = async (anchor?: AnchorRect) => {
-    const rect = anchor ?? (await measureAnchor(triggerRef.current));
+    const ready = anchor ?? measuredAtPress.current;
+    measuredAtPress.current = null;
+    // A sheet isn't placed by the "+": nothing to measure. A popover is, from the press or (a click with no
+    // touch before it, as the web's mouse) measured now, which the web does at once.
+    const rect = inSheet ? null : ready ?? (await measureAnchor(triggerRef.current));
     if (rect) setAnchorRect(rect);
     // Pressed while it's meant to be open, its sheet isn't up (a sheet
     // covers the "+"): it's made again rather than left as it was.
@@ -1531,6 +1541,7 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
           triggerRef.current = el;
         }}
         aria-label="Add a field"
+        onTouchStart={measureOnPress}
         onClick={() => void openAt()}
         style={compact ? styles.addFieldCompact : styles.addFieldButton}
       >

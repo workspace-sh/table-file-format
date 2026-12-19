@@ -3725,6 +3725,17 @@ export function TableView({
   // column, and where to anchor the panel. While it's open, the column is
   // tinted and the cells it read in that row are outlined.
   const [formulaCell, setFormulaCell] = useState<{ rowId: string; name: string; rect: AnchorRect } | null>(null);
+  // A formula cell, measured as the finger comes down on it, so the tap opens its popover with nothing to wait for.
+  const formulaPress = useRef<{ key: string; rect: AnchorRect } | null>(null);
+  const measureFormulaOnPress = (key: string) => {
+    formulaPress.current = null;
+    void measureAnchor(cellRefs.current[key]).then((rect) => void (rect && (formulaPress.current = { key, rect })));
+  };
+  const formulaAtPress = (key: string): AnchorRect | undefined => {
+    const pressed = formulaPress.current;
+    formulaPress.current = null;
+    return pressed?.key === key ? pressed.rect : undefined;
+  };
   // A row's actions (open its page, insert, delete), offered the
   // platform's way: right-click on the web and macOS, touch and hold on a
   // phone. A host can replace the control (PlatformControlsProvider).
@@ -5084,6 +5095,8 @@ export function TableView({
         }}
         onTouchStart={() => {
           pressedAt.current = Date.now();
+          // A formula's popover opens on the tap, at the cell measured now.
+          if (isFormula && !editor) measureFormulaOnPress(cellKey);
         }}
         onClick={shiftOr(
           row.id,
@@ -5102,7 +5115,7 @@ export function TableView({
                   setFormulaCell(null);
                   return;
                 }
-                const rect = await measureAnchor(cellRefs.current[cellKey]);
+                const rect = formulaAtPress(cellKey) ?? (await measureAnchor(cellRefs.current[cellKey]));
                 if (rect) setFormulaCell({ rowId: row.id, name, rect });
               }
             : cellClicks
