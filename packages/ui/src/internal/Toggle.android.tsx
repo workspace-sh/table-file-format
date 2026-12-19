@@ -9,13 +9,15 @@ import { SymbolView } from "expo-symbols";
 import { Host, Switch } from "@expo/ui/jetpack-compose";
 import type { ToggleProps } from "../controlSlots";
 
-export function Toggle({ checked, onChange, role, label, children }: ToggleProps): ReactElement {
+export function Toggle({ checked, onChange, role, label, children, readOnly }: ToggleProps): ReactElement {
   if (role === "cell") {
     return (
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityState={{ checked }}
+        accessibilityState={{ checked, ...(readOnly ? { disabled: true } : {}) }}
         accessibilityLabel={label}
+        // Read only: the symbol as it is, and a tap goes to the cell under it.
+        disabled={!!readOnly}
         // A 48 dp target around a 24 dp symbol.
         hitSlop={12}
         onPress={() => onChange(!checked)}

@@ -11,13 +11,15 @@ import { Host, Toggle as SwiftToggle } from "@expo/ui/swift-ui";
 import { fixedSize, font, lineLimit } from "@expo/ui/swift-ui/modifiers";
 import type { ToggleProps } from "../controlSlots";
 
-export function Toggle({ checked, onChange, role, label, children }: ToggleProps): ReactElement {
+export function Toggle({ checked, onChange, role, label, children, readOnly }: ToggleProps): ReactElement {
   if (role === "cell") {
     return (
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityState={{ checked }}
+        accessibilityState={{ checked, ...(readOnly ? { disabled: true } : {}) }}
         accessibilityLabel={label}
+        // Read only: the symbol as it is, and a tap goes to the cell under it.
+        disabled={!!readOnly}
         // A 44 pt target around a 22 pt symbol.
         hitSlop={11}
         onPress={() => onChange(!checked)}

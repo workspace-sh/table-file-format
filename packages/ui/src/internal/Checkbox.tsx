@@ -22,10 +22,16 @@ export interface CheckboxProps {
   children?: string;
   /** The row holding the box and its text, when there is text. */
   style?: ComponentProps<typeof html.label>["style"];
+  /** Shows its value and takes no tap, looking as one that can be changed does. */
+  readOnly?: boolean;
 }
 
-export function Checkbox({ checked, onChange, label, children, style }: CheckboxProps) {
-  const box = (
+export function Checkbox({ checked, onChange, label, children, style, readOnly }: CheckboxProps) {
+  const box = readOnly ? (
+    <html.div role="checkbox" aria-checked={checked} aria-label={label} aria-readonly style={[styles.box, styles.readOnly, checked && styles.checked]}>
+      <html.span style={styles.tick}>{checked ? "✓" : ""}</html.span>
+    </html.div>
+  ) : (
     <html.button
       role="checkbox"
       aria-checked={checked}
@@ -55,6 +61,9 @@ const styles = css.create({
   },
   text: {
     flexShrink: 1,
+  },
+  readOnly: {
+    cursor: "default",
   },
   box: {
     display: "flex",

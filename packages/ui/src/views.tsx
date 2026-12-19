@@ -184,6 +184,7 @@ import { shownText, tabSeparated } from "./cellCopy";
 import { passThrough } from "./internal/passThrough";
 import { PageReveal } from "./pageReveal";
 import { Select, Toggle } from "./PlatformControls";
+
 import { moveInColumns, moveInGrid, nudge } from "./cardNav";
 import { afterEdit, cellPicks, gridKey, mirroredKey } from "./gridNav";
 import { arrowFrom, blockAt, isOneCell, rangeSpan, snapToBlock, type Place, type Span } from "./cellRange";
@@ -204,6 +205,9 @@ import { cellActions, columnActions, columnsActions, rangeActions, rowActions, r
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
+
+/** A read-only control's change: none comes, and one that did would change nothing. */
+const IGNORED = (): void => {};
 
 /**
  * Minimum readable column width. On narrow viewports (mobile portrait)
@@ -1883,6 +1887,10 @@ const styles = css.create({
     overflow: "hidden",
     minWidth: 0,
     flexShrink: 1,
+  },
+  headerTitleCut: {
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
   },
   headerCellButtonCenter: {
     textAlign: "center",
@@ -4734,7 +4742,8 @@ export function TableView({
         >
           {coords && <html.span style={[styles.columnLetter, PLATFORM_OS !== "web" && styles.columnLetterStacked]}>{columnLetter(fields.indexOf(name))}</html.span>}
           {/* In a span: on native a bare string in a view isn't drawn (and is an error). */}
-          <html.span style={styles.headerTitle}>{field?.title ?? name}</html.span>
+          {/* Ended with "…" where it's cut, as an editable header's is: in a flex cell the cell's own text-overflow doesn't reach it. */}
+          <html.span style={[styles.headerTitle, PLATFORM_OS === "web" && styles.headerTitleCut]}>{field?.title ?? name}</html.span>
           {!byLines && columnResizer(name)}
         </Hinted>
       );
@@ -5169,6 +5178,9 @@ export function TableView({
                 : undefined
             }
           />
+        ) : field?.type === "boolean" && typeof shownValue === "boolean" ? (
+          // A yes or no nothing here can change (a view-only link, a computed field): the same box as one that can be, ticked or not.
+          <Toggle role="cell" checked={shownValue} label={field.title ?? field.name} onChange={IGNORED} readOnly />
         ) : (
           <CellValue
             field={field}

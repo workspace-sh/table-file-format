@@ -5,7 +5,7 @@
  * why this forks.
  */
 import type { ComponentProps } from "react";
-import { html } from "react-strict-dom";
+import { css, html } from "react-strict-dom";
 
 export interface CheckboxProps {
   checked: boolean;
@@ -16,16 +16,22 @@ export interface CheckboxProps {
   children?: string;
   /** The row holding the box and its text, when there is text. */
   style?: ComponentProps<typeof html.label>["style"];
+  /** Shows its value and takes no click or key, looking as one that can be changed does. */
+  readOnly?: boolean;
 }
 
-export function Checkbox({ checked, onChange, label, children, style }: CheckboxProps) {
+export function Checkbox({ checked, onChange, label, children, style, readOnly }: CheckboxProps) {
   const box = (
     <html.input
       dir="auto"
       type="checkbox"
       aria-label={label}
       checked={checked}
-      onChange={(e: { target: { checked: boolean } }) => onChange(e.target.checked)}
+      {...(readOnly ? { "aria-readonly": true, tabIndex: -1 } : {})}
+      style={readOnly ? styles.readOnly : undefined}
+      onChange={(e: { target: { checked: boolean } }) => {
+        if (!readOnly) onChange(e.target.checked);
+      }}
     />
   );
   if (children === undefined) return box;
@@ -36,3 +42,8 @@ export function Checkbox({ checked, onChange, label, children, style }: Checkbox
     </html.label>
   );
 }
+
+const styles = css.create({
+  // Not a target: a click passes to the cell under it, which selects it, and the box isn't flipped.
+  readOnly: { pointerEvents: "none" },
+});
