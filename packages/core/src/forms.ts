@@ -180,6 +180,24 @@ export function formQuestionFields(views: readonly View[] | undefined): Set<stri
   return out;
 }
 
+const NO_QUESTIONS: readonly string[] = [];
+const listed = new WeakMap<readonly View[], readonly string[]>();
+
+/**
+ * formQuestionFields as a list for a view's `formQuestions`: the same array for as long as the views are
+ * the same, so a renderer can ask for it on every draw without its views seeing a new prop.
+ */
+export function formQuestionList(views: readonly View[] | undefined): readonly string[] {
+  if (!Array.isArray(views)) return NO_QUESTIONS;
+  let list = listed.get(views);
+  if (!list) {
+    const asked = formQuestionFields(views);
+    list = asked.size === 0 ? NO_QUESTIONS : [...asked];
+    listed.set(views, list);
+  }
+  return list;
+}
+
 /**
  * Why a form can't work as it's written, for whoever makes it (SPEC section 9): nothing when it can,
  * and nothing for a view that isn't a form. `tableProblems` says the same, as warnings.

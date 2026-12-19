@@ -32,6 +32,7 @@ export { appendRow } from "./appendRow.js";
 export {
   formProblems,
   formQuestionFields,
+  formQuestionList,
   formDefinition,
   checkEntry,
   makeEntry,

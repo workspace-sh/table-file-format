@@ -15,7 +15,7 @@ import { embedFiles, readTableFile, type IndexHost } from "@workspace.sh/table-a
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
-import { addressedView, formQuestionFields, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
+import { addressedView, formQuestionList, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -342,8 +342,8 @@ function Opened({
             bodies={table.bodies}
             relatedTables={related}
             allRows={table.rows}
-        cells={table.cells}
-            formQuestions={[...formQuestionFields(table.views)]}
+            cells={table.cells}
+            formQuestions={formQuestionList(table.views)}
             tableKey={tableName}
             sheet={derived.shown.sheet}
             grid={derived.shown.grid}

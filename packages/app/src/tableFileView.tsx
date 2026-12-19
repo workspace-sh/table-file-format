@@ -15,7 +15,7 @@ import type { BundleChange, Fix, Problem } from "@workspace.sh/table-core";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "react-native";
 import { css, html } from "react-strict-dom";
-import { addressedView, formQuestionFields, newViewId, parseAddress, type ParsedTable, type Row, type View } from "@workspace.sh/table-core";
+import { addressedView, formQuestionList, newViewId, parseAddress, type ParsedTable, type Row, type View } from "@workspace.sh/table-core";
 import { joinPath } from "@workspace.sh/table-core/io";
 import { BodyEditor, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
 import { viewAddress } from "./history.ts";
@@ -462,7 +462,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         relatedTables={related}
         allRows={table.rows}
         cells={table.cells}
-        formQuestions={[...formQuestionFields(table.views)]}
+        formQuestions={formQuestionList(table.views)}
         tableKey={tableName}
         sheet={derived.shown.sheet}
         grid={derived.shown.grid}

@@ -7,7 +7,7 @@
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkLabel, GtkProgressBar } from "@gtkx/jsx/gtk";
 import { asStored, ingestingText } from "@workspace.sh/table-app";
-import type { ParsedTable, Row, View } from "@workspace.sh/table-core";
+import { formQuestionList, type ParsedTable, type Row, type View } from "@workspace.sh/table-core";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { LayoutView } from "../LayoutView.js";
@@ -39,7 +39,8 @@ export interface IndexedViewProps {
 export function IndexedView({ indexed, view, table, tableName, related, sheet, viewKey, edits, onOpenRelation, restorePlace }: IndexedViewProps) {
   const showReading = view.layout === "table" && !indexed.source && !!indexed.reading;
   // Removing a choice takes it out of every row that holds it, which the index can't yet do in place.
-  const indexEdits = { ...edits, onRemoveEnumValue: undefined, onInsertRow: undefined };
+  // Columns a form fills hold values only (SPEC section 9, "Forms"), here as in the table read whole.
+  const indexEdits = { ...edits, onRemoveEnumValue: undefined, onInsertRow: undefined, formQuestions: formQuestionList(table.views) };
   if (indexed.building && !showReading) {
     return (
       <GtkBox name="table-building" orientation={Gtk.Orientation.VERTICAL} spacing={8} vexpand valign={Gtk.Align.START} marginStart={12} marginEnd={12} marginTop={12}>

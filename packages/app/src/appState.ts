@@ -7,7 +7,7 @@
 // `asking` and `telling` its own way, and writes the bundles in `dirty`.
 
 import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
-import { coordinateOf, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View } from "@workspace.sh/table-core";
+import { coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View } from "@workspace.sh/table-core";
 import { canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements } from "./arrangements.ts";
@@ -832,6 +832,8 @@ function step(state: AppState, action: AppAction): AppState {
       }
       return edit(state, cellEditName(state, action.field), (t) => withCell(t, action.rowId, action.field, action.value));
     case "setCellFormula":
+      // A column a form fills holds values only (SPEC section 9, "Forms"): a formula is taken out there, never put in.
+      if (action.expr !== null && formQuestionList(state.tables[state.active]?.views).includes(action.field)) return state;
       if (state.tables[state.active]?.indexed) {
         // Made in the index, which knows what it had: undo is the edit it gives back.
         return queued(state, state.active, { kind: "formula", rowId: action.rowId, field: action.field, expr: action.expr }, { name: cellEditName(state, action.field), back: null });

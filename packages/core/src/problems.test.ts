@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 
 import { parseBundle } from "./parser.js";
 import { problemsOf, tableProblems, type Problem, type ProblemCode } from "./problems.js";
-import { formQuestionFields } from "./forms.js";
+import { formQuestionFields, formQuestionList } from "./forms.js";
 import { UnreadableSchemaError } from "./parse-text.js";
 import { fixtureBundles, fixturesDir } from "./test-fixtures.js";
 import type { FieldType } from "./types.js";
@@ -138,4 +138,15 @@ test("formQuestionFields: a form's questions and its time_field", () => {
     { id: "g", name: "G", layout: "table", fields: ["c"] },
   ] as never;
   assert.deepEqual([...formQuestionFields(views)].sort(), ["a", "at", "b"]);
+});
+
+test("formQuestionList: the same list while the views are the same, a new one when they change, one empty list for none", () => {
+  const views = [{ id: "f", name: "F", layout: "form", fields: ["a"], form: { time_field: "at" } }] as never;
+  const first = formQuestionList(views);
+  assert.deepEqual([...first].sort(), ["a", "at"]);
+  assert.equal(formQuestionList(views), first);
+  const changed = [{ id: "f", name: "F", layout: "form", fields: ["a", "b"] }] as never;
+  assert.deepEqual([...formQuestionList(changed)].sort(), ["a", "b"]);
+  assert.equal(formQuestionList(undefined), formQuestionList([{ id: "t", name: "T", layout: "table" }] as never));
+  assert.equal(formQuestionList(undefined).length, 0);
 });

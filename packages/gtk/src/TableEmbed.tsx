@@ -24,7 +24,7 @@ import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { IndexedView } from "./indexed/IndexedView.js";
 import { sharedIndexHosts } from "./indexed/sharedHosts.js";
 import { useIndexedTables } from "./indexed/useIndexedTables.js";
-import { formatAddress, textDirection, type ParsedTable, type Row } from "@workspace.sh/table-core";
+import { formatAddress, formQuestionList, textDirection, type ParsedTable, type Row } from "@workspace.sh/table-core";
 import { styles } from "./theme.js";
 
 const overs = new Map<number, string>();
@@ -313,6 +313,7 @@ function Shown({
               bodies={table.bodies}
               relatedTables={related}
               allRows={table.rows}
+              formQuestions={formQuestionList(table.views)}
               tableKey={tableName}
               sheet={derived.shown.sheet}
               grid={derived.shown.grid}
