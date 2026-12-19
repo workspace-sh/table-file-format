@@ -34,4 +34,4 @@ export function OpenButton({ onOpen, style, children }: { onOpen: () => void; st
 
 export { linkOpening, type LinkOpening } from "../display";
 
-export const ASK_BEFORE_OPENING = { title: "Open in another app?", open: "Open", cancel: "Cancel" } as const;
+export { ASK_BEFORE_OPENING } from "../display";

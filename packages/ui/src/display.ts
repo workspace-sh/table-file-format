@@ -932,3 +932,4 @@ export function linkOpening(href: string | undefined): LinkOpening {
 }
 
 /** The words a confirmation uses before opening a link that leaves for another app. */
+export const ASK_BEFORE_OPENING = { title: "Open in another app?", open: "Open", cancel: "Cancel" } as const;

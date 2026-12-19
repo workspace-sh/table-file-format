@@ -5,9 +5,11 @@
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { GtkBox, GtkButton, GtkLabel, GtkScrolledWindow } from "@gtkx/jsx/gtk";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import * as Adw from "@gtkx/gi/adw";
+import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import type { Field, ParsedTable } from "@workspace.sh/table-core";
-import { describeCell, linkOpening, useDisplaySettings, type RelationLink, EMPTY_TEXT } from "@workspace.sh/table-ui/shared";
+import { ASK_BEFORE_OPENING, describeCell, linkOpening, useDisplaySettings, type RelationLink, EMPTY_TEXT } from "@workspace.sh/table-ui/shared";
 import { AttachmentImage } from "./AttachmentImage.js";
 import { ErrorMark } from "./ErrorMark.js";
 import { pillClass, styles, useDark } from "./theme.js";
@@ -102,6 +104,44 @@ function RelationValue({ link, onOpenRelation }: { link: RelationLink; onOpenRel
   );
 }
 
+/** A link to another app: shown as a link, and opened only once the reader has seen where it goes and said so. */
+function AskFirstLink({ href, text, xalign }: { href: string; text: string; xalign: number }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <GtkLabel
+        label={`<a href="${escapeMarkup(href)}">${escapeMarkup(text)}</a>`}
+        useMarkup
+        xalign={xalign}
+        hexpand
+        ellipsize={Pango.EllipsizeMode.END}
+        maxWidthChars={1}
+        tooltipText={href.trim()}
+        onActivateLink={() => {
+          setAsking(true);
+          return true;
+        }}
+      />
+      {asking ? (
+        <AdwAlertDialog
+          heading={ASK_BEFORE_OPENING.title}
+          body={href.trim()}
+          closeResponse="cancel"
+          defaultResponse="cancel"
+          responses={[
+            { id: "cancel", label: ASK_BEFORE_OPENING.cancel },
+            { id: "open", label: ASK_BEFORE_OPENING.open, appearance: Adw.ResponseAppearance.SUGGESTED },
+          ]}
+          onResponse={(response: string) => {
+            setAsking(false);
+            if (response === "open") void Gtk.UriLauncher.new(href.trim()).launch(null).catch(() => undefined);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function CellValue({ field, value, relatedTables, onOpenRelation, lines, xalign = 0, inPanel }: CellValueProps) {
   const display = useDisplaySettings();
   const dark = useDark();
@@ -159,9 +199,10 @@ export function CellValue({ field, value, relatedTables, onOpenRelation, lines, 
         </GtkBox>
       );
     case "link":
-      // Only addresses that open at once are markup links, opened by the desktop's handler (the browser for a
-      // URL, the mail app for mailto:, a dialler for tel:). One that leaves for another app is shown as text
-      // until this view can ask first (cellLinkParts' linkOpening).
+      // Addresses that open at once are markup links, opened by the desktop's handler (the browser for a URL,
+      // the mail app for mailto:, a dialler for tel:). One that leaves for another app asks first, with the
+      // whole address (linkOpening's "ask"); a script is never a link.
+      if (linkOpening(shown.href) === "ask") return <AskFirstLink href={shown.href} text={shown.text} xalign={xalign} />;
       if (linkOpening(shown.href) !== "open") return <CellText text={shown.text} lines={lines} xalign={xalign} />;
       return (
         <GtkLabel
