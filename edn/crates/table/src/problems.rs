@@ -43,7 +43,6 @@ pub(crate) enum Code {
     KeyUnique,
     BodyOrphaned,
     RelationDangling,
-    ChoiceUnused,
     AttachmentOrphaned,
 }
 
@@ -67,7 +66,6 @@ impl Code {
             Code::KeyUnique => "key.unique",
             Code::BodyOrphaned => "body.orphaned",
             Code::RelationDangling => "relation.dangling",
-            Code::ChoiceUnused => "choice.unused",
             Code::AttachmentOrphaned => "attachment.orphaned",
         }
     }
@@ -325,20 +323,6 @@ pub fn problems(r: &Rows, input: &J, targets: &Targets) -> Result<Option<Problem
                 }
             }
         }
-        // A choice no row has.
-        if !field.choices.is_empty() && !field.computed {
-            let mut used: HashSet<String> = HashSet::new();
-            for row in 0..r.len() {
-                texts_held(value(row, field), |s| {
-                    used.insert(s.to_string());
-                });
-            }
-            for (c, choice) in field.choices.iter().enumerate() {
-                if !used.contains(choice) {
-                    found.push(Found { code: Code::ChoiceUnused, row: NONE, field: i as u32, at: c as u32, key: NONE });
-                }
-            }
-        }
     }
 
     // A file in attachments/ no row's attachment field holds.
@@ -538,27 +522,6 @@ pub fn scoped(r: &Rows, input: &J, targets: &Targets, scope: &Scope) -> Result<O
                 std::collections::hash_map::Entry::Vacant(e) => {
                     e.insert(row as u32);
                 }
-            }
-        }
-    }
-    // A choice no row has, of the choices in scope.
-    for (i, field) in spec.fields.iter().enumerate() {
-        if scope.choices[i].is_empty() || field.choices.is_empty() || field.computed {
-            continue;
-        }
-        for (c, choice) in field.choices.iter().enumerate() {
-            if !scope.choices[i].contains(choice) {
-                continue;
-            }
-            let mut used = false;
-            for row in 0..r.len() {
-                texts_held(value(row, field), |s| used |= s == choice);
-                if used {
-                    break;
-                }
-            }
-            if !used {
-                found.push(Found { code: Code::ChoiceUnused, row: NONE, field: i as u32, at: c as u32, key: NONE });
             }
         }
     }
@@ -976,11 +939,6 @@ fn render(out: &mut String, f: &Found, spec: &Spec, bodies: &[String], attachmen
             };
             put("value", &quoted(&target));
         }
-        Code::ChoiceUnused => {
-            let field = field.expect("a choice has its field");
-            put("field", &quoted(&field.name));
-            put("value", &quoted(&field.choices[f.at as usize]));
-        }
         Code::AttachmentOrphaned => put("file", &quoted(&attachments[f.at as usize])),
     }
     details.push('}');
@@ -1206,13 +1164,6 @@ impl Checker {
         for (i, id) in self.bodies.iter().enumerate() {
             if !held_at(&self.body_of, &self.body_held, id) {
                 rest.push(Found { code: Code::BodyOrphaned, row: NONE, field: NONE, at: i as u32, key: NONE });
-            }
-        }
-        for (i, (of, held)) in self.choices.iter().enumerate() {
-            for (c, choice) in self.spec.fields[i].choices.iter().enumerate().take(held.len()) {
-                if !held_at(of, held, choice) {
-                    rest.push(Found { code: Code::ChoiceUnused, row: NONE, field: i as u32, at: c as u32, key: NONE });
-                }
             }
         }
         for (i, file) in self.attachments.iter().flatten().enumerate() {

@@ -323,12 +323,6 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
         explain = "It has no schema.json or rows/, so it’s left out.";
         nothing = "There’s nothing to fix. The folder is left as it is.";
         break;
-      case "choice.unused":
-        group = "notes";
-        title = `“${d["value"]}” isn’t used`;
-        where = `${field} · no row has it`;
-        explain = `“${d["value"]}” is one of ${field}’s choices, but no row uses it.`;
-        break;
       case "relation.dangling":
         group = "notes";
         title = "A link to a missing row";

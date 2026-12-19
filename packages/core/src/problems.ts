@@ -47,7 +47,6 @@ export type ProblemCode =
   | "bundle.not-a-table"
   // Section 9's optional warnings.
   | "relation.dangling"
-  | "choice.unused"
   | "attachment.orphaned"
   | FormProblem["code"]
   // Rows held in the index: checked as the index was made (#867), not checked, or not since an edit.
@@ -142,7 +141,6 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "cell.repeated": "warning",
   "bundle.not-a-table": "warning",
   "relation.dangling": "warning",
-  "choice.unused": "warning",
   "attachment.orphaned": "warning",
   "form.no-fields": "warning",
   "form.no-field": "warning",
@@ -413,16 +411,6 @@ export function foundInRows(table: ParsedTable, context: ProblemContext = {}): F
         }
       }
     }
-    // A choice no row has.
-    const choices = enumValues(field);
-    if (choices.length > 0 && !field.computed) {
-      const used = new Set<unknown>();
-      for (const row of rows) {
-        const v = row[field.name];
-        for (const item of Array.isArray(v) ? v : [v]) used.add(item);
-      }
-      for (const choice of choices) if (!used.has(choice)) out.push({ code: "choice.unused", field: field.name, details: { field: field.name, value: choice } });
-    }
   }
   // A file in attachments/ no row's attachment field holds.
   if (context.attachments) {
@@ -481,12 +469,6 @@ export function problemOf(f: Found, table: Pick<ParsedTable, "schema">, name: st
         ? { kind: "set-value", row: f.row!, field: f.field!, value: value.filter((v) => v !== id), label: "Remove the link", changesSchema: false }
         : { kind: "clear-value", row: f.row!, field: f.field!, label: "Clear the link", changesSchema: false };
       return make({ kind: "cell", row: f.row!, field: f.field! }, `${f.field} links to ${id}, which isn't in ${field!.relation!.table}`, f.details, [fix]);
-    }
-    case "choice.unused": {
-      const choice = f.details["value"] as string;
-      const remove = (list: readonly (string | { value: string })[]) => list.filter((e) => (typeof e === "string" ? e : e.value) !== choice);
-      const change: Partial<Field> = Array.isArray(field!.categories) ? { categories: remove(field!.categories) as Field["categories"] } : { constraints: { ...field!.constraints, enum: remove(field!.constraints?.enum ?? []) as string[] } };
-      return make({ kind: "field", field: f.field! }, `no row's ${f.field} is ${show(choice)}`, f.details, [{ kind: "change-field", field: f.field!, change, label: `Remove ${show(choice)} from the choices`, changesSchema: true }]);
     }
     case "attachment.orphaned": {
       const path = `attachments/${String(f.details["file"])}`;

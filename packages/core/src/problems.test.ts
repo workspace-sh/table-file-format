@@ -61,14 +61,15 @@ test("schema-errors has every problem that has no row of its own: lines, files, 
   const codes = new Set(problems.map((p) => p.code));
   for (const code of [
     "id.missing", "body.orphaned", "cell.no-row", "field.id-repeated", "line.not-json", "line.not-row", "line.conflict-marker",
-    "line.id-repeated", "line.repeat-left-out", "cell.line-unreadable", "file.malformed", "bundle.not-a-table", "choice.unused", "attachment.orphaned",
+    "line.id-repeated", "line.repeat-left-out", "cell.line-unreadable", "file.malformed", "bundle.not-a-table", "attachment.orphaned",
   ] as ProblemCode[]) {
     assert.ok(codes.has(code), code);
   }
   const marker = problems.filter((p) => p.code === "line.conflict-marker");
   assert.deepEqual(marker.map((p) => (p.at.kind === "line" ? p.at.text : "")), ["<<<<<<< ours", "=======", ">>>>>>> theirs"]);
   assert.equal(problems.find((p) => p.code === "attachment.orphaned")!.details["file"], "unused.txt");
-  assert.ok(problems.some((p) => p.code === "choice.unused" && p.details["value"] === "archived"));
+  // A choice no row has yet is how a table starts, not a problem (a form's options before anyone answers).
+  assert.ok(!problems.some((p) => (p.code as string) === "choice.unused"));
 });
 
 test("each problem has a severity by what it is: invalid, pointing nowhere, or only said", async () => {
@@ -96,7 +97,7 @@ test("a value's fixes correct it first, then widen the rule, which says it chang
 
 test("the other examples have no errors and no warnings", async () => {
   for (const [name, bundle] of Object.entries(await fixtureBundles())) {
-    const found = tableProblems(bundle).filter((p) => p.severity !== "notice" && p.code !== "choice.unused");
+    const found = tableProblems(bundle).filter((p) => p.severity !== "notice");
     assert.deepEqual(found.map((p) => `${p.table}: ${p.message}`), [], name);
   }
 });

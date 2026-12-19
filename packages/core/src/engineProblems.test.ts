@@ -41,7 +41,7 @@ test("a held table's problems are problemsOf's, in order, with their words, deta
   }
   assert.ok(compared > 2000, `compared ${compared} problems`);
   // Every kind the engine finds was found, and compared.
-  const kinds: ProblemCode[] = ["value.required", "value.type", "value.choice", "value.minimum", "value.maximum", "value.exclusive-minimum", "value.exclusive-maximum", "value.min-length", "value.max-length", "value.unique", "key.primary", "key.unique", "body.orphaned", "relation.dangling", "choice.unused", "attachment.orphaned"];
+  const kinds: ProblemCode[] = ["value.required", "value.type", "value.choice", "value.minimum", "value.maximum", "value.exclusive-minimum", "value.exclusive-maximum", "value.min-length", "value.max-length", "value.unique", "key.primary", "key.unique", "body.orphaned", "relation.dangling", "attachment.orphaned"];
   assert.deepEqual(kinds.filter((k) => !seen.has(k)), []);
 });
 
