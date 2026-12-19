@@ -221,8 +221,16 @@ const NativeCheckbox = requireNativeComponent<ViewProps & { checked: boolean; la
  * A boolean cell or a setting, as the system's checkbox: in a cell alone,
  * in a setting with its text beside it, which flips it too.
  */
-function ToggleView({ checked, onChange, label, children, style }: ToggleProps): ReactElement {
-  const box = <NativeCheckbox checked={checked} label={label ?? children} onChange={(e) => onChange(e.nativeEvent.checked)} style={{ width: 18, height: 18 }} />;
+function ToggleView({ checked, onChange, label, children, style, readOnly }: ToggleProps): ReactElement {
+  const native = <NativeCheckbox checked={checked} label={label ?? children} onChange={(e) => onChange(e.nativeEvent.checked)} style={{ width: 18, height: 18 }} />;
+  // Read only: the system's checkbox as it looks when it can be clicked, under a view that takes no clicks.
+  const box = readOnly ? (
+    <ReactNativeView pointerEvents="none" accessibilityState={{ checked, disabled: true }}>
+      {native}
+    </ReactNativeView>
+  ) : (
+    native
+  );
   if (children === undefined) return box;
   return (
     <html.div style={[styles.toggleRow, style as never]}>

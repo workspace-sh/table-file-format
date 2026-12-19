@@ -176,6 +176,11 @@ export interface ToggleProps {
   children?: string;
   /** The caller's style for the row holding it and its text (each renderer's own style type). */
   style?: unknown;
+  /**
+   * Shows its value, as an editable one does, and takes no tap or click: a cell nothing can change
+   * (a view-only link, a computed field). It looks the same as one that can be changed.
+   */
+  readOnly?: boolean;
 }
 
 export type ToggleSlot = (props: ToggleProps) => ReactElement;

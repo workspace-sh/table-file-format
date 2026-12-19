@@ -8,9 +8,9 @@ import type { ReactElement } from "react";
 import type { ToggleProps } from "../controlSlots";
 import { Checkbox } from "./Checkbox";
 
-export function Toggle({ checked, onChange, label, children, style }: ToggleProps): ReactElement {
+export function Toggle({ checked, onChange, label, children, style, readOnly }: ToggleProps): ReactElement {
   return (
-    <Checkbox checked={checked} onChange={onChange} label={label} style={style as never}>
+    <Checkbox checked={checked} onChange={onChange} label={label} style={style as never} {...(readOnly ? { readOnly } : {})}>
       {children}
     </Checkbox>
   );
