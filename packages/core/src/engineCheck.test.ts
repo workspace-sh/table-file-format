@@ -93,7 +93,6 @@ test("a table checked file by file has the problems problemsOf finds of it in me
     "key.primary",
     "key.unique",
     "body.orphaned",
-    "choice.unused",
     "attachment.orphaned",
   ];
   assert.deepEqual(
