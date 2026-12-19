@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 
 import { parseBundle } from "./parser.js";
 import { problemsOf, tableProblems, type Problem, type ProblemCode } from "./problems.js";
+import { formQuestionFields, formQuestionList } from "./forms.js";
 import { UnreadableSchemaError } from "./parse-text.js";
 import { fixtureBundles, fixturesDir } from "./test-fixtures.js";
 import type { FieldType } from "./types.js";
@@ -122,4 +123,31 @@ test("formula-errors has a column of every field type", async () => {
   const all: FieldType[] = ["string", "number", "integer", "boolean", "date", "datetime", "time", "year", "yearmonth", "array", "object", "duration", "geopoint", "geojson", "any"];
   const types = new Set((await fixtureBundles())["formula-errors"]!.tables["errors"]!.schema.fields.map((f) => f.type));
   assert.deepEqual(all.filter((t) => !types.has(t)), []);
+});
+
+test("a formula in a column a form fills is a problem; elsewhere it isn't", () => {
+  const schema = { fields: [{ name: "name", type: "string" }, { name: "notes", type: "string" }] } as never;
+  const views = [{ id: "f", name: "Sign up", layout: "form", fields: ["name"], form: {} }] as never;
+  const table = { schema, rows: [{ id: "r1", name: "a", notes: "b" }], views, cells: [{ id: "r1", field: "name", expr: "(str 1)" }, { id: "r1", field: "notes", expr: "(str 2)" }] } as never;
+  const codes = problemsOf(table, "t").filter((p) => p.code.startsWith("cell.")).map((p) => `${p.code}:${(p as { details?: { field?: string } }).details?.field}`);
+  assert.deepEqual(codes, ["cell.form-question:name"]);
+});
+
+test("formQuestionFields: a form's questions and its time_field", () => {
+  const views = [
+    { id: "f", name: "F", layout: "form", fields: ["a", "b"], form: { time_field: "at" } },
+    { id: "g", name: "G", layout: "table", fields: ["c"] },
+  ] as never;
+  assert.deepEqual([...formQuestionFields(views)].sort(), ["a", "at", "b"]);
+});
+
+test("formQuestionList: the same list while the views are the same, a new one when they change, one empty list for none", () => {
+  const views = [{ id: "f", name: "F", layout: "form", fields: ["a"], form: { time_field: "at" } }] as never;
+  const first = formQuestionList(views);
+  assert.deepEqual([...first].sort(), ["a", "at"]);
+  assert.equal(formQuestionList(views), first);
+  const changed = [{ id: "f", name: "F", layout: "form", fields: ["a", "b"] }] as never;
+  assert.deepEqual([...formQuestionList(changed)].sort(), ["a", "b"]);
+  assert.equal(formQuestionList(undefined), formQuestionList([{ id: "t", name: "T", layout: "table" }] as never));
+  assert.equal(formQuestionList(undefined).length, 0);
 });

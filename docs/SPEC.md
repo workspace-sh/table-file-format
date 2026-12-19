@@ -1292,6 +1292,15 @@ A form view asks for a new row, and shows none:
   leaves it out silently.
 - The rest of the view (`filter`, `sort`, `group` and so on) means nothing
   to a form.
+- **A field a form fills holds values only.** Every field in a form
+  view's `fields`, and its `form.time_field`, takes only values of its
+  type, never a formula of its own in `cells/`: an editor treats `=`
+  typed there as text, a form entry can never make one, and a
+  `cells/` line with an `expr` for such a field is a problem
+  (`cell.form-question`, a warning whose fix removes the formula).
+  Nothing is stored to say so; it follows from the field being asked.
+  Fields no form asks keep a cell's own formula as described in
+  section 3. A field whose type is `any` is asked as text.
 
 **`form`**, each member optional:
 

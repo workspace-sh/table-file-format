@@ -6,7 +6,7 @@
 
 import { cellFormulas } from "./cells.js";
 import { formulaEngineSet } from "./engine.js";
-import { formProblems, type FormProblem } from "./forms.js";
+import { formProblems, formQuestionFields, type FormProblem } from "./forms.js";
 import { enumValues, type Field, type ParsedBundle, type ParsedTable, type Row, type TableSchema, type ValidationError } from "./types.js";
 import { patternsNotChecked, rowValueProblems, valueMessage, type ValueProblem } from "./validator.js";
 
@@ -41,6 +41,7 @@ export type ProblemCode =
   | "line.id-repeated"
   | "line.repeat-left-out"
   | "cell.repeated"
+  | "cell.form-question"
   | "cell.typed-over"
   | "cell.line-unreadable"
   | "file.malformed"
@@ -139,6 +140,7 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "rows.links-not-checked": "notice",
   "pattern.not-checked": "warning",
   "cell.repeated": "warning",
+  "cell.form-question": "warning",
   "bundle.not-a-table": "warning",
   "relation.dangling": "warning",
   "attachment.orphaned": "warning",
@@ -288,11 +290,14 @@ export function problemsOf(table: ParsedTable, name: string, context: ProblemCon
 
   // The cells, then each row's values (a cell with its own formula is checked as a computed field's is: not at all).
   const ids = new Set(rows.map((r) => r.id));
+  // A field a form fills holds values only (SPEC section 9, "Forms").
+  const asked = formQuestionFields(Array.isArray(table.views) ? table.views : []);
   for (const c of table.cells ?? []) {
     const fix: Fix = { kind: "remove-formula", row: c.id, field: c.field, label: "Remove the formula", changesSchema: false };
     if (!ids.has(c.id)) {
       if (!unchecked) push("cell.no-row", { kind: "cell", row: c.id, field: c.field }, `cells/ has a formula for row ${c.id}, which isn't there`, { row: c.id, field: c.field }, [fix]);
     } else if (!fields.has(c.field) || c.field === "id") push("cell.no-field", { kind: "cell", row: c.id, field: c.field }, `cells/ has a formula for field ${c.field}, which isn't there`, { row: c.id, field: c.field }, [fix]);
+    else if (c.expr !== undefined && asked.has(c.field)) push("cell.form-question", { kind: "cell", row: c.id, field: c.field }, `${c.field} is filled by a form, so it holds only values, but row ${c.id} has a formula there`, { row: c.id, field: c.field }, [fix]);
   }
   if (!unchecked) {
     const byId = new Map(rows.map((r) => [r.id, r]));

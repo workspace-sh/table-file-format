@@ -392,6 +392,16 @@ test("a cell given its own formula: its value goes, history says a set and a for
   assert.equal(run(s, { type: "setCellFormula", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "budget", expr: null }).tables[KEY]!.cells, undefined);
 });
 
+test("a column a form fills takes no formula from an edit, but one already there can be taken out (#998)", () => {
+  const plain = start();
+  const t = plain.tables[KEY]!;
+  const askedViews = [...(t.views ?? []), { id: "ask", name: "Ask", layout: "form", fields: ["budget"] }] as never;
+  const asked: AppState = { ...plain, tables: { ...plain.tables, [KEY]: { ...t, views: askedViews } } };
+  assert.equal(run(asked, { type: "setCellFormula", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "budget", expr: "(* 2 1000)" }), asked);
+  const held: AppState = { ...asked, tables: { ...asked.tables, [KEY]: { ...asked.tables[KEY]!, cells: [{ id: "xsdxifzn73ohismzm8q5uri8fe", field: "budget", expr: "1" }] } } };
+  assert.equal(run(held, { type: "setCellFormula", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "budget", expr: null }).tables[KEY]!.cells, undefined);
+});
+
 test("a row deleted with a cell's own formula has it in its delete event", () => {
   const s = run(start(), { type: "setCellFormula", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "budget", expr: "1" }, { type: "deleteRow", rowId: "xsdxifzn73ohismzm8q5uri8fe" }, { type: "answer", response: "delete" });
   const gone = kept(s).find((c) => c.op === "delete")!;

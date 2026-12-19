@@ -31,6 +31,8 @@ export { FIRST_ROWS_FILE, LEGACY_ROWS_FILE, ROWS_DIR, ROWS_FILE_BYTES, estimateR
 export { appendRow } from "./appendRow.js";
 export {
   formProblems,
+  formQuestionFields,
+  formQuestionList,
   formDefinition,
   checkEntry,
   makeEntry,

@@ -496,6 +496,7 @@ export function TableView({
   onUpdateRow,
   cells: cellFormulas,
   onSetCellFormula,
+  formQuestions,
   onSetIteration,
   onAskCellNote,
   onAskMerge,
@@ -1625,7 +1626,7 @@ export function TableView({
                     onAttach={onAttachFile ? () => onAttachFile(row.id, name) : undefined}
                     onAddChoice={onAddEnumValue ? (value) => onAddEnumValue(name, value) : undefined}
                     formula={
-                      onSetCellFormula
+                      onSetCellFormula && !formQuestions?.includes(name)
                         ? {
                             fields: schema.fields,
                             ...(grid ? { grid: { ...grid, here: row.id } } : {}),

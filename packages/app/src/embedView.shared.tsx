@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import { textDirection, type BundleChange, type ParsedTable, type View } from "@workspace.sh/table-core";
+import { formQuestionList, textDirection, type BundleChange, type ParsedTable, type View } from "@workspace.sh/table-core";
 import { BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
 
 import { bundleOf } from "./bundles.ts";
@@ -348,6 +348,7 @@ function Shown({
           bodies={table.bodies}
           relatedTables={related}
           allRows={table.rows}
+          formQuestions={formQuestionList(table.views)}
           {...(remoteImages ? { remoteImages } : {})}
           tableKey={tableName}
           sheet={derived.shown.sheet}

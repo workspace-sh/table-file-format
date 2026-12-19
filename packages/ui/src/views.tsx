@@ -3645,6 +3645,7 @@ export function TableView({
   onPlaceMeasure,
   cells,
   onSetCellFormula,
+  formQuestions,
   onSetIteration,
   onAskCellNote,
   onAskMerge,
@@ -3652,6 +3653,8 @@ export function TableView({
   onUnmerge,
   grid: mergeGrid,
 }: ViewProps) {
+  // Columns a form fills hold values only: `=` typed there is text (SPEC section 9, "Forms").
+  const askedHere = useMemo(() => new Set(formQuestions ?? []), [formQuestions]);
   // Every prop as given, to tell a drawing the screen asked for from one
   // only the index's window caused (drawKey, below).
   // eslint-disable-next-line prefer-rest-params
@@ -3756,7 +3759,7 @@ export function TableView({
       onDeleteRow,
       ...(onAskCellNote && sel?.rowId === rowId ? { onCellNote: () => onAskCellNote(rowId, sel.name, noteFor(rowId, sel.name)) } : {}),
       // Android: a formula for the selected cell, as its keyboard for a number has no `=` to start one with.
-      ...(PLATFORM_OS === "android" && onSetCellFormula && sel?.rowId === rowId && editable(sel.name) && takesCellFormula(fieldMap.get(sel.name))
+      ...(PLATFORM_OS === "android" && onSetCellFormula && sel?.rowId === rowId && editable(sel.name) && !askedHere.has(sel.name) && takesCellFormula(fieldMap.get(sel.name))
         ? { onCellFormula: () => void openCell(rowId, sel.name, undefined, ownFormula(cells, rowId, sel.name, drawnRows.current.get(rowId)) === undefined) }
         : {}),
       ...(onUpdateView ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {}),
@@ -5158,7 +5161,7 @@ export function TableView({
             }
             outsideDraft={barDraft?.rowId === row.id && barDraft.name === name ? barDraft.text : undefined}
             formula={
-              onSetCellFormula
+              onSetCellFormula && !askedHere.has(name)
                 ? {
                     fields: schema.fields,
                     ...(grid ? { grid: { ...grid, here: row.id } } : {}),
@@ -5451,7 +5454,7 @@ export function TableView({
       // A cell with its own formula is edited as that formula (D52); `=…` typed gives it one.
       const own = ownFormula(cells, rowId, name, row);
       const cellFormula: CellFormulaEntry | undefined =
-        onSetCellFormula && kind === "text" && !dated
+        onSetCellFormula && !askedHere.has(name) && kind === "text" && !dated
           ? { fields: schema.fields, ...(grid ? { grid: { ...grid, here: rowId } } : {}), ...(own !== undefined ? { own } : {}) }
           : undefined;
       // Its own formula, its `=` drawn as the bar's prefix and put back on saving.
@@ -6221,7 +6224,7 @@ export function TableView({
     return cellActions({
       ...(onCopyText ? { onCopy: () => (block ? copySpan({ row: block.row, col: block.column, rows: 1, cols: 1 }) : copyCell(rowId, name)) } : {}),
       ...(onOpenBody ? { onOpenBody: () => onOpenBody(rowId), hasBody: bodies?.[rowId] !== undefined } : {}),
-      ...(PLATFORM_OS === "android" && onSetCellFormula && editable(name) && takesCellFormula(fieldMap.get(name))
+      ...(PLATFORM_OS === "android" && onSetCellFormula && editable(name) && !askedHere.has(name) && takesCellFormula(fieldMap.get(name))
         ? { onCellFormula: () => void openCell(rowId, name, undefined, ownFormula(cells, rowId, name, drawnRows.current.get(rowId)) === undefined) }
         : {}),
       ...(onAskCellNote ? { onCellNote: () => onAskCellNote(rowId, name, noteFor(rowId, name)) } : {}),
