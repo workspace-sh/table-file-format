@@ -42,3 +42,26 @@ test("a Sheet view numbers its rows in its saved order; another view has no grid
   assert.ok(sheet.sheets.length > 0);
   assert.equal(sheetShown(held, "household-budget/ledger", view("household-budget/ledger", "f179qhc4jxi7y")), undefined);
 });
+
+test("before the first frame, a table view whose rows don't need its computed values shows them without; the same rows, in the same order (workspace#1256)", () => {
+  const v = view("shop/orders", "hnmryzi51j6jz");
+  const later = showView(held, "shop/orders", v, { formulasLater: true });
+  const now = showView(held, "shop/orders", v);
+  assert.equal(later.formulasLater, true);
+  assert.equal(now.formulasLater, undefined);
+  assert.deepEqual(later.rows.map((r) => r.id), now.rows.map((r) => r.id));
+  assert.ok(now.rows.some((r) => r.total !== undefined));
+  assert.ok(later.rows.every((r) => r.total === undefined));
+});
+
+test("formulas aren't left for later where they decide the rows: a sort or filter on them, a Sheet, a search, a board", () => {
+  for (const [key, id, search] of [
+    ["crm/deals", "6wfiqak18zfgo", ""], // reads a computed field
+    ["household-budget/budget", "435dx9iqim5iz", ""], // a Sheet
+    ["shop/orders", "hnmryzi51j6jz", "a"], // searched
+    ["crm/companies", "fjpuu35p7dxdw", ""], // a board
+  ] as const) {
+    const shown = showView(held, key, view(key, id), { formulasLater: true, search });
+    assert.equal(shown.formulasLater, undefined, `${key} ${id}`);
+  }
+});

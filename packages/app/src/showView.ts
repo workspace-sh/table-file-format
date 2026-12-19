@@ -6,6 +6,7 @@
 import {
   applyView,
   isSheet,
+  readsComputed,
   searchRows,
   sheetOrder,
   type ParsedTable,
@@ -33,6 +34,8 @@ export interface ShownView {
   rows: Row[];
   /** How many rows the view shows before the search: "3 of 12 matching". */
   inView: number;
+  /** Its rows are without their computed values, which come a moment later (`formulasLater`). */
+  formulasLater?: true;
   sheet?: SheetGridShown;
   /**
    * A view with merged cells (D58): its rows' ids in its own order, as
@@ -70,12 +73,16 @@ export function showView(
   tables: Record<string, ParsedTable>,
   key: string,
   view: View,
-  options: { arrangement?: Arrangement; search?: string; viewerText?: TextOrder } = {},
+  options: { arrangement?: Arrangement; search?: string; viewerText?: TextOrder; formulasLater?: boolean } = {},
 ): ShownView {
   const table = tables[key]!;
   const { arrangement, search = "", viewerText } = options;
   const shown = arrangedView(view, arrangement);
+  // Drawn first without its computed values, when nothing about which rows it shows, or in what order, needs them:
+  // a table or list, not a Sheet (whose grid formulas place), with no search yet.
+  const later = !!options.formulasLater && (shown.layout === "table" || shown.layout === "list") && !isSheet(shown) && search === "" && !readsComputed(table, shown);
   const viewRows = applyView(table, shown, {
+    ...(later ? { computed: false } : {}),
     // Lookups and rollups through a relation to another .table reach it too.
     tables: relatedTables(tables, bundleOf(key)),
     self: tableNameOf(key),
@@ -84,7 +91,7 @@ export function showView(
   const rows = searchRows(viewRows, search, { schema: table.schema, bodies: table.bodies });
   const sheet = sheetShown(tables, key, view);
   const grid = sheet?.order ?? (view.merged?.length ? savedOrder(tables, key, view, rows, !!arrangement || search !== "") : undefined);
-  return { view: shown, rows, inView: viewRows.length, ...(sheet ? { sheet } : {}), ...(grid ? { grid } : {}) };
+  return { view: shown, rows, inView: viewRows.length, ...(later ? { formulasLater: true as const } : {}), ...(sheet ? { sheet } : {}), ...(grid ? { grid } : {}) };
 }
 
 /** The rows' ids in the view's own order: what's shown, unless this viewer arranged or searched it. */

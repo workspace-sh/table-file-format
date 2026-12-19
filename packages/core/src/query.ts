@@ -52,14 +52,15 @@ export function searchRows(
 export function applyView(
   parsed: ParsedTable,
   view: View,
-  options: ComputeOptions & { text?: TextOrder } = {},
+  options: ComputeOptions & { text?: TextOrder; computed?: boolean } = {},
 ): Row[] {
-  const { text, ...compute } = options;
+  const { text, computed = true, ...compute } = options;
   // Computed fields first, so a view can filter and sort on them. The
   // results live only in the returned rows — never in parsed.rows.
   // `options.tables` lets lookups and linked rows reach other tables (D36),
   // and the table's own views let formulas read its Sheet views (D41).
-  let rows = computeRows(parsed.schema, parsed.rows, { views: parsed.views, ...(parsed.cells ? { cells: parsed.cells } : {}), ...(parsed.meta?.iteration ? { iteration: parsed.meta.iteration } : {}), ...compute }).rows;
+  // `computed: false` leaves them out, for a view drawn before they're worked out (readsComputed says when it may be).
+  let rows = !computed ? parsed.rows : computeRows(parsed.schema, parsed.rows, { views: parsed.views, ...(parsed.cells ? { cells: parsed.cells } : {}), ...(parsed.meta?.iteration ? { iteration: parsed.meta.iteration } : {}), ...compute }).rows;
   if (view.filter) rows = applyFilters(rows, view.filter, parsed.schema);
   // Rows hidden by hand (D58).
   if (view.hidden && view.hidden.length > 0) {
@@ -75,6 +76,21 @@ export function applyView(
     rows = applySort(rows, view.sort, parsed.schema, text ? { text } : {});
   }
   return rows;
+}
+
+/**
+ * Whether a view's rows depend on its table's computed values: a filter, sort, grouping or colour rule that
+ * names a computed field, or a field with cells' own formulas (D52). Such a view is drawn only once they're worked
+ * out; any other can be drawn first with them left out and take them a moment later. Every name in those
+ * settings counts, so a filter's value that happens to be such a name counts too: it says yes when unsure.
+ */
+export function readsComputed(parsed: ParsedTable, view: View): boolean {
+  const computed = new Set(parsed.schema.fields.filter((f) => f.computed).map((f) => f.name));
+  for (const c of parsed.cells ?? []) computed.add(c.field);
+  if (computed.size === 0) return false;
+  const named = (value: unknown): boolean =>
+    typeof value === "string" ? computed.has(value) : Array.isArray(value) ? value.some(named) : value !== null && typeof value === "object" ? Object.values(value).some(named) : false;
+  return named([view.filter, view.sort, view.group, view.colors]);
 }
 
 /**

@@ -356,7 +356,18 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.tables]);
 
-  const derived = derive(useSearchBehind(state), { locale, newTableIn: "none" });
+  // The screen's first frame goes up without the table's computed values when its rows don't need them,
+  // and the next one has them (workspace#1256). Two states, one event: the frame after the first is drawn.
+  // Where there are no frames to wait for (no requestAnimationFrame), they're worked out from the start.
+  const [firstFrame, setFirstFrame] = useState(() => typeof requestAnimationFrame === "function");
+  useEffect(() => {
+    if (!firstFrame) return;
+    const frame = requestAnimationFrame(() => setFirstFrame(false));
+    return () => cancelAnimationFrame(frame);
+    // Once, as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const derived = derive(useSearchBehind(state), { locale, newTableIn: "none", formulasLater: firstFrame });
   // The reader's language, as the document's app gives it, formats the cells' dates and numbers too (#830).
   const display = useMemo(() => withViewerLocale(own, locale), [own, locale]);
   const related = useMemo(() => relatedTables(state.tables, bundleOf(state.active)), [state.tables, state.active]);
