@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { filesOfFolder, packTableFileFrom, readTableDocument, tableFormOf, unpackTableFileTo, writeTableFileTo } from "./document.js";
+import { filesOfFolder, isAttachmentFile, packTableFileFrom, readTableDocument, tableFormOf, takeFromTableFile, unpackTableFileTo, writeTableFileTo } from "./document.js";
 import { memoryFs, readBundle, readTableRows, writeBundleTo } from "./io.js";
 import { bundleFiles, readTableArchive } from "./archive.js";
 import { estimateRows } from "./rowFiles.js";
@@ -145,6 +145,54 @@ test("a single file is packed from its folder and unpacked into one without pars
     assert.deepEqual(readdirSync(withIndex), ["meta.json"]);
     // A file that isn't one .table folder is refused.
     await assert.rejects(unpackTableFileTo(nodeFs, writeZip([{ name: "a/b.txt", data: new Uint8Array(1) }]), join(s.dir, "x")), /one <name>\.table folder/);
+  } finally {
+    s.done();
+  }
+});
+
+test("a single file's attachments can be left in it as it's unpacked, taken out one at a time, and carried when it's packed again", async () => {
+  const s = scratch();
+  try {
+    const folder = join(s.dir, "work", "crm.table");
+    cpSync(join(fixtures, "crm.table"), folder, { recursive: true });
+    const pictures = join(folder, "tables", "deals", "attachments");
+    mkdirSync(pictures, { recursive: true });
+    writeFileSync(join(pictures, "a.jpg"), new Uint8Array([1, 2, 3]));
+    writeFileSync(join(pictures, "b.jpg"), new Uint8Array([4, 5, 6, 7]));
+    const target = join(s.dir, "crm.table");
+    await packTableFileFrom(nodeFs, folder, target);
+    const whole = filesUnder(folder);
+
+    // Unpacked with its attachments left in the file: everything else is there, and what was left is said.
+    const work = join(s.dir, "partial", "crm.table");
+    const left = await unpackTableFileTo(nodeFs, new Uint8Array(readFileSync(target)), work, isAttachmentFile);
+    assert.deepEqual(left.filter((l) => l.startsWith("tables/deals/")).sort(), ["tables/deals/attachments/a.jpg", "tables/deals/attachments/b.jpg"]);
+    assert.ok(left.length > 2, "the fixture's own attachments are left too");
+    assert.ok(Object.keys(filesUnder(work)).every((p) => !p.includes("/attachments/")), "no attachment is inflated");
+    const rest = { ...whole };
+    for (const l of left) delete rest[l];
+    assert.deepEqual(filesUnder(work), rest);
+
+    // One taken out: only it.
+    await takeFromTableFile(nodeFs, new Uint8Array(readFileSync(target)), work, ["tables/deals/attachments/b.jpg", "tables/deals/attachments/none.jpg"]);
+    assert.deepEqual(Object.keys(filesUnder(work)).filter((p) => p.includes("/attachments/")), ["tables/deals/attachments/b.jpg"]);
+    assert.deepEqual([...readFileSync(join(work, "tables", "deals", "attachments", "b.jpg"))], [4, 5, 6, 7]);
+
+    // A row edited, then packed: the attachment never taken out is carried from the file as it was.
+    const deals = join(work, "tables", "deals", "rows", "0001.ndjson");
+    writeFileSync(deals, `${readFileSync(deals, "utf8")}{"id":"new","title":"Added"}\n`);
+    await packTableFileFrom(nodeFs, work, target, left);
+    const again = join(s.dir, "again", "crm.table");
+    await unpackTableFileTo(nodeFs, new Uint8Array(readFileSync(target)), again);
+    assert.deepEqual(filesUnder(again), { ...whole, "tables/deals/rows/0001.ndjson": readFileSync(deals).toString("hex") });
+
+    // Packed without saying what was left, it would be dropped: which is why it's said.
+    const copy = join(s.dir, "copy", "crm.table");
+    mkdirSync(dirname(copy), { recursive: true });
+    await packTableFileFrom(nodeFs, work, copy, left, target);
+    const fromCopy = join(s.dir, "fromCopy", "crm.table");
+    await unpackTableFileTo(nodeFs, new Uint8Array(readFileSync(copy)), fromCopy);
+    assert.deepEqual([...readFileSync(join(fromCopy, "tables", "deals", "attachments", "a.jpg"))], [1, 2, 3], "carried from another file into a copy");
   } finally {
     s.done();
   }

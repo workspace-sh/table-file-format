@@ -9,7 +9,7 @@
 // file to its own, and packing copies the files that didn't change as they
 // are, so a table of a million rows opens and saves for what its bytes cost.
 
-import { packTableFileFrom, unpackTableFileTo } from "@workspace.sh/table-core";
+import { isAttachmentFile, packTableFileFrom, takeFromTableFile, unpackTableFileTo } from "@workspace.sh/table-core";
 import { joinPath, type TableFs } from "@workspace.sh/table-core/io";
 import type { Confirm } from "./confirm.ts";
 
@@ -41,11 +41,56 @@ const stampOf = (workDir: string) => `${workDir}.stamp`;
  * gives: its size and time, or a hash), in which case it's kept as it is,
  * its index with it.
  */
-export async function unpackTableFile(fs: TableFs, bytes: Uint8Array, workDir: string, stamp: string): Promise<void> {
+export async function unpackTableFile(
+  fs: TableFs,
+  bytes: Uint8Array,
+  workDir: string,
+  stamp: string,
+  /** Leave attachments in the file, for an app that takes each out as it's drawn (takeAttachment). */
+  opts: { attachmentsLater?: boolean } = {},
+): Promise<void> {
   if (await unpackedFrom(fs, workDir, stamp)) return;
   await fs.remove(workDir);
-  await unpackTableFileTo(fs, bytes, workDir);
+  await fs.remove(leftOf(workDir));
+  // A table's attachments stay in the file until they're drawn (takeAttachment): a zip's entries are
+  // each compressed on their own, so opening a table of pictures inflates its rows, not its pictures.
+  const left = await unpackTableFileTo(fs, bytes, workDir, opts.attachmentsLater ? isAttachmentFile : undefined);
+  if (left.length > 0) await fs.writeText(leftOf(workDir), JSON.stringify(left));
   await fs.writeText(stampOf(workDir), stamp);
+}
+
+/** Beside a working folder: the files its single file still holds and it doesn't, by their places in it. */
+const leftOf = (workDir: string) => `${workDir}.left`;
+
+/** The files a working folder was unpacked without, still in its single file: none for a folder unpacked whole. */
+export async function leftInFile(fs: TableFs, workDir: string): Promise<Set<string>> {
+  try {
+    const text = await fs.readText(leftOf(workDir));
+    return new Set(text ? (JSON.parse(text) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** An attachment's place in a `.table` folder: `tables/<table>/attachments/<file>`. */
+export const attachmentPlace = (table: string, fileName: string): string => `tables/${table}/attachments/${fileName}`;
+
+/**
+ * Take one attachment the working folder was unpacked without out of its
+ * single file (`bytes`, the file as the folder was made from it): only that
+ * entry is inflated. Then it's drawn from the folder as any.
+ */
+export async function takeAttachment(fs: TableFs, bytes: Uint8Array, workDir: string, place: string): Promise<void> {
+  await takeFromTableFile(fs, bytes, workDir, [place]);
+}
+
+/** Files removed from a working folder that its single file still holds: they're not carried into it again. */
+export async function dropLeft(fs: TableFs, workDir: string, places: Iterable<string>): Promise<void> {
+  const left = await leftInFile(fs, workDir);
+  if (left.size === 0) return;
+  for (const place of places) left.delete(place);
+  if (left.size === 0) await fs.remove(leftOf(workDir));
+  else await fs.writeText(leftOf(workDir), JSON.stringify([...left]));
 }
 
 /**
@@ -83,7 +128,7 @@ export async function packTableFile(fs: TableFs, workDir: string, target: string
     const made = await fs.readText(stampOf(workDir));
     if (made !== null && made !== now) throw new ChangedElsewhere(target);
   }
-  await packTableFileFrom(fs, workDir, target);
+  await packTableFileFrom(fs, workDir, target, await leftInFile(fs, workDir));
 }
 
 /** After a pack, the stamp of the file as it now is: so the next open keeps the working folder. */
@@ -191,7 +236,8 @@ export async function copyPathFor(fs: TableFs, target: string): Promise<string> 
  */
 export async function keepEditsAsCopy(fs: TableFs, workDir: string, target: string): Promise<string> {
   const copy = await copyPathFor(fs, target);
-  await packTableFileFrom(fs, workDir, copy);
+  // Attachments never taken out are carried from the file as it now is: the one they came from has been written over.
+  await packTableFileFrom(fs, workDir, copy, await leftInFile(fs, workDir), target);
   await takeFileAsItIs(fs, workDir);
   return copy;
 }
@@ -203,6 +249,7 @@ export async function keepEditsAsCopy(fs: TableFs, workDir: string, target: stri
 export async function takeFileAsItIs(fs: TableFs, workDir: string): Promise<void> {
   await fs.remove(workDir);
   await fs.remove(stampOf(workDir));
+  await fs.remove(leftOf(workDir));
 }
 
 /**
