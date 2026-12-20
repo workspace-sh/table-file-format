@@ -62,7 +62,7 @@ export { formatValue, stringFormatKind, tryIntl, type DisplayOptions } from "./f
 export { textDirection, type TextDirection } from "./direction.js";
 export { compareText, type TextOrder } from "./collate.js";
 export { readTableArchive, writeTableArchive, bundleFiles, type BundleFile, type ReadArchiveOptions } from "./archive.js";
-export { filesOfFolder, packTableFileFrom, readTableDocument, tableFormOf, unpackPlan, unpackTableFileTo, writeTableFileTo, type TableDocument, type TableForm } from "./document.js";
+export { filesOfFolder, isAttachmentFile, packTableFileFrom, readTableDocument, tableFormOf, takeFromTableFile, unpackPlan, unpackTableFileTo, writeTableFileTo, type TableDocument, type TableForm } from "./document.js";
 export type { LazyZipEntry } from "./zip.js";
 export { archiveStamp } from "./zip.js";
 export { archiveFs, ARCHIVE_WHOLE_AT_MOST } from "./archiveFs.js";

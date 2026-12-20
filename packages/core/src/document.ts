@@ -100,24 +100,59 @@ const notTheDocument = (name: string): boolean => /^index\.sqlite/.test(name) ||
 /** A `.gitignore` the index host wrote to keep its index out of git, which isn't the document's either. */
 const indexIgnore = (text: string): boolean => text.split(/\r?\n/).every((line) => line.trim() === "" || line.trim() === "index.sqlite*");
 
+/** Whether a file in a `.table` folder is one of a table's attachments (SPEC section 6): `tables/<name>/attachments/<file>`. */
+export const isAttachmentFile = (inside: string): boolean => /^tables\/[^/]+\/attachments\/[^/]+$/.test(inside);
+
 /**
  * Unpack the single-file `.table` in `bytes` into the folder `dir`, each
  * file inflated straight to its own file: nothing is parsed, so a table of
  * a million rows costs what its bytes cost. The folder is the document as
  * its file holds it; reading it is the reader's work, as for any folder.
  * Throws for a file that isn't one `<name>.table/` root.
+ *
+ * `leave` keeps files in the archive, unwritten: each entry of a zip is
+ * compressed on its own and found by the central directory, so one can be
+ * taken out later (takeFromTableFile) without inflating any other. What was
+ * left is returned, by its place in the folder.
  */
-export async function unpackTableFileTo(fs: TableFs, bytes: Uint8Array, dir: string): Promise<void> {
+export async function unpackTableFileTo(fs: TableFs, bytes: Uint8Array, dir: string, leave?: (inside: string) => boolean): Promise<string[]> {
   if (!fs.writeBytes) throw new Error("this file system can't write a single-file .table's files (no writeBytes)");
   const entries = new Map(readZipRaw(bytes).map((e) => [e.name, e]));
   const plan = unpackPlan([...entries.keys()]);
+  const left: string[] = [];
   await fs.mkdir(dir);
   for (const [name, inside] of plan) {
-    const entry = entries.get(name)!;
-    const at = joinPath(dir, inside);
-    await fs.mkdir(at.slice(0, at.lastIndexOf("/")));
-    await fs.writeBytes(at, joined([...rawChunks(entry)], entry.size));
+    if (leave?.(inside)) {
+      left.push(inside);
+      continue;
+    }
+    await writeEntry(fs, entries.get(name)!, joinPath(dir, inside));
   }
+  return left;
+}
+
+/**
+ * Take files out of the single-file `.table` in `bytes` into its folder
+ * `dir`, by their places in it: only those entries are inflated. A place
+ * the file doesn't hold is passed over.
+ */
+export async function takeFromTableFile(fs: TableFs, bytes: Uint8Array | readonly RawZipEntry[], dir: string, insides: Iterable<string>): Promise<void> {
+  if (!fs.writeBytes) throw new Error("this file system can't write a single-file .table's files (no writeBytes)");
+  const raws = bytes instanceof Uint8Array ? readZipRaw(bytes) : bytes;
+  const byInside = new Map(unpackPlan(raws.map((e) => e.name)).map(([name, inside]) => [inside, name]));
+  const entries = new Map(raws.map((e) => [e.name, e]));
+  for (const inside of insides) {
+    const name = byInside.get(inside);
+    if (name !== undefined) await writeEntry(fs, entries.get(name)!, joinPath(dir, inside));
+  }
+}
+
+async function writeEntry(fs: TableFs, entry: RawZipEntry, at: string): Promise<void> {
+  await fs.mkdir(at.slice(0, at.lastIndexOf("/")));
+  // Written beside and renamed over: a file taken out while the table is drawn is never seen half written.
+  const staged = `${at}.tmp`;
+  await fs.writeBytes!(staged, joined([...rawChunks(entry)], entry.size));
+  await fs.rename(staged, at);
 }
 
 /**
@@ -148,15 +183,26 @@ export function unpackPlan(names: string[]): [name: string, inside: string][] {
  * compressed again (with D51 that is usually one rows file). Written beside
  * the target and renamed over it.
  */
-export async function packTableFileFrom(fs: TableFs, dir: string, target: string): Promise<void> {
+/**
+ * `left`: files the folder was unpacked without (unpackTableFileTo's
+ * `leave`) and that aren't in it now, copied as they are from the archive
+ * at `carryFrom` (the target, unless said).
+ */
+export async function packTableFileFrom(fs: TableFs, dir: string, target: string, left: Iterable<string> = [], carryFrom: string = target): Promise<void> {
   if (!fs.readBytes || !fs.writeBytes) throw new Error("this file system can't read and write files as bytes");
   const name = target.slice(target.lastIndexOf("/") + 1);
   if (!name.endsWith(BUNDLE_EXTENSION)) throw new Error(`a .table's name ends ${BUNDLE_EXTENSION}: ${name}`);
-  const before = await fs.readBytes(target);
   const held = new Map<string, RawZipEntry>();
-  if (before) {
+  for (const from of new Set([target, carryFrom])) {
+    const before = await fs.readBytes(from);
+    if (!before) continue;
     try {
-      for (const e of readZipRaw(before)) held.set(e.name, e);
+      // Each archive is rooted at its own file's name; its entries are held by the name they'd have in the target's.
+      const root = `${from.slice(from.lastIndexOf("/") + 1)}/`;
+      for (const e of readZipRaw(before)) {
+        const as = e.name.startsWith(root) ? `${name}/${e.name.slice(root.length)}` : e.name;
+        if (!held.has(as)) held.set(as, as === e.name ? e : { ...e, name: as });
+      }
     } catch {
       // Not an archive we can read: everything is compressed again.
     }
@@ -170,10 +216,23 @@ export async function packTableFileFrom(fs: TableFs, dir: string, target: string
     }
   };
   await walk("");
+  // Files left in the archive when it was unpacked (unpackTableFileTo's `leave`) and never taken out: copied from it as they are.
+  const onDisk = new Set(paths);
+  const carried = new Set<string>();
+  for (const inside of left) {
+    if (!onDisk.has(inside) && held.has(`${name}/${inside}`)) {
+      carried.add(inside);
+      paths.push(inside);
+    }
+  }
   // The manifest first, then the rest in byte order: the same folder packs in the same order.
   paths.sort((a, b) => (a === BundleEntry.meta ? -1 : b === BundleEntry.meta ? 1 : a < b ? -1 : a > b ? 1 : 0));
   const entries: (ZipEntry | RawZipEntry)[] = [];
   for (const path of paths) {
+    if (carried.has(path)) {
+      entries.push(held.get(`${name}/${path}`)!);
+      continue;
+    }
     const data = await fs.readBytes(joinPath(dir, path));
     if (!data) continue;
     if (path === ".gitignore" && indexIgnore(new TextDecoder().decode(data))) continue;
