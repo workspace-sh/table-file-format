@@ -1271,13 +1271,10 @@ export function TableView({
       return id === undefined ? undefined : cells.current.get(`${id}\u0000${fields[0]}`);
     },
   };
-  // A cell asked to open for editing. It clears once the cell has heard it
-  // (the cell's effect runs first), so the cell doesn't open again when its
-  // row is scrolled away and built anew.
+  // A cell asked to open for editing. It clears once the cell is open
+  // (`onEditHeard`), so the cell doesn't open again when its row is scrolled
+  // away and built anew, and a row rebuilt before then still opens.
   const [editRequest, setEditRequest] = useState<{ key: string; n: number; text?: string } | null>(null);
-  useEffect(() => {
-    if (editRequest) setEditRequest(null);
-  }, [editRequest]);
   const cellKey = (rowId: string, name: string) => `${rowId}\u0000${name}`;
   // A place to take the focus once its row is built.
   const focusWhenBuilt = useRef<GridPlace | null>(null);
@@ -1618,6 +1615,7 @@ export function TableView({
                     xalign={xalign}
                     autoEdit={i === 0 && row.id === justAdded}
                     editRequest={editRequest?.key === cellKey(row.id, name) ? editRequest : undefined}
+                    onEditHeard={() => setEditRequest((asked) => (asked?.key === cellKey(row.id, name) ? null : asked))}
                     // Editing closed from the keyboard: the grid takes it back, where Enter or Tab leads.
                     onEditEnd={(how) => {
                       const at = placeOf(cellKey(row.id, name));

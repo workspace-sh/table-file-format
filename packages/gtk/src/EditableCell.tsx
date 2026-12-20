@@ -50,6 +50,12 @@ export interface EditableCellProps {
    * there when given.
    */
   editRequest?: { n: number; text?: string };
+  /**
+   * The request was taken: the cell is open, or its file is being chosen. Until
+   * then the grid keeps asking, so a cell built anew (its row rebuilt as the
+   * table learns its width) opens in place of the one that heard it first.
+   */
+  onEditHeard?: () => void;
   /** Editing closed from the keyboard, and how: the grid moves on from it. */
   onEditEnd?: (how: GridEditEnd) => void;
   /**
@@ -165,7 +171,7 @@ const PICKERS: Record<DateKind, { tooltip: string; icon: string }> = {
   time: { tooltip: "Choose a Time", icon: "preferences-system-time-symbolic" },
 };
 
-export function EditableCell({ field, value, onCommit, relatedTables, onOpenRelation, lines, xalign = 0, autoEdit, onAttach, editRequest, onEditEnd, formula, onAddChoice }: EditableCellProps) {
+export function EditableCell({ field, value, onCommit, relatedTables, onOpenRelation, lines, xalign = 0, autoEdit, onAttach, editRequest, onEditHeard, onEditEnd, formula, onAddChoice }: EditableCellProps) {
   const kind = editorKind(field);
   const { locale } = useDisplaySettings();
   const [editing, setEditing] = useState(false);
@@ -254,11 +260,26 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
     setEditing(true);
   };
 
+  // Said once the editor is drawn, by the cell that drew it: a cell let go of first never says it.
+  const heard = useRef(false);
+  useEffect(() => {
+    if (!editing || !heard.current) return;
+    heard.current = false;
+    onEditHeard?.();
+    // Once each time it opens for a request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
   // The grid's keyboard asking: an attachment chooses its file; the rest open.
   useEffect(() => {
     if (!editRequest) return;
-    if (kind === "attachment" && onAttach) onAttach();
-    else start(editRequest.text);
+    if (kind === "attachment" && onAttach) {
+      onAttach();
+      onEditHeard?.();
+    } else {
+      heard.current = true;
+      start(editRequest.text);
+    }
     // Once for each request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRequest?.n]);
