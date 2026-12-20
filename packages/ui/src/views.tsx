@@ -5235,6 +5235,8 @@ export function TableView({
   // the rows from the one selected (#917), and its menu is the row's, or the selected rows'.
   const rowNumberCell = (rowId: string, n: number | string | undefined) => {
     const rowSelected = wholeKind === "rows" && fields[0] !== undefined && inSelection(rowId, fields[0]);
+    // Inside the row's line below it, unless the row's cells draw their own lines.
+    const numberHeight = heightOf(rowId) - (splitRow(rowId) ? 0 : ROW_BORDER);
     const number = (
       <html.div
         onTouchStart={() => {
@@ -5249,14 +5251,15 @@ export function TableView({
               }
             : undefined
         }
-        style={[styles.rowNumber, styles.rowNumberWide(numberWidth), splitRow(rowId) && styles.cellLineBelow, rowSelected && styles.lineSelected, CELL_MENUS && styles.slotFill]}
+        // The row's own height, not a stretch: on iOS the menu's native view doesn't pass the row's height to what it holds.
+        style={[styles.rowNumber, styles.rowNumberWide(numberWidth), styles.rowHeight(numberHeight), splitRow(rowId) && styles.cellLineBelow, rowSelected && styles.lineSelected]}
       >
         <html.span>{n}</html.span>
       </html.div>
     );
     if (!CELL_MENUS || !rangesHere) return number;
     return (
-      <html.div style={[styles.headerSlot, styles.rowNumberWide(numberWidth)]}>
+      <html.div style={[styles.headerSlot, styles.rowNumberWide(numberWidth), styles.rowHeight(numberHeight)]}>
         <RowActions fill actions={rowNumberMenu(rowId)} onOpen={() => openingRowNumber(rowId)}>
           {number}
         </RowActions>
