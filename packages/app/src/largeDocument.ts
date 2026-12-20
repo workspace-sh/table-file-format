@@ -5,7 +5,7 @@
 // do, for any host to share (Workspace's TableFileView among them), so no
 // host reads a large file's every row into memory to show it.
 
-import { readTableArchive, type Row } from "@workspace.sh/table-core";
+import { isArchivedRowsFile, rawChunks, readTableArchive, readZipRaw, type RawZipEntry, type Row } from "@workspace.sh/table-core";
 import type { Address } from "@workspace.sh/table-core";
 import { fromBundle } from "./bundles.ts";
 import { embedIn, type EmbedRead } from "./embed.ts";
@@ -16,22 +16,52 @@ import type { Library } from "./library.ts";
 /** How much of a large rows file is read to judge how many rows it holds. */
 const JUDGED_FROM_BYTES = 256 * 1024;
 
+/** Rows smaller than this are read whole with their table, never judged: as readTableArchive's own threshold. */
+const JUDGED_ABOVE_BYTES = 1 << 20;
+
 /**
  * Whether a single file holds a table of INDEXED_FROM rows or more: judged
- * from the start of each large rows file, the rest left compressed.
+ * from the archive's directory (each table's rows files and their sizes) and
+ * the start of a large one's first rows file. Nothing else is inflated: a
+ * file of a hundred pictures is looked at for what its rows cost, never for
+ * its pictures.
  */
 export async function holdsLargeTable(bytes: Uint8Array, from: number = INDEXED_FROM): Promise<boolean> {
-  let large = false;
-  await readTableArchive(bytes, {
-    rowsLazily: (_name, _table, rows) => {
-      const head = rows.head(JUDGED_FROM_BYTES);
-      const count = head.length >= rows.size ? linesInBytes(head) : (linesInBytes(head) / Math.max(1, head.length)) * rows.size;
-      if (count >= from) large = true;
-      // Never parsed here: this is only a look.
-      return true;
-    },
-  });
-  return large;
+  const rowsOf = new Map<string, RawZipEntry[]>();
+  for (const entry of readZipRaw(bytes)) {
+    if (!isArchivedRowsFile(entry.name)) continue;
+    const table = entry.name.slice(0, entry.name.lastIndexOf("/rows"));
+    const parts = rowsOf.get(table);
+    if (parts) parts.push(entry);
+    else rowsOf.set(table, [entry]);
+  }
+  for (const parts of rowsOf.values()) {
+    parts.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const size = parts.reduce((n, p) => n + p.size, 0);
+    if (size < JUDGED_ABOVE_BYTES) continue;
+    const head = headOf(parts[0]!, JUDGED_FROM_BYTES);
+    const count = head.length >= size ? linesInBytes(head) : (linesInBytes(head) / Math.max(1, head.length)) * size;
+    if (count >= from) return true;
+  }
+  return false;
+}
+
+/** An entry's first `bytes` bytes or so, inflated a piece at a time and no further. */
+function headOf(entry: RawZipEntry, bytes: number): Uint8Array {
+  const pieces: Uint8Array[] = [];
+  let held = 0;
+  for (const piece of rawChunks(entry)) {
+    pieces.push(piece);
+    held += piece.length;
+    if (held >= bytes) break;
+  }
+  const out = new Uint8Array(held);
+  let at = 0;
+  for (const p of pieces) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
 }
 
 /** A large single file read as a document: what to show, its large tables' first rows, and its folder (its working folder from now on). */
