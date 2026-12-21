@@ -7415,6 +7415,11 @@ function webHost(url: string): string {
   return m?.[1]?.toLowerCase() ?? url;
 }
 
+/** Rows of gallery cards drawn in the first frame: a screenful, and a little more. */
+const GALLERY_FIRST_ROWS = 4;
+/** Rows of gallery cards added each frame after the first, until all are drawn. */
+const GALLERY_ROWS_A_FRAME = 2;
+
 export function GalleryView({
   view,
   cut,
@@ -7479,8 +7484,18 @@ export function GalleryView({
   const cardsPerRow = perRowOf(containerWidth);
 
   // Cut (`cut`), only the first cards are drawn.
-  const drawn = cut === undefined ? rows : rows.slice(0, cut);
-  const ids = drawn.map((r) => r.id);
+  const all = cut === undefined ? rows : rows.slice(0, cut);
+  // The first screen of cards in the first frame, and the rest a few rows a frame after it: a gallery of a
+  // hundred pictures shows at once rather than after every card is made (workspace#1280).
+  const firstScreen = Math.max(1, cardsPerRow) * GALLERY_FIRST_ROWS;
+  const [shown, setShown] = useState(firstScreen);
+  useEffect(() => {
+    if (shown >= all.length) return;
+    const next = requestAnimationFrame(() => setShown((n) => n + Math.max(1, cardsPerRow) * GALLERY_ROWS_A_FRAME));
+    return () => cancelAnimationFrame(next);
+  }, [shown, all.length, cardsPerRow]);
+  const drawn = shown >= all.length ? all : all.slice(0, shown);
+  const ids = all.map((r) => r.id);
   const cards = useCardKeys({
     move: (id, key) => moveInGrid(ids, cardsPerRow, id, key),
     firstId: ids[0],
