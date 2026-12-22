@@ -111,6 +111,7 @@ import { useHaptics } from "./Haptics";
 import { fieldHint, fieldHintText } from "./fieldHintFacts";
 import { FieldHint, Hinted } from "./FieldHint";
 import { ErrorMark } from "./internal/ErrorMark";
+import { NearPage } from "./internal/NearPage";
 import { PictureMark } from "./internal/PictureMark";
 import { isImageFile, useAttachmentUrl } from "./Attachments";
 import { AttachmentImage } from "./internal/AttachmentImage";
@@ -7542,10 +7543,14 @@ export function GalleryView({
               // The picture fills the card's head. Where files can be attached it opens as the cell's does.
               onAttachFile && galleryField ? (
                 <html.button aria-label={`Open ${pictureName}`} style={styles.galleryPictureButton} onClick={() => onAttachFile(row.id, galleryField, pictureName)}>
-                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
+                  <NearPage aspectRatio={16 / 9}>
+                    <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
+                  </NearPage>
                 </html.button>
               ) : (
-                <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
+                <NearPage aspectRatio={16 / 9}>
+                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
+                </NearPage>
               )
             ) : wanted ? (
               // Asked for and not drawn: the site is gone, or what came back isn't a picture.
