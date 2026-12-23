@@ -21,13 +21,13 @@ interface Action<Id extends string> {
 }
 
 /** Something that can be done to a row as a whole, from its row menu. */
-export type RowAction = Action<"open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "merge-range" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "delete">;
+export type RowAction = Action<"add-to-table" | "open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "merge-range" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "delete">;
 
 /** Something that can be done to a column, from its header's menu (columnActions). */
 export type FieldAction = Action<"insert-left" | "insert-right" | "reset-width" | "delete-field">;
 
 /** Something done to what's selected, from a cell's, the selection's or a header's menu (#917). */
-export type CellAction = Action<"copy" | "select-row" | "select-column" | "field-settings">;
+export type CellAction = Action<"copy" | "select-row" | "select-column" | "select-group" | "field-settings">;
 
 /** Any: what a menu drawn by the RowActions slot is made of. */
 export type MenuAction = RowAction | FieldAction | CellAction;
@@ -438,6 +438,8 @@ export function rowActions(
     onInsertRow?: (rowId: string, where: "above" | "below") => void;
     /** Fit the row's height to what it holds. */
     onFitRow?: (rowId: string) => void;
+    /** A held answer's row ("To review"): added to the table it's held for. */
+    onAddToTable?: (rowId: string) => void;
     /** Only for a row the user has resized: back to the view's height. */
     onResetRowHeight?: (rowId: string) => void;
     onDeleteRow?: (rowId: string) => void;
@@ -456,7 +458,9 @@ export function rowActions(
   },
 ): RowAction[] {
   const actions: RowAction[] = [];
-  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells, onMergeRange } = can;
+  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells, onMergeRange, onAddToTable } = can;
+  // A held answer: what's done with it comes first.
+  if (onAddToTable) actions.push({ id: "add-to-table", label: "Add to Table", symbol: ADD_TO_TABLE, onSelect: () => onAddToTable(rowId) });
   // A row's page opens from here, or starts here: on a touch screen
   // the menu is the only way in to a row without one.
   if (onOpenBody) {
@@ -499,6 +503,15 @@ export function rowActions(
 }
 
 const COPY = { sf: "doc.on.doc", material: "content_copy" };
+const ADD_TO_TABLE = { sf: "tray.and.arrow.down", material: "move_to_inbox" };
+
+/** A group's heading menu (touch and hold, or right-click): its rows selected, and what applies to them all (rowsActions). */
+export function groupActions(rowIds: readonly string[], can: { onSelectGroup?: () => void }, rows: MenuAction[]): MenuAction[] {
+  if (rowIds.length === 0) return [];
+  const actions: MenuAction[] = [];
+  if (can.onSelectGroup) actions.push({ id: "select-group", label: "Select Group", symbol: { sf: "checklist", material: "checklist" }, onSelect: can.onSelectGroup });
+  return [...actions, ...rows.filter((a) => a.id !== "copy" && a.id !== "insert-above" && a.id !== "insert-below" && a.id !== "open-page" && a.id !== "add-page")];
+}
 
 /**
  * What a cell's menu offers (touch and hold, or right-click), when it isn't
@@ -519,8 +532,12 @@ export function cellActions(can: {
   onUnmergeCells?: () => void;
   onSelectRow?: () => void;
   onSelectColumn?: () => void;
+  /** A held answer's row ("To review"): added to the table it's held for, first; or deleted, last. */
+  onAddToTable?: () => void;
+  onDeleteRow?: () => void;
 }): MenuAction[] {
   const actions: MenuAction[] = [];
+  if (can.onAddToTable) actions.push({ id: "add-to-table", label: "Add to Table", symbol: ADD_TO_TABLE, onSelect: can.onAddToTable });
   if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
   // A row's page opens from here, or starts here: on a touch screen the menu is the only way in to a row without one.
   if (can.onOpenBody) {
@@ -540,6 +557,7 @@ export function cellActions(can: {
   }
   if (can.onSelectRow) actions.push({ id: "select-row", label: "Select Row", symbol: { sf: "rectangle.split.1x2", material: "table_rows" }, onSelect: can.onSelectRow });
   if (can.onSelectColumn) actions.push({ id: "select-column", label: "Select Column", symbol: { sf: "rectangle.split.2x1", material: "view_column" }, onSelect: can.onSelectColumn });
+  if (can.onDeleteRow) actions.push({ id: "delete", label: "Delete Row", symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: can.onDeleteRow });
   return actions;
 }
 
@@ -569,6 +587,8 @@ export function rowsActions(
     /** Only when one of them has been resized. */
     onResetRowHeights?: (rowIds: string[]) => void;
     onDeleteRows?: (rowIds: string[]) => void;
+    /** Held answers' rows ("To review"): added to the table they're held for. */
+    onAddToTable?: (rowIds: string[]) => void;
   },
 ): MenuAction[] {
   const ids = [...rowIds];
@@ -577,6 +597,10 @@ export function rowsActions(
   if (!first || !last) return [];
   const rows = ids.length === 1 ? "Row" : `${ids.length} Rows`;
   const actions: MenuAction[] = [];
+  if (can.onAddToTable) {
+    const add = can.onAddToTable;
+    actions.push({ id: "add-to-table", label: ids.length === 1 ? "Add to Table" : `Add ${ids.length} Rows to Table`, symbol: ADD_TO_TABLE, onSelect: () => add(ids) });
+  }
   if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
   if (can.onOpenBody && ids.length === 1) {
     const open = can.onOpenBody;

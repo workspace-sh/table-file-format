@@ -36,7 +36,7 @@ import {
   GtkViewport,
 } from "@gtkx/jsx/gtk";
 import type { MenuItem } from "@gtkx/react/internal";
-import { columnLetter, effectiveAlign, isSheet, memoryViewRows, mergedBlocks, mergeOver, type Field, type FieldAlignment, type Row, type ViewTotal } from "@workspace.sh/table-core";
+import { applyGroup, columnLetter, effectiveAlign, isSheet, memoryViewRows, mergedBlocks, mergeOver, type Field, type FieldAlignment, type Row, type ViewTotal } from "@workspace.sh/table-core";
 import {
   canInsertAt,
   describeCell,
@@ -64,6 +64,8 @@ import {
   fieldHint,
   fieldHintText,
   rowActions,
+  rowsActions,
+  groupActions,
   columnActions,
   ADD_FIELD_WIDTH,
   SQUEEZED_CELL_WIDTH,
@@ -235,6 +237,8 @@ function Cell({
 /** The row menu's entries, by what the table was given to do. */
 /** The row's own action for each of table-ui/shared's row actions. */
 const ROW_ACTION: Record<RowAction["id"], string> = {
+  // A held answer's ("To review").
+  "add-to-table": "row.add",
   "open-page": "row.open",
   "add-page": "row.open",
   "insert-above": "row.above",
@@ -259,7 +263,7 @@ const ROW_ACTION: Record<RowAction["id"], string> = {
  */
 function rowMenu(actions: RowAction[]): MenuItem[] {
   const section = (ids: RowAction["id"][]) => actions.filter((a) => ids.includes(a.id)).map((a) => ({ label: a.label, action: ROW_ACTION[a.id] }));
-  return [section(["open-page", "add-page", "cell-note", "merge-cells", "unmerge-cells"]), section(["insert-above", "insert-below"]), section(["hide-row", "fit-row", "reset-row-height"]), section(["delete"])]
+  return [section(["add-to-table"]), section(["open-page", "add-page", "cell-note", "merge-cells", "unmerge-cells"]), section(["insert-above", "insert-below"]), section(["hide-row", "fit-row", "reset-row-height"]), section(["delete"])]
     .filter((items) => items.length > 0)
     .map((items) => ({ section: items }));
 }
@@ -358,6 +362,7 @@ function BodyRow({
   onHideRow,
   onMergeCells,
   onUnmergeCells,
+  onAddToTable,
   menuRef,
   frozen,
   tint = [],
@@ -369,6 +374,8 @@ function BodyRow({
   canInsert: boolean;
   onOpenBody?: (rowId: string) => void;
   onDeleteRow?: (rowId: string) => void;
+  /** A held answer ("To review"): added to the table it's held for. */
+  onAddToTable?: (rowId: string) => void;
   onInsertRow?: (anchor: string, where: "above" | "below") => void;
   /** Fit the row's height to what it holds. */
   onFitRow?: (rowId: string) => void;
@@ -423,6 +430,7 @@ function BodyRow({
           prefix="row"
           actions={
             <>
+              <GSimpleAction name="add" enabled={!!onAddToTable} onActivate={() => onAddToTable?.(rowId)} />
               <GSimpleAction name="open" enabled={!!onOpenBody} onActivate={() => onOpenBody?.(rowId)} />
               <GSimpleAction name="above" enabled={canInsert} onActivate={() => onInsertRow?.(rowId, "above")} />
               <GSimpleAction name="below" enabled={canInsert} onActivate={() => onInsertRow?.(rowId, "below")} />
@@ -452,7 +460,7 @@ function BodyRow({
             <GtkPopoverMenu
               flags={Gtk.PopoverMenuFlags.NESTED}
               hasArrow={false}
-              menuModel={<GMenu items={rowMenu(rowActions(rowId, { onOpenBody, hasBody, ...(canInsert ? { onInsertRow } : {}), onFitRow, onResetRowHeight, onDeleteRow, ...(onCellNote ? { onCellNote } : {}), ...(onHideRow ? { onHideRow } : {}), ...(onMergeCells ? { onMergeCells } : {}), ...(onUnmergeCells ? { onUnmergeCells } : {}) }))} />}
+              menuModel={<GMenu items={rowMenu(rowActions(rowId, { onOpenBody, hasBody, ...(canInsert ? { onInsertRow } : {}), onFitRow, onResetRowHeight, onDeleteRow, ...(onAddToTable ? { onAddToTable } : {}), ...(onCellNote ? { onCellNote } : {}), ...(onHideRow ? { onHideRow } : {}), ...(onMergeCells ? { onMergeCells } : {}), ...(onUnmergeCells ? { onUnmergeCells } : {}) }))} />}
             />
             ) : undefined
           }
@@ -461,6 +469,54 @@ function BodyRow({
       }
     >
       <GtkBox halign={Gtk.Align.START} cssClasses={[styles.bodyRow, ...tint]}>{children}</GtkBox>
+    </GtkOverlay>
+  );
+}
+
+/** The menu's action for each of table-ui/shared's actions on a group's rows. */
+const GROUP_ACTION: Partial<Record<string, string>> = { "add-to-table": "group.add", delete: "group.delete" };
+
+/**
+ * A group's heading, with a menu of what applies to all of its rows on a right-click (table-ui/shared's
+ * groupActions): for held answers, Add to Table and Delete, with their count. As a row's menu, it hangs
+ * from a button laid over the heading that is never seen or pressed itself.
+ */
+function GroupMenu({ actions, children }: { actions: { id: string; label: string; onSelect: () => void }[]; children: ReactNode }) {
+  const button = useRef<Gtk.MenuButton | null>(null);
+  const shown = actions.filter((a) => GROUP_ACTION[a.id] !== undefined);
+  if (shown.length === 0) return <>{children}</>;
+  const run = (id: string) => shown.find((a) => a.id === id)?.onSelect();
+  const items: MenuItem[] = [
+    { section: shown.filter((a) => a.id !== "delete").map((a) => ({ label: a.label, action: GROUP_ACTION[a.id]! })) },
+    { section: shown.filter((a) => a.id === "delete").map((a) => ({ label: a.label, action: GROUP_ACTION[a.id]! })) },
+  ].filter((s) => s.section.length > 0);
+  return (
+    <GtkOverlay
+      controllers={<GtkGestureClick button={3} onPressed={() => button.current?.popup()} />}
+      actionGroups={
+        <GSimpleActionGroup
+          prefix="group"
+          actions={
+            <>
+              <GSimpleAction name="add" enabled={shown.some((a) => a.id === "add-to-table")} onActivate={() => run("add-to-table")} />
+              <GSimpleAction name="delete" enabled={shown.some((a) => a.id === "delete")} onActivate={() => run("delete")} />
+            </>
+          }
+        />
+      }
+      overlays={
+        <GtkMenuButton
+          ref={button}
+          opacity={0}
+          canTarget={false}
+          canFocus={false}
+          halign={Gtk.Align.START}
+          tooltipText="Group Actions"
+          popover={<GtkPopoverMenu flags={Gtk.PopoverMenuFlags.NESTED} hasArrow={false} menuModel={<GMenu items={items} />} />}
+        />
+      }
+    >
+      {children}
     </GtkOverlay>
   );
 }
@@ -513,6 +569,8 @@ export function TableView({
   newFieldRequest,
   onAddRow,
   onDeleteRow,
+  onDeleteRows,
+  onAddToTable,
   onInsertRow,
   onOpenBody,
   onAttachFile,
@@ -790,7 +848,9 @@ export function TableView({
   const [containerWidth, setContainerWidth] = useState(0);
   // Rows go above or below another only in a sheet (D41), and not when a sort places them.
   const canInsert = !!onInsertRow && isSheet(view) && canInsertAt(view);
-  const hasMenu = !!onOpenBody || !!onDeleteRow || canInsert || !!onUpdateView;
+  const hasMenu = !!onOpenBody || !!onDeleteRow || !!onAddToTable || canInsert || !!onUpdateView;
+  // Held answers ("To review") are added or deleted: not resized or hidden one by one.
+  const sizesRows = !!onUpdateView && !onAddToTable;
   // The row menu's button sits after the last column: its room comes out
   // of the columns' share, so it stays on screen.
   // What the columns don't get: the frame and its margins, a sheet's row numbers, and the "+" after the last column.
@@ -1248,6 +1308,11 @@ export function TableView({
   const trailing = onAddField ? <GtkBox widthRequest={ADD_FIELD_WIDTH} /> : null;
   // The group's field, as its bands say it: "CITY · MANCHESTER".
   const groupTitle = groupField !== undefined ? (fieldMap.get(groupField)?.title ?? groupField) : "";
+  // Each group's rows by its key (as a ViewRows' groups name it), for its heading's menu: only for held answers, which are in memory.
+  const groupMembers = useMemo(
+    () => (onAddToTable && groupField !== undefined && !given ? new Map([...applyGroup(rows, groupField, schema)].map(([key, members]) => [key, members.map((r) => r.id)] as const)) : null),
+    [onAddToTable, groupField, given, rows, schema],
+  );
   // Each row's menu and each column's, to open from the keyboard.
   const rowMenus = useRef(new Map<string, () => void>());
   const headerMenus = useRef(new Map<string, Gtk.MenuButton>());
@@ -1541,7 +1606,7 @@ export function TableView({
     const index = firstBuilt + i;
     const group = groupStarts.get(index);
     const starts = group ? { label: groupLabel(group.key, groupField!, schema), count: group.count } : undefined;
-    const heading = starts ? (
+    const band = starts ? (
       <GtkBox>
         <GtkBox hexpand heightRequest={GROUP_ROW_HEIGHT} cssClasses={[styles.groupRow]}>
           {/* What the band says stays at the table's start as the columns scroll under it. */}
@@ -1553,6 +1618,9 @@ export function TableView({
         {trailing}
       </GtkBox>
     ) : null;
+    // A group of held answers: what applies to all of its rows, from its heading's menu (a right-click).
+    const groupIds = group && onAddToTable && groupMembers ? (groupMembers.get(group.key) ?? null) : null;
+    const heading = band && groupIds && groupIds.length > 0 ? <GroupMenu actions={groupActions(groupIds, {}, rowsActions(groupIds, { onAddToTable, ...(onDeleteRows ? { onDeleteRows } : {}) }))}>{band}</GroupMenu> : band;
     // On its way from the index: a row of its height with the table's own columns, cells and lines, and no
     // values yet, so the grid stays whole and only the values arrive, and nothing moves. It is made as a
     // row with values is, so that when they come it's the same widgets, given them.
@@ -1687,10 +1755,11 @@ export function TableView({
         canInsert={canInsert}
         onOpenBody={onOpenBody}
         onDeleteRow={onDeleteRow}
+        {...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {})}
         onInsertRow={onInsertRow}
-        onFitRow={onUpdateView ? fitRow : undefined}
-        onResetRowHeight={onUpdateView && view.rowHeights?.[row.id] !== undefined ? resetRowHeight : undefined}
-        {...(onUpdateView ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {})}
+        onFitRow={sizesRows ? fitRow : undefined}
+        onResetRowHeight={sizesRows && view.rowHeights?.[row.id] !== undefined ? resetRowHeight : undefined}
+        {...(sizesRows && onUpdateView ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {})}
         {...(coords && sheet && onAskMerge && onUnmerge && focusedCell?.startsWith(`${row.id}\u0000`)
           ? mergeOver(view, focusedCell.slice(row.id.length + 1), row.id, fields, sheet.order) !== -1
             ? { onUnmergeCells: () => onUnmerge(row.id, focusedCell.slice(row.id.length + 1)) }

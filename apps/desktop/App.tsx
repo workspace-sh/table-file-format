@@ -106,6 +106,8 @@ import {
   toBundle,
   tooLargeToArchiveText,
   viewCallbacks,
+  reviewCallbacks,
+  isReview,
   viewSearches,
   withNewFixtures,
   savedFrom,
@@ -337,6 +339,9 @@ const styles = css.create({
 
 // Every editing callback is optional: a large table still being read into its index is shown with none.
 interface ViewCallbacks {
+  onDeleteRows?: (rowIds: string[]) => void;
+  /** "To review": held answers added to the table. */
+  onAddToTable?: (rowIds: string[]) => void;
   onUpdateRow?: (rowId: string, fieldName: string, value: unknown) => void;
   onUpdateField?: (fieldName: string, patch: Partial<Field>) => void;
   onRenameField?: (fieldName: string, to: string) => void;
@@ -432,6 +437,8 @@ function renderView(
           newFieldRequest={cb.newFieldRequest}
           onAddRow={cb.onAddRow}
           onDeleteRow={cb.onDeleteRow}
+          onDeleteRows={cb.onDeleteRows}
+          onAddToTable={cb.onAddToTable}
           onOpenBody={cb.onOpenBody}
           allRows={cb.allRows}
           tableKey={cb.tableKey}
@@ -920,6 +927,8 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   );
   // The view on screen's callbacks, each an action (table-app's viewCallbacks).
   const callbacks = useMemo(() => viewCallbacks(state, dispatch, newId), [tables, bundles, activeTablePath]);
+  // "To review" (a table's held answers): its rows are added to the table or deleted, from their menu; nothing else edits them.
+  const reviewing = isReview(view);
 
   // How far down the view is, kept for history as the row at a line under
   // the toolbar and how far into it (rows measured, not pixels, so it
@@ -1577,7 +1586,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
                           tableKey: tableNameOf(activeTablePath),
                         }
                       : {
-                          ...callbacks,
+                          ...(reviewing ? reviewCallbacks(dispatch) : callbacks),
                           onPlace: (p) => dispatch({ type: "place", place: { rowId: p.rowId, field: p.field } }),
                           restorePlace: state.restoring ? { place: state.restoring.place, n: state.restoring.n } : null,
                           onPlaceMeasure,
@@ -1586,9 +1595,9 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
                           cells: table.cells,
                           tableKey: tableNameOf(activeTablePath),
                           sheet,
-                          onInsertRow: isSheet(view) && canInsertAt(view) ? callbacks.onInsertRow : undefined,
+                          onInsertRow: isSheet(view) && canInsertAt(view) && !reviewing ? callbacks.onInsertRow : undefined,
                           // The file a cell already names is replaced the same way: asked for in the panel.
-                          onAttachFile: (rowId: string, fieldName: string) => void attachFile(rowId, fieldName),
+                          onAttachFile: reviewing ? undefined : (rowId: string, fieldName: string) => void attachFile(rowId, fieldName),
                           newFieldRequest: newFieldAsk,
                           ...(table.indexed
                             ? {

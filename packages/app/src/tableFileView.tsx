@@ -33,7 +33,8 @@ import { useEmbeddedTable } from "./react.ts";
 import type { IndexDatabase } from "./indexHost.ts";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
-import { viewSearches } from "./appState.ts";
+import { reviewCallbacks, viewSearches } from "./appState.ts";
+import { isReview, offeredName, waitingCount } from "./review.ts";
 import { askName } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
 
@@ -46,8 +47,11 @@ export interface TableFileChrome {
   /** The table on screen. */
   table: string;
   showTable: (key: string) => void;
-  /** The table's views, with their names and layouts ("Board"). */
-  views: { id: string; name: string; layout: string }[];
+  /**
+   * The table's views, with their names and layouts ("Board"). `menuName` is how a views menu says it:
+   * "To review (3)" for its held answers' view, which is offered while some wait (review.ts).
+   */
+  views: { id: string; name: string; menuName: string; layout: string; held?: boolean }[];
   /** The view on screen. */
   view: string;
   showView: (id: string) => void;
@@ -100,6 +104,12 @@ export interface TableFileChrome {
   canGoForward: boolean;
   goBack: () => void;
   goForward: () => void;
+  /**
+   * While "To review" (a table's held answers) is on screen and can be changed: how many wait, how many
+   * rows are selected, and what's done to them, for the host's own bar (a Mac's toolbar, a phone's
+   * bottom bar). Delete asks first, as deleting rows does; both are undone as any edit.
+   */
+  review?: { waiting: number; selected: number; addToTable: () => void; delete: () => void };
   /** A new row; a new field, in a table layout only (from its header). Neither when it's to look at only. */
   canAddRow: boolean;
   canAddField: boolean;
@@ -272,6 +282,9 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   // This file's formula syntax, as the host chose it, over the viewer's display settings (the same object while neither changes).
   const shownDisplay = useMemo(() => (formulaSyntax ? { ...display, formulaSyntax } : display), [display, formulaSyntax]);
   const { table, view } = derived;
+  const reviewing = isReview(view);
+  // The rows selected in "To review", for the host's bar.
+  const [selectedRows, setSelectedRows] = useState<string[]>([]);
   const fromArchive = shown.library.paths[bundleOf(shown.key)] === undefined;
   const lookOnly = !!readOnly || fromArchive;
   // Edits and the controls that make them are off until the table can take them: while a large table's
@@ -279,6 +292,11 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   // anything can be tapped, never refused after a tap.
   const editsOff = lookOnly || !indexed.editable;
   const questions = ask ?? alertAsk;
+  // Held answers are for people who can edit the table (SPEC section 4): to look at only, its first view shows instead.
+  useEffect(() => {
+    if (lookOnly && reviewing && derived.stored.views[0]) dispatch({ type: "showView", key: state.active, viewId: derived.stored.views[0].id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookOnly, reviewing]);
 
   // The files each table's rows named when it was opened, and those attached since: what's
   // no longer named as the file is closed is the host's to remove (discardAttachments).
@@ -401,7 +419,9 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     address: viewAddress(state.active, view.id, state.openPage ?? undefined),
     table: state.active,
     showTable: (key) => key !== state.active && dispatch({ type: "showTable", key }),
-    views: table.views.map((v: View) => ({ id: v.id, name: v.name, layout: LAYOUT_LABELS[v.layout] })),
+    views: derived.views
+      .filter((v: View) => !lookOnly || !isReview(v))
+      .map((v: View) => ({ id: v.id, name: v.name, menuName: offeredName(v, derived.stored), layout: LAYOUT_LABELS[v.layout], ...(isReview(v) ? { held: true } : {}) })),
     view: view.id,
     showView: (id) => id !== view.id && dispatch({ type: "showView", key: state.active, viewId: id }),
     count: derived.summary.count,
@@ -427,7 +447,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     standing: derived.summary.standing,
     problems: derived.summary.problems,
     problemItems: itemsOf(table, derived.summary.problems),
-    canFix: !editsOff && !table.indexed,
+    canFix: !editsOff && !table.indexed && !reviewing,
     fix: (fixes, name) => {
       if (!editsOff) dispatch({ type: "applyFixes", fixes, name });
     },
@@ -438,13 +458,24 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     canGoForward: derived.canGoForward,
     goBack: () => dispatch({ type: "back" }),
     goForward: () => dispatch({ type: "forward" }),
-    canAddRow: !editsOff,
-    canAddField: !editsOff && view.layout === "table",
+    ...(reviewing && !editsOff
+      ? {
+          review: {
+            waiting: waitingCount(derived.stored),
+            selected: selectedRows.length,
+            addToTable: () => selectedRows.length > 0 && dispatch({ type: "addHeld", rowIds: selectedRows }),
+            delete: () => selectedRows.length > 0 && dispatch({ type: "deleteHeld", rowIds: selectedRows }),
+          },
+        }
+      : {}),
+    // Held answers aren't added to: they're added to the table, or deleted.
+    canAddRow: !editsOff && !reviewing,
+    canAddField: !editsOff && !reviewing && view.layout === "table",
     newRow: () => {
-      if (!editsOff) void callbacks.onAddRow?.();
+      if (!editsOff && !reviewing) void callbacks.onAddRow?.();
     },
     newField: () => {
-      if (!editsOff && view.layout === "table") setNewFieldAsk((n) => n + 1);
+      if (!editsOff && !reviewing && view.layout === "table") setNewFieldAsk((n) => n + 1);
     },
   };
 
@@ -469,8 +500,9 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(state.search ? { searchQuery: state.search } : {})}
         // A large table's rows: from its index, or as many as are read so far while it's made.
         {...(indexed.source ?? indexed.reading ? { source: (indexed.source ?? indexed.reading)! } : {})}
-        {...(editsOff ? {} : callbacks)}
-        {...(attach && !editsOff ? { onAttachFile: attachFile } : {})}
+        {...(editsOff ? {} : reviewing ? reviewCallbacks(dispatch) : callbacks)}
+        {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows } : {})}
+        {...(attach && !editsOff && !reviewing ? { onAttachFile: attachFile } : {})}
         // Copying reads, so it's offered in a file to look at only too.
         {...(onCopyText ? { onCopyText } : {})}
         {...(remoteImages ? { remoteImages } : {})}
@@ -485,7 +517,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           schema={table.schema}
           onChange={(patch) => dispatch({ type: "updateView", patch })}
           sheetReaders={sheetReaders(state.tables, state.active, view)}
-          onDelete={table.views.length > 1 ? () => dispatch({ type: "deleteView" }) : undefined}
+          onDelete={table.views.length > 1 && !reviewing ? () => dispatch({ type: "deleteView" }) : undefined}
           onClose={() => dispatch({ type: "settings", open: false })}
           onCancel={() => dispatch({ type: "settings", open: false, revert: true })}
         />

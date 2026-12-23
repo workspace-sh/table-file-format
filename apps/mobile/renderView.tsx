@@ -47,15 +47,23 @@ export interface ViewCallbacks {
 /** What a table shown while it is still read is given: its rows, to look at, and nothing that changes it. */
 export type ReadingCallbacks = Pick<ViewCallbacks, "relatedTables" | "onOpenRelation" | "allRows" | "tableKey"> & { source: ViewRows };
 
+/** What "To review" (a table's held answers) is given: its rows added to the table or deleted, and nothing else changed. */
+export type ReviewCallbacks = Pick<ViewCallbacks, "relatedTables" | "onOpenRelation" | "allRows" | "tableKey" | "onPlace" | "restorePlace" | "onPlaceMeasure"> & {
+  onDeleteRow?: (rowId: string) => void;
+  onUpdateView?: (patch: Partial<View>) => void;
+  onAddToTable?: (rowIds: string[]) => void;
+  onDeleteRows?: (rowIds: string[]) => void;
+};
+
 export function renderView(
   view: View,
   rows: Row[],
   schema: TableSchema,
   bodies: Record<string, string> | undefined,
-  given: ViewCallbacks | ReadingCallbacks,
+  given: ViewCallbacks | ReadingCallbacks | ReviewCallbacks,
 ) {
   // A table being read is looked at, not worked in: it comes with no way to change it.
-  const cb = given as Partial<ViewCallbacks> & ReadingCallbacks;
+  const cb = given as Partial<ViewCallbacks> & ReadingCallbacks & Partial<ReviewCallbacks>;
   const common = {
     view,
     rows,
@@ -102,6 +110,8 @@ export function renderView(
           newFieldRequest={cb.newFieldRequest}
           onAddRow={cb.onAddRow}
           onDeleteRow={cb.onDeleteRow}
+          onDeleteRows={cb.onDeleteRows}
+          onAddToTable={cb.onAddToTable}
           onOpenBody={cb.onOpenBody}
           allRows={cb.allRows}
           tableKey={cb.tableKey}
