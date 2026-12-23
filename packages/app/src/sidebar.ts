@@ -9,6 +9,7 @@ import { LAYOUT_LABELS } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, tableKeysIn, tableNameOf } from "./bundles.ts";
 import { canClose } from "./closing.ts";
+import { isReview, offeredName, viewsOffered } from "./review.ts";
 
 export interface SidebarView {
   view: View;
@@ -19,6 +20,8 @@ export interface SidebarView {
   layoutLabel: string;
   /** The view on screen. */
   active: boolean;
+  /** It shows the table's held answers ("To review"), and its name says how many wait. */
+  held?: boolean;
 }
 
 export interface SidebarTable {
@@ -93,14 +96,16 @@ export function sidebarTree(
               // A table held in the index has its rows there, and says how many.
               rowCount: table.indexed ? table.indexed.count : table.rows.length,
               expanded: isExpanded,
+              // Its own views, and "To review" while answers wait (review.ts).
               views: isExpanded
-                ? table.views.map((view) => ({
+                ? viewsOffered(table, active?.key === key ? { shown: active.viewId } : {}).map((view) => ({
                     view,
                     id: view.id,
-                    name: view.name,
+                    name: offeredName(view, table),
                     layout: view.layout,
                     layoutLabel: LAYOUT_LABELS[view.layout],
                     active: active?.key === key && active.viewId === view.id,
+                    ...(isReview(view) ? { held: true } : {}),
                   }))
                 : [],
             };

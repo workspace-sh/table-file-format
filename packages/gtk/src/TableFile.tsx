@@ -10,7 +10,7 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, linkedRowAddress, problemItems, sheetReaders, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { embedFiles, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -196,7 +196,14 @@ function Opened({
   const keys = Object.keys(bundleTables(state.tables, bundleOf(state.active))).map((name) => `${bundleOf(state.active)}/${name}`);
   const tableAt = Math.max(0, keys.indexOf(state.active));
   const tablesPicker = useSelected<Gtk.DropDown>(tableAt, keys.join("\u0000"));
-  const views = table.views;
+  // Its own views, and "To review" while answers wait for someone who can edit it (table-app's viewsOffered).
+  const views = derived.views.filter((v) => !lookOnly || !isReview(v));
+  const reviewing = isReview(view) && !lookOnly;
+  // Held answers are for people who can edit the table (SPEC section 4): to look at only, its first view shows instead.
+  useEffect(() => {
+    if (lookOnly && isReview(view) && derived.stored.views[0]) dispatch({ type: "showView", key: state.active, viewId: derived.stored.views[0].id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookOnly, view.id]);
   const viewAt = Math.max(0, views.findIndex((v) => v.id === view.id));
   const viewsPicker = useSelected<Gtk.DropDown>(viewAt, views.map((v) => v.id).join("\u0000"));
   useEffect(() => {
@@ -241,9 +248,11 @@ function Opened({
   // table held in its index.
   const problems = derived.summary.problems;
   const items = useMemo(() => problemItems(table, problems), [table, problems]);
-  const canFix = !lookOnly && !table.indexed;
+  const canFix = !lookOnly && !table.indexed && !reviewing;
   const problemCells = useMemo(() => new Set(items.flatMap((i) => (i.cell ? [`${i.cell.row}\u0000${i.cell.field}`] : []))), [items]);
   const [focusedCell, setFocusedCell] = useState<{ rowId: string; field: string } | null>(null);
+  // The held answer the keyboard is on, for the bar's Add to Table and Delete.
+  const reviewRow = reviewing && focusedCell && derived.shown.rows.some((r) => r.id === focusedCell.rowId) ? focusedCell.rowId : null;
   const cellItem = canFix && focusedCell ? items.find((i) => i.cell?.row === focusedCell.rowId && i.cell.field === focusedCell.field) : undefined;
   const [problemsOpen, setProblemsOpen] = useState<{ focus: string | null } | null>(null);
   const fix = (fixes: Fix[], name: string) => {
@@ -297,7 +306,7 @@ function Opened({
               ref={viewsPicker}
               name="table-file-views"
               tooltipText="View"
-              model={<StringList strings={views.map((v) => `${v.name} · ${LAYOUT_LABELS[v.layout]}`)} />}
+              model={<StringList strings={views.map((v) => `${offeredName(v, derived.stored)} · ${LAYOUT_LABELS[v.layout]}`)} />}
               onNotifySelected={(index) => {
                 const chosen = index === null ? undefined : views[index];
                 if (chosen && chosen.id !== view.id) dispatch({ type: "showView", key: state.active, viewId: chosen.id });
@@ -309,6 +318,13 @@ function Opened({
           <ProblemsMark items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
           {/* A form view has no rows to search. */}
           {viewSearches(view) ? <GtkSearchEntry placeholderText="Search rows" onSearchChanged={(entry) => dispatch({ type: "search", text: entry.getText() })} /> : null}
+          {/* "To review": the answer the keyboard is on, added to the table or deleted; a whole group from its heading's menu. */}
+          {reviewing ? (
+            <>
+              <GtkButton name="table-file-add-to-table" label="Add to Table" sensitive={reviewRow !== null} cssClasses={["suggested-action"]} onClicked={() => reviewRow && dispatch({ type: "addHeld", rowIds: [reviewRow] })} />
+              <GtkButton name="table-file-delete-answer" label="Delete" sensitive={reviewRow !== null} cssClasses={["destructive-action"]} onClicked={() => reviewRow && dispatch({ type: "deleteHeld", rowIds: [reviewRow] })} />
+            </>
+          ) : null}
           {lookOnly ? null : (
             <>
               <GtkButton iconName="list-add-symbolic" tooltipText="New View" cssClasses={["flat"]} onClicked={() => dispatch({ type: "addView", id: newId() })} />
@@ -347,8 +363,8 @@ function Opened({
             tableKey={tableName}
             sheet={derived.shown.sheet}
             grid={derived.shown.grid}
-            {...(lookOnly ? readNote : callbacks)}
-            {...(cellFiles.onAttachFile ? { onAttachFile: cellFiles.onAttachFile } : {})}
+            {...(lookOnly ? readNote : reviewing ? reviewCallbacks(dispatch) : callbacks)}
+            {...(cellFiles.onAttachFile && !reviewing ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}
             restorePlace={select}
             {...(remoteImages ? { remoteImages } : {})}
@@ -364,7 +380,7 @@ function Opened({
           view={derived.shown.view}
           schema={table.schema}
           onChange={callbacks.onUpdateView}
-          {...(views.length > 1 ? { onDelete: () => dispatch({ type: "deleteView" }) } : {})}
+          {...(views.length > 1 && !reviewing ? { onDelete: () => dispatch({ type: "deleteView" }) } : {})}
           // Sorts, filters and grouping are this reader's own until saved for everyone (D4).
           onArrange={(patch) => dispatch({ type: "arrange", patch })}
           personal={derived.arranged}

@@ -70,6 +70,8 @@ import {
   TOOLBAR_HINTS,
   toBundle,
   viewCallbacks,
+  reviewCallbacks,
+  isReview,
   withNewFixtures,
   savedFrom,
   type AppCommandId,
@@ -871,7 +873,22 @@ export function App() {
   }
 
   // The view on screen's callbacks, each an action (table-app's viewCallbacks).
-  const callbacks = useMemo(() => viewCallbacks(state, dispatch, newId), [tables, bundles, activeTablePath]);
+  const editing = useMemo(() => viewCallbacks(state, dispatch, newId), [tables, bundles, activeTablePath]);
+  // "To review" (a table's held answers): Add to Table and Delete for its rows, nothing else; and
+  // the rows selected, for the bar's own Add to Table and Delete.
+  const reviewing = isReview(view);
+  const [selectedRows, setSelectedRows] = useState<string[]>([]);
+  const callbacks = useMemo(
+    () => (reviewing ? { ...reviewCallbacks(dispatch), onOpenRelation: editing.onOpenRelation, onSelectRows: setSelectedRows } : editing),
+    [reviewing, editing],
+  );
+  const review = reviewing
+    ? {
+        selected: selectedRows.length,
+        add: () => selectedRows.length > 0 && dispatch({ type: "addHeld", rowIds: selectedRows }),
+        remove: () => selectedRows.length > 0 && dispatch({ type: "deleteHeld", rowIds: selectedRows }),
+      }
+    : null;
 
   // A Sheet view's grid as saved, for its row numbers and for formulas
   // typed in it (D41); and every Sheet view a formula may name.
@@ -977,6 +994,17 @@ export function App() {
   // The view's controls, in the header beside the title when the window is wide.
   const actions = () => (
     <>
+      {/* "To review": what's done to the answers selected (one, or many). */}
+      {review && (
+        <>
+          <html.button aria-label="Add to Table" disabled={review.selected === 0} onClick={review.add} style={[styles.downloadButton, review.selected === 0 && styles.buttonOff]}>
+            Add to Table
+          </html.button>
+          <html.button aria-label="Delete" disabled={review.selected === 0} onClick={review.remove} style={[styles.downloadButton, review.selected === 0 && styles.buttonOff]}>
+            Delete
+          </html.button>
+        </>
+      )}
       {/* Undo and Redo, for a hand with no keyboard: each says what it would act on. */}
       <html.div style={styles.undoPair}>
         {(["undo", "redo"] as const).map((id) => {
@@ -1049,6 +1077,16 @@ export function App() {
                 onChange={(e: { target: { value: string } }) => dispatch({ type: "search", text: e.target.value })}
                 style={[styles.searchInput, styles.barSearch]}
               /> : null}
+              {review && (
+                <>
+                  <html.button aria-label="Add to Table" disabled={review.selected === 0} onClick={review.add} style={[styles.downloadButton, review.selected === 0 && styles.buttonOff]}>
+                    Add
+                  </html.button>
+                  <html.button aria-label="Delete" disabled={review.selected === 0} onClick={review.remove} style={[styles.downloadButton, review.selected === 0 && styles.buttonOff]}>
+                    Delete
+                  </html.button>
+                </>
+              )}
               <html.button
                 aria-label={commandOf("undo").label}
                 disabled={commandOf("undo").enabled === false}
@@ -1237,7 +1275,7 @@ export function App() {
                   }
                 : {
                     ...callbacks,
-                    onAttachFile,
+                    ...(reviewing ? {} : { onAttachFile }),
                     // The bundle's tables by name, so lookups and rollups reach the ones
                     // they name (D36), within this bundle (D37).
                     relatedTables: relatedTables(tables, bundleOf(activeTablePath)),
@@ -1245,7 +1283,7 @@ export function App() {
                     cells: table.cells,
                     tableKey: tableNameOf(activeTablePath),
                     sheet,
-                    onInsertRow: isSheet(view) && canInsertAt(view) ? callbacks.onInsertRow : undefined,
+                    onInsertRow: isSheet(view) && canInsertAt(view) && !reviewing ? editing.onInsertRow : undefined,
                     onPlace: (p) => dispatch({ type: "place", place: { rowId: p.rowId, field: p.field } }),
                     restorePlace: state.restoring ? { place: state.restoring.place, n: state.restoring.n } : null,
                     onPlaceMeasure,
@@ -1298,6 +1336,9 @@ export function App() {
 }
 
 interface ViewCallbacks {
+  onDeleteRows?: (rowIds: string[]) => void;
+  onAddToTable?: (rowIds: string[]) => void;
+  onSelectRows?: (rowIds: string[]) => void;
   /** For a table held in the index: what its table view reads its rows from. */
   source?: ViewRows;
   onUpdateRow?: (rowId: string, fieldName: string, value: unknown) => void;
@@ -1430,6 +1471,9 @@ function renderView(
           onAddField={cb.onAddField}
           onAddRow={cb.onAddRow}
           onDeleteRow={cb.onDeleteRow}
+          onDeleteRows={cb.onDeleteRows}
+          onAddToTable={cb.onAddToTable}
+          onSelectRows={cb.onSelectRows}
           onOpenBody={cb.onOpenBody}
           allRows={cb.allRows}
           tableKey={cb.tableKey}

@@ -203,7 +203,7 @@ import { CellLink } from "./internal/CellLink";
 import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
-import { cellActions, columnActions, columnsActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
+import { cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
@@ -1710,6 +1710,11 @@ const styles = css.create({
     paddingTop: 14,
     paddingBottom: 6,
   },
+  // A group's heading in the frozen column, as wide as the table shows: it reads on over the pane beside it.
+  groupLabelAcross: (width: number) => ({
+    width,
+    flexShrink: 0,
+  }),
   groupCount: {
     fontWeight: "400",
     color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#6e6e73" },
@@ -3640,6 +3645,8 @@ export function TableView({
   onAddRow,
   onDeleteRow,
   onDeleteRows,
+  onAddToTable,
+  onSelectRows,
   onDeleteFields,
   onCopyText,
   onOpenBody,
@@ -3777,15 +3784,17 @@ export function TableView({
       onOpenBody,
       hasBody: bodies?.[rowId] !== undefined,
       onInsertRow,
-      onFitRow: onUpdateView ? (id) => fitRow(id) : undefined,
-      onResetRowHeight: onUpdateView && view.rowHeights?.[rowId] !== undefined ? (id) => resetRowHeight(id) : undefined,
+      onFitRow: onUpdateView && !onAddToTable ? (id) => fitRow(id) : undefined,
+      onResetRowHeight: onUpdateView && !onAddToTable && view.rowHeights?.[rowId] !== undefined ? (id) => resetRowHeight(id) : undefined,
       onDeleteRow,
+      ...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {}),
       ...(onAskCellNote && sel?.rowId === rowId ? { onCellNote: () => onAskCellNote(rowId, sel.name, noteFor(rowId, sel.name)) } : {}),
       // Android: a formula for the selected cell, as its keyboard for a number has no `=` to start one with.
       ...(PLATFORM_OS === "android" && onSetCellFormula && sel?.rowId === rowId && editable(sel.name) && !askedHere.has(sel.name) && takesCellFormula(fieldMap.get(sel.name))
         ? { onCellFormula: () => void openCell(rowId, sel.name, undefined, ownFormula(cells, rowId, sel.name, drawnRows.current.get(rowId)) === undefined) }
         : {}),
-      ...(onUpdateView ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {}),
+      // Held answers aren't hidden: they're added or deleted.
+      ...(onUpdateView && !onAddToTable ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {}),
       // Merged cells (D58): a range selected merges, from any of its rows; a selected block shows
       // its cells again; in a Sheet view, a block can be typed from the selected cell (B2:C4).
       ...mergeActions(rowId),
@@ -4148,6 +4157,9 @@ export function TableView({
   const [flashed, setFlashed] = useState<{ key: string; step: number } | null>(null);
   const gutter = useContext(PageGutter);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
+  // A group's heading: its field and value ("Status · Done"). Held answers ("To review") are grouped by why they
+  // were held, which their headings say alone.
+  const headingOf = (label: string) => (view.held || !groupTitle ? label : `${groupTitle} · ${label}`);
   // Typed and shown against the grid as saved, so =C3 means the same row
   // whatever this reader's sort or search (D41).
   // (A Sheet view is never held in an index, so only rows in memory have a grid.)
@@ -6070,11 +6082,11 @@ export function TableView({
   // Merged cells (D58), over the rows as they're shown, in memory and not grouped (a group's
   // heading would come between its rows): each block one cell, drawn over the cells it covers
   // (which are blank, with no lines between them), with its top-left cell's value. A block is
-  // drawn in the pane its columns are in. A range of cells (cellRange) is selected where blocks
-  // can be: from it, the cells are merged.
-  const rangesHere = !indexed && !view.group && total > 0;
+  // drawn in the pane its columns are in. A range of cells (cellRange) is selected in memory,
+  // grouped or not, and where blocks can be, the cells are merged from it.
+  const rangesHere = !indexed && total > 0;
   const mergedShown = rangesHere ? inMemory.map((d) => d.row.id) : [];
-  const merges = view.merged?.length && mergedShown.length > 0 ? mergedBlocks(view, fields, mergedShown, sheet?.order ?? mergeGrid ?? mergedShown, frozenNames.length) : [];
+  const merges = view.merged?.length && mergedShown.length > 0 && !view.group ? mergedBlocks(view, fields, mergedShown, sheet?.order ?? mergeGrid ?? mergedShown, frozenNames.length) : [];
   const rowAtId = new Map(mergedShown.map((id, i) => [id, i] as const));
   const placeIn = (rowId: string, name: string): Place | null => {
     const row = rowAtId.get(rowId);
@@ -6092,7 +6104,7 @@ export function TableView({
   const selPlace = sel && rangesHere ? placeIn(sel.rowId, sel.name) : null;
   const toPlace = rangeTo && rangesHere ? placeIn(rangeTo.rowId, rangeTo.name) : null;
   const range: Span | null = selPlace && toPlace ? rangeSpan(selPlace, toPlace, merges) : null;
-  const rangeMerges = range !== null && !isOneCell(range, merges) && !(frozenNames.length > 0 && range.col < frozenNames.length && range.col + range.cols > frozenNames.length);
+  const rangeMerges = range !== null && !view.group && !isOneCell(range, merges) && !(frozenNames.length > 0 && range.col < frozenNames.length && range.col + range.cols > frozenNames.length);
   // Whole rows or whole columns, while the range still is them (an arrow or a Shift-click since
   // makes it cells again).
   const wholeKind: "rows" | "columns" | null =
@@ -6101,6 +6113,14 @@ export function TableView({
       : range && selWhole === "rows" && range.col === 0 && range.cols === fields.length
         ? "rows"
         : null;
+  // The rows selected, for a host's own bar (onSelectRows): the range's, or the selected cell's row.
+  const selectedRows = range ? mergedShown.slice(range.row, range.row + range.rows) : sel && rowAtId.has(sel.rowId) ? [sel.rowId] : NO_IDS;
+  const selectedRowsKey = selectedRows.join("\u0000");
+  useEffect(() => {
+    onSelectRows?.([...selectedRows]);
+    // Told as the rows selected change, not at every draw.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRowsKey, onSelectRows]);
   // What a menu opened on a cell is about: the selection, when the cell is in one wider than itself.
   const wideSelection = range !== null && (wholeKind !== null || !isOneCell(range, merges));
   const inSelection = (rowId: string, name: string) => {
@@ -6193,7 +6213,8 @@ export function TableView({
         onOpenBody,
         hasBody: ids.length === 1 && bodies?.[ids[0]!] !== undefined,
         onInsertRow,
-        ...(onUpdateView
+        ...(onAddToTable ? { onAddToTable } : {}),
+        ...(onUpdateView && !onAddToTable
           ? {
               onHideRows: (hide: string[]) => {
                 setSel(null);
@@ -6209,7 +6230,7 @@ export function TableView({
               },
             }
           : {}),
-        ...(onUpdateView && ids.some((id) => view.rowHeights?.[id] !== undefined)
+        ...(onUpdateView && !onAddToTable && ids.some((id) => view.rowHeights?.[id] !== undefined)
           ? {
               onResetRowHeights: (reset: string[]) => {
                 const heights = { ...(view.rowHeights ?? {}) };
@@ -6220,6 +6241,14 @@ export function TableView({
           : {}),
         onDeleteRows: onDeleteRows ?? (onDeleteRow && ids.length === 1 ? (one: string[]) => onDeleteRow(one[0]!) : undefined),
       });
+  // A group's heading menu: its rows selected, or what applies to them all, from the heading.
+  const groupMenu = (place: number) => {
+    const starts = rangesHere ? inMemory[place]?.starts : undefined;
+    if (!starts) return [];
+    const ids = inMemory.slice(place, place + starts.count).map((d) => d.row.id);
+    if (ids.length === 0) return [];
+    return groupActions(ids, { onSelectGroup: () => selectRows(ids[0]!, ids[ids.length - 1]!) }, rowsMenu(ids));
+  };
   const columnsMenu = (names: string[], onCopy?: () => void) =>
       columnsActions(names, {
         onCopy,
@@ -6263,6 +6292,9 @@ export function TableView({
       ...(block && onUnmerge ? { onUnmergeCells: () => onUnmerge(rowId, name) } : {}),
       ...(!block && coords && sheet && onAskMerge ? { onMergeCells: () => onAskMerge(rowId, name) } : {}),
       ...(rangesHere ? { onSelectRow: () => selectRows(rowId), onSelectColumn: () => selectColumns(name) } : {}),
+      // A held answer ("To review"): what's done with it, from the menu every cell has here.
+      ...(onAddToTable ? { onAddToTable: () => onAddToTable([rowId]) } : {}),
+      ...(onAddToTable && onDeleteRow ? { onDeleteRow: () => onDeleteRow(rowId) } : {}),
     });
   };
   // What lifts as a selection's menu opens (iOS, #917): the selection itself, as it's drawn, from
@@ -6413,7 +6445,8 @@ export function TableView({
     const boxes = merges.filter((b) => here(b.column));
     // The selection's corners, on touch: the range's, or the selected cell's (or block's).
     const sp: Span | null = range ?? (selBlock ? { row: selBlock.row, col: selBlock.column, rows: selBlock.rows, cols: selBlock.columns } : selPlace ? { ...selPlace, rows: 1, cols: 1 } : null);
-    const dots = sp && onMergeCells && rangesHere && !RESIZE_BY_LINES && !barSession.current;
+    // Its corners move by touch where a range does something: merges, or held answers added or deleted.
+    const dots = sp && (onMergeCells || onAddToTable) && rangesHere && !RESIZE_BY_LINES && !barSession.current;
     const dot = (corner: "start" | "end") => {
       if (!sp) return null;
       const col = corner === "start" ? sp.col : sp.col + sp.cols - 1;
@@ -6563,7 +6596,8 @@ export function TableView({
             style={[
               styles.tableFrozenColumn,
               frozenSharing > 0 && styles.frozenShare(numberWidth + FROZEN_EDGE + frozenFixed, numberWidth + FROZEN_EDGE + frozenLeast, frozenSharing),
-              byLines && (PLATFORM_OS === "web" ? styles.positioned : styles.frozenOverPane),
+              // Grouped, over the pane on every platform: a group's heading reads on across it.
+              view.group ? styles.frozenOverPane : byLines && (PLATFORM_OS === "web" ? styles.positioned : styles.frozenOverPane),
             ]}
           >
             {columnLines(frozenNames, numberWidth, FROZEN_EDGE)}
@@ -6586,12 +6620,16 @@ export function TableView({
               render={(place) => drawn(place, ({ row, starts }, i) => (
                 <>
                   {starts && (
-                    <html.div style={[styles.tableRow, styles.groupRow, styles.frozenEdge]}>
-                      <html.span style={styles.groupLabel}>
-                        {groupTitle} · {starts.label}
-                        <html.span style={styles.groupCount}>{`${SPAN_GAP}${starts.count}`}</html.span>
-                      </html.span>
-                    </html.div>
+                    <RowActions actions={groupMenu(i)} title={headingOf(starts.label)}>
+                      {/* No line at the column's end: the heading reads on across the pane beside it, which the
+                          frozen column is over (a grouped table), so it isn't cut at the first column's width. */}
+                      <html.div style={[styles.tableRow, styles.groupRow]}>
+                        <html.span style={[styles.groupLabel, containerWidth > 0 && styles.groupLabelAcross(containerWidth - 32)]}>
+                          {headingOf(starts.label)}
+                          <html.span style={styles.groupCount}>{`${SPAN_GAP}${starts.count}`}</html.span>
+                        </html.span>
+                      </html.div>
+                    </RowActions>
                   )}
                   <RowActions actions={actionsFor(row.id)} title={titleField ? formatValue(row[titleField]) : undefined}>
                     <html.div
@@ -6665,14 +6703,16 @@ export function TableView({
                     {starts && (
                       // The frozen pane labels the group; this pane's band
                       // matches its height so the rows stay in line.
-                      <html.div style={[styles.tableRow, styles.groupRow, restRowWidth()]}>
-                        {!frozenOn && (
-                          <html.span style={styles.groupLabel}>
-                            {groupTitle} · {starts.label}
-                            <html.span style={styles.groupCount}>{`${SPAN_GAP}${starts.count}`}</html.span>
-                          </html.span>
-                        )}
-                      </html.div>
+                      <RowActions actions={groupMenu(i)} title={headingOf(starts.label)}>
+                        <html.div style={[styles.tableRow, styles.groupRow, restRowWidth()]}>
+                          {!frozenOn && (
+                            <html.span style={styles.groupLabel}>
+                              {headingOf(starts.label)}
+                              <html.span style={styles.groupCount}>{`${SPAN_GAP}${starts.count}`}</html.span>
+                            </html.span>
+                          )}
+                        </html.div>
+                      </RowActions>
                     )}
                     <RowActions actions={actionsFor(row.id)} title={titleField ? formatValue(row[titleField]) : undefined}>
                       <html.div

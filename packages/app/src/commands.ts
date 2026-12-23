@@ -144,7 +144,8 @@ export interface MenuItem {
 
 /** A table's views, the one shown ticked, then New View where the file can be changed: the Views menu every app has. */
 export function viewsMenu(input: {
-  views: readonly { id: string; name: string }[];
+  /** `menuName`, where given, is how the menu says it ("To review (3)"). */
+  views: readonly { id: string; name: string; menuName?: string }[];
   view: string;
   showView: (id: string) => void;
   /** Absent where the file is only to look at. */
@@ -152,7 +153,7 @@ export function viewsMenu(input: {
 }): MenuItem[] {
   const items: MenuItem[] = input.views.map((v) => ({
     key: v.id,
-    label: v.name,
+    label: v.menuName ?? v.name,
     sf: "rectangle.grid.1x2",
     on: v.id === input.view,
     onPress: () => input.showView(v.id),

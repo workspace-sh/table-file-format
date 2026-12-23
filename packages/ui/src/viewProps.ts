@@ -118,6 +118,16 @@ export interface ViewProps {
   onCopyText?: (text: string) => void;
   /** Delete several rows at once, from whole rows selected (the host asks once, first). */
   onDeleteRows?: (rowIds: string[]) => void;
+  /**
+   * A view of held answers ("To review", SPEC section 4's `held: true`): add rows to the table they're
+   * held for, from a row's menu or whole rows selected. Absent: nothing offers Add to Table.
+   */
+  onAddToTable?: (rowIds: string[]) => void;
+  /**
+   * The whole rows selected, as they change: their ids in the order shown, or none. For a host that
+   * offers what can be done to them in its own bar (a Mac's toolbar, a phone's bottom bar).
+   */
+  onSelectRows?: (rowIds: string[]) => void;
   onOpenBody?: (rowId: string) => void;
   /**
    * An attachment cell is edited (SPEC section 6): the app's to answer in

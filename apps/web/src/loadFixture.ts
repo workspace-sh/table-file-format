@@ -2,7 +2,7 @@
 // change here. Each is a bundle (D37); its tables go into the demo's one
 // map under `bundle/table` keys, and its manifest beside them.
 
-import { parseCellsText, parseRowsText, rowIdOfBodyFile, type BundleMeta, type CellFormula, type ParsedTable, type Row, type TableMeta, type TableSchema, type View } from "@workspace.sh/table-core";
+import { parseCellsText, parseHeldText, parseRowsText, rowIdOfBodyFile, type BundleMeta, type CellFormula, type ParsedTable, type Row, type TableMeta, type TableSchema, type View } from "@workspace.sh/table-core";
 
 type Json<T> = Record<string, T>;
 const manifests = import.meta.glob<BundleMeta>("../../../fixtures/*.table/meta.json", { eager: true, import: "default" });
@@ -24,6 +24,8 @@ const rowFiles = import.meta.glob<string>("../../../fixtures/*.table/tables/*/ro
 // Cells' own formulas and notes (D52, D57), in cells/ beside rows/, joined in their names' order.
 const cellFiles = import.meta.glob<string>("../../../fixtures/*.table/tables/*/cells/*.ndjson", { eager: true, query: "?raw", import: "default" });
 const bodyFiles = import.meta.glob<string>("../../../fixtures/*.table/tables/*/bodies/*.md", { eager: true, query: "?raw", import: "default" });
+// Answers held for review (SPEC section 4, "Held entries"), shown by "To review".
+const heldFiles = import.meta.glob<string>("../../../fixtures/*.table/tables/*/held.ndjson", { eager: true, query: "?raw", import: "default" });
 // Attachments stay files (SPEC section 6): the demo only needs somewhere to show them from.
 const attachmentFiles = import.meta.glob<string>("../../../fixtures/*.table/tables/*/attachments/*", { eager: true, query: "?url", import: "default" });
 
@@ -54,6 +56,7 @@ for (const path of Object.keys(rowFiles).sort()) rows[tableKeyOf(path)] = (rows[
 const cellLines: Record<string, string> = {};
 for (const path of Object.keys(cellFiles).sort()) cellLines[tableKeyOf(path)] = (cellLines[tableKeyOf(path)] ?? "") + cellFiles[path]!;
 const cells: Record<string, CellFormula[]> = Object.fromEntries(Object.entries(cellLines).map(([key, raw]) => [key, parseCellsText(raw, [], [], "cells/0001.ndjson")]));
+const held = Object.fromEntries(Object.entries(heldFiles).map(([path, raw]) => [tableKeyOf(path), parseHeldText(raw, [], [])]));
 const bodies: Record<string, Record<string, string>> = {};
 for (const [path, content] of Object.entries(bodyFiles)) {
   const id = rowIdOfBodyFile(path.split("/").pop()!);
@@ -85,6 +88,7 @@ export const tables: Record<string, ParsedTable> = Object.fromEntries(
         meta: metas[key] ?? {},
         ...(bodies[key] ? { bodies: bodies[key] } : {}),
         ...(cells[key]?.length ? { cells: cells[key] } : {}),
+        ...(held[key]?.length ? { heldEntries: held[key] } : {}),
       },
     ]),
 );

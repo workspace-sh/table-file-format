@@ -60,6 +60,7 @@ import { sheetShown, showView, type ShownView } from "./showView.ts";
 import { flattenSidebar, sidebarTree, type SidebarBundle, type SidebarEntry } from "./sidebar.ts";
 import { withFileToggled, withFileUnfolded, type SidebarPrefs } from "./sidebarPrefs.ts";
 import { firstTableKey, firstViews, NO_TABLE } from "./starting.ts";
+import { addingName, deletingHeld, deletingName, isReview, offeredView, reviewTable, viewsOffered, withHeldAdded, withOffered, withoutHeld } from "./review.ts";
 import { skippedText } from "./tableFiles.ts";
 import { schemaVersions, viewSummary, type ViewSummary } from "./viewSummary.ts";
 
@@ -74,6 +75,7 @@ export type Pending =
   | { type: "deleteRow"; key: string; rowId: string }
   | { type: "deleteField"; key: string; name: string }
   | { type: "deleteRows"; key: string; rowIds: string[] }
+  | { type: "deleteHeld"; key: string; rowIds: string[] }
   | { type: "deleteFields"; key: string; names: string[] }
   | { type: "removeChoice"; key: string; name: string; value: string }
   | { type: "deleteView"; key: string; viewId: string; nextViewId: string }
@@ -253,6 +255,9 @@ export type AppAction =
   | { type: "deleteRow"; rowId: string }
   // Several, from a range of cells selected: asked once, undone as one.
   | { type: "deleteRows"; rowIds: string[] }
+  // Held answers, from "To review" (review.ts): added as rows, or deleted (asked first). Each undone as one.
+  | { type: "addHeld"; rowIds: string[] }
+  | { type: "deleteHeld"; rowIds: string[] }
   // `table`: the table it's in, when that may no longer be the one on
   // screen (a page saved as it's typed, its last save landing after a move).
   | { type: "updateBody"; rowId: string; content: string; table?: string }
@@ -425,13 +430,21 @@ function viewOnScreen(state: Pick<AppState, "tables" | "viewIds" | "active">): V
   const table = state.tables[state.active];
   if (!table) return undefined;
   const id = viewIdOf(state, state.active);
-  return table.views.find((v) => v.id === id) ?? table.views[0];
+  return offeredView(table, id) ?? table.views[0];
 }
 
+/**
+ * The view chosen for table `key`, among those it offers (review.ts's
+ * viewsOffered: its own, and "To review" while it has held answers); its
+ * first when none is chosen, or the one chosen is gone.
+ */
 export function viewIdOf(state: Pick<AppState, "tables" | "viewIds">, key: string): string {
-  const views = state.tables[key]?.views ?? [];
+  const table = state.tables[key];
+  const views = table?.views ?? [];
   const chosen = state.viewIds[key];
-  return views.some((v) => v.id === chosen) ? chosen! : (views[0]?.id ?? "");
+  if (views.some((v) => v.id === chosen)) return chosen!;
+  if (table && offeredView(table, chosen)) return chosen!;
+  return views[0]?.id ?? "";
 }
 
 export function tableApp(state: AppState, action: AppAction): AppState {
@@ -510,7 +523,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
  * a file opened or read again, rows moved into the index, the examples
  * reset, a field's change and what it does to the rows.
  */
-const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["updateRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
+const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["addHeld", "updateRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
 
 /** Where you are in the view on screen, all of it: what history keeps as it's left. */
 function placeOf(state: AppState): Place {
@@ -771,7 +784,8 @@ function mergeGridOf(state: AppState, key: string, view: View): { columns: strin
 
 function currentView(state: AppState): View | undefined {
   const id = viewIdOf(state, state.active);
-  return state.tables[state.active]?.views.find((v) => v.id === id);
+  const table = state.tables[state.active];
+  return table ? offeredView(table, id) : undefined;
 }
 
 /** Show what was made or opened, on the Tables side. A page open elsewhere closes (settle's rule). */
@@ -791,7 +805,8 @@ function step(state: AppState, action: AppAction): AppState {
       if (!state.tables[action.key]) return state;
       return { ...state, active: action.key, openPage: null };
     case "showView":
-      if (!state.tables[action.key]?.views.some((v) => v.id === action.viewId)) return state;
+      // Among the views it offers now: "To review" only while answers wait, or while it's on screen.
+      if (!state.tables[action.key] || !viewsOffered(state.tables[action.key]!, { shown: viewIdOf(state, action.key) }).some((v) => v.id === action.viewId)) return state;
       return { ...state, active: action.key, viewIds: { ...state.viewIds, [action.key]: action.viewId }, openPage: null };
     case "follow":
       if (!state.tables[action.target.key]) return state;
@@ -920,6 +935,22 @@ function step(state: AppState, action: AppAction): AppState {
       if (rowIds.length === 0) return state;
       return { ...state, asking: { kind: "confirm", confirm: deletingRows(table, rowIds), on: { type: "deleteRows", key: state.active, rowIds } } };
     }
+    case "addHeld": {
+      const table = state.tables[state.active];
+      if (!table || table.indexed) return state;
+      const held = new Set(reviewTable(table).rows.map((r) => r.id));
+      const rowIds = action.rowIds.filter((id) => held.has(id));
+      if (rowIds.length === 0) return state;
+      return edit(state, addingName(rowIds.length), (t) => withHeldAdded(t, rowIds));
+    }
+    case "deleteHeld": {
+      const table = state.tables[state.active];
+      if (!table || table.indexed) return state;
+      const held = new Set(reviewTable(table).rows.map((r) => r.id));
+      const rowIds = action.rowIds.filter((id) => held.has(id));
+      if (rowIds.length === 0) return state;
+      return { ...state, asking: { kind: "confirm", confirm: deletingHeld(table, rowIds), on: { type: "deleteHeld", key: state.active, rowIds } } };
+    }
     case "updateBody": {
       const key = action.table ?? state.active;
       if (state.tables[key]?.indexed) {
@@ -997,7 +1028,7 @@ function step(state: AppState, action: AppAction): AppState {
       if (prompt) {
         return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "updateView", key: state.active, viewId: view.id, patch: action.patch } } };
       }
-      return edit(state, onlyTitle(action.patch) ? "Rename View" : "Change View", (t) => withViewPatch(t, view.id, action.patch));
+      return edit(state, onlyTitle(action.patch) ? "Rename View" : "Change View", (t) => withViewPatch(withOffered(t, view), view.id, action.patch));
     }
     case "addView": {
       // A plain table of everything; its settings open, where it's made into what's wanted.
@@ -1274,6 +1305,8 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
       return edit(state, "Delete Field", (t) => withoutField(t, on.name), on.key);
     case "deleteRows":
       return edit(state, "Delete Rows", (t) => on.rowIds.reduce((acc, id) => withoutRow(acc, id), t), on.key);
+    case "deleteHeld":
+      return edit(state, deletingName(on.rowIds.length), (t) => withoutHeld(t, on.rowIds), on.key);
     case "deleteFields":
       return edit(state, "Delete Fields", (t) => on.names.reduce((acc, name) => withoutField(acc, name), t), on.key);
     case "removeChoice":
@@ -1287,7 +1320,7 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
         : edited;
     }
     case "updateView":
-      return edit(state, onlyTitle(on.patch) ? "Rename View" : "Change View", (t) => withViewPatch(t, on.viewId, on.patch), on.key);
+      return edit(state, onlyTitle(on.patch) ? "Rename View" : "Change View", (t) => withViewPatch(withOffered(t, offeredView(t, on.viewId)), on.viewId, on.patch), on.key);
     case "reset": {
       const keep = Object.keys(state.opened);
       const after = afterReset(state.tables, state.bundles, on.fresh, keep);
@@ -1363,7 +1396,15 @@ export interface DeriveOptions {
 
 /** What the drawing needs, from the state. */
 export interface Derived {
+  /**
+   * The table as it's drawn: its held answers as a table of their own
+   * while "To review" is on screen (review.ts's reviewTable), else the
+   * table itself, as `stored` always is.
+   */
   table: ParsedTable;
+  stored: ParsedTable;
+  /** The views offered for the table on screen, in order (review.ts's viewsOffered). */
+  views: View[];
   /** The view on screen, as saved. */
   view: View;
   /** This viewer's arrangement of it, and whether they have one. */
@@ -1438,16 +1479,20 @@ function shownLast(tables: Record<string, ParsedTable>, key: string, view: View,
 const INDEXED_ROWS: Row[] = [];
 
 export function derive(state: AppState, options: DeriveOptions = {}): Derived {
-  const table = state.tables[state.active] ?? NO_TABLE;
+  const stored = state.tables[state.active] ?? NO_TABLE;
   const viewId = viewIdOf(state, state.active);
-  const view = table.views.find((v) => v.id === viewId) ?? table.views[0] ?? NO_TABLE.views[0]!;
+  const view = offeredView(stored, viewId) ?? stored.views[0] ?? NO_TABLE.views[0]!;
+  // "To review" shows the table's held answers in place of its rows (review.ts).
+  const reviewing = isReview(view) && !stored.indexed;
+  const table = reviewing ? reviewTable(stored) : stored;
+  const views = viewsOffered(stored, { shown: view.id });
   const arrangement = state.arrangements[state.active]?.[view.id];
   const locale = viewerLocale(state.display, options.locale);
   const held = state.tables[state.active] !== undefined;
   // An indexed table's rows aren't here: the app reads them through the index (indexedViewRows).
   const shown: ShownView =
     held && !table.indexed
-      ? shownLast(state.tables, state.active, view, arrangement, state.search, locale)
+      ? shownLast(reviewing ? { ...state.tables, [state.active]: table } : state.tables, state.active, view, arrangement, state.search, locale)
       : { view: arrangedView(view, arrangement), rows: INDEXED_ROWS, inView: options.indexedShown?.inView ?? table.indexed?.count ?? 0 };
   const live = (a: string) => addressLive(a, state.tables, state.bundles);
   const canGoBack = goBack(state.history, live) !== null;
@@ -1465,6 +1510,8 @@ export function derive(state: AppState, options: DeriveOptions = {}): Derived {
   });
   return {
     table,
+    stored,
+    views,
     view,
     arrangement,
     arranged: isArranged(arrangement),
@@ -1584,6 +1631,20 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
       if (target) dispatch({ type: "follow", target });
     },
     onInsertRow: (anchor, where) => dispatch({ type: "insertRow", anchor, where, id: newId() }),
+  };
+}
+
+/**
+ * The callbacks of a view of held answers ("To review"): Add to Table and
+ * Delete for its rows, one or many, and the view's own settings. Nothing
+ * else edits it: its cells are the answers as they came.
+ */
+export function reviewCallbacks(dispatch: (action: AppAction) => void): Pick<ViewProps, "onAddToTable" | "onDeleteRow" | "onDeleteRows" | "onUpdateView"> {
+  return {
+    onAddToTable: (rowIds) => dispatch({ type: "addHeld", rowIds }),
+    onDeleteRow: (rowId) => dispatch({ type: "deleteHeld", rowIds: [rowId] }),
+    onDeleteRows: (rowIds) => dispatch({ type: "deleteHeld", rowIds }),
+    onUpdateView: (patch) => dispatch({ type: "updateView", patch }),
   };
 }
 
