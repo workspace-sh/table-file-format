@@ -45,6 +45,7 @@ export {
   type EntryAnswer,
 } from "./forms.js";
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
+export { addHeldChanges, deleteHeldChanges, HELD_FIELDS, HELD_FILE, heldEntries, heldEntryOf, heldLine, heldTable, heldText, holdChange, MOST_HELD, parseHeldText } from "./held.js";
 export { validate, validateBodies, valueProblems, type ValueProblem } from "./validator.js";
 export {
   isDate,

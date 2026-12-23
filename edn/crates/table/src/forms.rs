@@ -11,7 +11,11 @@
 //! - `forms.accept {schema, view, entry, receivedAt, taken?}`: what adding an entry (its JSON text, as
 //!   received) to the table comes to. The rows aren't here, so it's asked twice: without `taken` it
 //!   answers `{"answer": "ask", "ask": {id, unique, keys}}`, what to look for among the rows, or that
-//!   the entry is refused; with `taken`, what was found, it answers for good.
+//!   the entry is refused; with `taken`, what was found, it answers for good. The ask also has
+//!   `emails`, each answer written as an email address (`{field, value}`, in lower case) to look for
+//!   among the rows and the held entries (`taken.emails`: who has it, or null). Then `many` (the
+//!   most a minute, when the receiver has taken more) holds an entry too (SPEC section 4, "Held
+//!   entries").
 //!
 //! The schema's fields need their ids (SPEC section 2: a reader gives one to a field without).
 //! Nothing here reads a clock: every time is given.
@@ -830,6 +834,8 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
     let mut unique: Vec<J> = Vec::new();
     let taken = input.get("taken").filter(|t| !t.is_null());
     let other = |list: &str, at: usize| taken.and_then(|t| t.get(list)).and_then(|l| l.get(at)).and_then(J::as_str);
+    // Each answer written as an email address: its field's name, and the address.
+    let mut addresses: Vec<(String, String)> = Vec::new();
 
     let mut set = |field: &Field, value: &J, out: &mut Said| {
         let Some(at) = place(&field.name) else { return };
@@ -868,7 +874,12 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
         });
         match (given, value) {
             (Some((was, id, _)), Some(v)) if !fits => keep(was, id, v),
-            (_, Some(v)) => set(&ask.field, v, &mut out),
+            (_, Some(v)) => {
+                set(&ask.field, v, &mut out);
+                if let (Some("email"), Some(address)) = (ask.format.as_deref(), v.as_str()) {
+                    addresses.push((ask.field.name.clone(), address.to_string()));
+                }
+            }
             _ => {}
         }
     }
@@ -912,8 +923,17 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
         keys.push(J::Object(details(&[("fields", fields.into()), ("values", values.into())])));
     }
 
+    // An address seen before is asked of the rows and the held entries, by its field, in lower case; one
+    // in a field that's unique is asked already.
+    let unique_field = |name: &str| truthy(table.field(name).and_then(|f| f.get("constraints")).and_then(|c| c.get("unique")));
+    let emails: Vec<J> = addresses
+        .iter()
+        .filter(|(field, _)| !unique_field(field))
+        .map(|(field, address)| J::Object(details(&[("field", field.as_str().into()), ("value", address.to_lowercase().into())])))
+        .collect();
+
     let Some(taken) = taken else {
-        let ask = details(&[("id", entry.id.into()), ("unique", unique.into()), ("keys", keys.into())]);
+        let ask = details(&[("id", entry.id.into()), ("unique", unique.into()), ("keys", keys.into()), ("emails", emails.into())]);
         return Ok(J::Object(details(&[("answer", "ask".into()), ("ask", ask.into())])));
     };
     if taken.get("id") == Some(&J::Bool(true)) {
@@ -942,6 +962,16 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
             }
             out.say("entry.held-by-rule", None, d);
         }
+    }
+    // An address a row or a held entry has already, in the same field.
+    for (at, (field, _)) in addresses.iter().filter(|(field, _)| !unique_field(field)).enumerate() {
+        if let Some(row) = other("emails", at) {
+            out.say("email.repeated", Some(field), details(&[("other", row.into())]));
+        }
+    }
+    // More came through the form's links in a minute than the receiver takes at once.
+    if let Some(most) = input.get("many").and_then(J::as_u64) {
+        out.say("entry.many", None, details(&[("most", most.into())]));
     }
     // Values for fields this form doesn't ask for: gone from the table, or from the form, or never its to ask for.
     for (name, id, value) in &entry.asked {
@@ -1237,13 +1267,37 @@ mod tests {
         let a = answer_to(&s, &view(), &sent(|_| {}).to_string(), J::Null, NOW);
         assert_eq!(
             a,
-            json!({"answer": "ask", "ask": {"id": ID, "unique": [{"field": "email", "value": "ada@example.org"}], "keys": [{"fields": ["email", "news"], "values": ["ada@example.org", null]}, {"fields": ["size", "email"], "values": [4, "ada@example.org"]}]}})
+            json!({"answer": "ask", "ask": {"id": ID, "unique": [{"field": "email", "value": "ada@example.org"}], "keys": [{"fields": ["email", "news"], "values": ["ada@example.org", null]}, {"fields": ["size", "email"], "values": [4, "ada@example.org"]}], "emails": []}})
         );
         let a = answer_to(&s, &view(), &sent(|_| {}).to_string(), json!({"id": false, "unique": ["r1"], "keys": [null, "r2"]}), NOW);
         assert_eq!(codes(&a), ["value.unique email", "key.unique"]);
         assert_eq!(a["problems"][0]["details"], json!({"field": "email", "value": "\"ada@example.org\"", "other": "r1"}));
         assert_eq!(a["problems"][1]["details"], json!({"fields": "size,email", "other": "r2"}));
         assert_eq!(answer_to(&s, &view(), &sent(|_| {}).to_string(), json!({"id": true}), NOW), json!({"answer": "already-there"}));
+    }
+
+    #[test]
+    fn an_address_seen_before_or_in_a_flood_is_held() {
+        // The address isn't unique here, so it's asked as an email seen before.
+        let mut s = schema();
+        s["fields"][1]["constraints"] = json!({"required": true});
+        let e = sent(|e| e["values"]["email"] = json!("Ada@Example.ORG")).to_string();
+        let a = answer_to(&s, &view(), &e, J::Null, NOW);
+        assert_eq!(a["ask"]["emails"], json!([{"field": "email", "value": "ada@example.org"}]));
+        assert_eq!(a["ask"]["unique"], json!([]));
+        assert_eq!(answer_to(&s, &view(), &e, json!({"id": false, "emails": [null]}), NOW)["answer"], "row");
+        let a = answer_to(&s, &view(), &e, json!({"id": false, "emails": ["r1"]}), NOW);
+        assert_eq!(codes(&a), ["email.repeated email"]);
+        assert_eq!(a["problems"][0]["details"], json!({"other": "r1"}));
+        assert_eq!(a["row"]["email"], "Ada@Example.ORG");
+        // A flood: the receiver has taken more than it takes in a minute.
+        let input = json!({"schema": s, "view": view(), "entry": e, "receivedAt": NOW, "taken": {"id": false, "emails": [null]}, "many": 20});
+        let a: J = serde_json::from_str(&call("forms.accept", &input).unwrap().unwrap()).unwrap();
+        assert_eq!(codes(&a), ["entry.many"]);
+        assert_eq!(a["problems"][0]["details"], json!({"most": 20}));
+        // A unique field's value is asked as unique, not again as an email.
+        let a = answer_to(&schema(), &view(), &e, json!({"id": false, "unique": ["r1"], "emails": ["r2"]}), NOW);
+        assert_eq!(codes(&a), ["value.unique email"]);
     }
 
     #[test]

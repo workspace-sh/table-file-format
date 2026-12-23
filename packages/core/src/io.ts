@@ -4,7 +4,8 @@
 // run them over node:fs; a React Native app passes its own `TableFs`. Nothing
 // here imports Node, so Metro and browsers can load it.
 
-import type { BundleMeta, CellFormula, ParsedBundle, ParsedTable, Row, TableMeta, TableSchema, UnreadLine, ValidationError, View } from "./types.js";
+import type { BundleMeta, CellFormula, HeldEntry, ParsedBundle, ParsedTable, Row, TableMeta, TableSchema, UnreadLine, ValidationError, View } from "./types.js";
+import { heldText, parseHeldText } from "./held.js";
 import { CELLS_DIR, cellDiagnostics, layoutCells, parseCellsText } from "./cells.js";
 import { parseOptionalJsonText, parseRowsText, parseSchemaText, UnreadableSchemaError } from "./parse-text.js";
 import { rowsThroughEngine } from "./engine.js";
@@ -223,7 +224,14 @@ export async function readTable(fs: TableFs, dir: string, options: ReadOptions =
   const cells = await readCellsFiles(fs, dir, diagnostics, unreadCells);
   if (!elsewhere && !later) diagnostics.push(...cellDiagnostics(schema, rows, cells));
 
+  // Its held entries (SPEC section 4, "Held entries"), read whole however the rows are.
+  const heldRaw = await fs.readText(joinPath(dir, TableEntry.held));
+  const unreadHeld: string[] = [];
+  const heldEntries = heldRaw === null ? undefined : parseHeldText(heldRaw, diagnostics, unreadHeld);
+
   const parsed: ParsedTable = { schema, rows, views, meta, path: dir };
+  if (heldEntries) parsed.heldEntries = heldEntries;
+  if (unreadHeld.length > 0) parsed.unreadHeld = unreadHeld;
   // A table held in the index has its cells' formulas there, as its rows (D52).
   if (cells.length > 0 && !elsewhere) parsed.cells = cells;
   if (unreadCells.length > 0) parsed.unreadCells = unreadCells;
@@ -383,6 +391,10 @@ export interface WriteTableInput {
    * no `history.ndjson` yet: one that is there is never changed here.
    */
   history?: string;
+  /** Its held entries (ParsedTable.heldEntries): absent leaves `held.ndjson` as it is; none removes it. */
+  heldEntries?: HeldEntry[];
+  /** Lines of `held.ndjson` that couldn't be read, put back (ParsedTable.unreadHeld). */
+  unreadHeld?: string[];
 }
 
 export interface WriteBundleInput {
@@ -429,6 +441,8 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   const meta: TableMeta = tableMetaOnly(input.meta);
 
   const bodiesDir = joinPath(dir, TableEntry.bodies);
+  // What `held.ndjson` is to hold: undefined to leave it be, null for none.
+  let heldFile: string | null | undefined;
   const bodies = input.bodies ?? {};
   const haveBodies = Object.keys(bodies).length > 0;
   const bodiesWritten = new Set<string>();
@@ -483,6 +497,11 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
     // append-only and its writers' own: one already there is left exactly as it is.
     const historyPath = joinPath(dir, TableEntry.history);
     if (input.history && (await fs.readText(historyPath)) === null) await stage(historyPath, input.history);
+    // Held entries: written when the table says what they are, and removed (below) when there are none.
+    if (input.heldEntries !== undefined || input.unreadHeld !== undefined) {
+      heldFile = heldText(input);
+      if (heldFile !== null) await stage(joinPath(dir, TableEntry.held), heldFile);
+    }
     if (haveBodies) {
       await fs.mkdir(bodiesDir);
       // Each page named by its row's title as it is now (D64). A row not here to read (held in the
@@ -530,6 +549,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
     throw err;
   }
   if (held && save !== null) rowsSaved(held, save, true);
+  if (heldFile === null && (await fs.readText(joinPath(dir, TableEntry.held))) !== null) await fs.remove(joinPath(dir, TableEntry.held));
   if (cellsWritten) {
     const kept = new Set(cellsWritten.map((f) => f.name));
     for (const entry of (await fs.list(cellsDir)) ?? []) if (!entry.directory && !kept.has(entry.name)) await fs.remove(joinPath(cellsDir, entry.name));

@@ -3,13 +3,15 @@
 // entries back; this says what each comes to, for any of its tables.
 //
 // Whoever sent an entry is waiting for the answer, and that answer MUST NOT
-// tell them what's in the table. So a form that could hold an entry for
-// something only its owners can see (a value another row has, a `hold` rule)
-// can't be linked yet: there's nowhere to keep a held entry, and saying no
-// would tell a stranger that the row is there.
+// tell them what's in the table. So an entry held for something only the
+// table's editors can see (a value another row has, an email address seen
+// before, a `hold` rule, a flood) is kept in the table's held entries (SPEC
+// section 4, "Held entries"), and its sender is told it was received, as for
+// one that's added.
 
 import type { BundleChange } from "./changes.js";
 import { acceptEntry, checkEntry, formDefinition, formProblems, type FormDefinition, type FormProblem } from "./forms.js";
+import { heldEntries, holdChange, MOST_HELD } from "./held.js";
 import { audienceOf, type ParsedBundle, type ParsedTable, type View } from "./types.js";
 
 /** Why a form can't be given a link: for whoever is making one. `message` is in English, for logs. */
@@ -17,11 +19,7 @@ export interface FormLinkProblem {
   code:
     | FormProblem["code"]
     /** Its `audience` isn't `link`: nobody said strangers may fill it in. */
-    | "link.audience"
-    /** It has `hold` rules, and entries they hold have nowhere to go yet. */
-    | "link.hold"
-    /** It asks for a field no two rows may share (`field`), and an entry with a value another row has would be held. */
-    | "link.unique";
+    | "link.audience";
   field?: string;
   message: string;
 }
@@ -30,6 +28,11 @@ export interface FormLinkProblem {
 export type TakenEntry =
   /** `changes` add the row: the entry's id is the row's, so two devices given one entry add one row. */
   | { answer: "added"; changes: BundleChange[] }
+  /**
+   * `changes` hold it for the table's editors (`held` with `to`): its sender is told it was received, in
+   * the same words as for `added`.
+   */
+  | { answer: "held"; changes: BundleChange[] }
   /** It was added before. */
   | { answer: "already" }
   | { answer: "closed" }
@@ -54,14 +57,6 @@ const COSMETIC: ReadonlySet<FormProblem["code"]> = new Set(["form.send-label"]);
 function problemsOf(table: ParsedTable, view: View): FormLinkProblem[] {
   const out: FormLinkProblem[] = formProblems(table.schema, view).filter((p) => !COSMETIC.has(p.code));
   if (audienceOf(view) !== "link") out.push({ code: "link.audience", message: "the form isn't for anyone with a link to it" });
-  if (view.form?.hold?.length) out.push({ code: "link.hold", message: "the form holds some entries back, and a linked form can't yet" });
-  const keys = [...(table.schema.primaryKey ? [table.schema.primaryKey] : []), ...(table.schema.uniqueKeys ?? [])];
-  for (const name of view.fields ?? []) {
-    const field = table.schema.fields.find((f) => f.name === name);
-    if (field?.constraints?.unique === true || keys.some((key) => key.includes(name))) {
-      out.push({ code: "link.unique", field: name, message: `"${name}" is unique, and a linked form can't keep back an entry with a value that's taken yet` });
-    }
-  }
   return out;
 }
 
@@ -83,15 +78,19 @@ const isClosed = (form: FormDefinition, now: string): boolean => checkEntry(form
 /** Whether it may be answered over a link now, whatever it was when the link was made. */
 const isForLinks = (table: ParsedTable, view: View): boolean => !problemsOf(table, view).some((p) => p.code.startsWith("link."));
 
+/** Whether its table holds as many entries as it keeps (`mostHeld`, else `MOST_HELD`): then its links answer as closed. */
+const isFull = (table: ParsedTable, mostHeld: number | undefined): boolean => heldEntries(table).length >= (mostHeld ?? MOST_HELD);
+
 /**
  * A linked form's questions, for whoever opened the link: `closed` once it
  * takes no entries, and null when the bundle has no such form. `now` is a
- * datetime with an offset.
+ * datetime with an offset. `mostHeld` is how many held entries its table
+ * keeps before its links close (`MOST_HELD` unless given).
  */
-export function formLinkQuestions(bundle: Tables, view: string, given: { now: string }): FormDefinition | "closed" | null {
+export function formLinkQuestions(bundle: Tables, view: string, given: { now: string; mostHeld?: number }): FormDefinition | "closed" | null {
   const at = formIn(bundle, view);
   if (at === null) return null;
-  if (!isForLinks(at.table, at.view)) return "closed";
+  if (!isForLinks(at.table, at.view) || isFull(at.table, given.mostHeld)) return "closed";
   const form = formDefinition(at.table.schema, at.view);
   return isClosed(form, given.now) ? "closed" : form;
 }
@@ -101,12 +100,18 @@ export function formLinkQuestions(bundle: Tables, view: string, given: { now: st
  * in nothing, and `id` the id the link carried it under, which has to be its
  * own. Null when the bundle has no such form. Every row of the form's table
  * has to be in memory (`RowsNotLoadedError`).
+ *
+ * An entry that answers the form and is held for what only the table's
+ * editors can see is held (`held`). `many` is set when this receiver has
+ * taken more than that many through the form's links in the last minute,
+ * which holds it too. With `mostHeld` (`MOST_HELD` unless given) held
+ * already, the link answers as closed.
  */
-export function takeLinkedEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string }): TakenEntry | null {
+export function takeLinkedEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string; many?: number; mostHeld?: number }): TakenEntry | null {
   const at = formIn(bundle, view);
   if (at === null) return null;
   if (!isForLinks(at.table, at.view)) return { answer: "closed" };
-  return taken(at, entry, given);
+  return taken(at, entry, given, true);
 }
 
 /**
@@ -119,12 +124,15 @@ export function takeLinkedEntry(bundle: Tables, view: string, entry: string, giv
 export function takeMemberEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string }): TakenEntry | null {
   const at = formIn(bundle, view);
   if (at === null) return null;
-  return taken(at, entry, given);
+  return taken(at, entry, given, false);
 }
 
-function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string }): TakenEntry {
+/** What holds an entry for its table's editors, rather than being said to its sender. */
+const HELD_FOR_EDITORS: ReadonlySet<string> = new Set(["entry.held-by-rule", "value.unique", "key.primary", "key.unique", "email.repeated", "entry.many"]);
+
+function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
   const { name, table } = at;
-  const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt });
+  const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) });
   if (idOf(entry) !== given.id) return { answer: "invalid" };
   switch (result.answer) {
     case "already-there":
@@ -134,12 +142,41 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
     case "held": {
       const has = (code: string) => result.problems.some((p) => p.code === code);
       if (has("entry.closed")) return { answer: "closed" };
+      if (hold && result.problems.every((p) => HELD_FOR_EDITORS.has(p.code))) {
+        if (isFull(table, given.mostHeld)) return { answer: "closed" };
+        const id = result.row.id;
+        const sent = sentAt(entry);
+        return {
+          answer: "held",
+          changes: [
+            holdChange(name, {
+              id,
+              form: at.view.id,
+              received: given.receivedAt,
+              ...(sent !== undefined ? { at: sent } : {}),
+              reasons: result.problems.map(({ message: _, ...p }) => p),
+              row: result.row,
+              ...(result.earlier.length > 0 ? { earlier: result.earlier } : {}),
+            }),
+          ],
+        };
+      }
       return { answer: has("entry.earlier-field") || has("entry.consent") ? "changed" : "invalid" };
     }
     case "row": {
       const { row } = result;
       return { answer: "added", changes: [{ op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }] };
     }
+  }
+}
+
+/** When its sender says it was made: the engine has checked it's a time. */
+function sentAt(entry: string): string | undefined {
+  try {
+    const at = (JSON.parse(entry) as { at?: unknown } | null)?.at;
+    return typeof at === "string" ? at : undefined;
+  } catch {
+    return undefined;
   }
 }
 

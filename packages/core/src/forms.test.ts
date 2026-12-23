@@ -11,14 +11,14 @@ import { formulaEngine, setFormulaEngine } from "./engine.js";
 import { acceptEntry, checkEntry, formDefinition, formProblems, makeEntry, type FormDefinition } from "./forms.js";
 import { newId } from "./id.js";
 import { problemsOf } from "./problems.js";
-import type { ParsedTable, Row, TableSchema, View } from "./types.js";
+import type { HeldEntry, ParsedTable, Row, TableSchema, View } from "./types.js";
 
 type Said = { message?: string; code: string; field?: string };
 interface Cases {
   schema: TableSchema;
   forms: { name: string; view: View; definition: FormDefinition; problems: Said[] }[];
   checks: { description: string; form: string; values: Record<string, unknown>; consent?: boolean; now?: string; problems: Said[] }[];
-  entries: { description: string; form: string; rows?: Row[]; entry: unknown; receivedAt: string; answer: Record<string, unknown> }[];
+  entries: { description: string; form: string; rows?: Row[]; held?: HeldEntry[]; many?: number; entry: unknown; receivedAt: string; answer: Record<string, unknown> }[];
 }
 const { schema, forms, checks, entries } = JSON.parse(readFileSync(new URL("../../../conformance/forms/cases.json", import.meta.url), "utf8")) as Cases;
 const form = (name: string) => forms.find((f) => f.name === name)!;
@@ -58,8 +58,8 @@ for (const binding of ["wasm", "native"] as const) {
     }
   });
   through("conformance/forms: entries accepted", () => {
-    for (const { description, form: name, rows = [], entry, receivedAt, answer } of entries) {
-      const said = acceptEntry({ schema, rows }, form(name).view, entry, { receivedAt });
+    for (const { description, form: name, rows = [], held, many, entry, receivedAt, answer } of entries) {
+      const said = acceptEntry({ schema, rows, ...(held ? { heldEntries: held } : {}) }, form(name).view, entry, { receivedAt, ...(many !== undefined ? { many } : {}) });
       assert.deepEqual("problems" in said ? { ...said, problems: unworded(said.problems) } : said, answer, description);
       // Its bytes as a line are these keys in this order.
       if ("row" in said) assert.deepEqual(Object.keys(said.row), Object.keys(answer["row"] as Row), description);

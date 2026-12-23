@@ -12,7 +12,7 @@
 // edit: a delete says what it saw, and a row that has since differed, or that
 // is edited after, comes back. No edit disappears without someone choosing it.
 
-import type { BundleMeta, CellFormula, Field, ParsedBundle, ParsedTable, Row, View } from "./types.js";
+import type { BundleMeta, CellFormula, Field, HeldEntry, ParsedBundle, ParsedTable, Row, View } from "./types.js";
 
 /** A table's content, for a table added whole. */
 export interface TableContent {
@@ -22,6 +22,8 @@ export interface TableContent {
   meta: ParsedTable["meta"];
   bodies?: Record<string, string>;
   cells?: CellFormula[];
+  /** Its held entries (SPEC section 4, "Held entries"). */
+  heldEntries?: HeldEntry[];
 }
 
 export type BundleChange =
@@ -37,6 +39,8 @@ export type BundleChange =
   | { op: "view-order"; table: string; ids: string[] }
   | { op: "meta"; table: string | null; key: string; to?: unknown }
   | { op: "schema"; table: string; key: string; to?: unknown }
+  /** A held entry (SPEC section 4, "Held entries"): held with `to`, taken out without. */
+  | { op: "held"; table: string; id: string; to?: HeldEntry }
   | { op: "table-add"; table: string; content: TableContent }
   | { op: "table-remove"; table: string };
 
@@ -233,6 +237,30 @@ function diffTable(name: string, before: ParsedTable, after: ParsedTable): Bundl
       ...(to === undefined ? {} : { to }),
     })),
   );
+  out.push(...diffHeld(name, before, after));
+  return out;
+}
+
+/** The first held line for each id: the one that's used. */
+function heldById(table: ParsedTable): Map<string, HeldEntry> {
+  const out = new Map<string, HeldEntry>();
+  for (const e of table.heldEntries ?? []) if (!out.has(e.id)) out.set(e.id, e);
+  return out;
+}
+
+function diffHeld(name: string, before: ParsedTable, after: ParsedTable): BundleChange[] {
+  if (!before.heldEntries?.length && !after.heldEntries?.length) return [];
+  const was = heldById(before);
+  const now = heldById(after);
+  const rows = new Set(after.rows.map(r => r.id));
+  const out: BundleChange[] = [];
+  // An entry added as a row is taken out by its insert, and said here too, as adding it is.
+  for (const id of was.keys()) if (!now.has(id)) out.push({ op: "held", table: name, id });
+  for (const [id, entry] of now) {
+    if (rows.has(id) || same(was.get(id), entry)) continue;
+    if (was.has(id)) out.push({ op: "held", table: name, id });
+    out.push({ op: "held", table: name, id, to: copy(entry) });
+  }
   return out;
 }
 
@@ -246,11 +274,11 @@ export function diffBundle(before: ParsedBundle, after: ParsedBundle): BundleCha
       continue;
     }
     assertLoaded(name, table);
-    const { schema, rows, views, meta, bodies, cells } = table;
+    const { schema, rows, views, meta, bodies, cells, heldEntries } = table;
     out.push({
       op: "table-add",
       table: name,
-      content: copy({ schema, rows, views, meta, ...(bodies ? { bodies } : {}), ...(cells ? { cells } : {}) }),
+      content: copy({ schema, rows, views, meta, ...(bodies ? { bodies } : {}), ...(cells ? { cells } : {}), ...(heldEntries?.length ? { heldEntries } : {}) }),
     });
   }
   for (const name of Object.keys(before.tables)) if (!(name in after.tables)) out.push({ op: "table-remove", table: name });
@@ -305,6 +333,7 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
       meta: ops.has("meta") ? { ...table.meta } : table.meta,
       ...(table.bodies ? { bodies: { ...table.bodies } } : {}),
       ...(table.cells ? { cells: [...table.cells] } : {}),
+      ...(table.heldEntries ? { heldEntries: [...table.heldEntries] } : {}),
     };
   }
   // Rows copied so far: a row is copied once, the first time a change writes to it.
@@ -360,6 +389,8 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
       }
       case "insert": {
         if (table.rows.some(r => r.id === change.row)) break;
+        // A held entry with its id is added by this: it goes.
+        if (table.heldEntries?.some(e => e.id === change.row)) table.heldEntries = table.heldEntries.filter(e => e.id !== change.row);
         removed.delete(removedKey(name, change.row));
         placeAfter(table.rows, copy(change.values), change.after);
         if (change.page !== undefined) (table.bodies ??= {})[change.row] = change.page;
@@ -443,6 +474,17 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
       case "meta":
         setProp(table.meta as Record<string, unknown>, change.key, change.to);
         break;
+      case "held": {
+        const held = table.heldEntries ?? [];
+        if (change.to === undefined) {
+          if (held.some(e => e.id === change.id)) table.heldEntries = held.filter(e => e.id !== change.id);
+          break;
+        }
+        // Held already, or a row: two devices given one entry hold it once.
+        if (change.to.id !== change.id || held.some(e => e.id === change.id) || table.rows.some(r => r.id === change.id)) break;
+        table.heldEntries = [...held, copy(change.to)];
+        break;
+      }
       case "schema":
         setProp(table.schema as Record<string, unknown>, change.key, change.to);
         break;

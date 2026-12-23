@@ -1720,3 +1720,62 @@ adds them for a Vega-Lite tool.
 
 **Reading older files:** readers take the earlier keys, with the same
 meanings, and every write puts the view in the new form (#954).
+
+## D71: held entries wait beside the rows, in `held.ndjson`
+
+Decided 23 Dec 2026. An entry to a form that is held (SPEC section 4,
+"Held entries") is kept in its table's `held.ndjson`, one line each, until
+someone who can edit the table adds it as a row or deletes it. It changes
+with one operation, `held`, and an entry added reaches the table as an
+ordinary `insert`.
+
+**Beside the rows, not among them.** Most form tools keep a flagged
+answer with the others and mark it: Gravity Forms and WPForms give an
+entry a `spam` status, Netlify and Formspree show spam as a second list of
+one store, and Qualtrics writes its checks as fields on the response
+(docs/PRIOR-ART.md, "Forms"). That works where one server shows every
+answer. A `.table` is read by apps that don't know a status, and every one
+would show a held entry as a row: in views, totals, formulas, exports and
+a page shared publicly. So held entries are kept as Mailman keeps mail
+held for a moderator and Discourse keeps posts waiting for review: apart,
+in a store a reader that doesn't know it never reads (section 1 has
+readers ignore files they don't know, and writers keep them). An older
+app shows none of them, which is the safe way to be wrong.
+
+**The row it becomes, worked out when it's held.** A line has the row as
+the form made it, and the values no field takes now. Adding it writes that
+row as it is: the person adding it has looked at it, and checking it again
+would hold it again for the reason it was held.
+
+**One operation.** `held` with `to` holds and without it deletes, as
+`view` and `field` add and remove. Adding is a delete followed by an
+`insert`, rather than an operation of its own, so an app that doesn't
+know held entries still gets the row. When one device adds an entry and
+another deletes it, the row stands: no answer is lost without someone
+choosing it.
+
+**Reasons are codes, as problems are.** The reasons a receiver holds an
+entry for (a `hold` rule, a unique value, an email address seen before, a
+flood) are each a `code` with its
+`details`, so every app says them in its own words and a code it doesn't
+know is still shown as a reason.
+
+**Telling the sender nothing.** Whoever sent an entry over a link is told
+it was received whether it was added or held. Refusing a value already in
+a row would tell a stranger it's there, which is why `unique` fields and
+`hold` rules kept a form from having a link until there was somewhere to
+put an entry held for them.
+
+**Flagged, not judged.** The reasons are what the table and the receiver
+can tell for themselves. Whether an address can be written to, or is a
+throwaway one, isn't checked: that asks services outside the table, and is
+for whoever uses the answers to find out. A held entry isn't sealed from
+the table's other readers any more than a row is (docs/PERMISSIONS.md,
+"Form answers").
+
+**Reviewed in a view.** A view with `held: true` shows held entries as
+the rows they'd become, with four fields of their own (`held.reason` and
+the rest), so the grid, grouping, a row's menu and choosing many rows
+work on them as on rows, and no screen of its own is needed. An older app
+shows such a view as an ordinary one of the table's rows, to people who
+could see them already: untidy, never a held entry shown.

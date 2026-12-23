@@ -31,7 +31,8 @@
       {"id":"nf8wzh3x5tyra", "name":"friend", "type":"string", "relation":{"table":"people"}},
       {"id":"rx1joduh6bk7c", "name":"shape", "type":"object"},
       {"id":"z9pcy4ewsfm3o", "name":"made", "type":"datetime"},
-      {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string"}
+      {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string"},
+      {"id":"wq8ksn3ad5ue1", "name":"work_email", "type":"string", "title":"Work email", "format":"email"}
     ]
   },
   "forms": [
@@ -209,6 +210,21 @@
         {"code":"form.schema-required-not-asked", "field":"email", "key":"fields"},
         {"code":"form.retain-without-time"}
       ]
+    },
+    {
+      "name": "contact",
+      "view": {"id":"v6", "name":"Contact", "layout":"form", "audience":"link", "fields":["name", "email", "work_email"], "form":{"time_field":"made"}},
+      "definition": {
+        "id": "v6",
+        "title": "Contact",
+        "fields": [
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
+          {"id":"wq8ksn3ad5ue1", "name":"work_email", "type":"string", "format":"email", "label":"Work email", "required":false,"choices":[],"constraints":{"maxLength":254}}
+        ],
+        "schema-version": 2
+      },
+      "problems": []
     }
   ],
   "checks": [
@@ -1722,6 +1738,46 @@
       },
       "receivedAt": "2026-12-13T19:05:00Z",
       "answer": {"answer":"refused", "problems":[{"code":"entry.malformed", "details":{"reason":"consent"}}]}
+    },
+    {
+      "description": "an email address a row has, its letters' case aside, is held",
+      "form": "contact",
+      "rows": [{"id":"r1", "work_email":"grace@work.example"}],
+      "entry": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "form":"v6", "at":"2026-12-13T19:04:11Z", "schema-version":2, "asked":{"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "work_email":"wq8ksn3ad5ue1"}, "values":{"name":"Grace", "email":"grace@example.org", "work_email":"Grace@Work.example"}},
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"held", "problems":[{"field":"work_email", "code":"email.repeated", "details":{"other":"r1"}}], "row":{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Grace", "email":"grace@example.org", "made":"2026-12-13T19:05:00Z", "work_email":"Grace@Work.example"}, "earlier":[]}
+    },
+    {
+      "description": "an email address a held entry has is held",
+      "form": "contact",
+      "held": [{"id":"b1c5n7qkz3m8r4ty6wexh9oadf", "form":"v6", "received":"2026-12-13T19:05:00Z", "reasons":[{"code":"entry.many", "details":{"most":20}}], "row":{"id":"b1c5n7qkz3m8r4ty6wexh9oadf", "work_email":"GRACE@work.example"}}],
+      "entry": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "form":"v6", "at":"2026-12-13T19:04:11Z", "schema-version":2, "asked":{"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "work_email":"wq8ksn3ad5ue1"}, "values":{"name":"Grace", "email":"grace@example.org", "work_email":"Grace@Work.example"}},
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"held", "problems":[{"field":"work_email", "code":"email.repeated", "details":{"other":"b1c5n7qkz3m8r4ty6wexh9oadf"}}], "row":{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Grace", "email":"grace@example.org", "made":"2026-12-13T19:05:00Z", "work_email":"Grace@Work.example"}, "earlier":[]}
+    },
+    {
+      "description": "an entry its receiver took in a flood is held",
+      "form": "contact",
+      "many": 20,
+      "entry": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "form":"v6", "at":"2026-12-13T19:04:11Z", "schema-version":2, "asked":{"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "work_email":"wq8ksn3ad5ue1"}, "values":{"name":"Grace", "email":"grace@example.org", "work_email":"Grace@Work.example"}},
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"held", "problems":[{"code":"entry.many", "details":{"most":20}}], "row":{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Grace", "email":"grace@example.org", "made":"2026-12-13T19:05:00Z", "work_email":"Grace@Work.example"}, "earlier":[]}
+    },
+    {
+      "description": "an entry held already is there already",
+      "form": "contact",
+      "held": [{"id":"yhdiq49pj16qtqm6tf344rtkxd", "form":"v6", "received":"2026-12-13T19:05:00Z", "reasons":[{"code":"entry.many", "details":{"most":20}}], "row":{"id":"yhdiq49pj16qtqm6tf344rtkxd"}}],
+      "entry": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "form":"v6", "at":"2026-12-13T19:04:11Z", "schema-version":2, "asked":{"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "work_email":"wq8ksn3ad5ue1"}, "values":{"name":"Grace", "email":"grace@example.org", "work_email":"Grace@Work.example"}},
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"already-there"}
+    },
+    {
+      "description": "a unique field's value is said as unique, not again as an email address",
+      "form": "contact",
+      "rows": [{"id":"r1", "email":"grace@example.org", "work_email":"grace@work.example"}],
+      "entry": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "form":"v6", "at":"2026-12-13T19:04:11Z", "schema-version":2, "asked":{"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "work_email":"wq8ksn3ad5ue1"}, "values":{"name":"Grace", "email":"grace@example.org", "work_email":"Grace@Work.example"}},
+      "receivedAt": "2026-12-13T19:05:00Z",
+      "answer": {"answer":"held", "problems":[{"field":"email", "code":"value.unique", "details":{"field":"email", "value":"\"grace@example.org\"", "other":"r1"}}, {"field":"work_email", "code":"email.repeated", "details":{"other":"r1"}}], "row":{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Grace", "email":"grace@example.org", "made":"2026-12-13T19:05:00Z", "work_email":"Grace@Work.example"}, "earlier":[]}
     }
   ]
 }

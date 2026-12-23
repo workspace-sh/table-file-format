@@ -107,6 +107,8 @@ export const TableEntry = {
   meta: "meta.json",
   /** Its edit history (section 14). Optional. */
   history: "history.ndjson",
+  /** Form entries held for someone who can edit the table to add or delete (section 4, "Held entries"; D71). Optional. */
+  held: "held.ndjson",
   /** Files its rows point at. Optional. */
   attachments: "attachments",
   /** Its rows' pages, `{title}--{row.id}.md` each (D64). Optional. */

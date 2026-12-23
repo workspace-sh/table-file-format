@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { applyChanges } from "./changes.js";
 import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry } from "./formLink.js";
 import { makeEntry, type FormDefinition } from "./forms.js";
+import { addHeldChanges, deleteHeldChanges, heldEntries } from "./held.js";
 import type { ParsedBundle, ParsedTable, TableSchema, View } from "./types.js";
 
 const NOW = "2026-12-14T12:00:00Z";
@@ -31,7 +32,7 @@ const questions = (bundle: ParsedBundle): FormDefinition => {
 };
 const entryFor = (bundle: ParsedBundle, values: Record<string, unknown> = { name: "Grace", email: "grace@example.org" }, consent = true) =>
   makeEntry(questions(bundle), values, { at: NOW, consent });
-const take = (bundle: ParsedBundle, entry: { id: string }, id = entry.id) => takeLinkedEntry(bundle, "f1", JSON.stringify(entry), { id, receivedAt: LATER });
+const take = (bundle: ParsedBundle, entry: { id: string }, id = entry.id, given: { many?: number } = {}) => takeLinkedEntry(bundle, "f1", JSON.stringify(entry), { id, receivedAt: LATER, ...given });
 const codes = (bundle: ParsedBundle) => formLinkProblems(bundle, "f1")?.map((p) => p.code);
 
 test("an entry becomes a row named by its id, at the end, and once", () => {
@@ -95,23 +96,93 @@ test("a closed form gives no questions and takes nothing", () => {
   assert.deepEqual(take(closed, entry), { answer: "closed" });
 });
 
-test("a form that would hold entries for what only its owners see can't be linked", () => {
+test("an entry held for what only the table's editors see is held, and its sender told it was received", () => {
   assert.deepEqual(codes(bundleOf()), []);
   const unique = schema.fields.map((f) => (f.name === "email" ? { ...f, constraints: { unique: true } } : f));
-  const cases: [string, ParsedBundle][] = [
-    ["link.unique", bundleOf({}, { fields: unique }, [{ id: "r1", name: "Ada", email: "grace@example.org" }])],
-    ["link.unique", bundleOf({}, { primaryKey: ["email"] })],
-    ["link.unique", bundleOf({}, { uniqueKeys: [["name", "notes"]] })],
-    ["link.hold", bundleOf({ form: { ...signUp.form, hold: [{ filter: [{ field: "name", operator: "contains", value: "x" }] }] } })],
-    ["link.audience", bundleOf({ audience: "members" })],
+  const taken = [{ id: "r1", name: "Ada", email: "grace@example.org" }];
+  const cases: [string[], ParsedBundle][] = [
+    [["value.unique"], bundleOf({}, { fields: unique }, taken)],
+    [["key.primary", "email.repeated"], bundleOf({}, { primaryKey: ["email"] }, taken)],
+    // Its letters' case aside, the same address.
+    [["email.repeated"], bundleOf({}, {}, [{ id: "r1", name: "Ada", email: "Grace@Example.org" }])],
+    [["entry.held-by-rule"], bundleOf({ form: { ...signUp.form, hold: [{ filter: [{ field: "name", operator: "contains", value: "rac" }] }] } })],
   ];
-  const entry = entryFor(bundleOf());
-  for (const [code, bundle] of cases) {
-    assert.deepEqual(codes(bundle), [code]);
-    // Changed since its link was made: it stops, and doesn't say why.
-    assert.equal(formLinkQuestions(bundle, "f1", { now: NOW }), "closed", code);
-    assert.deepEqual(take(bundle, entry), { answer: "closed" }, code);
+  for (const [reasons, bundle] of cases) {
+    const code = reasons.join();
+    // Nothing about them keeps a form from having a link.
+    assert.deepEqual(codes(bundle), [], code);
+    const entry = entryFor(bundle);
+    const answer = take(bundle, entry);
+    assert.ok(answer?.answer === "held", code);
+    assert.equal(answer.changes.length, 1);
+    const change = answer.changes[0]!;
+    assert.ok(change.op === "held" && change.to, code);
+    assert.equal(change.id, entry.id);
+    assert.deepEqual(change.to.reasons.map((r) => r.code), reasons);
+    assert.deepEqual(Object.keys(change.to), ["id", "form", "received", "at", "reasons", "row"]);
+    assert.equal(change.to.received, LATER);
+    assert.deepEqual(change.to.row, { id: entry.id, name: "Grace", email: "grace@example.org", sent: LATER });
+    // Held, it's no row; sent again, it's there already.
+    const after = applyChanges(bundle, answer.changes) as ParsedBundle;
+    assert.equal(after.tables["people"]!.rows.length, bundle.tables["people"]!.rows.length);
+    assert.deepEqual(heldEntries(after.tables["people"]!).map((e) => e.id), [entry.id]);
+    assert.deepEqual(take(after, entry), { answer: "already" });
+    // Two devices given it: held once.
+    assert.equal((applyChanges(after, answer.changes) as ParsedBundle).tables["people"]!.heldEntries!.length, 1);
   }
+  // A link's form for members only still closes, saying nothing why.
+  const members = bundleOf({ audience: "members" });
+  assert.deepEqual(codes(members), ["link.audience"]);
+  assert.equal(formLinkQuestions(members, "f1", { now: NOW }), "closed");
+});
+
+test("an address held already is the same address again; a flood is held; a member's entry is never held", () => {
+  const bundle = bundleOf();
+  const first = take(bundle, entryFor(bundle), undefined, { many: 20 });
+  assert.ok(first?.answer === "held");
+  assert.deepEqual(first.changes[0]!.op === "held" && first.changes[0]!.to!.reasons, [{ code: "entry.many", details: { most: 20 } }]);
+  const after = applyChanges(bundle, first.changes) as ParsedBundle;
+  const again = take(after, entryFor(after, { name: "Grace", email: "GRACE@example.org" }));
+  assert.ok(again?.answer === "held");
+  const held = again.changes[0]!;
+  assert.ok(held.op === "held" && held.to);
+  assert.deepEqual(held.to.reasons, [{ code: "email.repeated", field: "email", details: { other: (first.changes[0] as { id: string }).id } }]);
+  const unique = schema.fields.map((f) => (f.name === "email" ? { ...f, constraints: { unique: true } } : f));
+  const members = bundleOf({ audience: "members" }, { fields: unique }, [{ id: "r1", name: "Ada", email: "grace@example.org" }]);
+  const entry = makeEntry(questions(bundleOf()), { name: "Grace", email: "grace@example.org" }, { at: NOW, consent: true });
+  assert.deepEqual(takeMemberEntry(members, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER }), { answer: "invalid" });
+});
+
+test("with as many held as its table keeps, a form's link answers as closed", () => {
+  const bundle = bundleOf({}, {}, [{ id: "r1", name: "Ada", email: "grace@example.org" }]);
+  const answer = take(bundle, entryFor(bundle));
+  assert.ok(answer?.answer === "held");
+  const full = applyChanges(bundle, answer.changes) as ParsedBundle;
+  assert.equal(formLinkQuestions(full, "f1", { now: NOW, mostHeld: 1 }), "closed");
+  const next = entryFor(bundle, { name: "Lin", email: "grace@example.org" });
+  assert.deepEqual(takeLinkedEntry(full, "f1", JSON.stringify(next), { id: next.id, receivedAt: LATER, mostHeld: 1 }), { answer: "closed" });
+  // One that's added still is: only held entries are counted.
+  const fine = entryFor(bundle, { name: "Lin", email: "lin@example.org" });
+  assert.equal(takeLinkedEntry(full, "f1", JSON.stringify(fine), { id: fine.id, receivedAt: LATER, mostHeld: 1 })?.answer, "added");
+  assert.notEqual(formLinkQuestions(full, "f1", { now: NOW }), "closed");
+});
+
+test("a held entry added is its row, after the last; deleted, it's gone", () => {
+  const bundle = bundleOf({}, {}, [{ id: "r1", name: "Ada", email: "grace@example.org" }]);
+  const answer = take(bundle, entryFor(bundle));
+  assert.ok(answer?.answer === "held");
+  const held = applyChanges(bundle, answer.changes) as ParsedBundle;
+  const table = held.tables["people"]!;
+  const id = heldEntries(table)[0]!.id;
+  const added = applyChanges(held, addHeldChanges("people", table, [id, "nobody"])) as ParsedBundle;
+  assert.deepEqual(added.tables["people"]!.rows.map((r) => r.id), ["r1", id]);
+  assert.deepEqual(added.tables["people"]!.heldEntries, []);
+  const deleted = applyChanges(held, deleteHeldChanges("people", [id])) as ParsedBundle;
+  assert.deepEqual(deleted.tables["people"]!.rows.map((r) => r.id), ["r1"]);
+  assert.deepEqual(deleted.tables["people"]!.heldEntries, []);
+  // A reader that doesn't know held changes gets the row from the insert alone.
+  const older = applyChanges(bundle, addHeldChanges("people", table, [id]).filter((c) => c.op !== "held")) as ParsedBundle;
+  assert.deepEqual(older.tables["people"]!.rows.map((r) => r.id), ["r1", id]);
 });
 
 test("the forms to choose from are those for anyone with a link", () => {

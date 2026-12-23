@@ -47,7 +47,7 @@ enum After {
 }
 
 /// The operations of `BundleChange` that aren't a row's: they stay with the caller.
-const NOT_ROWS: &[&str] = &["field", "field-order", "schema", "view", "view-order", "meta", "table-add", "table-remove"];
+const NOT_ROWS: &[&str] = &["field", "field-order", "schema", "view", "view-order", "meta", "table-add", "table-remove", "held"];
 
 fn text(c: &J, k: &str) -> Result<String, String> {
     c.get(k).and_then(J::as_str).map(str::to_string).ok_or_else(|| format!("a change needs \"{k}\", as text"))
