@@ -111,6 +111,7 @@ import { useHaptics } from "./Haptics";
 import { fieldHint, fieldHintText } from "./fieldHintFacts";
 import { FieldHint, Hinted } from "./FieldHint";
 import { ErrorMark } from "./internal/ErrorMark";
+import { NearCard } from "./internal/NearCard";
 import { NearPage } from "./internal/NearPage";
 import { PictureMark } from "./internal/PictureMark";
 import { isImageFile, useAttachmentUrl } from "./Attachments";
@@ -7420,6 +7421,8 @@ function webHost(url: string): string {
 
 /** Rows of gallery cards drawn in the first frame: a screenful, and a little more. */
 const GALLERY_FIRST_ROWS = 4;
+/** And at most this many more rows of them in a frame. */
+const GALLERY_MOST_ROWS = 16;
 
 /**
  * A gallery card's attached picture. It asks for the file itself, so on a
@@ -7503,13 +7506,14 @@ export function GalleryView({
   // The first screen of cards in the first frame, and as many again each frame after it: a gallery of a
   // hundred pictures shows at once rather than after every card is made (workspace#1280). Doubling, as every
   // card already there is drawn again with each frame: a few rows at a time took a hundred cards seconds.
+  // But never more than GALLERY_MOST_ROWS more, so a phone lets go of the far ones (NearCard) as they come.
   const firstScreen = Math.max(1, cardsPerRow) * GALLERY_FIRST_ROWS;
   const [shown, setShown] = useState(firstScreen);
   useEffect(() => {
     if (shown >= all.length) return;
-    const next = requestAnimationFrame(() => setShown((n) => n * 2));
+    const next = requestAnimationFrame(() => setShown((n) => n + Math.min(n, Math.max(1, cardsPerRow) * GALLERY_MOST_ROWS)));
     return () => cancelAnimationFrame(next);
-  }, [shown, all.length]);
+  }, [shown, all.length, cardsPerRow]);
   const drawn = shown >= all.length ? all : all.slice(0, shown);
   const ids = all.map((r) => r.id);
   const cards = useCardKeys({
@@ -7552,6 +7556,8 @@ export function GalleryView({
         ) : null;
         return (
           <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
+          <NearCard>
+          {() => (
           <html.div
             ref={cards.cardRef(row.id)}
             onClick={() => cards.setFocusId(row.id)}
@@ -7669,6 +7675,8 @@ export function GalleryView({
               )}
             </html.div>
           </html.div>
+          )}
+          </NearCard>
           </html.div>
         );
       })}
