@@ -2467,6 +2467,8 @@ function BoardColumnTitle({ field, value }: { field: Field | undefined; value: s
 
 function AttachmentValue({ fileName }: { fileName: string }) {
   const url = useAttachmentUrl()(fileName);
+  // An image on its way: its place, empty, rather than its name for a moment.
+  if (url === null && isImageFile(fileName, PLATFORM_OS)) return <html.div style={styles.attachmentThumb} />;
   if (!url) return <html.span>{fileName}</html.span>;
   // An image is shown as itself, its filename only its label: the name is how the file is kept
   // (SPEC section 6), not something to read. Any other file is its name, which opens it.
@@ -7418,8 +7420,21 @@ function webHost(url: string): string {
 
 /** Rows of gallery cards drawn in the first frame: a screenful, and a little more. */
 const GALLERY_FIRST_ROWS = 4;
-/** Rows of gallery cards added each frame after the first, until all are drawn. */
-const GALLERY_ROWS_A_FRAME = 2;
+
+/**
+ * A gallery card's attached picture. It asks for the file itself, so on a
+ * phone only cards near the screen do (NearPage): an app may have to fetch
+ * or unpack each one. On its way, its place is kept; not found, or not an
+ * image after all, its name says which file it was.
+ */
+function AttachedPicture({ name }: { name: string }) {
+  const url = useAttachmentUrl()(name);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (url && url !== failed) {
+    return <AttachmentImage src={url} name={name} fit="cover" style={styles.galleryPicture} onError={() => setFailed(url)} />;
+  }
+  return <html.div style={styles.galleryNoPicture}>{url === null ? null : <html.span dir="auto">{name}</html.span>}</html.div>;
+}
 
 export function GalleryView({
   view,
@@ -7434,7 +7449,6 @@ export function GalleryView({
   remoteImages,
 }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
-  const attachmentUrl = useAttachmentUrl();
   const galleryField = view.gallery_field;
   // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
   const [, setAsked] = useState(0);
@@ -7486,15 +7500,16 @@ export function GalleryView({
 
   // Cut (`cut`), only the first cards are drawn.
   const all = cut === undefined ? rows : rows.slice(0, cut);
-  // The first screen of cards in the first frame, and the rest a few rows a frame after it: a gallery of a
-  // hundred pictures shows at once rather than after every card is made (workspace#1280).
+  // The first screen of cards in the first frame, and as many again each frame after it: a gallery of a
+  // hundred pictures shows at once rather than after every card is made (workspace#1280). Doubling, as every
+  // card already there is drawn again with each frame: a few rows at a time took a hundred cards seconds.
   const firstScreen = Math.max(1, cardsPerRow) * GALLERY_FIRST_ROWS;
   const [shown, setShown] = useState(firstScreen);
   useEffect(() => {
     if (shown >= all.length) return;
-    const next = requestAnimationFrame(() => setShown((n) => n + Math.max(1, cardsPerRow) * GALLERY_ROWS_A_FRAME));
+    const next = requestAnimationFrame(() => setShown((n) => n * 2));
     return () => cancelAnimationFrame(next);
-  }, [shown, all.length, cardsPerRow]);
+  }, [shown, all.length]);
   const drawn = shown >= all.length ? all : all.slice(0, shown);
   const ids = all.map((r) => r.id);
   const cards = useCardKeys({
@@ -7526,8 +7541,15 @@ export function GalleryView({
         // the reader has agreed to (`remoteImages`): fetching tells that site who looked, and when.
         const webPicture = !pictureField && galleryField && /^https?:\/\//i.test(pictureName.trim()) ? pictureName.trim() : undefined;
         const webAllowed = !!webPicture && !!remoteImages?.mayLoad(webPicture);
-        const wanted = pictureField && pictureName !== "" && isImageFile(pictureName, PLATFORM_OS) ? attachmentUrl(pictureName) : webAllowed ? webPicture : undefined;
+        // An attached image is asked for by its place (AttachedPicture), once that's near the screen.
+        const attached = !!pictureField && isImageFile(pictureName, PLATFORM_OS);
+        const wanted = webAllowed ? webPicture : undefined;
         const picture = wanted && !failed.has(wanted) ? wanted : undefined;
+        const leadPicture = attached ? (
+          <AttachedPicture name={pictureName} />
+        ) : picture ? (
+          <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
+        ) : null;
         return (
           <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
           <html.div
@@ -7539,18 +7561,14 @@ export function GalleryView({
               cards.focusId === row.id && styles.cardFocused,
             ]}
           >
-            {picture ? (
+            {leadPicture ? (
               // The picture fills the card's head. Where files can be attached it opens as the cell's does.
               onAttachFile && galleryField ? (
                 <html.button aria-label={`Open ${pictureName}`} style={styles.galleryPictureButton} onClick={() => onAttachFile(row.id, galleryField, pictureName)}>
-                  <NearPage aspectRatio={16 / 9}>
-                    <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
-                  </NearPage>
+                  <NearPage aspectRatio={16 / 9}>{leadPicture}</NearPage>
                 </html.button>
               ) : (
-                <NearPage aspectRatio={16 / 9}>
-                  <AttachmentImage src={picture} name={pictureName} fit="cover" style={styles.galleryPicture} onError={() => failedPicture(picture)} />
-                </NearPage>
+                <NearPage aspectRatio={16 / 9}>{leadPicture}</NearPage>
               )
             ) : wanted ? (
               // Asked for and not drawn: the site is gone, or what came back isn't a picture.

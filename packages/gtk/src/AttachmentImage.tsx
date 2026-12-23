@@ -25,7 +25,7 @@ function localPath(url: string | undefined): string | undefined {
  * own small size and then scaled up, blurred.
  */
 export function useAttachmentPaintable(fileName: string, size: number): Gdk.Paintable | null {
-  const path = localPath(useAttachmentUrl()(fileName));
+  const path = localPath(useAttachmentUrl()(fileName) ?? undefined);
   return useMemo(() => {
     if (!path || !isImageFile(fileName)) return null;
     const file = Gio.File.newForPath(path);

@@ -72,6 +72,20 @@ export async function leftInFile(fs: TableFs, workDir: string): Promise<Set<stri
   }
 }
 
+/**
+ * Of those, the ones still to be taken out: `leftInFile` goes on naming a
+ * file once it's in the folder (packing takes the folder's own first), so an
+ * opening that took all it names would inflate every picture again.
+ */
+export async function stillInFile(fs: TableFs, workDir: string): Promise<Set<string>> {
+  const left = await leftInFile(fs, workDir);
+  // Taken out, each is written beside its place and renamed into it: there at all, it's there whole.
+  for (const dir of new Set([...left].map((place) => place.slice(0, place.lastIndexOf("/"))))) {
+    for (const entry of (await fs.list(joinPath(workDir, dir))) ?? []) left.delete(`${dir}/${entry.name}`);
+  }
+  return left;
+}
+
 /** An attachment's place in a `.table` folder: `tables/<table>/attachments/<file>`. */
 export const attachmentPlace = (table: string, fileName: string): string => `tables/${table}/attachments/${fileName}`;
 
