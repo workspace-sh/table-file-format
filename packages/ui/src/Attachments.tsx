@@ -5,7 +5,13 @@
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
 
-export type AttachmentUrl = (fileName: string) => string | undefined;
+/**
+ * A file's address; `undefined` when it can't be found; `null` while it's on
+ * its way (an app that takes files out of a single-file `.table` as they're
+ * asked for), when its place is kept empty and it's asked for again once the
+ * app gives a new function.
+ */
+export type AttachmentUrl = (fileName: string) => string | null | undefined;
 
 const AttachmentsContext = createContext<AttachmentUrl>(() => undefined);
 
