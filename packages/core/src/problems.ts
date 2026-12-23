@@ -44,6 +44,8 @@ export type ProblemCode =
   | "cell.form-question"
   | "cell.typed-over"
   | "cell.line-unreadable"
+  /** A line of `held.ndjson` that isn't a held entry (SPEC section 4, "Held entries"), kept as it was. */
+  | "held.line-unreadable"
   | "file.malformed"
   | "bundle.not-a-table"
   // Section 9's optional warnings.
@@ -140,6 +142,7 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "rows.links-not-checked": "notice",
   "pattern.not-checked": "warning",
   "cell.repeated": "warning",
+  "held.line-unreadable": "warning",
   "cell.form-question": "warning",
   "bundle.not-a-table": "warning",
   "relation.dangling": "warning",

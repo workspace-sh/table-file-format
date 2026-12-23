@@ -8,6 +8,7 @@
 // field) the fix names. Lines keep the numbers they were read at until the
 // table is read again, so they stay a line's name, not its place.
 
+import { HELD_FILE } from "./held.js";
 import { newId } from "./id.js";
 import type { Fix } from "./problems.js";
 import type { CellFormula, Field, ParsedTable, Row, TableSchema, UnreadLine, ValidationError } from "./types.js";
@@ -137,6 +138,11 @@ function withoutLine(table: ParsedTable, file: string, line: number): { table: P
   if (!said) return { table, text: "", after: null };
   const text = said.text!;
   const without = withoutDiagnostics(table, (d) => d === said);
+  if (file === HELD_FILE) {
+    const at = (without.unreadHeld ?? []).indexOf(text);
+    if (at < 0) return { table: without, text, after: null };
+    return { table: { ...without, unreadHeld: without.unreadHeld!.filter((_, i) => i !== at) }, text, after: null };
+  }
   if (file.startsWith("cells/")) {
     const at = (without.unreadCells ?? []).indexOf(text);
     if (at < 0) return { table: without, text, after: null };

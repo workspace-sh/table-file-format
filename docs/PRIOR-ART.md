@@ -463,6 +463,21 @@ exactly.
 **Ours, because none has one**: `audience`, `max_per_person`, `retain` and
 `hold`.
 
+**Answers held for review** (checked 2026-12-23). Gravity Forms and WPForms
+keep spam in the entries table with a status (`spam`, `trash`), with "Not
+spam" to set it back; neither counts it towards an entry limit, and WPForms
+deletes it after 90 days. Netlify Forms has "Verified" and "Spam"
+submissions in one store, with "Mark as verified", and counts only verified
+ones towards usage. Formspree has Inbox, Spam and Over Limit tabs.
+Qualtrics writes its checks as fields on each response
+(`Q_RecaptchaScore`, `Q_DuplicateRespondent`) and filters on them. GNU
+Mailman keeps held mail out of the archive, in a store of its own with a
+reason and a date, until a moderator accepts, rejects, discards or defers
+it; Discourse keeps posts waiting for review in its `reviewables` table
+apart from its posts until one is approved. `.table/` keeps them apart, as
+the last two do, because an app that doesn't know a status would show a
+held answer as a row (D71).
+
 **What it lacks that others have**: questions asked only after certain
 answers (`relevant` in XLSForm, `enableWhen` in FHIR), for which `when` is
 reserved; pages and sections; a value filled in to start with;

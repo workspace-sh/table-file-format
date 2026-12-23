@@ -25,6 +25,7 @@ import { isTableName, tableOrder } from "./bundle.js";
 import { BODY_EXTENSION, BUNDLE_EXTENSION, bodyFileName, rowIdOfBodyFile, rowTitleIn, BundleEntry, TableEntry, isArchivedRowsFile, tableNameIn, tablePath } from "./layout.js";
 import { rawChunks, readZip, writeZip, type LazyZipEntry, type RawZipEntry } from "./zip.js";
 import { rowsThroughEngine } from "./engine.js";
+import { heldText, parseHeldText } from "./held.js";
 import { readRowsThroughEngine } from "./engineRows.js";
 
 /**
@@ -255,6 +256,13 @@ export async function readTableArchive(
     // Its edit history travels with it, as it is: this reader doesn't judge its lines (section 14).
     const history = text(`${prefix}${TableEntry.history}`);
     if (history) table.history = history;
+    // Its held entries (SPEC section 4, "Held entries").
+    const heldRaw = text(`${prefix}${TableEntry.held}`);
+    if (heldRaw !== undefined) {
+      const unreadHeld: string[] = [];
+      table.heldEntries = parseHeldText(heldRaw, tableDiagnostics, unreadHeld);
+      if (unreadHeld.length > 0) table.unreadHeld = unreadHeld;
+    }
     if (tableDiagnostics.length > 0) table.diagnostics = tableDiagnostics;
     tables[name] = table;
   }
@@ -335,7 +343,7 @@ function parsedHere(path: string, tables: Record<string, unknown>): boolean {
   const table = tableNameIn(path);
   if (table === null || !(table in tables)) return false;
   const inside = path.slice(`${tablePath(table)}/`.length);
-  if (([TableEntry.schema, TableEntry.rows, TableEntry.views, TableEntry.meta, TableEntry.history] as string[]).includes(inside)) return true;
+  if (([TableEntry.schema, TableEntry.rows, TableEntry.views, TableEntry.meta, TableEntry.history, TableEntry.held] as string[]).includes(inside)) return true;
   if (inside.startsWith(`${TableEntry.rowsDir}/`) && isRowsFileName(inside.slice(TableEntry.rowsDir.length + 1))) return true;
   if (inside.startsWith(`${CELLS_DIR}/`) && !inside.slice(CELLS_DIR.length + 1).includes("/")) return true;
   return inside.startsWith(`${TableEntry.bodies}/`) && inside.endsWith(BODY_EXTENSION) && !inside.slice(`${TableEntry.bodies}/`.length).includes("/");
@@ -414,6 +422,8 @@ export function bundleFiles(input: WriteBundleInput | ParsedBundle): BundleFile[
     );
     // Its edit history, byte for byte: it is the table's, and no writer's to rewrite.
     if (t.history) files.push({ path: `${at}${TableEntry.history}`, content: t.history });
+    const held = "heldEntries" in t || "unreadHeld" in t ? heldText(t as ParsedTable) : null;
+    if (held !== null) files.push({ path: `${at}${TableEntry.held}`, content: held });
     const bodies = t.bodies ?? {};
     const rowsById = new Map(t.rows.map((r) => [r.id, r]));
     for (const id of Object.keys(bodies).sort()) {

@@ -46,6 +46,7 @@ crm.table/
 │   │   ├── views.json        OPTIONAL
 │   │   ├── meta.json         OPTIONAL: the table's own title and description
 │   │   ├── history.ndjson    OPTIONAL: the table's edit history (section 14)
+│   │   ├── held.ndjson       OPTIONAL: form entries held for review (section 4, "Held entries")
 │   │   ├── attachments/      OPTIONAL
 │   │   └── bodies/           OPTIONAL
 │   │       └── {title}--{row.id}.md
@@ -1374,8 +1375,8 @@ A form view asks for a new row, and shows none:
 - It is checked before it's sent, for the person filling it in, and again
   by whoever adds it to the table, who MUST NOT take the sender's word for
   it. An entry that passes becomes a row; one that doesn't, or that
-  `hold` holds back, is **held**: kept apart from the rows until an
-  owner adds or deletes it.
+  `hold` holds back, is **held**: kept apart from the rows until someone
+  who can edit the table adds or deletes it ("Held entries", below).
 - `unique`, `primaryKey` and `uniqueKeys` compare rows the person filling
   in the form can't see, so only the second check asks them.
 
@@ -1474,15 +1475,118 @@ or multiple-choice questions can never take a large entry:
   a reader takes, which says how large that is (reference: 256 KiB of JSON
   at most, 1,000 fields asked for).
 
+**Held entries** (DECISIONS D71). An entry that is held waits in the
+table's `held.ndjson` until someone who can edit the table adds it, when
+it becomes a row, or deletes it. It is not a row: it isn't in any view's
+rows, a count, a formula, a check of the table (section 9), the index
+(section 8), an export or an address, and only rows count towards
+`max_answers`. An app shows held entries only to people who can edit the
+table.
+
+```json
+{"id":"yhdiq49pj16qtqm6tf344rtkxd","form":"v2","received":"2026-12-13T19:05:00Z","at":"2026-12-13T19:04:11Z","reasons":[{"code":"email.repeated","field":"email","details":{"other":"b1c5n7qkz3m8r4ty6wexh9oadf"}}],"row":{"id":"yhdiq49pj16qtqm6tf344rtkxd","email":"ada@example.org","uses_today":"Dropbox","signed_up_at":"2026-12-13T19:05:00Z"}}
+```
+
+- One held entry a line, in the order they were held, its keys in this
+  order:
+  - `id`: the entry's, which its row will have.
+  - `form`: the form view's `id`.
+  - `received`: when it was received, by the receiver's clock: a datetime
+    with an offset. `retain` counts from it while an entry is held.
+  - `at`: when its sender says it was made (optional).
+  - `reasons`: why it's held, at least one, each with a `code`, the `field`
+    it's about when it's about one, and `details`, as an entry's problems
+    are given.
+  - `row`: the row it becomes, `id` first, with the values its fields can
+    hold and the form's `time_field`.
+  - `earlier`: the values it was asked for that no field takes now, each
+    with the `name` and `id` it was asked by (optional; absent when there
+    are none). Between `row` and `earlier`, nothing the entry was asked for
+    is lost.
+- A line that isn't one (not JSON, no `id`, no `row` with that `id`, no
+  `reasons`) is kept as it was by a writer, after the held entries, as
+  section 3 keeps a rows line it can't read, and said
+  (`held.line-unreadable`). A second line with an `id` already held is
+  kept and not used, as a repeated row is (D54). A held entry whose `id`
+  is a row's is not used: the row was added, and a writer leaves it out.
+- **Adding it** writes its `row`, as it is, after the table's last row,
+  and takes it out of `held.ndjson`. **Deleting it** takes it out. Both
+  are edits, by someone who can edit the table. Neither is checked as an
+  entry again: whoever adds one has looked at it.
+
+**Why an entry is held.** Each reason is one of these codes. An app may
+hold for reasons of its own, as long as a reason a reader doesn't know
+is shown as one it can't name, never as no reason.
+
+| `code` | It's held because |
+|---|---|
+| `entry.held-by-rule` | one of the form's `hold` rules holds it (`details.rule`) |
+| `value.unique`, `key.primary`, `key.unique` | a row has its value already (`details.other`) |
+| `email.repeated` | an answer written as an email address (`format: email`) is a row's, or another held entry's, in the same field, compared with its letters' case ignored (`details.other`). Not said of a field that is `unique`, which `value.unique` covers |
+| `entry.many` | more entries came through the form's links in a minute than the receiver takes at once (`details.most`; 20 in Workspace) |
+| any other problem of an entry's | the entry doesn't answer the form as it is now ("What an entry has to be", above) |
+
+**What its sender is told.** Whoever sent an entry over a link is told it
+was received whether it's added or held, in the same words, so nothing
+they're told says what's in the table. A problem its sender made and can
+be told of (a value that doesn't fit its question, a consent that isn't
+the form's, a form that has closed or changed) may be refused instead, and
+said, as it is before an entry is sent. So a form's `hold` rules and
+`unique` fields don't stop it having a link.
+
+**How many can wait.** An app keeps a ceiling on the entries held for each
+table (5,000 in Workspace). With that many waiting, a form's link answers
+as if the form had closed, until some are added or deleted.
+
+**As changes** (for anything that keeps one `.table` in more than one
+place, docs/STORAGE-AND-SYNC.md), one operation, `held`, names a held entry
+by `table` and `id`:
+
+```json
+{ "op": "held", "table": "people", "id": "yhdiq49pj16qtqm6tf344rtkxd", "to": { "id": "yhdiq49pj16qtqm6tf344rtkxd", "form": "v2", "…": "as the line above" } }
+```
+
+- **Hold**: `held` with `to`, the line. Nothing happens when that `id` is
+  held or is a row's already, so two devices given one entry hold it once.
+- **Delete**: `held` without `to`.
+- **Add**: `held` without `to`, then an `insert` of its `row` after the
+  table's last row, in that order. An `insert` of a row whose `id` is held
+  takes the held entry out too.
+- A reader that doesn't know `held` changes skips them. It still applies
+  the `insert` that adds one, so a held entry that someone added reaches
+  it as the row it became.
+
+**Shown as a view.** A view with `held: true` shows the table's held
+entries in place of its rows, each as the row it would become, with the
+view's layout, filter, sort and group as any view's. It is for people who
+can edit the table: its `audience` is `owners`, whatever it says. Besides
+the table's fields it has four of the entries' own, which only such a view
+has, and which a field of the table with the same name gives way to there:
+
+| Field | Type | What it is |
+|---|---|---|
+| `held.reason` | `string` | its first reason's `code`, to group by |
+| `held.reasons` | `array` | every reason's `code` |
+| `held.received` | `datetime` | `received` |
+| `held.form` | `string` | `form`, the form view's `id` |
+
+Adding and deleting are done to its rows, one or many at a time, as rows
+are deleted anywhere else. A reader that meets a view with `held: true`
+and can't show held entries says so, and doesn't show the table's rows as
+if they were.
+
+**A reader that doesn't know held entries** ignores `held.ndjson`, as it
+ignores any file it doesn't know (section 1), so it shows none of them and
+never one as a row; a writer keeps the file, as it keeps any it doesn't
+know. One that doesn't keep it loses entries nobody had added yet, never a
+row. Nothing about held entries changes `formatVersion`.
+
 **Reserved, and not written yet.** `when` in a question, for one asked only
 after certain answers. Such a question won't also be `required`, so a reader
 that doesn't know `when` asks it of everyone and insists on it from no one.
 How an entry is sealed so that only the people who read the table's
-answers can open it (docs/PERMISSIONS.md, "Form answers"); a receipt,
-with which its sender can change or delete it; and `held: true`, a table view for `owners` that shows a table's
-held entries in place of its rows. A reader that meets a view with
-`held: true` and can't show held entries says so, and doesn't show the
-table's rows as if they were.
+answers can open it (docs/PERMISSIONS.md, "Form answers"); and a receipt,
+with which its sender can change or delete it.
 
 ### Layout-specific fields
 

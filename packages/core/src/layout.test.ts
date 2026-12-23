@@ -34,6 +34,7 @@ test("the names are SPEC section 1's", () => {
     views: "views.json",
     meta: "meta.json",
     history: "history.ndjson",
+    held: "held.ndjson",
     attachments: "attachments",
     bodies: "bodies",
   });

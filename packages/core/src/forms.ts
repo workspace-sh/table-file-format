@@ -7,6 +7,7 @@ import { RowsNotLoadedError } from "./changes.js";
 import { call } from "./engine.js";
 import { withFieldIds } from "./fieldIds.js";
 import { newId } from "./id.js";
+import { heldEntries } from "./held.js";
 import type { Field, ParsedTable, Row, TableSchema, View } from "./types.js";
 import { valueMessage, type ValueProblem } from "./validator.js";
 
@@ -97,6 +98,10 @@ export interface EntryProblem {
     | "entry.closed"
     // Only by whoever adds the entry to the table.
     | "value.unique" | "key.primary" | "key.unique"
+    /** An answer written as an email address is a row's or a held entry's already, in the same field, its letters' case ignored; `details.other` is whose. Not said of a field that's `unique`. */
+    | "email.repeated"
+    /** More came through the form's links in a minute than its receiver takes at once (`details.most`). */
+    | "entry.many"
     /**
      * A `hold` rule of the form's held it back; `details.rule` is its place in the list, from 0.
      * `details.unreadable` is true when the rule can't be worked out: it holds every entry.
@@ -263,16 +268,20 @@ const HALF_A_PAIR = /[\uD800-\uDFFF]/u;
  *   or `receivedAt` when that's earlier.
  * - A row is compared with the table's for `unique`, `primaryKey` and `uniqueKeys`, so `table.rows`
  *   has to be all of them: a table whose rows aren't in memory is refused (`RowsNotLoadedError`).
+ *   An email address is compared with the rows' and the held entries' too (`email.repeated`), and an
+ *   entry whose id is held already is `already-there`.
+ * - `many`: set by a receiver that has taken more than this many through the form's links in the last
+ *   minute, which holds it (`entry.many`).
  */
-export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows">, view: View, entry: unknown, given: { receivedAt: string }): EntryAnswer {
+export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows" | "heldEntries">, view: View, entry: unknown, given: { receivedAt: string; many?: number }): EntryAnswer {
   const { indexed, loading, path } = table as Partial<ParsedTable>;
   if (indexed || loading) throw new RowsNotLoadedError(path ?? "");
   const text = typeof entry === "string" ? entry : jsonOf(entry);
-  const input = { schema: withFieldIds(table.schema), view, entry: HALF_A_PAIR.test(text) ? "" : text, receivedAt: given.receivedAt };
+  const input = { schema: withFieldIds(table.schema), view, entry: HALF_A_PAIR.test(text) ? "" : text, receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) };
   type Answer = { answer: "row"; row: Row } | { answer: "already-there" } | { answer: "held"; problems: Found[]; row: Row; earlier: { name: string; id: string; value: unknown }[] } | { answer: "refused"; problems: Found[] };
   // Asked first what to look for among the rows, then for good with what was found.
   const asked = call<Answer | { answer: "ask"; ask: Ask }>("forms.accept", input);
-  const answer = asked.answer === "ask" ? call<Answer>("forms.accept", { ...input, taken: lookFor(asked.ask, table.rows) }) : asked;
+  const answer = asked.answer === "ask" ? call<Answer>("forms.accept", { ...input, taken: lookFor(asked.ask, table.rows, heldEntries(table)) }) : asked;
   if (answer.answer === "already-there") return answer;
   if (answer.answer === "refused") return { answer: "refused", problems: answer.problems.map((p) => said(p)) };
 
@@ -288,15 +297,26 @@ interface Ask {
   unique: { field: string; value: unknown }[];
   /** A null value is a field the row hasn't. */
   keys: { fields: string[]; values: unknown[] }[];
+  /** Answers written as email addresses, in lower case, to look for among the rows and the held entries. */
+  emails?: { field: string; value: string }[];
 }
 
-/** The answer, each in the order asked: the row that holds it, or null. */
-function lookFor(ask: Ask, rows: readonly Row[]): { id: boolean; unique: (string | null)[]; keys: (string | null)[] } {
+/** The answer, each in the order asked: the row (or held entry) that holds it, or null. */
+function lookFor(ask: Ask, rows: readonly Row[], held: readonly { row: Row }[]): { id: boolean; unique: (string | null)[]; keys: (string | null)[]; emails: (string | null)[] } {
   const unique: (string | null)[] = ask.unique.map(() => null);
   const keys: (string | null)[] = ask.keys.map(() => null);
+  const asked = ask.emails ?? [];
+  const emails: (string | null)[] = asked.map(() => null);
+  const lookEmails = (row: Row) =>
+    asked.forEach((e, i) => {
+      const v = own(row, e.field);
+      if (emails[i] === null && typeof v === "string" && v.toLowerCase() === e.value) emails[i] = row.id;
+    });
+  if (held.some((e) => e.row.id === ask.id)) return { id: true, unique, keys, emails };
   const compared = ask.unique.length > 0 || ask.keys.length > 0;
   for (const row of rows) {
-    if (row.id === ask.id) return { id: true, unique, keys };
+    if (row.id === ask.id) return { id: true, unique, keys, emails };
+    lookEmails(row);
     if (!compared) continue;
     ask.unique.forEach((u, i) => {
       if (unique[i] === null && sameStored(own(row, u.field), u.value)) unique[i] = row.id;
@@ -305,7 +325,8 @@ function lookFor(ask: Ask, rows: readonly Row[]): { id: boolean; unique: (string
       if (keys[i] === null && k.fields.every((f, n) => sameStored(own(row, f), k.values[n] ?? undefined))) keys[i] = row.id;
     });
   }
-  return { id: false, unique, keys };
+  for (const e of held) lookEmails(e.row);
+  return { id: false, unique, keys, emails };
 }
 
 /** Whether two values are the same as validating a table compares them: by their JSON (SPEC section 2). */
@@ -352,6 +373,10 @@ function entryMessage(code: EntryProblem["code"], details: Details, value: unkno
       return details["unreadable"] ? `the form's hold rule ${details["rule"]} can't be worked out, so it holds every entry` : `held by the form's hold rule ${details["rule"]}`;
     case "entry.earlier-field":
       return details["expected"] === undefined ? "the form doesn't ask for this field now" : `the field no longer takes this: expected type ${details["expected"]}, got ${details["got"]}`;
+    case "email.repeated":
+      return `the same email address as ${details["other"]}'s`;
+    case "entry.many":
+      return `more than ${details["most"]} answers came in a minute`;
     case "entry.other-form":
       return "it isn't an entry for this form";
     case "entry.malformed":

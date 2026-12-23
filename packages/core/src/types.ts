@@ -286,6 +286,8 @@ export interface View {
   layout: ViewLayout;
   /** Who the view is offered to; `members` when absent. Read it with `audienceOf`. It hides nothing from anyone who has the files. */
   audience?: ViewAudience;
+  /** It shows the table's held entries in place of its rows (SPEC section 4, "Held entries"): read it with `heldTable`. */
+  held?: boolean;
   /** What a form view asks for besides its `fields` (SPEC section 4, "Forms"). */
   form?: ViewForm;
   fields?: string[];
@@ -445,7 +447,9 @@ export interface ViewColorRule {
  * one that's absent (`members`), unknown (`owners`, the fewest people), or
  * `link` on a layout that isn't a form (`members`).
  */
-export function audienceOf(view: Pick<View, "audience" | "layout">): ViewAudience {
+export function audienceOf(view: Pick<View, "audience" | "layout"> & { held?: unknown }): ViewAudience {
+  // Held entries are for the people who can edit the table, whatever the view says.
+  if (view.held === true) return "owners";
   const said: unknown = view.audience;
   if (said === undefined || said === "members") return "members";
   if (said === "link") return view.layout === "form" ? "link" : "members";
@@ -528,6 +532,31 @@ export interface ValidationError {
   /** For a line a reader couldn't use: its file, from the table's folder (`rows/0001.ndjson`), and its text. */
   file?: string;
   text?: string;
+}
+
+// ---- Held entries ----
+
+/** Why an entry is held: a code, as an entry's problems have (SPEC section 4, "Held entries"). */
+export interface HeldReason {
+  code: string;
+  field?: string;
+  details: Record<string, string | number | boolean | null>;
+}
+
+/** A form entry held for review: one line of `held.ndjson` (SPEC section 4, "Held entries"; D71). */
+export interface HeldEntry {
+  id: string;
+  /** The form view's id. */
+  form: string;
+  /** When it was received, by the receiver's clock. */
+  received: string;
+  /** When its sender says it was made. */
+  at?: string;
+  reasons: HeldReason[];
+  /** The row it becomes when it's added. */
+  row: Row;
+  /** Values it was asked for that no field takes now. */
+  earlier?: { name: string; id: string; value: unknown }[];
 }
 
 // ---- Parsed Table ----
@@ -625,6 +654,15 @@ export interface ParsedTable {
    * writer puts this text there only when there is no file yet.
    */
   history?: string;
+  /**
+   * Its held entries, as `held.ndjson` holds them (SPEC section 4, "Held
+   * entries"; D71): every line read, in order, a repeat included. Which are
+   * shown is `heldEntries()`'s to say. Absent: the table has no file, and a
+   * writer leaves the folder as it is; empty, a writer removes the file.
+   */
+  heldEntries?: HeldEntry[];
+  /** Lines of `held.ndjson` that couldn't be read, kept as they were. */
+  unreadHeld?: string[];
   /**
    * Parse-level diagnostics from the skip-and-collect reader —
    * malformed NDJSON lines, rows missing a system id, malformed
