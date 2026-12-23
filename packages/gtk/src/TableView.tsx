@@ -1611,7 +1611,8 @@ export function TableView({
         <GtkBox hexpand heightRequest={GROUP_ROW_HEIGHT} cssClasses={[styles.groupRow]}>
           {/* What the band says stays at the table's start as the columns scroll under it. */}
           <GtkBox ref={pin(`group:${index}`)} spacing={8}>
-            <GtkLabel label={`${groupTitle} · ${starts.label}`} xalign={0} cssClasses={[styles.groupLabel]} />
+            {/* Held answers ("To review") are grouped by why they were held, which their headings say alone. */}
+            <GtkLabel label={view.held || !groupTitle ? starts.label : `${groupTitle} · ${starts.label}`} xalign={0} cssClasses={[styles.groupLabel]} />
             <GtkLabel label={String(starts.count)} cssClasses={[styles.groupCount]} />
           </GtkBox>
         </GtkBox>

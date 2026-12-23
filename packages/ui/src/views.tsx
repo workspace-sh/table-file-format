@@ -1710,6 +1710,11 @@ const styles = css.create({
     paddingTop: 14,
     paddingBottom: 6,
   },
+  // A group's heading in the frozen column, as wide as the table shows: it reads on over the pane beside it.
+  groupLabelAcross: (width: number) => ({
+    width,
+    flexShrink: 0,
+  }),
   groupCount: {
     fontWeight: "400",
     color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#6e6e73" },
@@ -4152,6 +4157,9 @@ export function TableView({
   const [flashed, setFlashed] = useState<{ key: string; step: number } | null>(null);
   const gutter = useContext(PageGutter);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
+  // A group's heading: its field and value ("Status · Done"). Held answers ("To review") are grouped by why they
+  // were held, which their headings say alone.
+  const headingOf = (label: string) => (view.held || !groupTitle ? label : `${groupTitle} · ${label}`);
   // Typed and shown against the grid as saved, so =C3 means the same row
   // whatever this reader's sort or search (D41).
   // (A Sheet view is never held in an index, so only rows in memory have a grid.)
@@ -6588,7 +6596,8 @@ export function TableView({
             style={[
               styles.tableFrozenColumn,
               frozenSharing > 0 && styles.frozenShare(numberWidth + FROZEN_EDGE + frozenFixed, numberWidth + FROZEN_EDGE + frozenLeast, frozenSharing),
-              byLines && (PLATFORM_OS === "web" ? styles.positioned : styles.frozenOverPane),
+              // Grouped, over the pane on every platform: a group's heading reads on across it.
+              view.group ? styles.frozenOverPane : byLines && (PLATFORM_OS === "web" ? styles.positioned : styles.frozenOverPane),
             ]}
           >
             {columnLines(frozenNames, numberWidth, FROZEN_EDGE)}
@@ -6611,10 +6620,12 @@ export function TableView({
               render={(place) => drawn(place, ({ row, starts }, i) => (
                 <>
                   {starts && (
-                    <RowActions actions={groupMenu(i)} title={`${groupTitle} · ${starts.label}`}>
-                      <html.div style={[styles.tableRow, styles.groupRow, styles.frozenEdge]}>
-                        <html.span style={styles.groupLabel}>
-                          {groupTitle} · {starts.label}
+                    <RowActions actions={groupMenu(i)} title={headingOf(starts.label)}>
+                      {/* No line at the column's end: the heading reads on across the pane beside it, which the
+                          frozen column is over (a grouped table), so it isn't cut at the first column's width. */}
+                      <html.div style={[styles.tableRow, styles.groupRow]}>
+                        <html.span style={[styles.groupLabel, containerWidth > 0 && styles.groupLabelAcross(containerWidth - 32)]}>
+                          {headingOf(starts.label)}
                           <html.span style={styles.groupCount}>{`${SPAN_GAP}${starts.count}`}</html.span>
                         </html.span>
                       </html.div>
@@ -6692,11 +6703,11 @@ export function TableView({
                     {starts && (
                       // The frozen pane labels the group; this pane's band
                       // matches its height so the rows stay in line.
-                      <RowActions actions={frozenOn ? [] : groupMenu(i)} title={`${groupTitle} · ${starts.label}`}>
+                      <RowActions actions={groupMenu(i)} title={headingOf(starts.label)}>
                         <html.div style={[styles.tableRow, styles.groupRow, restRowWidth()]}>
                           {!frozenOn && (
                             <html.span style={styles.groupLabel}>
-                              {groupTitle} · {starts.label}
+                              {headingOf(starts.label)}
                               <html.span style={styles.groupCount}>{`${SPAN_GAP}${starts.count}`}</html.span>
                             </html.span>
                           )}
