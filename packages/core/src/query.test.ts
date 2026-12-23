@@ -6,6 +6,7 @@ import {
   applyGroup,
   applyView,
   applyOrder,
+  readsComputed,
   searchRows,
 } from "./query.js";
 import type { ParsedTable, Row, TableSchema, View } from "./types.js";
@@ -205,4 +206,16 @@ test("a datetime filter compares instants, as a sort does, not text (#568)", () 
   assert.deepEqual(after.map((r) => r.id), ["b"]);
   // Without the schema it can't know: as text, as before.
   assert.deepEqual(applyFilters(rows, [{ field: "when", operator: "gt", value: "2026-01-02T09:00:00Z" }]).map((r) => r.id), ["a", "b"]);
+});
+
+test("readsComputed: a view naming a computed field in its filter, sort, group or colours; computed: false leaves the rows as stored", () => {
+  const schema = { fields: [{ name: "a", type: "number" }, { name: "b", type: "number", computed: { expr: "(* a 2)" } }] } as never;
+  const rows = [{ id: "r1", a: 1 }, { id: "r2", a: 2 }];
+  const table = { schema, rows, views: [] } as never;
+  const plain = { id: "v", name: "V", layout: "table" } as never;
+  assert.equal(readsComputed(table, plain), false);
+  assert.equal(readsComputed(table, { ...(plain as object), sort: [{ field: "b", direction: "asc" }] } as never), true);
+  assert.equal(readsComputed(table, { ...(plain as object), sort: [{ field: "a", direction: "asc" }] } as never), false);
+  assert.equal(readsComputed({ ...(table as object), cells: [{ id: "r1", field: "a", expr: "1" }] } as never, { ...(plain as object), sort: [{ field: "a", direction: "asc" }] } as never), true);
+  assert.deepEqual(applyView(table, plain, { computed: false }), rows);
 });

@@ -1359,6 +1359,12 @@ export interface DeriveOptions {
   fileNameOf?: (bundle: string) => string | undefined;
   /** For a table held in the index: how many rows its view shows now, and before the search, once the app has read them. */
   indexedShown?: { count: number; inView: number };
+  /**
+   * The screen's first frame isn't drawn yet: a table or list view whose rows don't depend on its computed
+   * values is shown without them, and they come with the next derive (ShownView.formulasLater). Working
+   * out a table's formulas the first time took ~110 ms of a 300 ms open on a phone (workspace#1256).
+   */
+  formulasLater?: boolean;
 }
 
 /** What the drawing needs, from the state. */
@@ -1420,12 +1426,12 @@ const summaryLast = lastAnswer(
 let lastShown: { asked: unknown[]; answer: ShownView } | undefined;
 
 /** The rows on screen. They read the tables of the active bundle (lookups, Sheet grids), so those are what is compared. */
-function shownLast(tables: Record<string, ParsedTable>, key: string, view: View, arrangement: Arrangement | undefined, search: string, locale: string | undefined): ShownView {
+function shownLast(tables: Record<string, ParsedTable>, key: string, view: View, arrangement: Arrangement | undefined, search: string, locale: string | undefined, formulasLater: boolean): ShownView {
   const prefix = `${bundleOf(key)}/`;
-  const asked: unknown[] = [key, view, arrangement, search, locale];
+  const asked: unknown[] = [key, view, arrangement, search, locale, formulasLater];
   for (const k in tables) if (k.startsWith(prefix)) asked.push(k, tables[k]);
   if (lastShown && sameAs(lastShown.asked, asked)) return lastShown.answer;
-  const answer = showView(tables, key, view, { arrangement, search, viewerText: viewerOrder(locale) });
+  const answer = showView(tables, key, view, { arrangement, search, viewerText: viewerOrder(locale), formulasLater });
   lastShown = { asked, answer };
   return answer;
 }
@@ -1447,7 +1453,7 @@ export function derive(state: AppState, options: DeriveOptions = {}): Derived {
   // An indexed table's rows aren't here: the app reads them through the index (indexedViewRows).
   const shown: ShownView =
     held && !table.indexed
-      ? shownLast(state.tables, state.active, view, arrangement, state.search, locale)
+      ? shownLast(state.tables, state.active, view, arrangement, state.search, locale, options.formulasLater === true)
       : { view: arrangedView(view, arrangement), rows: INDEXED_ROWS, inView: options.indexedShown?.inView ?? table.indexed?.count ?? 0 };
   const live = (a: string) => addressLive(a, state.tables, state.bundles);
   const canGoBack = goBack(state.history, live) !== null;
