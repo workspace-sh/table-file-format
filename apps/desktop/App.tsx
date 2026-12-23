@@ -1586,7 +1586,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
                           tableKey: tableNameOf(activeTablePath),
                         }
                       : {
-                          ...(reviewing ? reviewCallbacks(dispatch) : callbacks),
+                          ...(reviewing ? { onOpenRelation: callbacks.onOpenRelation, ...reviewCallbacks(dispatch) } : callbacks),
                           onPlace: (p) => dispatch({ type: "place", place: { rowId: p.rowId, field: p.field } }),
                           restorePlace: state.restoring ? { place: state.restoring.place, n: state.restoring.n } : null,
                           onPlaceMeasure,
