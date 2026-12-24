@@ -47,6 +47,12 @@ import {
   frozenRowsPatch,
   colorRulesOf,
   colorRulesPatch,
+  conditionPatch,
+  conditionalQuestions,
+  earlierQuestions,
+  moveCondition,
+  newCondition,
+  questionConditions,
   colorTargetPatch,
   newColorRule,
   withColorRule,
@@ -239,6 +245,54 @@ export function ViewSettings({
         </>
       )}
 
+      {view.layout === "form" && (
+        <>
+          <html.span style={styles.section}>Show Only If</html.span>
+          {questionConditions(view).map((c) => {
+            const [first, ...rest] = c.when;
+            const conditions = questionConditions(view);
+            const open = conditionalQuestions(view, schema).filter((f) => f.name === c.question || !conditions.some((o) => o.question === f.name));
+            return (
+              <html.div key={c.question} style={styles.rule}>
+                <FieldRow label="Ask">
+                  <Select
+                    value={c.question}
+                    options={open.map((f) => ({ value: f.name, label: view.form?.questions?.[f.name]?.label ?? label(f) }))}
+                    onChange={(to) => onChange(moveCondition(view, schema, c.question, to))}
+                    style={styles.input}
+                  />
+                </FieldRow>
+                <html.span style={styles.note}>only when</html.span>
+                <FilterRow
+                  filter={first!}
+                  fields={earlierQuestions(view, schema, c.question)}
+                  field={byName.get(first!.field)}
+                  label={label}
+                  onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
+                  onRemove={() => onChange(conditionPatch(view, c.question, null))}
+                />
+                {rest.length > 0 && <html.span style={styles.note}>And {rest.length} more.</html.span>}
+              </html.div>
+            );
+          })}
+          {newCondition(view, schema) && (
+            <html.button
+              style={styles.add}
+              onClick={() => {
+                const made = newCondition(view, schema);
+                if (made) onChange(conditionPatch(view, made.question, made.when));
+              }}
+            >
+              + Add condition
+            </html.button>
+          )}
+          <html.span style={styles.note}>A question here is asked only when the answer above meets its condition.</html.span>
+        </>
+      )}
+
+      {/* A form asks for a new row and shows none: nothing here to filter, colour or sort. */}
+      {view.layout !== "form" && (
+        <>
       <html.span style={styles.section}>Filter</html.span>
       {filters.map((flt, i) => (
         <FilterRow
@@ -361,6 +415,8 @@ export function ViewSettings({
       </html.button>
       {sorts.length > 1 && <html.span style={styles.note}>The first sort comes first.</html.span>}
       {orderNote(view, sorts) && <html.span style={styles.note}>{orderNote(view, sorts)}</html.span>}
+        </>
+      )}
 
       {onArrange && personal && (
         <html.div style={styles.personal} role="status">
@@ -486,12 +542,12 @@ function viewSettingsSections({
     options: SelectOption[],
     onPick: (value: string) => void,
   ): SettingsRow => ({ kind: "choice", id, label, value: value ?? "", options, onChange: onPick });
-  // One condition's rows, as a filter and a colour rule both ask one: its field, its condition and its value.
-  const conditionParts = (key: string, flt: ViewFilter, set: (next: ViewFilter) => void): SettingsRow[] => {
+  // One condition's rows, as a filter, a colour rule and a question each ask one: its field, its condition and its value.
+  const conditionParts = (key: string, flt: ViewFilter, set: (next: ViewFilter) => void, from: Field[] = live): SettingsRow[] => {
     const field = byName.get(flt.field);
     const parts: SettingsRow[] = [
-      choice(`${key}-field`, "Field", flt.field, fieldOptions(live), (name) => {
-        const next = live.find((f) => f.name === name);
+      choice(`${key}-field`, "Field", flt.field, fieldOptions(from), (name) => {
+        const next = from.find((f) => f.name === name);
         if (next) set(filterOnField(flt, next));
       }),
       choice(
@@ -625,6 +681,34 @@ function viewSettingsSections({
     });
   }
 
+  // A form's questions asked only after certain answers (SPEC section 4, "Forms").
+  if (view.layout === "form") sections.push(conditionSection());
+  function conditionSection(): SettingsSection {
+    const conditions = questionConditions(view);
+    const askedName = (name: string) => view.form?.questions?.[name]?.label ?? byName.get(name)?.title ?? name;
+    return {
+      id: "conditions",
+      title: "Show Only If",
+      footer: conditions.length > 0 ? "A question here is asked only when the answer above meets its condition." : "Ask a question only after a certain answer.",
+      onRemove: (i) => onChange(conditionPatch(view, conditions[i]!.question, null)),
+      rows: [
+        ...conditions.map((c, i): SettingsRow => {
+          const open = conditionalQuestions(view, schema).filter((f) => f.name === c.question || !conditions.some((o) => o.question === f.name));
+          const [first, ...rest] = c.when;
+          const parts: SettingsRow[] = [
+            choice(`when-${i}-question`, "Question", c.question, open.map((f) => ({ value: f.name, label: askedName(f.name) })), (to) => onChange(moveCondition(view, schema, c.question, to))),
+            ...conditionParts(`when-${i}`, first!, (next) => onChange(conditionPatch(view, c.question, [next, ...rest])), earlierQuestions(view, schema, c.question)),
+          ];
+          if (rest.length > 0) parts.push({ kind: "info", id: `when-${i}-more`, label: "And", value: `${rest.length} more condition${rest.length === 1 ? "" : "s"}` });
+          return { kind: "compound", id: `when-${i}`, parts, removeLabel: "Remove condition" };
+        }),
+        ...(newCondition(view, schema)
+          ? [{ kind: "action" as const, id: "add-condition", label: "Add Condition", role: "add" as const, onPress: () => { const made = newCondition(view, schema); if (made) onChange(conditionPatch(view, made.question, made.when)); } }]
+          : []),
+      ],
+    };
+  }
+
   sections.push({
     id: "filters",
     title: "Filters",
@@ -740,7 +824,8 @@ function viewSettingsSections({
   if (onDelete) {
     sections.push({ id: "delete", rows: [{ kind: "action", id: "delete", label: "Delete View", role: "destructive", onPress: onDelete }] });
   }
-  return sections;
+  // A form asks for a new row and shows none: nothing to filter, colour or sort.
+  return view.layout === "form" ? sections.filter((s) => !["filters", "hidden", "colors", "sorts", "personal"].includes(s.id)) : sections;
 }
 
 function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {

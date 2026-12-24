@@ -6,6 +6,12 @@ import {
   sheetNote,
   canUseLayout,
   filterOnField,
+  conditionPatch,
+  conditionalQuestions,
+  earlierQuestions,
+  moveCondition,
+  newCondition,
+  questionConditions,
   filtersPatch,
   filterWithOperator,
   layoutOptions,
@@ -197,4 +203,20 @@ test("the Sheet switch says what it means, and, while formulas read the sheet by
   assert.match(sheetNote(sheet, 3), /3 formulas read this sheet by place/);
   // Not a sheet: nothing reads it by place, whatever the count says.
   assert.equal(sheetNote({ ...sheet, coordinates: undefined }, 3), "Letter the columns and number the rows, so formulas can use =B7.");
+});
+
+test("a form's conditions: offered for later questions, about earlier ones, and written beside what a question already says", () => {
+  const schema = { fields: [{ name: "email", type: "string", constraints: { required: true } }, { name: "devices", type: "array" }, { name: "phone", type: "string" }, { name: "cv", type: "string", attachment: true }, { name: "other", type: "string" }] } as unknown as TableSchema;
+  let view = { id: "v", name: "F", layout: "form", fields: ["email", "devices", "phone", "cv", "other"], form: { questions: { phone: { label: "Which phone?" } } } } as unknown as View;
+  assert.deepEqual(conditionalQuestions(view, schema).map((f) => f.name), ["devices", "phone", "other"]);
+  assert.deepEqual(earlierQuestions(view, schema, "other").map((f) => f.name), ["email", "devices", "phone"]);
+  const made = newCondition(view, schema)!;
+  assert.deepEqual([made.question, made.when[0]!.field], ["devices", "email"]);
+  view = { ...view, ...conditionPatch(view, "phone", [{ field: "devices", operator: "contains", value: "Phone" }]) };
+  assert.equal(view.form!.questions!.phone!.label, "Which phone?");
+  assert.deepEqual(questionConditions(view).map((c) => c.question), ["phone"]);
+  view = { ...view, ...moveCondition(view, schema, "phone", "other") };
+  assert.deepEqual(view.form!.questions, { phone: { label: "Which phone?" }, other: { when: [{ field: "devices", operator: "contains", value: "Phone" }] } });
+  view = { ...view, ...conditionPatch(view, "other", null) };
+  assert.deepEqual(view.form!.questions, { phone: { label: "Which phone?" } });
 });
