@@ -3,8 +3,8 @@
 // name is asked for; how it asks is the app's own.
 
 import { newBundle, newTable, newViewId } from "@workspace.sh/table-core";
-import { FIRST_VIEW_NAME, LAYOUT_LABELS } from "@workspace.sh/table-ui/shared";
-import type { BundleMeta, ParsedTable, View } from "@workspace.sh/table-core";
+import { columnToAdd, FIRST_VIEW_NAME, LAYOUT_LABELS, layoutPatch } from "@workspace.sh/table-ui/shared";
+import type { BundleMeta, ParsedTable, View, ViewLayout } from "@workspace.sh/table-core";
 
 import { bundleTables, fromBundle } from "./bundles.ts";
 import { tableKeyFor } from "./tableKey.ts";
@@ -30,14 +30,14 @@ export const NEW_VIEW_NAME = "New view";
 /**
  * A view's changes, with a name for one nobody has named as it becomes something
  * else. A form takes the table's, being the heading its answerers read; a new
- * table's one view made a calendar or a board takes the layout's, not "All".
+ * table's one view made a calendar or a board, say, takes the layout's, not "All".
  */
 export function namedForLayout(view: View, table: ParsedTable, tableName: string, patch: Partial<View>): Partial<View> {
   if (patch.layout === undefined || patch.layout === view.layout || patch.name !== undefined) return patch;
   // A new table's one view, still called what it was made with, is as unnamed as a new view.
   const first = view.name === FIRST_VIEW_NAME && table.views.length === 1;
   if (patch.layout === "form") return first || view.name === NEW_VIEW_NAME ? { ...patch, name: table.meta?.title ?? tableName } : patch;
-  if (first && (patch.layout === "calendar" || patch.layout === "board")) return { ...patch, name: LAYOUT_LABELS[patch.layout] };
+  if (first) return { ...patch, name: LAYOUT_LABELS[patch.layout] };
   return patch;
 }
 
@@ -124,4 +124,28 @@ export function creating(
   const made =
     making.kind === "table" ? withNewTable(tables, bundles, making.bundle, title, now) : withNewFile(tables, bundles, title, now, making.taken);
   return { ...made, search: "", openBody: null };
+}
+
+/**
+ * A new, empty table as a layout has it: its one title column, the column the
+ * layout needs, and its one view. Made from the title column each time, so
+ * trying a calendar and then a board leaves no Date behind.
+ */
+export function startedAs(layout: ViewLayout, table: ParsedTable, tableName: string): ParsedTable {
+  const schema = { ...table.schema, fields: table.schema.fields.slice(0, 1) };
+  const view: View = { id: table.views[0]!.id, name: FIRST_VIEW_NAME, layout: "table" };
+  if (layout === "table") return { ...table, schema, views: [view] };
+  const adds = columnToAdd(layout, view, schema);
+  const patch = namedForLayout(view, { ...table, schema, views: [view] }, tableName, layoutPatch(view, schema, layout));
+  return { ...table, schema: adds ? { ...schema, fields: [...schema.fields, adds] } : schema, views: [{ ...view, ...patch }] };
+}
+
+/** The layout a table was started as, while nothing else has been done with it; null once something has. */
+export function startOf(table: ParsedTable, tableName: string): ViewLayout | null {
+  const [view] = table.views;
+  const [first] = table.schema.fields;
+  if (!view || table.views.length !== 1 || table.rows.length > 0 || table.indexed || first?.name !== "title") return null;
+  // A column's id is its own; everything else is as starting made it.
+  const said = (t: ParsedTable) => JSON.stringify([t.schema.fields.map(({ id: _id, ...f }) => f), Object.entries(t.views[0]!).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))]);
+  return said(startedAs(view.layout, table, tableName)) === said(table) ? view.layout : null;
 }

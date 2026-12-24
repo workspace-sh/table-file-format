@@ -104,7 +104,7 @@ import {
 } from "./calendar";
 import { CalendarJump } from "./internal/CalendarJump";
 import { monthNames } from "./formWords";
-import { CalendarRangeInBar, setCalendarRange, useCalendarRange } from "./viewMemory";
+import { CalendarRangeInBar, OptionsInBar, setCalendarRange, useAskedFromBar, useCalendarRange } from "./viewMemory";
 import type { CellCheck } from "./cellCheck";
 import { useDirection, useDisplaySettings } from "./DisplaySettings";
 import { useHaptics } from "./Haptics";
@@ -205,7 +205,7 @@ import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAt
 import { usePlatformControls } from "./PlatformControls";
 import { cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
 import { AddRow, type Adding } from "./AddRow";
-import { frozenColumnsOf, hiddenPatch, isUnstarted, LAYOUT_LABELS, layoutPatch, START_LAYOUTS } from "./viewEdit";
+import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
 
@@ -382,49 +382,6 @@ const styles = css.create({
     fontSize: 15,
     textAlign: "start",
     cursor: "pointer",
-  },
-  // Under an empty table's "+ New row": what else it can be. Its line, then
-  // the choices side by side, as wide as each other, on a phone too.
-  startWith: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 10,
-    paddingBlock: 24,
-    maxWidth: 480,
-  },
-  startWithLabel: {
-    fontSize: 13,
-    color: { default: "#6c6c70", "@media (prefers-color-scheme: dark)": "#98989f" },
-  },
-  startWithChoices: {
-    display: "flex",
-    flexDirection: "row",
-    gap: 8,
-  },
-  startWithChoice: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
-    minHeight: 44,
-    paddingBlock: 0,
-    paddingInline: 4,
-    borderRadius: 12,
-    borderWidth: 0,
-    borderStyle: "none",
-    backgroundColor: {
-      default: "rgba(120, 120, 128, 0.12)",
-      ":hover": "rgba(120, 120, 128, 0.2)",
-      "@media (prefers-color-scheme: dark)": "rgba(120, 120, 128, 0.24)",
-    },
-    cursor: "pointer",
-  },
-  startWithName: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" },
   },
   addFieldBelow: {
     display: "flex",
@@ -4044,15 +4001,15 @@ export function TableView({
     }
   }, [rows, focusRowId, given?.version]);
   const [newRowHot, setNewRowHot] = useState(false);
-  // A new, empty table offers what to start as; Table just puts the offer away.
-  const [keptAsTable, setKeptAsTable] = useState<string>();
-  const startOffer = !!onUpdateView && !!onAddRow && keptAsTable !== view.id && isUnstarted(view, schema, (allRows ?? rows).length);
   const addRow = onAddRow
     ? () => {
         const id = onAddRow();
         if (typeof id === "string") setFocusRowId(id);
       }
     : undefined;
+  // The host's bar adds a row where it has one; else the table does, under its last.
+  const newRowShown = useContext(OptionsInBar) === null && !!addRow;
+  useAskedFromBar("add", () => addRow?.());
   const totals = view.totals ?? {};
   // Where totals are chosen in the view's settings (a phone's settings
   // form), an empty footer is only noise: it shows once a column has a total.
@@ -4137,7 +4094,7 @@ export function TableView({
   // its height and border likewise.
   const rowItemHeight = (place: number) =>
     (tallAt.get(place) ?? defaultHeight) +
-    (place === total - 1 && !onAddRow ? 0 : ROW_BORDER) +
+    (place === total - 1 && !newRowShown ? 0 : ROW_BORDER) +
     (startsAt(place) ? GROUP_ROW_HEIGHT + ROW_BORDER : 0);
   const rowsVersion = `${view.rowHeight ?? ""}|${JSON.stringify(view.rowHeights ?? {})}|${liveRow?.rowId ?? ""}:${liveRow?.h ?? ""}|${
     // Not the source's own version: an edit changes that, and no row's height.
@@ -4147,7 +4104,7 @@ export function TableView({
         `${total}:${view.group ? inMemory.flatMap((d, place) => (d.starts ? [place] : [])).join(",") : ""}:${[...tallAt.keys()].join(",")}`
   }|${
     // The last row has no rule under it when nothing follows it.
-    onAddRow ? 1 : 0
+    newRowShown ? 1 : 0
   }`;
   // The selected row's grip hangs below it, over the next row.
   const rowRaised = (place: number) => !!sel && idAt(place) === sel.rowId;
@@ -4158,7 +4115,7 @@ export function TableView({
     else inMemory.forEach((d, place) => d.starts && marks.push({ place, before: GROUP_ROW_HEIGHT + ROW_BORDER }));
     for (const [place, height] of tallAt) marks.push({ place, taller: height - defaultHeight });
     // The last row has no rule under it when nothing follows it (rowItemHeight).
-    if (total > 0 && !onAddRow) marks.push({ place: total - 1, taller: -ROW_BORDER });
+    if (total > 0 && !newRowShown) marks.push({ place: total - 1, taller: -ROW_BORDER });
     return rowLayout(total, defaultHeight + ROW_BORDER, marks);
   };
   /**
@@ -4181,7 +4138,7 @@ export function TableView({
             styles.tableRow,
             styles.rowHeight(tallAt.get(place) ?? defaultHeight),
             frozen ? styles.frozenEdge : restRowWidth(),
-            place === total - 1 && !onAddRow && styles.tableRowLast,
+            place === total - 1 && !newRowShown && styles.tableRowLast,
           ]}
         >
           {numbered && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth)]} />}
@@ -6699,7 +6656,7 @@ export function TableView({
                         styles.rowHeight(heightOf(row.id)),
                         styles.positioned,
                         styles.frozenEdge,
-                        i === total - 1 && !onAddRow && styles.tableRowLast,
+                        i === total - 1 && !newRowShown && styles.tableRowLast,
                         splitRow(row.id) && styles.rowLinesByCells,
                         tintOf(colorsOf(row).row),
                       ]}
@@ -6718,7 +6675,7 @@ export function TableView({
                 </>
               ), "frozen")}
             />
-            {addRow && newRowBand(true)}
+            {newRowShown && newRowBand(true)}
             {showTotals && (
               <html.div style={[styles.tableRow, styles.totalsRow, quietTotals && styles.totalsRowQuiet, !quietTotals && styles.frozenEdge, styles.tableRowLast]}>
                 {coords && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), styles.rowNumberCorner]} />}
@@ -6782,7 +6739,7 @@ export function TableView({
                           styles.rowHeight(heightOf(row.id)),
                           styles.positioned,
                           restRowWidth(),
-                          i === total - 1 && !onAddRow && styles.tableRowLast,
+                          i === total - 1 && !newRowShown && styles.tableRowLast,
                           splitRow(row.id) && styles.rowLinesByCells,
                           tintOf(colorsOf(row).row),
                         ]}
@@ -6803,7 +6760,7 @@ export function TableView({
                   </>
                 ), "rest")}
               />
-              {addRow && newRowBand(!frozenOn)}
+              {newRowShown && newRowBand(!frozenOn)}
               {showTotals && (
                 <html.div style={[styles.tableRow, styles.totalsRow, quietTotals && styles.totalsRowQuiet, restRowWidth(), styles.tableRowLast]}>
                   {coords && !frozenOn && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), styles.rowNumberCorner]} />}
@@ -6818,22 +6775,6 @@ export function TableView({
     </html.div>
     </GridKeys>
     </EdgeToEdge>
-    {startOffer && (
-      <html.div style={styles.startWith}>
-        <html.span style={styles.startWithLabel}>Start with</html.span>
-        <html.div style={styles.startWithChoices}>
-          {START_LAYOUTS.map((layout) => (
-            <html.button
-              key={layout}
-              style={styles.startWithChoice}
-              onClick={() => (layout === "table" ? setKeptAsTable(view.id) : onUpdateView!(layoutPatch(view, schema, layout)))}
-            >
-              <html.span style={styles.startWithName}>{LAYOUT_LABELS[layout]}</html.span>
-            </html.button>
-          ))}
-        </html.div>
-      </html.div>
-    )}
     {/* A table with no columns has no header to put the "+" on. */}
     {canAddField && fields.length === 0 && <html.div style={styles.addFieldBelow}>{addFieldButton(false)}</html.div>}
       {formulaCell && openFormulaField && (() => {
@@ -7023,6 +6964,12 @@ export function BoardView({
   onWidest,
 }: ViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
+  // From the bar, into the first column; the form asks which.
+  useAskedFromBar("add", () => {
+    const [first] = board.keys;
+    const value = first === undefined ? null : columnValue(first);
+    setAdding({ title: "New Card", initial: value === null ? {} : { [groupField]: value } });
+  });
   const colorsOf = useRowColors(view, schema);
   const board = boardColumns(view, rows, schema);
   const groupField = board.field;
@@ -7585,6 +7532,7 @@ export function GalleryView({
   remoteImages,
 }: ViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
+  useAskedFromBar("add", () => setAdding({ title: "New", initial: {} }));
   const colorsOf = useRowColors(view, schema);
   const galleryField = view.gallery_field;
   // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
@@ -7839,6 +7787,7 @@ export function ListView({
   onOpenRelation,
 }: ViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
+  useAskedFromBar("add", () => setAdding({ title: "New", initial: {} }));
   const colorsOf = useRowColors(view, schema);
   const fields = visibleFields(view, schema);
   const titleField = fields[0] ?? schema.fields[0]?.name;
@@ -8036,7 +7985,9 @@ const CALENDAR_HOUR = 44;
  * drags to change its length, and a double click adds a row on a day.
  */
 /** Adds a row from a view that isn't a table: what it's filled with is the view's to say. */
+/** "+ New" in the view, where the host's own bar doesn't offer it: what a view draws is what's in the file. */
 function AddEntry({ label, onPress }: { label: string; onPress: () => void }) {
+  if (useContext(OptionsInBar) !== null) return null;
   return (
     <html.button style={styles.addEntry} onClick={onPress}>
       {label}
@@ -8200,6 +8151,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
       },
     });
   };
+  useAskedFromBar("add", () => addOn(chosenInView));
   const newOn = (day: string, label: string) => (canAdd ? <AddEntry label={label} onPress={() => addOn(day)} /> : null);
   const drop = (id: string, end: boolean, day: string, minutes?: number) => {
     if (!onUpdateRow) return;

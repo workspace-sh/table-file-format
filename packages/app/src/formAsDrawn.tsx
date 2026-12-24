@@ -6,9 +6,9 @@
 // That compares it with every row, so a table read from its index, whose rows
 // aren't all in memory, has its form drawn with nothing to send.
 
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { checkEntry, formDefinition } from "@workspace.sh/table-core";
-import { useAnswers, usePlatformControls } from "@workspace.sh/table-ui";
+import { OptionsInBar, useAnswers, usePlatformControls } from "@workspace.sh/table-ui";
 import { TableForm } from "@workspace.sh/table-ui/form";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { addFormEntry } from "./formEntry.ts";
@@ -20,13 +20,15 @@ export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow 
   const canAdd = onAddRow && onUpdateRow && allRows && !source;
   // The platform's own grouped form where the host gives one (the Mac's), else TableForm.
   const Drawn = usePlatformControls().Form ?? TableForm;
+  const inBar = useContext(OptionsInBar) !== null;
   // How many there are, in the form, and the list it opens.
   const answers = useAnswers({ view, schema, rows: allRows && !source ? allRows : null });
   return (
     <>
     <Drawn
       {...(answers.lead ? { lead: answers.lead } : {})}
-      preview
+      // Where the host's bar has the options, the form is drawn as people get it, with no note about it.
+      preview={!inBar}
       form={form}
       check={(values, given) => checkEntry(form, values, given)}
       closed={closed}

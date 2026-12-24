@@ -2,7 +2,7 @@
 // `.table/`: which view of a table, and a calendar's range. A browser keeps it
 // in local storage; a native app hands over its own store (setViewMemory).
 
-import { createContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 
 export interface ViewMemory {
   get(key: string): string | undefined;
@@ -89,3 +89,28 @@ export function useCalendarRange(viewId: string | undefined): CalendarRangeName 
 
 /** True where the host draws the range itself (a phone's bottom bar), so the view doesn't. */
 export const CalendarRangeInBar = createContext(false);
+
+/**
+ * What the host's own bar offers for the view on screen, so the view draws
+ * only what's in the file: adding ("+ New"), a form's answers. Null where a
+ * host has no such bar, and the view offers them itself. Each count goes up
+ * when the bar's button is pressed.
+ */
+export interface OptionsAsked {
+  add: number;
+  answers: number;
+}
+export const OptionsInBar = createContext<OptionsAsked | null>(null);
+
+/** Runs `then` each time the bar asks for `what`, never for asks made before this was drawn. */
+export function useAskedFromBar(what: keyof OptionsAsked, then: () => void): void {
+  const asked = useContext(OptionsInBar)?.[what] ?? 0;
+  const seen = useRef(asked);
+  const latest = useRef(then);
+  latest.current = then;
+  useEffect(() => {
+    if (asked === seen.current) return;
+    seen.current = asked;
+    latest.current();
+  }, [asked]);
+}

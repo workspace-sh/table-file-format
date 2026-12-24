@@ -159,28 +159,11 @@ export const LAYOUT_LABELS: Record<ViewLayout, string> = {
   form: "Form",
 };
 
-/** What a new, empty table offers to start as. */
-export const START_LAYOUTS: ViewLayout[] = ["table", "board", "calendar", "form"];
+/** What a new table can start as: every layout, in the order it's offered. */
+export const START_LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar", "chart", "form"];
 
 /** What a new table's one view is called. */
 export const FIRST_VIEW_NAME = "All";
-
-/**
- * A new table nothing has been done with: its one title column, a plain view of
- * it as it was made, and no rows. It's offered what to start as.
- */
-export function isUnstarted(view: View, schema: TableSchema, rows: number): boolean {
-  const [first] = schema.fields;
-  return (
-    rows === 0 &&
-    view.name === FIRST_VIEW_NAME &&
-    view.layout === "table" &&
-    Object.entries(view).every(([key, value]) => value === undefined || key === "id" || key === "name" || key === "layout") &&
-    schema.fields.length === 1 &&
-    first?.name === "title" &&
-    first.type === "string"
-  );
-}
 
 /** Every layout, one that would add a column saying which. All can be chosen. */
 export function layoutOptions(schema: TableSchema, view: View = { id: "", name: "", layout: "table" }): { value: ViewLayout; label: string }[] {

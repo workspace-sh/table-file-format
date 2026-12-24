@@ -1,9 +1,9 @@
 // A form's answers, seen from the form: a row in the form ("Answers", how many)
-// that opens them, newest first, one line or two each, and each opening whole.
+// or a button in the host's own bar, that opens them, newest first, one line or two each, and each opening whole.
 // On a phone it's the system's list, in the sheet's own form; elsewhere the
 // same, drawn here.
 
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import type { Row, TableSchema, View } from "@workspace.sh/table-core";
@@ -14,6 +14,7 @@ import { useDisplaySettings } from "./DisplaySettings";
 import type { FormLead } from "./formPicture";
 import { usePlatformControls } from "./PlatformControls";
 import { questionLabel } from "./viewEdit";
+import { OptionsInBar, useAskedFromBar } from "./viewMemory";
 
 /**
  * The form's row for its answers, and their sheet. `rows` is null where the
@@ -23,8 +24,11 @@ export function useAnswers({ view, schema, rows }: { view: View; schema: TableSc
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
+  // From the host's own bar, which then has the button, and the form no row for it.
+  const inBar = useContext(OptionsInBar) !== null;
+  useAskedFromBar("answers", () => setOpen(true));
   if (!rows) return { lead: undefined, sheet: null };
-  const lead: FormLead = { label: "Answers", value: rows.length === 0 ? "None" : String(rows.length), ...(rows.length > 0 ? { onPress: () => setOpen(true) } : {}) };
+  const lead: FormLead | undefined = inBar ? undefined : { label: "Answers", value: rows.length === 0 ? "None" : String(rows.length), ...(rows.length > 0 ? { onPress: () => setOpen(true) } : {}) };
   const close = () => {
     setOpen(false);
     setQuery("");
