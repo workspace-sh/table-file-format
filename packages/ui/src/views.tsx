@@ -205,7 +205,8 @@ import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAt
 import { usePlatformControls } from "./PlatformControls";
 import { cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
 import { AddRow, type Adding } from "./AddRow";
-import { frozenColumnsOf, hiddenPatch, isUnstarted, LAYOUT_LABELS, layoutPatch, START_LAYOUTS } from "./viewEdit";
+import { answerMatches } from "./answers";
+import { frozenColumnsOf, hiddenPatch, isUnstarted, LAYOUT_LABELS, layoutPatch, questionLabel, START_LAYOUTS } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
 
@@ -369,6 +370,21 @@ const styles = css.create({
     flexShrink: 0,
   },
   /** "+ Field" under an edge-to-edge grid. */
+  // A form's answers: the line that counts them, and their list in its sheet.
+  noAnswers: { paddingInline: 12, paddingBlock: 12, fontSize: 14, color: "#8e8e93" },
+  // The web's card scrolls what doesn't fit; a phone's sheet scrolls itself.
+  answerList: { display: "flex", flexDirection: "column", gap: 8, paddingInline: 4, paddingBlock: 8, maxHeight: "65vh", overflowY: "auto" },
+  answerSearch: {
+    minHeight: 36,
+    paddingInline: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#3a3a3c" },
+    backgroundColor: "transparent",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" },
+    fontSize: 14,
+  },
   // "+ New" under a calendar's day, a board's column, a gallery and a list.
   addEntry: {
     minHeight: 44,
@@ -8035,6 +8051,42 @@ const CALENDAR_HOUR = 44;
  * it. Where the table can be edited, an entry drags to another day, its end
  * drags to change its length, and a double click adds a row on a day.
  */
+/**
+ * A form's answers, seen from the form: how many, and the rows themselves in a
+ * sheet, newest first, each question with its answer, to be searched.
+ */
+export function Answers({ view, schema, rows, relatedTables, onOpenRelation }: Pick<ViewProps, "view" | "schema" | "rows" | "relatedTables" | "onOpenRelation">) {
+  const { Sheet } = usePlatformControls();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const asked = useMemo(() => (view.fields ?? []).flatMap((name) => schema.fields.find((f) => f.name === name) ?? []), [view.fields, schema]);
+  // Labelled as the form asks them.
+  const fieldMap = useMemo(() => new Map(asked.map((f) => [f.name, { ...f, title: questionLabel(view, f) }])), [asked, view]);
+  const fields = asked.map((f) => f.name);
+  const found = open ? rows.filter((row) => answerMatches(row, fields, query)).reverse() : [];
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  if (rows.length === 0) return <html.span style={styles.noAnswers}>No answers yet</html.span>;
+  return (
+    <>
+      <AddEntry label={rows.length === 1 ? "1 answer" : `${rows.length} answers`} onPress={() => setOpen(true)} />
+      {open ? (
+        <Sheet size="settings" title="Answers" confirm={{ label: "Done", onPress: close }} dismissible onDismiss={close}>
+          <html.div style={styles.answerList}>
+            <html.input type="search" aria-label="Search answers" placeholder="Search" value={query} onChange={(e: { target: { value: string } }) => setQuery(e.target.value)} style={styles.answerSearch} />
+            {found.length === 0 ? <html.span style={styles.noAnswers}>No matches.</html.span> : null}
+            {found.map((row) => (
+              <Card key={row.id} row={row} fields={fields} fieldMap={fieldMap} {...(relatedTables ? { relatedTables } : {})} {...(onOpenRelation ? { onOpenRelation } : {})} />
+            ))}
+          </html.div>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
 /** Adds a row from a view that isn't a table: what it's filled with is the view's to say. */
 function AddEntry({ label, onPress }: { label: string; onPress: () => void }) {
   return (

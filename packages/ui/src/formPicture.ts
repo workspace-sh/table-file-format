@@ -135,7 +135,7 @@ export type PictureRow =
   /** One choice from a menu. `part` says which of a two-part answer it is. */
   | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string }[]; part?: "month" | "unit" }
   /** The system's date picker, over a draft as the web's inputs write it (`2027-03-04`, `2027-03-04T19:30`, `19:30`). */
-  | { kind: "date"; at: string; label: string; mode: "date" | "time" | "datetime"; draft: string }
+  | { kind: "date"; at: string; label: string; mode: "date" | "time" | "datetime"; draft: string; clear: string }
   /** Two controls side by side that make one answer (a month and its year, an amount and its unit). */
   | { kind: "pair"; at: string; parts: [PictureRow, PictureRow] }
   /** Words in place of a control: a kind of answer that can't be given here. */
@@ -367,7 +367,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     [tell, goTo, send],
   );
 
-  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
+  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
   if (autoFocus) markFocus(picture, firstTyped(form));
   return { picture: bare ? questionsOnly(picture) : picture, act };
 }
@@ -398,6 +398,7 @@ export function formPictureOf({
   closed = false,
   alreadySent = false,
   preview = false,
+  bare = false,
   canSubmit,
   focus,
 }: {
@@ -413,6 +414,8 @@ export function formPictureOf({
   closed?: boolean;
   alreadySent?: boolean;
   preview?: boolean;
+  /** A sheet for adding a row: required questions are marked, not optional ones. */
+  bare?: boolean;
   /** There's somewhere to send it (a preview may have nowhere). */
   canSubmit: boolean;
   focus?: { at: string; n: number };
@@ -450,7 +453,7 @@ export function formPictureOf({
   } else {
     if (blocked) picture.note = words.cannotSend;
     else if (note) picture.note = note === "all" ? words.answerAll : words.skipOptional;
-    picture.sections = shown.fields.map((field) => question(field, state.drafts[field.name], wordsFor(field.name), words, locale, round, nextStop(shown, field.name) === null));
+    picture.sections = shown.fields.map((field) => question(field, state.drafts[field.name], wordsFor(field.name), words, locale, round, nextStop(shown, field.name) === null, bare));
     if (form.consent) {
       const wrong = wordsFor(CONSENT);
       picture.consent = { paragraphs: plainParagraphs(form.consent), on: state.consent, ...(wrong ? { wrong } : {}) };
@@ -470,7 +473,7 @@ export function formPictureOf({
   return picture;
 }
 
-function question(field: FormField, draft: FormDraft | undefined, trouble: string | undefined, words: FormWords, locale: string | undefined, round: number, last: boolean): PictureSection {
+function question(field: FormField, draft: FormDraft | undefined, trouble: string | undefined, words: FormWords, locale: string | undefined, round: number, last: boolean, bare: boolean): PictureSection {
   const at = field.name;
   const kind = formControl(field);
   const typed = typeof draft === "string" ? draft : "";
@@ -480,7 +483,7 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
   const section: PictureSection = {
     id: field.id || at,
     at,
-    header: field.required ? field.label : `${field.label} ${words.optional}`,
+    header: questionHeading(field, words, bare),
     rows: [],
     ...(help ? { help } : {}),
     ...(room !== null ? { room: { text: room < 0 ? words.charactersOver(-room) : words.charactersLeft(room), over: room < 0 } } : {}),
@@ -509,8 +512,9 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
   } else if (kind === "pick") {
     section.rows.push({ kind: "menu", at, label: field.label, value: typed, options: [{ value: "", label: words.chooseOne }, ...field.choices.map((o) => ({ value: o.value, label: o.label }))] });
   } else if (kind === "date" || kind === "time" || kind === "datetime") {
-    section.rows.push({ kind: "toggle", at, label: words.giveDate[kind], on: typed !== "", role: "giveDate" });
-    if (typed !== "") section.rows.push({ kind: "date", at, label: field.label, mode: kind, draft: typed });
+    // Nothing yet: a switch that gives one. Filled in: the date itself, and a way to take it away.
+    if (typed === "") section.rows.push({ kind: "toggle", at, label: words.giveDate[kind], on: false, role: "giveDate" });
+    else section.rows.push({ kind: "date", at, label: field.label, mode: kind, draft: typed, clear: words.clearDate });
   } else if (kind === "month" || kind === "duration") {
     const amount: PictureRow = {
       kind: "text",
@@ -550,6 +554,12 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
     });
   }
   return section;
+}
+
+/** A question's words, saying which kind it is where that's the less usual one. */
+function questionHeading(field: FormField, words: FormWords, bare: boolean): string {
+  if (bare) return field.required ? `${field.label} ${words.needed}` : field.label;
+  return field.required ? field.label : `${field.label} ${words.optional}`;
 }
 
 function keyboardOf(autocomplete: string | undefined, kind: string): PictureKeyboard {

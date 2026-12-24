@@ -300,12 +300,15 @@ function Row({ row, act, hold }: { row: PictureRow; act: Act; hold: Hold }) {
       const when = dateOf(row.mode, row.draft);
       if (!when) return null;
       return (
-        <DatePicker
-          title={row.label}
-          selection={when}
-          displayedComponents={row.mode === "date" ? ["date"] : row.mode === "time" ? ["hourAndMinute"] : ["date", "hourAndMinute"]}
-          onDateChange={(d) => act({ type: "date", at: row.at, draft: draftNow(row.mode, d) })}
-        />
+        <>
+          <DatePicker
+            title={row.label}
+            selection={when}
+            displayedComponents={row.mode === "date" ? ["date"] : row.mode === "time" ? ["hourAndMinute"] : ["date", "hourAndMinute"]}
+            onDateChange={(d) => act({ type: "date", at: row.at, draft: draftNow(row.mode, d) })}
+          />
+          <Button label={row.clear} onPress={() => act({ type: "clear", at: row.at })} />
+        </>
       );
     }
     case "pair":

@@ -259,6 +259,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
 
   const control = {
     words,
+    bare,
     locale,
     idOf,
     tell,
@@ -435,6 +436,8 @@ interface QuestionProps {
   draft: FormDraft | undefined;
   trouble: string | undefined;
   words: FormWords;
+  /** In a sheet for adding a row. */
+  bare: boolean;
   locale: string | undefined;
   sending: boolean;
   idOf: (at: string, part?: string) => string;
@@ -446,7 +449,7 @@ interface QuestionProps {
   enterHint: (at: string) => "next" | "send";
 }
 
-function Question({ field, draft, trouble, words, locale, sending, idOf, tell, leave, stay, hold, enter, enterHint }: QuestionProps) {
+function Question({ field, draft, trouble, words, bare, locale, sending, idOf, tell, leave, stay, hold, enter, enterHint }: QuestionProps) {
   const at = field.name;
   const kind = formControl(field);
   const id = idOf(at);
@@ -459,7 +462,8 @@ function Question({ field, draft, trouble, words, locale, sending, idOf, tell, l
   const name = (
     <>
       <html.span dir="auto">{field.label}</html.span>
-      {field.required ? null : <html.span style={styles.optional}> {words.optional}</html.span>}
+      {/* Which are marked: those that can be skipped, or, in a sheet for adding a row, those that can't. */}
+      {bare ? (field.required ? <html.span style={styles.optional}> {words.needed}</html.span> : null) : field.required ? null : <html.span style={styles.optional}> {words.optional}</html.span>}
     </>
   );
   const help =

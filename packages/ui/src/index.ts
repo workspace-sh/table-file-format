@@ -1,4 +1,4 @@
-export {
+export { Answers,
   TableView,
   BoardView,
   GalleryView,

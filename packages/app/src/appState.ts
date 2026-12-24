@@ -16,7 +16,7 @@ import { addressTarget, applyTarget, bundleOf, bundleTables, tableNameOf, type A
 import { appCommands, type AppCommand } from "./commands.ts";
 import { canClose, closePrompt, withClosed } from "./closing.ts";
 import { CANCEL, type Confirm } from "./confirm.ts";
-import { namedAsForm, creating, namePrompt, newView, type Making, type NamePrompt } from "./creating.ts";
+import { namedForLayout, creating, namePrompt, newView, type Making, type NamePrompt } from "./creating.ts";
 import { viewerLocale, viewerOrder, withDisplayChoice } from "./displaySettings.ts";
 import {
   bumpSchemaVersion,
@@ -1026,7 +1026,7 @@ function step(state: AppState, action: AppAction): AppState {
     case "updateView": {
       const view = currentView(state);
       if (!view) return state;
-      const patch = namedAsForm(view, state.tables[state.active]!, tableNameOf(state.active), action.patch);
+      const patch = namedForLayout(view, state.tables[state.active]!, tableNameOf(state.active), action.patch);
       const prompt = viewPatchPrompt(state.tables, state.active, view, patch);
       if (prompt) {
         return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "updateView", key: state.active, viewId: view.id, patch } } };

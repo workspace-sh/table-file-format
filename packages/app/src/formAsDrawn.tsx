@@ -8,12 +8,12 @@
 
 import { useMemo } from "react";
 import { checkEntry, formDefinition } from "@workspace.sh/table-core";
-import { usePlatformControls } from "@workspace.sh/table-ui";
+import { Answers, usePlatformControls } from "@workspace.sh/table-ui";
 import { TableForm } from "@workspace.sh/table-ui/form";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { addFormEntry } from "./formEntry.ts";
 
-export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow }: ViewProps) {
+export function FormView({ view, schema, allRows, source, relatedTables, onOpenRelation, onAddRow, onUpdateRow }: ViewProps) {
   const form = useMemo(() => formDefinition(schema, view), [schema, view]);
   const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
   // A table read from its index has its rows elsewhere, so its form has nothing to send.
@@ -21,6 +21,8 @@ export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow 
   // The platform's own grouped form where the host gives one (the Mac's), else TableForm.
   const Drawn = usePlatformControls().Form ?? TableForm;
   return (
+    <>
+    {allRows && !source ? <Answers view={view} schema={schema} rows={allRows} {...(relatedTables ? { relatedTables } : {})} {...(onOpenRelation ? { onOpenRelation } : {})} /> : null}
     <Drawn
       preview
       form={form}
@@ -28,5 +30,6 @@ export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow 
       closed={closed}
       {...(canAdd ? { onSubmit: async (values: Record<string, unknown>, given: { consent: boolean }) => addFormEntry({ schema, view, form, rows: allRows, onAddRow, onUpdateRow }, values, given) } : {})}
     />
+    </>
   );
 }
