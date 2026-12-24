@@ -175,3 +175,14 @@ test("shownFields leaves out what the answers don't call for, and marks what has
   assert.deepEqual(shownFields(form, {}).map((f) => f.name), ["kind"]);
   assert.deepEqual(shownFields(form, { kind: "other" }).map((f) => [f.name, f.required]), [["kind", true], ["which", true]]);
 });
+
+test("before the engine has loaded, a question that waits on an answer waits for it too", () => {
+  const before = formulaEngine();
+  setFormulaEngine(null);
+  try {
+    const form = { id: "f", title: "f", fields: [{ name: "a" }, { name: "b", when: [{ field: "a", operator: "not_empty" }] }] } as unknown as FormDefinition;
+    assert.deepEqual(shownFields(form, { a: "x" }).map((f) => f.name), ["a"]);
+  } finally {
+    setFormulaEngine(before);
+  }
+});

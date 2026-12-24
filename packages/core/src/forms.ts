@@ -4,7 +4,7 @@
 // service accept and refuse the same entries.
 
 import { RowsNotLoadedError } from "./changes.js";
-import { call } from "./engine.js";
+import { call, formulaEngineSet } from "./engine.js";
 import { withFieldIds } from "./fieldIds.js";
 import { newId } from "./id.js";
 import { heldEntries } from "./held.js";
@@ -268,6 +268,9 @@ export function makeEntry(form: FormDefinition, values: Values, given: { id?: st
  */
 export function shownFields(form: FormDefinition, values: Values): FormField[] {
   if (!form.fields.some((f) => f.when)) return form.fields;
+  // Before the engine has loaded (a page draws the form while it's on its way), a question that waits on an
+  // answer waits for it too.
+  if (!formulaEngineSet()) return form.fields.filter((f) => !f.when);
   const names = new Set(call<string[]>("forms.shown", { form, values: jsonOf(values) }));
   // One that has to be answered while it's asked is drawn and marked as required.
   return form.fields.filter((f) => names.has(f.name)).map((f) => (f.required_when_asked ? { ...f, required: true } : f));
