@@ -53,6 +53,14 @@ test("markdown with nothing to draw it is its words, in paragraphs", () => {
   assert.deepEqual(plainParagraphs("  "), []);
 });
 
+test("a list's items keep a line each, and bold is left for whoever draws it", () => {
+  const written = "**It's fine to guess.**\n\nWe promise:\n- People in our workspace\n  can read them.\n* We _never_ sell them.\n\n1. One\n2. Two";
+  assert.deepEqual(plainParagraphs(written), ["It's fine to guess.", "We promise:\n• People in our workspace can read them.\n• We never sell them.", "1. One\n2. Two"]);
+  assert.deepEqual(plainParagraphs(written, { emphasis: true }), ["**It's fine to guess.**", "We promise:\n• People in our workspace can read them.\n• We _never_ sell them.", "1. One\n2. Two"]);
+  // A minus sign at the start of a line that isn't a list's stays.
+  assert.deepEqual(plainParagraphs("-5 degrees"), ["-5 degrees"]);
+});
+
 test("months are in the reader's language, January first", () => {
   assert.equal(monthNames("en")[0], "January");
   assert.equal(monthNames("fr")[11], "décembre");

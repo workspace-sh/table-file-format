@@ -42,6 +42,7 @@ import {
   type FormEvent,
   type FormState,
   formPieces,
+  TOP,
 } from "./formFill";
 import { FORM_WORDS, formFormat, formRuns, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormRun, type FormWords } from "./formWords";
 
@@ -149,10 +150,11 @@ export type PictureRow =
   /** Two controls side by side that make one answer (a month and its year, an amount and its unit). */
   | { kind: "pair"; at: string; parts: [PictureRow, PictureRow] }
   /**
-   * Words in place of a control: a kind of answer that can't be given here; or, with `own`, a paragraph of
-   * the form's own text, with the places in the form its words link to.
+   * Words in place of a control: a kind of answer that can't be given here; or, with `own`, a piece of the
+   * form's own text, its paragraphs a blank line apart, with the places in the form its words link to.
+   * `markdown` is the same with bold and italic, for a drawing that shows them.
    */
-  | { kind: "note"; text: string; own?: true; links?: PictureLink[] };
+  | { kind: "note"; text: string; own?: true; markdown?: string; links?: PictureLink[] };
 
 /** A place in the form that words link to, and what a control that goes there is called. */
 export interface PictureLink {
@@ -171,6 +173,8 @@ export interface PictureSection {
   help?: string;
   room?: { text: string; over: boolean };
   wrong?: string;
+  /** Where a link brought the reader from, while this is what it brought them to. */
+  back?: { label: string };
   /** A folded piece of text: only its title until it's opened. A drawing with no way to fold shows it all, under `header`. */
   fold?: { title: string; open: boolean };
 }
@@ -223,7 +227,9 @@ export type PictureAction =
   | { type: "send" }
   | { type: "goTo"; at: string }
   /** A link within the form: its section is opened and brought into view. */
-  | { type: "within"; to: string }
+  | { type: "within"; to: string; from: string }
+  /** Back to where the last link followed was. */
+  | { type: "back" }
   /** A folded section's title pressed. */
   | { type: "fold"; to: string }
   | { type: "another" }
@@ -259,6 +265,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
   const [tries, setTries] = useState(0);
   // The folded sections that have been opened.
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  // The links followed and not yet gone back from, the last one last.
+  const [trail, setTrail] = useState<readonly { from: string; to: string }[]>([]);
   const latest = useRef({ state, context, onSubmit });
   latest.current.context = context;
   latest.current.onSubmit = closed ? undefined : onSubmit;
@@ -328,6 +336,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     if (handle) handle.current = { send };
   }, [handle, send]);
 
+  const trailRef = useRef(trail);
+  trailRef.current = trail;
   const leadRef = useRef(lead);
   leadRef.current = lead;
 
@@ -391,7 +401,14 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
           return goTo(a.at);
         case "within":
           setOpened((was) => new Set(was).add(a.to));
+          setTrail((was) => [...was, { from: a.from, to: a.to }]);
           return goTo(`#${a.to}`);
+        case "back": {
+          const last = trailRef.current.at(-1);
+          if (!last) return;
+          setTrail((was) => was.slice(0, -1));
+          return goTo(last.from);
+        }
         case "fold":
           return setOpened((was) => {
             const next = new Set(was);
@@ -412,7 +429,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     [tell, goTo, send],
   );
 
-  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
+  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, trail, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
   if (autoFocus) markFocus(picture, firstTyped(form));
   if (lead) picture.lead = { label: lead.label, value: lead.value, opens: !!lead.onPress };
   return { picture: bare ? questionsOnly(picture) : picture, act };
@@ -446,6 +463,7 @@ export function formPictureOf({
   preview = false,
   bare = false,
   opened = new Set(),
+  trail = [],
   canSubmit,
   focus,
 }: {
@@ -465,6 +483,8 @@ export function formPictureOf({
   bare?: boolean;
   /** The folded sections that are open. */
   opened?: ReadonlySet<string>;
+  /** The links followed and not yet gone back from. */
+  trail?: readonly { from: string; to: string }[];
   /** There's somewhere to send it (a preview may have nowhere). */
   canSubmit: boolean;
   focus?: { at: string; n: number };
@@ -502,6 +522,13 @@ export function formPictureOf({
     return found.size > 0 ? { links: [...found.values()] } : {};
   };
   const worded = (runs: FormRun[]) => runs.map((run) => run.words).join("");
+  /** What the way back says: `from` is the heading, the box agreed to, or a section. */
+  const backTo = (from: string) => {
+    if (from === TOP) return words.backToStart;
+    if (from === CONSENT) return words.backToConsent;
+    const title = places.get(from.slice(1));
+    return title ? words.backTo(title) : words.back;
+  };
   if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description) {
     const paragraphs = formRuns(form.description);
     picture.description = paragraphs.map(worded);
@@ -520,10 +547,17 @@ export function formPictureOf({
     picture.sections = pieces.map((piece) => {
       if (piece.kind === "question") return question(piece.field, state.drafts[piece.field.name], wordsFor(piece.field.name), words, locale, round, nextStop(shown, piece.field.name) === null, bare);
       const { id, title, text, folded } = piece.section;
-      const rows: PictureRow[] = formRuns(text ?? "").map((runs) => ({ kind: "note", text: worded(runs), own: true, ...linksIn([runs]) }));
+      // The whole of it is one block: its paragraphs a blank line apart, and the places it links to after it.
+      const paragraphs = formRuns(text ?? "");
+      const marked = formRuns(text ?? "", { emphasis: true }).map(worded).join("\n\n");
+      const plain = paragraphs.map(worded).join("\n\n");
+      const rows: PictureRow[] = plain ? [{ kind: "note", text: plain, own: true, ...(marked !== plain ? { markdown: marked } : {}), ...linksIn(paragraphs) }] : [];
+      // Where a link brought the reader here from, to go back to.
+      const came = trail.at(-1);
+      const back = came?.to === id ? { back: { label: backTo(came.from) } } : {};
       // Without a title there is nothing to open it by.
       const fold = folded === true && title ? { fold: { title, open: opened.has(id) } } : {};
-      return { id: `#${id}`, at: `#${id}`, ...(title ? { header: title } : {}), rows, ...fold };
+      return { id: `#${id}`, at: `#${id}`, ...(title ? { header: title } : {}), rows, ...fold, ...back };
     });
     // Beside the box, the consent's own words: what they link to is read in the form. A sheet of questions
     // alone draws no text, so it has the whole of it.

@@ -28,6 +28,7 @@ import {
   formControl,
   formInputHints,
   formPieces,
+  TOP,
   formReduce,
   askedForm,
   formStops,
@@ -237,14 +238,24 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   // The folded sections that have been opened, and the one a link last asked for.
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [wanted, setWanted] = useState<{ id: string; n: number } | null>(null);
-  const goToSection = (to: string) => {
+  // The links followed and not yet gone back from, the last one last.
+  const [trail, setTrail] = useState<readonly { from: string; to: string }[]>([]);
+  const show = (place: string) => setWanted((was) => ({ id: place, n: (was?.n ?? 0) + 1 }));
+  const goToSection = (to: string, from: string) => {
     setOpened((was) => new Set(was).add(to));
-    setWanted((was) => ({ id: to, n: (was?.n ?? 0) + 1 }));
+    setTrail((was) => [...was, { from, to }]);
+    show(`#${to}`);
+  };
+  const goBack = () => {
+    const last = trail.at(-1);
+    if (!last) return;
+    setTrail((was) => was.slice(0, -1));
+    show(last.from);
   };
   // Once it's drawn open.
   useEffect(() => {
     if (!wanted) return;
-    const el = places.current.get(`#${wanted.id}`);
+    const el = places.current.get(wanted.id);
     el?.scrollIntoView?.({ block: "nearest" });
     el?.focus?.({ preventScroll: true });
   }, [wanted]);
@@ -259,18 +270,20 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   const pieces = formPieces(form, shown, state.drafts, locale).filter((p) => !bare || p.kind === "question");
   const sections = new Set(state.phase === "sent" ? [] : pieces.flatMap((p) => (p.kind === "section" ? [p.section.id] : [])));
   /** A link within the form: a control that goes there, keeping what's typed; its words alone when there's no such section shown. */
-  const within = (to: string, linked: ReactNode): ReactNode => {
+  const withinFrom = (from: string) => (to: string, linked: ReactNode): ReactNode => {
     const section = to.replace(/^#/, "");
     return sections.has(section) ? (
-      <html.button type="button" onClick={() => goToSection(section)} style={styles.within}>
+      <html.button type="button" onClick={() => goToSection(section, from)} style={styles.within}>
         {linked}
       </html.button>
     ) : (
       linked
     );
   };
-  const markdown = (source: string, style?: any) =>
-    renderMarkdown ? (
+  /** `from`: where it's drawn, to go back to from whatever a link in it leads to. */
+  const markdown = (source: string, style?: any, from: string = TOP) => {
+    const within = withinFrom(from);
+    return renderMarkdown ? (
       <html.div dir="auto" style={style}>
         {renderMarkdown(source, within)}
       </html.div>
@@ -285,6 +298,16 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         ))}
       </html.div>
     );
+  };
+  /** What the way back says, where a link brought the reader to this section. */
+  const backFrom = (id: string): string | undefined => {
+    const came = trail.at(-1);
+    if (came?.to !== id) return undefined;
+    if (came.from === TOP) return words.backToStart;
+    if (came.from === CONSENT) return words.backToConsent;
+    const title = form.sections?.find((s) => `#${s.id}` === came.from)?.title;
+    return title ? words.backTo(title) : words.back;
+  };
   // Beside the box, the consent's own words: what they link to is in the form, to be read there.
   const consent = bare ? form.consent : (form.consent_words ?? form.consent);
 
@@ -325,7 +348,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   const canSend = onSubmit !== undefined && !closedSince;
 
   const heading = (
-    <html.div style={styles.heading}>
+    <html.div ref={hold(places, TOP)} tabIndex={-1} style={styles.heading}>
       {preview ? (
         <html.h2 dir="auto" style={styles.title}>
           {form.title}
@@ -381,8 +404,13 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
                     return next;
                   })
                 }
-                markdown={markdown}
+                markdown={(source, style) => markdown(source, style, `#${piece.section.id}`)}
               />
+              {backFrom(piece.section.id) ? (
+                <html.button type="button" onClick={goBack} style={styles.back}>
+                  ↩ {backFrom(piece.section.id)}
+                </html.button>
+              ) : null}
             </html.div>
           ),
         )}
@@ -410,13 +438,13 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
                 <html.div style={styles.boxRow}>
                   {box}
                   <html.div id={idOf(CONSENT, "w")} style={styles.boxText}>
-                    {markdown(consent)}
+                    {markdown(consent, undefined, CONSENT)}
                   </html.div>
                 </html.div>
               ) : (
                 <html.label for={idOf(CONSENT)} style={styles.boxRow}>
                   {box}
-                  {markdown(consent, styles.boxText)}
+                  {markdown(consent, styles.boxText, CONSENT)}
                 </html.label>
               );
             })()}
@@ -957,6 +985,8 @@ const styles = css.create({
     display: "flex",
     flexDirection: "column",
     rowGap: "0.75em",
+    // A list's items keep a line each.
+    whiteSpace: "pre-line",
   },
   plain: {
     color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
@@ -989,6 +1019,17 @@ const styles = css.create({
   },
   sectionText: {
     color: { default: "#3a3a3f", "@media (prefers-color-scheme: dark)": "#d1d1d6" },
+  },
+  back: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "0.9375rem",
+    color: { default: "#0a66d8", "@media (prefers-color-scheme: dark)": "#4c9bff" },
   },
   within: {
     display: "inline",
