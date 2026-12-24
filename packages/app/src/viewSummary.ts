@@ -55,6 +55,8 @@ export interface ViewSummaryInput {
   held?: string;
   /** The fields the view's filter reads, by name: said beside the count when it hides rows. */
   filteredBy?: readonly string[];
+  /** The id of the view whose settings are open, so what's half written there isn't a problem yet. */
+  writing?: string;
 }
 
 /** A count as the reader writes numbers: `1,000,000` in English, as the reading line says them. */
@@ -94,26 +96,37 @@ const HINT_ERRORS = 5;
  */
 const found = new WeakMap<ParsedTable, { problems: Problem[]; errors: ValidationError[] }>();
 
-function problemsFor(table: ParsedTable): { problems: Problem[]; errors: ValidationError[] } {
+/** The errors among `problems`, placed by the table's lines. */
+function errorsAmong(table: ParsedTable, problems: Problem[]): ValidationError[] {
+  const lineOf = new Map(table.rows.map((r, i) => [r.id, i]));
+  return problems
+    .filter((p) => p.severity === "error")
+    .map((p): ValidationError => {
+      const row = p.at.kind === "cell" || p.at.kind === "row" ? p.at.row : undefined;
+      const field = p.at.kind === "cell" || p.at.kind === "field" ? p.at.field : undefined;
+      return { rowIndex: row !== undefined ? (lineOf.get(row) ?? -1) : p.at.kind === "line" ? p.at.line : -1, ...(row !== undefined ? { rowId: row } : {}), ...(field !== undefined ? { field } : {}), message: p.message, code: p.code };
+    });
+}
+
+/**
+ * The table's problems. A condition with no value yet, on the view whose
+ * settings are open (`writing`), is still being written: its question's row
+ * there says so, and it's a problem once they're closed.
+ */
+function problemsFor(table: ParsedTable, writing?: string): { problems: Problem[]; errors: ValidationError[] } {
   let these = found.get(table);
   if (!these) {
     const problems = problemsOf(table, "");
-    const lineOf = new Map(table.rows.map((r, i) => [r.id, i]));
-    const errors = problems
-      .filter((p) => p.severity === "error")
-      .map((p): ValidationError => {
-        const row = p.at.kind === "cell" || p.at.kind === "row" ? p.at.row : undefined;
-        const field = p.at.kind === "cell" || p.at.kind === "field" ? p.at.field : undefined;
-        return { rowIndex: row !== undefined ? (lineOf.get(row) ?? -1) : p.at.kind === "line" ? p.at.line : -1, ...(row !== undefined ? { rowId: row } : {}), ...(field !== undefined ? { field } : {}), message: p.message, code: p.code };
-      });
-    found.set(table, (these = { problems, errors }));
+    found.set(table, (these = { problems, errors: errorsAmong(table, problems) }));
   }
-  return these;
+  if (writing === undefined) return these;
+  const problems = these.problems.filter((p) => !(p.code === "form.when" && p.at.kind === "view" && p.at.view === writing));
+  return problems.length === these.problems.length ? these : { problems, errors: errorsAmong(table, problems) };
 }
 
 export function viewSummary(table: ParsedTable, input: ViewSummaryInput): ViewSummary {
   const held = input.held ? { held: { label: "held in memory", hint: input.held } } : {};
-  const { problems, errors } = problemsFor(table);
+  const { problems, errors } = problemsFor(table, input.writing);
   // Rows held in the index aren't here to count, or to check.
   const total = table.indexed ? table.indexed.count : table.rows.length;
   // A large table's rows checked as its index was made (#867): its errors counted there, the first of them listed.
