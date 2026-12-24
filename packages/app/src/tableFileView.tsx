@@ -25,7 +25,7 @@ import { LAYOUT_LABELS, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
 import { linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
-import { rowTitleFor, sheetReaders } from "./edits.ts";
+import { namedPage, rowTitleFor, sheetReaders } from "./edits.ts";
 import { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
 import type { Library } from "./library.ts";
 import { LayoutView } from "./layoutView.tsx";
@@ -528,6 +528,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           key={`${state.active}/${state.openPage}`}
           rowId={state.openPage}
           rowTitle={rowTitleFor(table, state.openPage)}
+          {...namedPage(table, state.openPage, dispatch)}
           content={table.bodies?.[state.openPage] ?? ""}
           onSave={(content) => dispatch({ type: "updateBody", rowId: state.openPage!, content, table: state.active })}
           onClose={() => dispatch({ type: "openPage", rowId: null })}

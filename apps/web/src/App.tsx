@@ -64,6 +64,7 @@ import {
   openSpreadsheet,
   spreadsheetText,
   rowTitleFor,
+  namedPage,
   save,
   schemaVersions,
   tableNameOf,
@@ -1325,6 +1326,7 @@ export function App() {
           key={`${state.active}/${state.openPage}`}
           rowId={state.openPage}
           rowTitle={rowTitleFor(table, state.openPage)}
+          {...namedPage(table, state.openPage, dispatch)}
           content={table.bodies?.[state.openPage] ?? ""}
           onSave={(content) => dispatch({ type: "updateBody", rowId: state.openPage!, content, table: state.active })}
           onClose={() => dispatch({ type: "openPage", rowId: null })}
@@ -1395,6 +1397,7 @@ function renderView(
           rows={rows}
           schema={schema}
           bodies={bodies}
+          onAddRow={cb.onAddRow}
           onUpdateRow={cb.onUpdateRow}
           onOpenBody={cb.onOpenBody}
           onUpdateView={cb.onUpdateView}
@@ -1409,6 +1412,7 @@ function renderView(
           schema={schema}
           bodies={bodies}
           onOpenBody={cb.onOpenBody}
+          onAddRow={cb.onAddRow}
           onAttachFile={cb.onAttachFile}
           {...common}
         />
@@ -1420,6 +1424,7 @@ function renderView(
           rows={rows}
           schema={schema}
           bodies={bodies}
+          onAddRow={cb.onAddRow}
           onOpenBody={cb.onOpenBody}
           onUpdateView={cb.onUpdateView}
           {...common}
@@ -1432,6 +1437,8 @@ function renderView(
           rows={rows}
           schema={schema}
           bodies={bodies}
+          onAddRow={cb.onAddRow}
+          onUpdateRow={cb.onUpdateRow}
           onOpenBody={cb.onOpenBody}
           {...common}
         />

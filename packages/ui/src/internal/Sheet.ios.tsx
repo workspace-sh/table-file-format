@@ -43,7 +43,7 @@ const afterLettingGo = (then: () => void) => () => {
   requestAnimationFrame(then);
 };
 
-function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDismiss, fill, children }: SheetProps) {
+function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDismiss, fill, solidBar, children }: SheetProps) {
   const page = size !== "settings";
   // Swiped away, it has already left when its caller takes it out of the tree.
   const dismissedBySwipe = useRef(false);
@@ -75,7 +75,7 @@ function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDi
           // A page's own text area doesn't, so its bar is the standard one, with
           // the page below it. A host's editor (`fill`) insets itself, and has no
           // colour of its own: bar and page are the sheet's one surface.
-          ...(page && !fill ? {} : { translucent: true, backgroundColor: "transparent" }),
+          ...(page && (!fill || solidBar) ? {} : { translucent: true, backgroundColor: "transparent" }),
           headerLeftBarButtonItems: cancel
             ? [{ type: "button", icon: { type: "sfSymbol", name: "xmark" }, accessibilityLabel: cancel.label, onPress: afterLettingGo(cancel.onPress) }]
             : [],

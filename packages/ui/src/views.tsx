@@ -368,6 +368,19 @@ const styles = css.create({
     flexShrink: 0,
   },
   /** "+ Field" under an edge-to-edge grid. */
+  // "+ New" under a calendar's day, a board's column, a gallery and a list.
+  addEntry: {
+    minHeight: 44,
+    alignSelf: "stretch",
+    paddingInline: 12,
+    borderRadius: 8,
+    borderWidth: 0,
+    backgroundColor: { default: "transparent", ":hover": "rgba(128, 128, 128, 0.12)" },
+    color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#8e8e93" },
+    fontSize: 14,
+    textAlign: "start",
+    cursor: "pointer",
+  },
   // Under an empty table's "+ New row": what else it can be. Its line, then
   // the choices side by side, as wide as each other, on a phone too.
   startWith: {
@@ -7001,6 +7014,7 @@ export function BoardView({
   onUpdateRow,
   onUpdateView,
   onOpenBody,
+  onAddRow,
   relatedTables,
   onOpenRelation,
   onWidest,
@@ -7433,6 +7447,18 @@ export function BoardView({
         {groupRows.length > drawnIn(key).length ? (
           <html.span style={styles.boardMore}>{`+${groupRows.length - drawnIn(key).length} more`}</html.span>
         ) : null}
+        {onAddRow && onUpdateRow && !schema.fields.find((f) => f.name === groupField)?.computed ? (
+          <AddEntry
+            label="+ New card"
+            onPress={() => {
+              const id = onAddRow();
+              if (typeof id !== "string") return;
+              const value = columnValue(key);
+              if (value !== null && value !== undefined) onUpdateRow(id, groupField, value);
+              onOpenBody?.(id);
+            }}
+          />
+        ) : null}
       </html.div>
     );
   });
@@ -7548,6 +7574,7 @@ export function GalleryView({
   schema,
   bodies,
   onOpenBody,
+  onAddRow,
   relatedTables,
   onOpenRelation,
   onAttachFile,
@@ -7624,6 +7651,7 @@ export function GalleryView({
     onOpen: onOpenBody,
   });
   return (
+    <>
     <html.div
       {...measureProps}
       {...cards.containerProps}
@@ -7784,6 +7812,16 @@ export function GalleryView({
       })}
       <EaseNextUpdate pending={easeNext} />
     </html.div>
+    {onAddRow ? (
+      <AddEntry
+        label="+ New"
+        onPress={() => {
+          const id = onAddRow();
+          if (typeof id === "string") onOpenBody?.(id);
+        }}
+      />
+    ) : null}
+    </>
   );
 }
 
@@ -7794,6 +7832,7 @@ export function ListView({
   schema,
   bodies,
   onOpenBody,
+  onAddRow,
   onUpdateView,
   relatedTables,
   onOpenRelation,
@@ -7846,6 +7885,7 @@ export function ListView({
   });
 
   return (
+    <>
     <html.div {...cards.containerProps} style={styles.list}>
       {listed.map(({ row, starts }, i) => {
         const dropReg = canDrag ? registerRow(row.id) : undefined;
@@ -7959,6 +7999,16 @@ export function ListView({
           );
         })()}
     </html.div>
+    {onAddRow ? (
+      <AddEntry
+        label="+ New"
+        onPress={() => {
+          const id = onAddRow();
+          if (typeof id === "string") onOpenBody?.(id);
+        }}
+      />
+    ) : null}
+    </>
   );
 }
 
@@ -7988,6 +8038,15 @@ const CALENDAR_HOUR = 44;
  * it. Where the table can be edited, an entry drags to another day, its end
  * drags to change its length, and a double click adds a row on a day.
  */
+/** Adds a row from a view that isn't a table: what it's filled with is the view's to say. */
+function AddEntry({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <html.button style={styles.addEntry} onClick={onPress}>
+      {label}
+    </html.button>
+  );
+}
+
 export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
   const calField = view.calendar_field;
@@ -8130,11 +8189,25 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
     const type = schema.fields.find((f) => f.name === calField)?.type;
     return type === "datetime" ? `${day}T09:00:00` : day;
   };
-  const addOn = (day: string) => {
-    if (!onAddRow || !onUpdateRow || schema.fields.find((f) => f.name === calField)?.computed) return;
-    const id = onAddRow();
-    if (typeof id === "string") onUpdateRow(id, calField, valueOn(day));
+  const canAdd = !!onAddRow && !!onUpdateRow && !schema.fields.find((f) => f.name === calField)?.computed;
+  const addOn = (day: string): string | undefined => {
+    if (!canAdd) return undefined;
+    const id = onAddRow!();
+    if (typeof id !== "string") return undefined;
+    onUpdateRow!(id, calField, valueOn(day));
+    return id;
   };
+  // Asked for by its button, a new entry opens to be named.
+  const newOn = (day: string, label: string) =>
+    canAdd ? (
+      <AddEntry
+        label={label}
+        onPress={() => {
+          const id = addOn(day);
+          if (id) onOpenBody?.(id);
+        }}
+      />
+    ) : null;
   const drop = (id: string, end: boolean, day: string, minutes?: number) => {
     if (!onUpdateRow) return;
     const entry = entries.find((e) => e.row.id === id);
@@ -8708,6 +8781,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
       {searching ? searchResults() : range === "agenda" || (range === "week" && isCompact && !turned) ? (
         <html.div style={styles.calendarAgenda}>
           {range === "week" ? agendaOf(thisWeek[0]!, thisWeek[6]!) : agendaOf(firstOfCursor, lastOfCursor)}
+          {newOn(chosenInView, `+ New on ${longDay(chosenInView)}`)}
         </html.div>
       ) : isCompact && range === "month" ? (
         phoneMonth()
@@ -8720,6 +8794,8 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
         </GridEdges>
       )}
 
+      {!searching && !isCompact && range !== "agenda" ? newOn(chosenInView, `+ New on ${longDay(chosenInView)}`) : null}
+
       {!searching && range === "month" && isCompact ? (
         <FollowsMonth shift={belowShift ?? phoneMonthHeight(monthPosition(cursor)) - phoneTallest}>
         <html.div style={styles.calendarAgendaDay}>
@@ -8729,6 +8805,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
           ) : (
             entriesOn(entries, chosenInView).map((entry) => entryLine(entry, chosenInView))
           )}
+          {newOn(chosenInView, "+ New")}
         </html.div>
         </FollowsMonth>
       ) : null}
