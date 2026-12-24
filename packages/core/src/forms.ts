@@ -269,7 +269,8 @@ export function makeEntry(form: FormDefinition, values: Values, given: { id?: st
 export function shownFields(form: FormDefinition, values: Values): FormField[] {
   if (!form.fields.some((f) => f.when)) return form.fields;
   const names = new Set(call<string[]>("forms.shown", { form, values: jsonOf(values) }));
-  return form.fields.filter((f) => names.has(f.name));
+  // One that has to be answered while it's asked is drawn and marked as required.
+  return form.fields.filter((f) => names.has(f.name)).map((f) => (f.required_when_asked ? { ...f, required: true } : f));
 }
 
 /** Text with half of a surrogate pair in it: not Unicode, and so not JSON. */
