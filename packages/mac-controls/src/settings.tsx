@@ -64,11 +64,12 @@ function plain(row: SettingsRow): object {
     case "text":
       return { kind: row.kind, id: row.id, label: row.label, value: row.value, placeholder: row.placeholder, autoFocus: row.autoFocus, submits: !!row.onSubmit, grows: row.grows };
     case "info":
-      return { kind: row.kind, id: row.id, label: row.label, value: row.value, ...opening(row) };
+      return { kind: row.kind, id: row.id, label: row.label, value: row.warning ?? row.value, ...opening(row) };
     case "choice":
       return { kind: row.kind, id: row.id, label: row.label, value: row.value, options: row.options, style: row.style };
     case "toggle":
-      return { kind: row.kind, id: row.id, label: row.label, on: row.value, ...opening(row) };
+      // The Mac's form says a row's value under its label: what's unfinished goes there.
+      return { kind: row.kind, id: row.id, label: row.label, on: row.value, ...(row.warning ? { value: row.warning } : {}), ...opening(row) };
     case "compound":
       return { kind: row.kind, id: row.id, parts: row.parts.map(plain) };
     case "action":

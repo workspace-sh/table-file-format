@@ -253,7 +253,7 @@ export type SettingsRow =
       onSubmit?: (value: string) => void;
     }
   /** A fact shown, not edited: its label and its value. */
-  | { kind: "info"; id: string; label: string; value: string; onOpen?: () => void }
+  | { kind: "info"; id: string; label: string; value: string; onOpen?: () => void; warning?: string }
   /** One choice from a list, labelled: a menu. */
   | {
       kind: "choice";
@@ -269,8 +269,8 @@ export type SettingsRow =
       onChange: (value: string) => void;
     }
   /** On or off, labelled. */
-  /** `onOpen`: the row opens a page of its own too, by anywhere but its switch. */
-  | { kind: "toggle"; id: string; label: string; value: boolean; onChange: (value: boolean) => void; onOpen?: () => void }
+  /** `onOpen`: the row opens a page of its own too, by anywhere but its switch. `warning`: what's unfinished on that page, said under the label. */
+  | { kind: "toggle"; id: string; label: string; value: boolean; onChange: (value: boolean) => void; onOpen?: () => void; warning?: string }
   /**
    * Several controls in one row, unlabelled, that together make one thing:
    * a filter (field, operator, value) or a sort (field, direction).

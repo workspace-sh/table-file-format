@@ -6,6 +6,7 @@
  * a swipe removes such a row, and touch and hold drags it to reorder,
  * where the section allows it.
  */
+import { PlatformColor } from "react-native";
 import type { ReactElement } from "react";
 import { Button, Form, HStack, Host, LabeledContent, ListForEach, Picker, Section, Text, TextField, Toggle, useNativeState, VStack, Image, Spacer } from "@expo/ui/swift-ui";
 import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag, font, lineLimit, accessibilityLabel, buttonStyle, contentShape, frame, shapes, listRowInsets } from "@expo/ui/swift-ui/modifiers";
@@ -87,7 +88,7 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
         return (
           <Button onPress={row.onOpen} modifiers={[buttonStyle("plain")]}>
             <HStack spacing={8} modifiers={OPENS}>
-              <Text>{row.label}</Text>
+              <Named label={row.label} warning={row.warning} />
               <Spacer />
               <Text modifiers={[foregroundStyle("secondary")]}>{row.value}</Text>
               <Image systemName="chevron.right" size={13} modifiers={[foregroundStyle("secondary")]} />
@@ -108,7 +109,7 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
           <HStack spacing={12}>
             <Button onPress={row.onOpen} modifiers={[buttonStyle("plain"), accessibilityLabel(`Edit ${row.label}`)]}>
               <HStack modifiers={OPENS}>
-                <Text>{row.label}</Text>
+                <Named label={row.label} warning={row.warning} />
                 <Spacer />
               </HStack>
             </Button>
@@ -165,6 +166,18 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
 
 /** The part of a row that opens it: the row's width and a finger's height, all of it pressable. */
 const OPENS = [frame({ maxWidth: 100_000, minHeight: 44, alignment: "leading" }), contentShape(shapes.rectangle())];
+
+/** A row's name, with what's unfinished on its page under it. */
+function Named({ label, warning }: { label: string; warning?: string | undefined }) {
+  if (!warning) return <Text>{label}</Text>;
+  return (
+    <VStack alignment="leading" spacing={2}>
+      <Text>{label}</Text>
+      {/* The system's orange, which follows dark and light. */}
+      <Text modifiers={[font({ textStyle: "footnote" }), foregroundStyle(PlatformColor("systemOrange") as unknown as string)]}>{warning}</Text>
+    </VStack>
+  );
+}
 
 /** A row's controls side by side, unlabelled. */
 function Parts({ parts }: { parts: SettingsRow[] }) {

@@ -84,6 +84,9 @@ export type { ViewSettingsProps } from "./viewEdit";
 import type { ViewSettingsProps } from "./viewEdit";
 
 
+/** Said on a question's row when its condition can't be used yet. */
+const NEEDS_VALUE = "Condition needs a value";
+
 export function ViewSettings({
   view,
   schema,
@@ -359,6 +362,7 @@ export function ViewSettings({
                 >
                   {q.cannot ? `${words} (can't be asked)` : q.locked ? `${words} (always asked)` : words}
                 </Toggle>
+                {questionConditions(view).some((c) => c.question === name && c.when.some(unfinishedCondition)) && <html.span style={styles.note}>{NEEDS_VALUE}</html.span>}
                 {q.asked && !q.cannot && (
                   <html.button style={styles.remove} aria-label={`Edit ${words}`} onClick={() => setEditing(name)}>
                     ✎
@@ -900,6 +904,10 @@ function viewSettingsSections({
       },
     ];
   }
+  /** Whether this question has a condition waiting for its value. */
+  function needsValue(name: string): boolean {
+    return questionConditions(view).some((c) => c.question === name && c.when.some(unfinishedCondition));
+  }
   /** Add Question: a button, then what's needed to make its column. */
   function addRows(): SettingsRow[] {
     if (!adding) return [];
@@ -951,6 +959,7 @@ function viewSettingsSections({
               {
                 ...(q.locked ? { kind: "info" as const, id: `question-${q.field.name}`, label: questionLabel(view, q.field), value: "Always asked" } : (toggle(q) as Extract<SettingsRow, { kind: "toggle" }>)),
                 ...(q.cannot ? {} : { onOpen: () => onEdit?.(q.field.name) }),
+                ...(needsValue(q.field.name) ? { warning: NEEDS_VALUE } : {}),
               },
             ],
           }),
