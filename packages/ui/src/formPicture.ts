@@ -23,6 +23,7 @@ import {
   formControl,
   formInputHints,
   formReduce,
+  askedForm,
   formStops,
   formTroubles,
   monthDraft,
@@ -244,7 +245,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     leaving.current.forEach(clearTimeout);
     leaving.current.clear();
     setTries((n) => n + 1);
-    for (const at of formStops(now.form)) if (latest.current.state.unfinished[at]) tell({ type: "leave", at });
+    for (const at of formStops(askedForm(now.form, latest.current.state.drafts, now.locale))) if (latest.current.state.unfinished[at]) tell({ type: "leave", at });
     const first = formTroubles(latest.current.state, now)[0];
     if (first) {
       tell({ type: "tried" });
@@ -259,7 +260,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
       .catch((): FormAnswer => ({ ok: false }))
       .then((answer) => {
         const after = tell({ type: "answered", answer });
-        const at = formStops(latest.current.context.form).find((s) => after.said[s]);
+        const at = formStops(askedForm(latest.current.context.form, after.drafts, latest.current.context.locale)).find((s) => after.said[s]);
         if (at) goTo(at);
       });
   }, [tell, goTo]);
@@ -311,7 +312,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
         case "focus":
           return a.focused ? stay(a.at) : leave(a.at);
         case "return": {
-          const after = nextStop(latest.current.context.form, a.at);
+          const after = nextStop(askedForm(latest.current.context.form, latest.current.state.drafts, latest.current.context.locale), a.at);
           if (after !== null) goTo(after);
           else if (!cannotSend(latest.current.context.form)) send();
           return;
@@ -384,7 +385,9 @@ export function formPictureOf({
   const sending = state.phase === "sending";
   const closedSince = closed || state.failed?.code === "entry.closed";
   const failure = closedSince ? words.closedSince : state.failed ? (state.failed.message ?? words.notSent) : null;
-  const note = requiredNote(form);
+  // What's drawn: questions come and go as the answers they depend on change.
+  const shown = askedForm(form, state.drafts, locale);
+  const note = requiredNote(shown);
   const begun = Object.keys(state.drafts).length > 0;
   const canSend = onSubmit !== undefined && !closedSince;
 
@@ -400,7 +403,7 @@ export function formPictureOf({
   } else {
     if (blocked) picture.note = words.cannotSend;
     else if (note) picture.note = note === "all" ? words.answerAll : words.skipOptional;
-    picture.sections = form.fields.map((field) => question(field, state.drafts[field.name], wordsFor(field.name), words, locale, round, nextStop(form, field.name) === null));
+    picture.sections = shown.fields.map((field) => question(field, state.drafts[field.name], wordsFor(field.name), words, locale, round, nextStop(shown, field.name) === null));
     if (form.consent) {
       const wrong = wordsFor(CONSENT);
       picture.consent = { paragraphs: plainParagraphs(form.consent), on: state.consent, ...(wrong ? { wrong } : {}) };

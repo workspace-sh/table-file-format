@@ -182,7 +182,7 @@
             "unsupported": "relation"
           },
           {"id":"rx1joduh6bk7c", "name":"shape", "type":"object", "label":"shape", "required":false,"choices":[],"constraints":{},"unsupported":"type"},
-          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"news", "required":false,"choices":[],"constraints":{}}
+          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"news", "required":false,"required_when_asked":true,"when":[{"field":"name", "operator":"not_empty"}],"choices":[],"constraints":{}}
         ],
         "schema-version": 2
       },
@@ -225,7 +225,8 @@
         "schema-version": 2
       },
       "problems": []
-    }
+    },
+    {"name":"branching","view":{"id":"v6","name":"Branching","layout":"form","fields":["name","email","platforms","size"],"form":{"questions":{"platforms":{"required":true},"size":{"required":true,"when":[{"field":"platforms","operator":"contains","value":"mac"}]}}}},"definition":{"id":"v6","title":"Branching","fields":[{"id":"edo3uxkf5wfry","name":"name","type":"string","label":"Name","required":true,"choices":[],"constraints":{"maxLength":20}},{"id":"aorkh5w1gdd37","name":"email","type":"string","format":"email","label":"Email","required":true,"choices":[],"constraints":{"maxLength":254}},{"id":"7yfj9gjwqhktd","name":"platforms","type":"array","label":"platforms","required":true,"choices":[{"value":"mac","label":"Mac","color":"blue"},{"value":"web","label":"Web"},{"value":"linux","label":"linux"}],"constraints":{"maxItems":3}},{"id":"xjsra8cdgjcmp","name":"size","type":"integer","label":"Team size","required":false,"when":[{"field":"platforms","operator":"contains","value":"mac"}],"required_when_asked":true,"choices":[],"constraints":{"minimum":1,"maximum":10000}}],"schema-version":2},"problems":[]}
   ],
   "checks": [
     {
@@ -621,14 +622,15 @@
       "values": {"name":"Ada", "email":"ada@example.org", "cv":"cv.pdf"},
       "problems": [
         {"field":"cv", "code":"entry.unsupported", "details":{"reason":"attachment"}},
-        {"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}}
+        {"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}},
+        {"field":"news", "code":"value.required", "details":{}}
       ]
     },
     {
-      "description": "a question with a `when` isn't required by the form",
+      "description": "a question with a `when` is required while it's asked",
       "form": "awkward",
       "values": {"name":"Ada", "email":"ada@example.org", "friend":"x"},
-      "problems": [{"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}}]
+      "problems": [{"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}}, {"field":"news", "code":"value.required", "details":{}}]
     }
   ],
   "entries": [
@@ -1452,6 +1454,7 @@
         "answer": "held",
         "problems": [
           {"field":"friend", "code":"entry.unsupported", "details":{"reason":"relation"}},
+          {"field":"news", "code":"value.required", "details":{}},
           {"code":"entry.held-by-rule", "details":{"rule":0,"unreadable":true}}
         ],
         "row": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Ada", "email":"ada@example.org", "made":"2026-12-13T19:05:00Z"},
@@ -1778,6 +1781,7 @@
       "entry": {"id":"yhdiq49pj16qtqm6tf344rtkxd", "form":"v6", "at":"2026-12-13T19:04:11Z", "schema-version":2, "asked":{"name":"edo3uxkf5wfry", "email":"aorkh5w1gdd37", "work_email":"wq8ksn3ad5ue1"}, "values":{"name":"Grace", "email":"grace@example.org", "work_email":"Grace@Work.example"}},
       "receivedAt": "2026-12-13T19:05:00Z",
       "answer": {"answer":"held", "problems":[{"field":"email", "code":"value.unique", "details":{"field":"email", "value":"\"grace@example.org\"", "other":"r1"}}, {"field":"work_email", "code":"email.repeated", "details":{"other":"r1"}}], "row":{"id":"yhdiq49pj16qtqm6tf344rtkxd", "name":"Grace", "email":"grace@example.org", "made":"2026-12-13T19:05:00Z", "work_email":"Grace@Work.example"}, "earlier":[]}
-    }
+    },
+    {"description":"an answer to a question not asked is not kept","form":"branching","entry":{"id":"yhdiq49pj16qtqm6tf344rtkxd","form":"v6","at":"2026-12-13T19:04:11Z","asked":{"name":"edo3uxkf5wfry","email":"aorkh5w1gdd37","platforms":"7yfj9gjwqhktd","size":"xjsra8cdgjcmp"},"values":{"name":"Ada","email":"ada@example.org","platforms":["web"],"size":5}},"receivedAt":"2026-12-13T19:05:00Z","answer":{"answer":"row","row":{"id":"yhdiq49pj16qtqm6tf344rtkxd","name":"Ada","email":"ada@example.org","platforms":["web"]}}}
   ]
 }

@@ -8,6 +8,7 @@
 //! - `forms.check {form, values, consent?, now?}`: what's wrong with `values` (their JSON text) as
 //!   answers to a definition, `[{field?, code, details}]`.
 //! - `forms.entry {form, values, id, at, consent?}`: the answers as an entry. It isn't checked.
+//! - `forms.shown {form, values}`: the names of the questions asked, given the answers so far (`when`).
 //! - `forms.accept {schema, view, entry, receivedAt, taken?}`: what adding an entry (its JSON text, as
 //!   received) to the table comes to. The rows aren't here, so it's asked twice: without `taken` it
 //!   answers `{"answer": "ask", "ask": {id, unique, keys}}`, what to look for among the rows, or that
@@ -94,8 +95,11 @@ mod key {
     pub const HELP: &str = "help";
     pub const REQUIRED: &str = "required";
     pub const AUTOCOMPLETE: &str = "autocomplete";
-    /// Reserved: a question with one is asked only sometimes, so a form never requires it.
+    /// A question's conditions on earlier answers: it is asked only when all are met.
     pub const WHEN: &str = "when";
+    /// A definition's: a conditional question that has to be answered when it is asked. Kept from `required`,
+    /// so whoever doesn't know `when` requires it from no one.
+    pub const REQUIRED_WHEN_ASKED: &str = "required_when_asked";
     pub const MAX_PER_PERSON: &str = "max_per_person";
     pub const CLOSES: &str = "closes";
     pub const CONSENT: &str = "consent";
@@ -265,17 +269,25 @@ fn instant(text: &str) -> Option<f64> {
 /// out (an operator not known, a number compared with text, no conditions at all). What can't be worked
 /// out holds an entry back, for a person to look at: it was written to hold something.
 fn rule(table: &Table, rule: &J) -> Option<Vec<(String, Test)>> {
-    let conditions = rule.get(key::FILTER)?.as_array().filter(|c| !c.is_empty())?;
-    conditions
+    conditions(rule.get(key::FILTER)?, |name| match table.field(name) {
+        Some(f) => Some(Some(said(f.get("type")).unwrap_or("string"))),
+        None if name == "id" => Some(Some("string")),
+        None => Some(None),
+    })
+}
+
+/// Conditions, written as a view's filter is, ready to ask. `of` says what a name is: None when a condition
+/// may not name it, else its field's type (None where no field has it). None when any can't be worked out,
+/// or there are none.
+fn conditions<'t>(list: &J, of: impl Fn(&str) -> Option<Option<&'t str>>) -> Option<Vec<(String, Test)>> {
+    list.as_array()
+        .filter(|c| !c.is_empty())?
         .iter()
         .map(|c| {
             let name = c.get("field")?.as_str()?;
+            let ty = of(name)?;
             let test = Test::of(c, |_| {
-                let ty = match table.field(name) {
-                    Some(f) => said(f.get("type")).unwrap_or("string"),
-                    None if name == "id" => "string",
-                    None => return Order::Nothing,
-                };
+                let Some(ty) = ty else { return Order::Nothing };
                 match kind_of(ty) {
                     // Fixed-width text, most significant first: its order is the value's.
                     _ if ty == "yearmonth" => Order::Of { kind: Kind::Text, datetime: false },
@@ -286,6 +298,24 @@ fn rule(table: &Table, rule: &J) -> Option<Vec<(String, Test)>> {
             Some((name.to_string(), test))
         })
         .collect()
+}
+
+/// Whether `values` (by field name) meet every test: a name with no value is nothing.
+fn meets(tests: &[(String, Test)], values: &Map<String, J>) -> bool {
+    tests.iter().all(|(name, test)| {
+        let raw = values.get(name).map(written);
+        test.passes::<false>(&values.get(name).zip(raw.as_deref()).map_or(Js::Undefined, |(v, raw)| js(v, raw)))
+    })
+}
+
+/// A question's `when`, as it can be asked: it may name only the fields asked before it (`earlier`), and a
+/// field every row needs has none, since its row couldn't be added without an answer.
+fn when<'a>(field: &J, question: Option<&'a J>, earlier: &[&J]) -> Option<(&'a J, bool)> {
+    let list = question?.get(key::WHEN).filter(|w| !w.is_null())?;
+    let required = truthy(field.get("constraints").and_then(|c| c.get("required")));
+    let readable = !required
+        && conditions(list, |name| earlier.iter().find(|f| said(f.get("name")) == Some(name) && unsupported(f).is_none()).map(|f| Some(said(f.get("type")).unwrap_or("string")))).is_some();
+    Some((list, readable))
 }
 
 /// A form's `hold` rules as it lists them; what isn't a list is one rule that can't be read.
@@ -374,6 +404,13 @@ fn problems(schema: &J, view: &J) -> Result<J, String> {
             say("form.retain-without-time", None, None);
         }
     }
+    for (at, field) in asks.iter().enumerate() {
+        let Some(name) = said(field.get("name")) else { continue };
+        if let Some((_, false)) = when(field, of(key::QUESTIONS).and_then(|q| q.get(name)), &asks[..at]) {
+            let required = truthy(field.get("constraints").and_then(|c| c.get("required")));
+            say(if required { "form.when-required" } else { "form.when" }, Some(name), Some(key::QUESTIONS));
+        }
+    }
     for r in hold(form) {
         for c in r.get(key::FILTER).and_then(J::as_array).into_iter().flatten() {
             if let Some(name) = said(c.get("field")).filter(|n| *n != "id" && table.field(n).is_none()) {
@@ -405,7 +442,8 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
         put(&mut out, key::DESCRIPTION, d);
     }
     let mut fields = Vec::new();
-    for field in asked(&table, view) {
+    let asks = asked(&table, view);
+    for (at, field) in asks.iter().copied().enumerate() {
         let name = said(field.get("name")).unwrap_or_default();
         let mut f = Map::new();
         put(&mut f, key::ID, said(field.get("id")).ok_or_else(|| format!("field {name:?} has no id: a reader gives it one (SPEC section 2)"))?);
@@ -425,7 +463,29 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
             put(&mut f, key::AUTOCOMPLETE, a);
         }
         let c = field.get("constraints");
-        put(&mut f, key::REQUIRED, truthy(c.and_then(|c| c.get("required"))) || (question(key::REQUIRED) == Some(&J::Bool(true)) && question(key::WHEN).is_none()));
+        // A question with a `when` that can't be worked out is asked of everyone, and required from no one.
+        let condition = when(field, of(key::QUESTIONS).and_then(|q| q.get(name)), &asks[..at]);
+        let wanted = question(key::REQUIRED) == Some(&J::Bool(true));
+        put(&mut f, key::REQUIRED, truthy(c.and_then(|c| c.get("required"))) || (wanted && condition.is_none()));
+        if let Some((list, true)) = condition {
+            // Key by key, as the rest is: nothing else written beside a condition is given away.
+            let given: Vec<J> = list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| {
+                    let mut o = Map::new();
+                    for k in ["field", "operator", "value"] {
+                        if let Some(v) = c.get(k) {
+                            put(&mut o, k, v.clone());
+                        }
+                    }
+                    J::Object(o)
+                })
+                .collect();
+            put(&mut f, key::WHEN, given);
+            put(&mut f, key::REQUIRED_WHEN_ASKED, wanted);
+        }
         let offered: Vec<J> = choices(field)
             .map(|(value, more)| {
                 let mut o = Map::new();
@@ -503,6 +563,8 @@ struct Ask {
     format: Option<String>,
     unsupported: Option<String>,
     field: Field,
+    /// Asked only when the earlier answers meet all of these.
+    when: Option<Vec<(String, Test)>>,
 }
 
 /// A definition read back: what both the person's check and the table's ask, so they ask the same.
@@ -517,13 +579,18 @@ struct Form {
 impl Form {
     fn read(form: &J) -> Result<Form, String> {
         let text = |v: &J, k: &str| said(v.get(k)).map(str::to_string);
-        let mut asks = Vec::new();
-        for f in form.get(key::FIELDS).and_then(J::as_array).ok_or("the form needs its \"fields\"")? {
+        let mut asks: Vec<Ask> = Vec::new();
+        let given = form.get(key::FIELDS).and_then(J::as_array).ok_or("the form needs its \"fields\"")?;
+        for (at, f) in given.iter().enumerate() {
             let choices = f.get(key::CHOICES).and_then(J::as_array).into_iter().flatten().filter_map(|c| c.get("value").and_then(J::as_str)).map(str::to_string).collect();
             let mut field = field_of(f, choices).ok_or("a field's length constraint isn't a number")?;
-            field.required = truthy(f.get(key::REQUIRED));
+            let when = f.get(key::WHEN).and_then(|list| {
+                conditions(list, |name| given[..at].iter().find(|e| said(e.get(key::NAME)) == Some(name)).map(|e| Some(said(e.get(key::TYPE)).unwrap_or("string"))))
+            });
+            // Required when asked: only of a question whose conditions were read.
+            field.required = truthy(f.get(key::REQUIRED)) || (when.is_some() && truthy(f.get(key::REQUIRED_WHEN_ASKED)));
             field.max_items = f.get(key::CONSTRAINTS).and_then(|c| c.get("maxItems")).and_then(J::as_f64);
-            asks.push(Ask { id: text(f, key::ID).ok_or("a form's field needs its \"id\"")?, format: text(f, key::FORMAT), unsupported: text(f, key::UNSUPPORTED), field });
+            asks.push(Ask { id: text(f, key::ID).ok_or("a form's field needs its \"id\"")?, format: text(f, key::FORMAT), unsupported: text(f, key::UNSUPPORTED), field, when });
         }
         Ok(Form { id: text(form, key::ID).ok_or("the form needs its \"id\"")?, asks, closes: text(form, key::CLOSES), consent: text(form, key::CONSENT), schema_version: form.get(key::SCHEMA_VERSION).filter(|v| v.is_number()).cloned() })
     }
@@ -565,6 +632,22 @@ impl Form {
             most = most.saturating_add(quoted(&f.name) + 2).saturating_add(answer);
         }
         most.min(MOST_BYTES)
+    }
+
+    /// Which questions are asked, given `values` by field name: in the form's order, each on the answers to
+    /// the questions asked before it, so one that isn't asked counts as unanswered.
+    fn shown(&self, values: impl Fn(&Ask) -> Option<J>) -> Vec<bool> {
+        let mut answered = Map::new();
+        self.asks
+            .iter()
+            .map(|ask| {
+                let shown = ask.when.as_ref().is_none_or(|tests| meets(tests, &answered));
+                if let Some(v) = shown.then(|| values(ask)).flatten() {
+                    put(&mut answered, &ask.field.name, v);
+                }
+                shown
+            })
+            .collect()
     }
 
     /// Whether the form is closed at `now`: after `closes`, not at it.
@@ -684,7 +767,8 @@ fn check(form: &Form, input: &J) -> Result<J, String> {
     match answers(input) {
         Err(why) => out.say("entry.malformed", None, why),
         Ok(values) => {
-            for ask in &form.asks {
+            let shown = form.shown(|ask| answer(values.get(&ask.field.name)).cloned());
+            for (ask, _) in form.asks.iter().zip(shown).filter(|(_, shown)| *shown) {
                 let name = ask.field.name.as_str();
                 let value = answer(values.get(name));
                 match &ask.unsupported {
@@ -704,6 +788,13 @@ fn check(form: &Form, input: &J) -> Result<J, String> {
         out.say("entry.consent", None, Map::new());
     }
     Ok(J::Array(out.0))
+}
+
+/// The names of the questions asked of answers as they are now, in the form's order: what a page draws.
+fn shown_names(form: &Form, input: &J) -> J {
+    let values = answers(input).unwrap_or_default();
+    let shown = form.shown(|ask| answer(values.get(&ask.field.name)).cloned());
+    J::Array(form.asks.iter().zip(shown).filter(|(_, shown)| *shown).map(|(ask, _)| J::from(ask.field.name.as_str())).collect())
 }
 
 // --- Making an entry, and reading one --------------------------------------------------------------
@@ -733,9 +824,10 @@ fn entry(form: &Form, input: &J) -> Result<J, String> {
         put(&mut out, key::SCHEMA_VERSION, v.clone());
     }
     let (mut asked, mut values) = (Map::new(), Map::new());
-    for ask in &form.asks {
+    let shown = form.shown(|ask| answer(given.get(&ask.field.name)).cloned());
+    for (ask, shown) in form.asks.iter().zip(shown) {
         put(&mut asked, &ask.field.name, ask.id.as_str());
-        if let Some(v) = answer(given.get(&ask.field.name)).filter(|_| ask.unsupported.is_none()) {
+        if let Some(v) = answer(given.get(&ask.field.name)).filter(|_| shown && ask.unsupported.is_none()) {
             put(&mut values, &ask.field.name, v.clone());
         }
     }
@@ -849,10 +941,15 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
         }
     };
 
-    for ask in &form.asks {
+    // Worked out again from what was sent: which questions are asked is never the sender's word.
+    let shown = form.shown(|ask| entry.asked.iter().find(|(_, id, _)| *id == ask.id).and_then(|(_, _, v)| v.clone()));
+    for (ask, shown) in form.asks.iter().zip(shown) {
         let name = ask.field.name.as_str();
         let given = entry.asked.iter().find(|(_, id, _)| *id == ask.id);
         let value = given.and_then(|(_, _, v)| v.as_ref());
+        if !shown {
+            continue;
+        }
         if let Some(why) = &ask.unsupported {
             // Not taken as a value: a file's name or a row's id would point at something of the table's.
             if value.is_some() || ask.field.required {
@@ -1003,6 +1100,7 @@ pub fn call(op: &str, input: &J) -> Option<Result<String, String>> {
         "forms.definition" => named("schema").and_then(|s| definition(s, named("view")?)),
         "forms.check" => given().and_then(|f| check(&f, input)),
         "forms.entry" => given().and_then(|f| entry(&f, input)),
+        "forms.shown" => given().map(|f| shown_names(&f, input)),
         "forms.accept" => named("schema").and_then(|s| accept(s, named("view")?, input)),
         _ => return None,
     };
@@ -1064,6 +1162,88 @@ mod tests {
 
     fn codes(answer: &J) -> Vec<String> {
         answer["problems"].as_array().map(|p| p.iter().map(|p| format!("{}{}", p["code"].as_str().unwrap(), p.get("field").map(|f| format!(" {}", f.as_str().unwrap())).unwrap_or_default())).collect()).unwrap_or_default()
+    }
+
+    /// The form with `size` asked only of those on a Mac, and required when it is; `news` only past a size.
+    fn branching() -> J {
+        let mut v = view();
+        v["form"]["questions"] = json!({
+            "platforms": {"required": true},
+            "size": {"required": true, "when": [{"field": "platforms", "operator": "contains", "value": "mac", "x-note": "secret"}]},
+            "news": {"when": [{"field": "size", "operator": "gt", "value": 3}]}
+        });
+        v["fields"] = json!(["email", "platforms", "size", "news"]);
+        v
+    }
+
+    fn op(name: &str, input: J) -> J {
+        serde_json::from_str(&call(name, &input).unwrap().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_question_is_asked_only_when_the_earlier_answers_call_for_it() {
+        let d = definition(&schema(), &branching()).unwrap();
+        let size = &d["fields"][2];
+        assert_eq!(size["when"], json!([{"field": "platforms", "operator": "contains", "value": "mac"}]), "and nothing written beside it");
+        assert_eq!((&size["required"], &size["required_when_asked"]), (&json!(false), &json!(true)), "so a reader that doesn't know `when` requires it from no one");
+        let shown = |values: J| op("forms.shown", json!({"form": d, "values": values.to_string()}));
+        assert_eq!(shown(json!({})), json!(["email", "platforms"]));
+        assert_eq!(shown(json!({"platforms": ["mac"]})), json!(["email", "platforms", "size"]));
+        assert_eq!(shown(json!({"platforms": ["mac"], "size": 4})), json!(["email", "platforms", "size", "news"]));
+        // One that isn't asked counts as unanswered, whatever was typed into it.
+        assert_eq!(shown(json!({"platforms": ["web"], "size": 4})), json!(["email", "platforms"]));
+    }
+
+    #[test]
+    fn a_question_not_asked_is_neither_required_nor_kept() {
+        let d = definition(&schema(), &branching()).unwrap();
+        let check = |values: J| codes(&json!({"problems": op("forms.check", json!({"form": d, "values": values.to_string(), "consent": true}))}));
+        assert_eq!(check(json!({"email": "ada@example.org", "platforms": ["web"]})), Vec::<String>::new(), "size isn't asked, so it can't stop the send");
+        assert_eq!(check(json!({"email": "ada@example.org", "platforms": ["mac"]})), ["value.required size"]);
+        // What was typed before the answer changed is left out, and not checked.
+        let values = json!({"email": "ada@example.org", "platforms": ["web"], "size": 0, "news": true});
+        assert_eq!(check(values.clone()), Vec::<String>::new());
+        let e = op("forms.entry", json!({"form": d, "values": values.to_string(), "id": ID, "at": NOW, "consent": true}));
+        assert_eq!(e["values"], json!({"email": "ada@example.org", "platforms": ["web"]}));
+    }
+
+    #[test]
+    fn whoever_adds_an_entry_works_out_again_which_questions_were_asked() {
+        let taken = |e: &J| answer_to(&schema(), &branching(), &e.to_string(), json!({}), NOW);
+        // A sender that put an answer to a question not asked: it isn't kept, in the row or beside it.
+        let a = taken(&sent(|e| e["values"] = json!({"email": "ada@example.org", "platforms": ["web"], "size": 500, "news": true})));
+        assert_eq!(a["answer"], "row", "{a}");
+        assert_eq!((a["row"].get("size"), a["row"].get("news")), (None, None));
+        // One that left out a required answer the conditions call for is held.
+        let a = taken(&sent(|e| e["values"] = json!({"email": "ada@example.org", "platforms": ["mac"]})));
+        assert_eq!((a["answer"].as_str(), codes(&a)), (Some("held"), vec!["value.required size".to_string()]));
+    }
+
+    #[test]
+    fn a_condition_that_cant_be_worked_out_asks_everyone_and_requires_no_one() {
+        for when in [
+            json!([{"field": "platforms", "operator": "like", "value": "mac"}]),
+            json!([{"field": "news", "operator": "eq", "value": true}]),
+            json!([{"field": "status", "operator": "eq", "value": "new"}]),
+            json!([]),
+            json!("platforms"),
+        ] {
+            let mut v = branching();
+            v["form"]["questions"]["size"]["when"] = when.clone();
+            let d = definition(&schema(), &v).unwrap();
+            assert_eq!(d["fields"][2].get("when"), None, "{when}");
+            assert_eq!(d["fields"][2]["required"], false, "{when}");
+            let found = problems(&schema(), &v).unwrap();
+            assert!(found.as_array().unwrap().iter().any(|p| p["code"] == "form.when" && p["field"] == "size"), "{when}: {found}");
+        }
+        // A field every row needs is always asked.
+        let mut v = branching();
+        v["form"]["questions"]["email"] = json!({"when": [{"field": "platforms", "operator": "contains", "value": "mac"}]});
+        v["fields"] = json!(["platforms", "email", "size", "news"]);
+        let d = definition(&schema(), &v).unwrap();
+        assert_eq!((d["fields"][1].get("when"), &d["fields"][1]["required"]), (None, &json!(true)));
+        assert!(problems(&schema(), &v).unwrap().as_array().unwrap().iter().any(|p| p["code"] == "form.when-required"));
+        assert_eq!(problems(&schema(), &branching()).unwrap(), json!([]));
     }
 
     #[test]

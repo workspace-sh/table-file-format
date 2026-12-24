@@ -65,6 +65,7 @@ pub const OPS: &[&str] = &[
     "forms.definition",
     "forms.check",
     "forms.entry",
+    "forms.shown",
     "forms.accept",
     "values.check",
     "values.kinds",

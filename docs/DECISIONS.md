@@ -1779,3 +1779,30 @@ the rest), so the grid, grouping, a row's menu and choosing many rows
 work on them as on rows, and no screen of its own is needed. An older app
 shows such a view as an ordinary one of the table's rows, to people who
 could see them already: untidy, never a held entry shown.
+
+## D72: a question's `when`
+
+Decided 24 Dec 2026 (#1022). A form's question may be asked only after
+certain answers: `questions.<field>.when`, the key the specification had
+reserved, holding conditions written as a view filter's are, all of which
+must be met.
+
+**Conditions, not an expression or a jump.** Survey tools offer either a
+condition on each question ("show this if": Google Forms by section,
+Typeform, Tally, KoboToolbox's `relevant`) or jumps from one page to
+another. A condition on the question needs no pages, reads where the
+question is, and reuses the filters this format already evaluates, for
+views, colour rules and `hold`.
+
+**Earlier questions only,** so nothing can depend on itself and one pass in
+form order decides.
+
+**`required` counts while asked.** The reservation had such a question never
+required, so that a reader that didn't know `when` would insist on it from
+no one. A definition keeps that (`required: false`, and
+`required_when_asked` beside it), and a reader that knows `when` requires it
+when the question is asked.
+
+**Unreadable is shown, and not required.** `hold` rules fail towards a
+person looking; a condition on a question fails towards asking, since an
+answer never given can't be got back.

@@ -24,8 +24,12 @@ export interface FormField {
   help?: string;
   /** What it asks of the person themselves, as HTML's autofill names it (`email`, `given-name`), for a control to offer. Never one for a password, a one-time code or a payment card. */
   autocomplete?: string;
-  /** Required by the schema or by the form. */
+  /** Required by the schema or by the form. A question with `when` isn't: see `required_when_asked`. */
   required: boolean;
+  /** Asked only when the answers to earlier questions meet all of these (`shownFields`). */
+  when?: { field: string; operator: string; value?: unknown }[];
+  /** A question with `when` that has to be answered whenever it is asked. */
+  required_when_asked?: boolean;
   /** Its choices, in order; empty for none. On an `array` field, any number of them. */
   choices: { value: string; label: string; color?: string }[];
   /**
@@ -141,7 +145,11 @@ export interface FormProblem {
     /** Its `send_label` isn't words of at most 40 characters, so the app's own are shown. */
     | "form.send-label"
     /** A `hold` rule that can't be worked out, so every entry is held. */
-    | "form.hold-rule";
+    | "form.hold-rule"
+    /** A question's `when` that can't be worked out, so it is asked of everyone and required from no one. */
+    | "form.when"
+    /** A `when` on a field every row needs, which is always asked. */
+    | "form.when-required";
   /** The field's name, when it's about one. */
   field?: string;
   /** Where the form says it. */
@@ -252,6 +260,17 @@ export function makeEntry(form: FormDefinition, values: Values, given: { id?: st
     at: given.at ?? new Date().toISOString().replace(/\.\d+Z$/, "Z"),
     consent: given.consent === true,
   });
+}
+
+/**
+ * The fields a form asks for, given the answers so far (by name): what to draw, and to redraw as
+ * answers change. A question with `when` is left out until the earlier answers call for it.
+ */
+export function shownFields(form: FormDefinition, values: Values): FormField[] {
+  if (!form.fields.some((f) => f.when)) return form.fields;
+  const names = new Set(call<string[]>("forms.shown", { form, values: jsonOf(values) }));
+  // One that has to be answered while it's asked is drawn and marked as required.
+  return form.fields.filter((f) => names.has(f.name)).map((f) => (f.required_when_asked ? { ...f, required: true } : f));
 }
 
 /** Text with half of a surrogate pair in it: not Unicode, and so not JSON. */
@@ -410,5 +429,9 @@ function formMessage(p: Omit<FormProblem, "message">): string {
       return "the form's send_label isn't words of at most 40 characters, so the app's own are shown";
     case "form.hold-rule":
       return "one of the form's hold rules can't be worked out, so it holds every entry";
+    case "form.when":
+      return `the condition on ${p.field} can't be worked out (it may name only questions above it), so it's asked of everyone and required from no one`;
+    case "form.when-required":
+      return `${p.field} has a condition, but every row needs it, so it's always asked`;
   }
 }

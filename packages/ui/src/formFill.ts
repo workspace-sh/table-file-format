@@ -4,7 +4,7 @@
 // here: `check` says (table-core's forms, worked out by the engine), so a
 // form accepts what the table will. Free of any renderer, as shared.ts.
 
-import { completeSeconds, displayOf, type EntryProblem, type Field, type FormDefinition, type FormField } from "@workspace.sh/table-core";
+import { completeSeconds, displayOf, shownFields, type EntryProblem, type Field, type FormDefinition, type FormField } from "@workspace.sh/table-core";
 
 import { dateOfStored, storedOfDate } from "./dateEntry";
 import type { DurationUnit } from "./formWords";
@@ -334,7 +334,16 @@ export type FormEvent =
   | { type: "another" };
 
 /** Everything to put right now, said or not, in the order it's asked: one for each question, the first found. */
-export function formTroubles(state: FormState, { form, check, locale }: FormContext): FormTrouble[] {
+/** The form as it's asked of the answers so far: without the questions whose `when` they don't meet. */
+export function askedForm(form: FormDefinition, drafts: FormDrafts, locale?: string): FormDefinition {
+  if (!form.fields.some((f) => f.when)) return form;
+  return { ...form, fields: shownFields(form, entryValues(form, drafts, locale)) };
+}
+
+export function formTroubles(state: FormState, context: FormContext): FormTrouble[] {
+  const { check, locale } = context;
+  // A question that isn't asked has nothing to say, whatever was typed into it before.
+  const form = askedForm(context.form, state.drafts, locale);
   const found = new Map<string, FormTrouble>();
   const add = (t: FormTrouble) => {
     if (!found.has(t.at)) found.set(t.at, t);

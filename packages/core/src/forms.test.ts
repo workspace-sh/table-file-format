@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { loadEdn } from "../../../edn/js/src/index.js";
 import { RowsNotLoadedError } from "./changes.js";
 import { formulaEngine, setFormulaEngine } from "./engine.js";
-import { acceptEntry, checkEntry, formDefinition, formProblems, makeEntry, type FormDefinition } from "./forms.js";
+import { acceptEntry, checkEntry, formDefinition, formProblems, makeEntry, shownFields, type FormDefinition } from "./forms.js";
 import { newId } from "./id.js";
 import { problemsOf } from "./problems.js";
 import type { HeldEntry, ParsedTable, Row, TableSchema, View } from "./types.js";
@@ -161,4 +161,17 @@ test("a form that can't work as it's written is the table's warning, of its view
   assert.deepEqual(problems.map((p) => p.code), awkward.problems.map((p) => p.code));
   assert.ok(problems.every((p) => p.severity === "warning" && p.at.kind === "view" && p.at.view === "v3" && p.fixes.length === 0 && p.table === "people"));
   assert.deepEqual(problems[0], { code: "form.no-field", severity: "warning", table: "people", at: { kind: "view", view: "v3" }, details: { view: "Awkward", field: "gone", key: "fields" }, message: "Awkward: the form's fields names gone, which the table hasn't", fixes: [] });
+});
+
+test("shownFields leaves out what the answers don't call for, and marks what has to be answered", () => {
+  const form = {
+    id: "f",
+    title: "f",
+    fields: [
+      { id: "a", name: "kind", type: "string", label: "Kind", required: true, choices: [{ value: "other", label: "Other" }], constraints: {} },
+      { id: "b", name: "which", type: "string", label: "Which", required: false, required_when_asked: true, when: [{ field: "kind", operator: "eq", value: "other" }], choices: [], constraints: {} },
+    ],
+  } as FormDefinition;
+  assert.deepEqual(shownFields(form, {}).map((f) => f.name), ["kind"]);
+  assert.deepEqual(shownFields(form, { kind: "other" }).map((f) => [f.name, f.required]), [["kind", true], ["which", true]]);
 });

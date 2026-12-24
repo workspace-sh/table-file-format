@@ -1360,6 +1360,36 @@ A form view asks for a new row, and shows none:
   a number is compared, no conditions) holds every entry. An app MUST leave
   `hold` out of what it gives anyone filling in the form.
 
+**A question asked only sometimes.** A question may have `when`, a list of
+conditions on earlier answers, written as a view filter's are:
+
+```json
+"questions": {
+  "phone_model": {
+    "required": true,
+    "when": [{ "field": "devices", "operator": "contains", "value": "Phone" }]
+  }
+}
+```
+
+- It is asked only when **every** condition is met ("any of these values" is
+  `in`). Conditions are worked out in the order of `fields`, on the answers
+  as they are; a question that isn't asked counts as unanswered, for later
+  conditions and for `hold`.
+- A condition may name only a field asked **earlier** in `fields`, so there
+  are no cycles and one pass decides everything.
+- One that isn't asked is not required, and an answer to it is not kept. The
+  reader adding an entry works this out again from what was sent.
+- `required` counts while the question is asked. A reader that doesn't know
+  `when` asks the question of everyone, and MUST NOT require it of anyone: a
+  definition gives such a question `required: false`, with
+  `required_when_asked` beside its `when`.
+- A `when` that can't be worked out (an operator not known, a field not asked
+  earlier, no conditions) is as if absent, except that its question is never
+  required: hiding by mistake would lose answers, and insisting would block
+  them. A field the schema requires is always asked. Both are problems of
+  the view's.
+
 **What an entry has to be**
 
 - Each value is checked against its field's type, constraints and choices,
@@ -1581,10 +1611,7 @@ never one as a row; a writer keeps the file, as it keeps any it doesn't
 know. One that doesn't keep it loses entries nobody had added yet, never a
 row. Nothing about held entries changes `formatVersion`.
 
-**Reserved, and not written yet.** `when` in a question, for one asked only
-after certain answers. Such a question won't also be `required`, so a reader
-that doesn't know `when` asks it of everyone and insists on it from no one.
-How an entry is sealed so that only the people who read the table's
+**Reserved, and not written yet.** How an entry is sealed so that only the people who read the table's
 answers can open it (docs/PERMISSIONS.md, "Form answers"); and a receipt,
 with which its sender can change or delete it.
 

@@ -173,7 +173,11 @@ function keysWithRename<T>(record: Record<string, T>, from: string, to: string):
 /** A form's settings with the field renamed wherever they name it (SPEC section 4, "Forms"). */
 function formWithRename(form: ViewForm, from: string, to: string): ViewForm {
   const next: ViewForm = { ...form };
-  if (form.questions) next.questions = keysWithRename(form.questions, from, to);
+  if (form.questions) {
+    // A question's `when` names other fields too.
+    const renamed = Object.entries(form.questions).map(([name, q]) => [name, Array.isArray(q?.when) ? { ...q, when: filtersWithRename(q.when, from, to) } : q] as const);
+    next.questions = keysWithRename(Object.fromEntries(renamed), from, to);
+  }
   if (form.time_field === from) next.time_field = to;
   if (Array.isArray(form.hold)) next.hold = form.hold.map((r) => ({ ...r, filter: filtersWithRename(r.filter ?? [], from, to) }));
   return next;

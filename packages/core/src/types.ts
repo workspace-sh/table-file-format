@@ -424,6 +424,8 @@ export interface ViewFormQuestion {
   required?: boolean;
   /** What it asks of the person themselves, as one of HTML's autofill field names. */
   autocomplete?: string;
+  /** Asked only when the answers to earlier questions meet every one of these. */
+  when?: ViewFilter[];
   [key: string]: unknown;
 }
 

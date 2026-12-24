@@ -168,3 +168,15 @@ test("a form's settings follow a rename: what it asks for and how, its time and 
   assert.equal(renameField(tables, "s", "at", "made").s!.views[0]!.form!.time_field, "made");
   assert.deepEqual(Object.keys(form.form.questions), ["email", "why"], "the view given is left as it was");
 });
+
+test("renaming a field renames it in another question's condition", () => {
+  const tables = {
+    t: {
+      schema: { fields: [{ name: "kind", type: "string" }, { name: "which", type: "string" }] },
+      rows: [],
+      views: [{ id: "v", name: "F", layout: "form", fields: ["kind", "which"], form: { questions: { which: { when: [{ field: "kind", operator: "eq", value: "other" }] } } } }],
+    },
+  } as unknown as Parameters<typeof renameField>[0];
+  const renamed = renameField(tables, "t", "kind", "type_of");
+  assert.deepEqual(renamed.t!.views[0]!.form!.questions!.which!.when, [{ field: "type_of", operator: "eq", value: "other" }]);
+});

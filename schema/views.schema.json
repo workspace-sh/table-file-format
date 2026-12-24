@@ -464,6 +464,14 @@
                 "type": "string",
                 "description": "One of HTML's autofill field names.",
                 "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              "when": {
+                "description": "Asked only when the answers to earlier questions meet every condition.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/filter"
+                }
               }
             }
           }
