@@ -156,3 +156,32 @@ test("agreeing is a switch here, and the words say so", () => {
   const tried = formReduce(EMPTY_FORM, { type: "tried" }, { form, check });
   assert.equal(picture(form, tried, { tries: 1 }).consent?.wrong, FORM_WORDS.consentSwitch);
 });
+
+test("text among the questions is drawn in its place, folded or not, with where its words go", () => {
+  const form = formOf(ask("name", "string"));
+  const sectioned = {
+    ...form,
+    description: "Read [the plan](#plan) first.",
+    consent_words: "I agree to [how answers are used](#use).",
+    consent: "I agree to [how answers are used](#use).\n\n## Use\n\nKept a year.",
+    sections: [
+      { id: "plan", title: "The plan", text: "A **short** one. See [use](#use) and [nowhere](#gone).", before: form.fields[0]!.name },
+      { id: "use", title: "How answers are used", text: "Kept a year.", folded: true },
+    ],
+  } as unknown as FormDefinition;
+  const at = (opened: ReadonlySet<string>) => formPictureOf({ form: sectioned, state: EMPTY_FORM, check: () => [], words: FORM_WORDS, canSubmit: true, opened });
+  const picture = at(new Set());
+  assert.equal(picture.sections[0]!.at, "#plan");
+  assert.equal(picture.sections[0]!.header, "The plan");
+  assert.deepEqual(picture.sections[0]!.rows, [{ kind: "note", text: "A short one. See use and nowhere.", own: true, links: [{ to: "use", label: "How answers are used" }] }]);
+  assert.equal(picture.sections[1]!.at, form.fields[0]!.name);
+  assert.deepEqual(picture.sections.at(-1)!.fold, { title: "How answers are used", open: false });
+  assert.deepEqual(at(new Set(["use"])).sections.at(-1)!.fold, { title: "How answers are used", open: true });
+  assert.deepEqual(picture.descriptionLinks, [{ to: "plan", label: "The plan" }]);
+  assert.deepEqual(picture.consent!.paragraphs, ["I agree to how answers are used."]);
+  assert.deepEqual(picture.consent!.links, [{ to: "use", label: "How answers are used" }]);
+  // A sheet of questions alone has no sections, so it keeps the whole of what's agreed to.
+  const bare = formPictureOf({ form: sectioned, state: EMPTY_FORM, check: () => [], words: FORM_WORDS, canSubmit: true, bare: true });
+  assert.equal(bare.sections[0]!.at, form.fields[0]!.name);
+  assert.ok(bare.consent!.paragraphs.includes("Kept a year."));
+});
