@@ -28,6 +28,7 @@ import {
   formControl,
   formInputHints,
   formReduce,
+  askedForm,
   formStops,
   formTroubles,
   monthDraft,
@@ -144,7 +145,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
     leaving.current.forEach(clearTimeout);
     leaving.current.clear();
     setTries((n) => n + 1);
-    for (const at of formStops(now.form)) {
+    for (const at of formStops(askedForm(now.form, latest.current.state.drafts, now.locale))) {
       const partial = isPartial(controls.current.get(at));
       if (partial || latest.current.state.unfinished[at]) tell({ type: "leave", at, unfinished: partial });
     }
@@ -162,7 +163,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
       .catch((): FormAnswer => ({ ok: false }))
       .then((answer) => {
         const after = tell({ type: "answered", answer });
-        const at = formStops(latest.current.context.form).find((s) => after.said[s]);
+        const at = formStops(askedForm(latest.current.context.form, after.drafts, latest.current.context.locale)).find((s) => after.said[s]);
         if (at) goTo(at);
       });
   }, [tell, goTo]);
@@ -190,7 +191,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
       sentElement.current?.focus?.({ preventScroll: true });
       sentElement.current?.scrollIntoView?.({ block: "nearest" });
     } else if (was.current === "sent") {
-      const first = formStops(form)[0];
+      const first = formStops(askedForm(form, latest.current.state.drafts, locale))[0];
       if (first) goTo(first);
     }
     was.current = state.phase;
@@ -223,7 +224,9 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   };
   const sending = state.phase === "sending";
   const failure = closed || state.failed?.code === "entry.closed" ? words.closedSince : state.failed ? (state.failed.message ?? words.notSent) : null;
-  const note = requiredNote(form);
+  // What's drawn and gone through: questions come and go as the answers they depend on change.
+  const shown = askedForm(form, state.drafts, locale);
+  const note = requiredNote(shown);
 
   const control = {
     words,
@@ -238,11 +241,11 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
     enter: (at: string) => (e: any) => {
       if (e.key !== "Enter" || e.isComposing || e.nativeEvent?.isComposing || e.metaKey || e.ctrlKey) return;
       e.preventDefault();
-      const next = nextStop(form, at);
+      const next = nextStop(shown, at);
       if (next !== null) goTo(next);
       else if (!blocked) send();
     },
-    enterHint: (at: string): "next" | "send" => (nextStop(form, at) === null ? "send" : "next"),
+    enterHint: (at: string): "next" | "send" => (nextStop(shown, at) === null ? "send" : "next"),
   };
 
   // Closed while it was being filled in: what's typed stays, to be copied, and only the sending goes.
@@ -290,7 +293,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
       <html.form ref={formElement} aria-busy={sending} style={styles.form}>
         {blocked ? <html.p style={[styles.notice, styles.noticeQuiet]}>{words.cannotSend}</html.p> : null}
         {note ? <html.p style={styles.note}>{note === "all" ? words.answerAll : words.skipOptional}</html.p> : null}
-        {form.fields.map((field) => (
+        {shown.fields.map((field) => (
           <html.div key={field.id || field.name} ref={hold(places, field.name)} style={styles.question}>
             <Question field={field} draft={state.drafts[field.name]} trouble={wordsFor(field.name)} {...control} />
           </html.div>

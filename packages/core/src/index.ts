@@ -35,6 +35,7 @@ export {
   formQuestionList,
   formDefinition,
   checkEntry,
+  shownFields,
   makeEntry,
   acceptEntry,
   type FormField,

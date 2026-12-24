@@ -1467,12 +1467,7 @@
           "form": {
             "questions": {
               "email": {
-                "when": [
-                  {
-                    "field": "team_size",
-                    "operator": "exists"
-                  }
-                ]
+                "sealed": true
               }
             }
           }
