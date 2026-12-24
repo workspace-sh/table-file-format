@@ -21,6 +21,10 @@ export interface FormFormat {
 export interface FormWords {
   /** Beside a question that can be left empty. */
   optional: string;
+  /** Beside a question that has to be answered, where only those are marked: a sheet for adding a row. */
+  needed: string;
+  /** Takes a filled-in date or time away again. */
+  clearDate: string;
   /** Above the questions: which have to be answered. */
   skipOptional: string;
   answerAll: string;
@@ -100,6 +104,8 @@ export function sendLabel(form: Pick<FormDefinition, "send_label">, words: Pick<
 
 export const FORM_WORDS: FormWords = {
   optional: "(optional)",
+  needed: "(required)",
+  clearDate: "Clear",
   skipOptional: "You can skip any question marked optional.",
   answerAll: "Every question needs an answer.",
 

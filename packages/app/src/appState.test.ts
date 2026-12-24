@@ -6,7 +6,7 @@ import { bundles as fixtures } from "@workspace.sh/table-fixtures";
 
 import { derive, initialAppState, isEditable, tableApp, viewCallbacks, viewIdOf, type AppAction, type AppState } from "./appState.ts";
 import { fromBundle } from "./bundles.ts";
-import { namedAsForm, newView, withNewFile } from "./creating.ts";
+import { namedForLayout, newView, withNewFile } from "./creating.ts";
 import { viewAddress } from "./history.ts";
 import type { Library } from "./library.ts";
 
@@ -1248,9 +1248,9 @@ test("a new table's first view becomes a form named from the table, though it's 
   const table = made.tables[made.key]!;
   const view = table.views[0]!;
   assert.equal(view.name, "All");
-  assert.equal(namedAsForm(view, table, "sign-ups", { layout: "form" }).name, "Sign ups");
+  assert.equal(namedForLayout(view, table, "sign-ups", { layout: "form" }).name, "Sign ups");
   // "All" beside other views was someone's own choice of name.
-  assert.equal(namedAsForm(view, { ...table, views: [view, { ...view, id: "two" }] }, "sign-ups", { layout: "form" }).name, undefined);
+  assert.equal(namedForLayout(view, { ...table, views: [view, { ...view, id: "two" }] }, "sign-ups", { layout: "form" }).name, undefined);
 });
 
 test("a row added with what's in it is one step to undo", () => {
@@ -1259,4 +1259,14 @@ test("a row added with what's in it is one step to undo", () => {
   const added = run(before, { type: "addRow", id: "new-row", values: { title: "Party" } });
   assert.equal(added.tables[added.active]!.rows.find((r) => r.id === "new-row")!.title, "Party");
   assert.equal(run(added, { type: "undo" }).tables[added.active]!.rows.length, rows);
+});
+
+test("a new table's one view made a calendar or a board is called that", () => {
+  const made = withNewFile({}, {}, "Events");
+  const table = made.tables[made.key]!;
+  const view = table.views[0]!;
+  assert.equal(namedForLayout(view, table, "events", { layout: "calendar" }).name, "Calendar");
+  assert.equal(namedForLayout(view, table, "events", { layout: "board" }).name, "Board");
+  assert.equal(namedForLayout(view, table, "events", { layout: "gallery" }).name, undefined);
+  assert.equal(namedForLayout({ ...view, name: "Mine" }, table, "events", { layout: "board" }).name, undefined);
 });

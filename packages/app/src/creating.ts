@@ -3,7 +3,7 @@
 // name is asked for; how it asks is the app's own.
 
 import { newBundle, newTable, newViewId } from "@workspace.sh/table-core";
-import { FIRST_VIEW_NAME } from "@workspace.sh/table-ui/shared";
+import { FIRST_VIEW_NAME, LAYOUT_LABELS } from "@workspace.sh/table-ui/shared";
 import type { BundleMeta, ParsedTable, View } from "@workspace.sh/table-core";
 
 import { bundleTables, fromBundle } from "./bundles.ts";
@@ -28,14 +28,17 @@ export function newView(id: string = newViewId()): View {
 export const NEW_VIEW_NAME = "New view";
 
 /**
- * A view's changes, with its name taken from the table when it becomes a form
- * nobody has named: a form's name is the heading the people answering it read.
+ * A view's changes, with a name for one nobody has named as it becomes something
+ * else. A form takes the table's, being the heading its answerers read; a new
+ * table's one view made a calendar or a board takes the layout's, not "All".
  */
-export function namedAsForm(view: View, table: ParsedTable, tableName: string, patch: Partial<View>): Partial<View> {
+export function namedForLayout(view: View, table: ParsedTable, tableName: string, patch: Partial<View>): Partial<View> {
+  if (patch.layout === undefined || patch.layout === view.layout || patch.name !== undefined) return patch;
   // A new table's one view, still called what it was made with, is as unnamed as a new view.
-  const unnamed = view.name === NEW_VIEW_NAME || (view.name === FIRST_VIEW_NAME && table.views.length === 1);
-  if (patch.layout !== "form" || view.layout === "form" || !unnamed || patch.name !== undefined) return patch;
-  return { ...patch, name: table.meta?.title ?? tableName };
+  const first = view.name === FIRST_VIEW_NAME && table.views.length === 1;
+  if (patch.layout === "form") return first || view.name === NEW_VIEW_NAME ? { ...patch, name: table.meta?.title ?? tableName } : patch;
+  if (first && (patch.layout === "calendar" || patch.layout === "board")) return { ...patch, name: LAYOUT_LABELS[patch.layout] };
+  return patch;
 }
 
 /** A new table titled `title` in `bundle`, named from the title, last in the bundle's order. */

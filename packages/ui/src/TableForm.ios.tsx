@@ -105,6 +105,7 @@ export function TableForm(props: TableFormProps) {
       <Host style={styles.fill}>
         {/* A drag down the form puts the keyboard away, as Settings and Contacts do. */}
         <Form modifiers={[scrollContentBackground("hidden"), scrollDismissesKeyboard("interactively"), goTo]}>
+          {picture.lead ? <Lead lead={picture.lead} act={act} /> : null}
           <Heading picture={picture} />
           <Body picture={picture} act={act} hold={hold} />
           {page ? (
@@ -145,6 +146,22 @@ const SCROLL_ID = (at: string) => `question:${at}`;
 
 /** Text takes the row's width before it wraps. */
 const WIDE = frame({ maxWidth: 100_000, alignment: "leading" });
+
+/** A row of the form's own above it, as a row that opens something is drawn. */
+function Lead({ lead, act }: { lead: NonNullable<FormPicture["lead"]>; act: Act }) {
+  return (
+    <Section modifiers={CARD}>
+      <Button onPress={() => act({ type: "lead" })} modifiers={[accessibilityLabel(`${lead.label}, ${lead.value}`), disabled(!lead.opens)]}>
+        <HStack spacing={8}>
+          <Text modifiers={[foregroundStyle("primary")]}>{lead.label}</Text>
+          <Spacer />
+          <Text modifiers={[SECONDARY]}>{lead.value}</Text>
+          {lead.opens ? <Image systemName="chevron.right" size={13} modifiers={[SECONDARY]} /> : null}
+        </HStack>
+      </Button>
+    </Section>
+  );
+}
 
 function Heading({ picture }: { picture: FormPicture }) {
   // In a sheet there's no heading: only, if it couldn't be added, why.
@@ -300,12 +317,15 @@ function Row({ row, act, hold }: { row: PictureRow; act: Act; hold: Hold }) {
       const when = dateOf(row.mode, row.draft);
       if (!when) return null;
       return (
-        <DatePicker
-          title={row.label}
-          selection={when}
-          displayedComponents={row.mode === "date" ? ["date"] : row.mode === "time" ? ["hourAndMinute"] : ["date", "hourAndMinute"]}
-          onDateChange={(d) => act({ type: "date", at: row.at, draft: draftNow(row.mode, d) })}
-        />
+        <>
+          <DatePicker
+            title={row.label}
+            selection={when}
+            displayedComponents={row.mode === "date" ? ["date"] : row.mode === "time" ? ["hourAndMinute"] : ["date", "hourAndMinute"]}
+            onDateChange={(d) => act({ type: "date", at: row.at, draft: draftNow(row.mode, d) })}
+          />
+          <Button label={row.clear} onPress={() => act({ type: "clear", at: row.at })} />
+        </>
       );
     }
     case "pair":

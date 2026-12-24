@@ -33,6 +33,9 @@ struct FormPicture: Decodable {
   let send: Send?
   let sent: Sent?
   let focus: Focus?
+  /// A row above the form, which may open something.
+  struct Lead: Decodable { let label: String; let value: String; let opens: Bool }
+  let lead: Lead?
 
   struct Section: Decodable, Identifiable {
     struct Room: Decodable { let text: String; let over: Bool }
@@ -51,7 +54,7 @@ struct FormPicture: Decodable {
     case toggle(at: String, label: String, on: Bool)
     case options(at: String, many: Bool, options: [Option], clear: String?)
     case menu(at: String, label: String, value: String, options: [Option], part: String?)
-    case date(at: String, label: String, mode: String, draft: String)
+    case date(at: String, label: String, mode: String, draft: String, clear: String?)
     case pair(Row, Row)
     case note(String)
 
@@ -84,7 +87,7 @@ struct FormPicture: Decodable {
           at: try c.decode(String.self, forKey: .at), label: try c.decode(String.self, forKey: .label), value: try c.decode(String.self, forKey: .value),
           options: try c.decode([Option].self, forKey: .options), part: try c.decodeIfPresent(String.self, forKey: .part))
       case "date":
-        self = .date(at: try c.decode(String.self, forKey: .at), label: try c.decode(String.self, forKey: .label), mode: try c.decode(String.self, forKey: .mode), draft: try c.decode(String.self, forKey: .draft))
+        self = .date(at: try c.decode(String.self, forKey: .at), label: try c.decode(String.self, forKey: .label), mode: try c.decode(String.self, forKey: .mode), draft: try c.decode(String.self, forKey: .draft), clear: try c.decodeIfPresent(String.self, forKey: .clear))
       case "pair":
         let parts = try c.decode([Row].self, forKey: .parts)
         self = .pair(parts[0], parts[1])
@@ -117,6 +120,21 @@ struct TableFormContent: View {
   var body: some View {
     if let picture = model.picture {
       Form {
+        if let lead = picture.lead {
+          SwiftUI.Section {
+            Button { model.act(["type": "lead"]) } label: {
+              HStack {
+                SwiftUI.Text(lead.label)
+                Spacer()
+                SwiftUI.Text(lead.value).foregroundStyle(.secondary)
+                if lead.opens { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
+              }
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!lead.opens)
+          }
+        }
         SwiftUI.Section {
           VStack(alignment: .leading, spacing: 8) {
             if !picture.title.isEmpty { SwiftUI.Text(picture.title).font(.title.bold()) }
@@ -252,9 +270,12 @@ private struct RowView: View {
       }
       .pickerStyle(.menu)
       .labelsHidden(part != nil)
-    case .date(let at, let label, let mode, let draft):
+    case .date(let at, let label, let mode, let draft, let clear):
       if let when = dateOf(mode: mode, draft: draft) {
-        DatePicker(label, selection: Binding(get: { when }, set: { act(["type": "date", "at": at, "draft": draftOf(mode: mode, date: $0)]) }), displayedComponents: components(mode))
+        HStack(spacing: 8) {
+          DatePicker(label, selection: Binding(get: { when }, set: { act(["type": "date", "at": at, "draft": draftOf(mode: mode, date: $0)]) }), displayedComponents: components(mode))
+          if let clear { Button(clear) { act(["type": "clear", "at": at]) }.buttonStyle(.link) }
+        }
       }
     case .pair(let first, let second):
       HStack(spacing: 12) {

@@ -315,6 +315,19 @@ function FormRow({ row, colors }: { row: SettingsRow; colors: Colors }): ReactEl
     case "compound":
       // Drawn by its section, which knows its place among the others (Compound).
       return <></>;
+    case "link":
+      return (
+        <ListItem colors={itemColors(colors)} modifiers={[fillMaxWidth(), clickable(row.onPress)]}>
+          <ListItem.HeadlineContent>
+            <Text>{row.label}</Text>
+          </ListItem.HeadlineContent>
+          {row.value ? (
+            <ListItem.SupportingContent>
+              <Text>{row.value}</Text>
+            </ListItem.SupportingContent>
+          ) : null}
+        </ListItem>
+      );
     case "action": {
       const tint = row.disabled ? colors.onSurfaceVariant : row.role === "destructive" ? colors.error : colors.primary;
       return (

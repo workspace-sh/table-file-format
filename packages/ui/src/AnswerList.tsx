@@ -1,0 +1,153 @@
+// A form's answers, seen from the form: a row in the form ("Answers", how many)
+// that opens them, newest first, one line or two each, and each opening whole.
+// On a phone it's the system's list, in the sheet's own form; elsewhere the
+// same, drawn here.
+
+import { useState } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { css, html } from "react-strict-dom";
+import type { Row, TableSchema, View } from "@workspace.sh/table-core";
+
+import { answerMatches, answerSummary, answerText, sentAt } from "./answers";
+import type { SettingsSection } from "./controlSlots";
+import { useDisplaySettings } from "./DisplaySettings";
+import type { FormLead } from "./formPicture";
+import { usePlatformControls } from "./PlatformControls";
+import { questionLabel } from "./viewEdit";
+
+/**
+ * The form's row for its answers, and their sheet. `rows` is null where the
+ * answers aren't held (a table read from its index), which has no row.
+ */
+export function useAnswers({ view, schema, rows }: { view: View; schema: TableSchema; rows: readonly Row[] | null }): { lead: FormLead | undefined; sheet: ReactNode } {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [chosen, setChosen] = useState<string | null>(null);
+  if (!rows) return { lead: undefined, sheet: null };
+  const lead: FormLead = { label: "Answers", value: rows.length === 0 ? "None" : String(rows.length), ...(rows.length > 0 ? { onPress: () => setOpen(true) } : {}) };
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    setChosen(null);
+  };
+  const sheet = open ? <AnswerSheet view={view} schema={schema} rows={rows} query={query} onQuery={setQuery} chosen={chosen} onChoose={setChosen} onClose={close} /> : null;
+  return { lead, sheet };
+}
+
+interface AnswerSheetProps {
+  view: View;
+  schema: TableSchema;
+  rows: readonly Row[];
+  query: string;
+  onQuery: (query: string) => void;
+  /** The answer opened whole, by its row. */
+  chosen: string | null;
+  onChoose: (id: string | null) => void;
+  onClose: () => void;
+}
+
+function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onClose }: AnswerSheetProps): ReactElement {
+  const { Sheet, SettingsForm } = usePlatformControls();
+  const locale = useDisplaySettings().locale;
+  const asked = (view.fields ?? []).flatMap((name) => schema.fields.find((f) => f.name === name) ?? []);
+  const names = asked.map((f) => f.name);
+  const timed = view.form?.time_field;
+  const one = chosen === null ? undefined : rows.find((r) => r.id === chosen);
+  const found = rows.filter((row) => answerMatches(row, names, query)).reverse();
+  const summary = (row: Row) => answerSummary(row, asked, timed, locale);
+
+  // A phone's sheet and settings form: the list is the system's.
+  if (Sheet.presentsSettings && SettingsForm) {
+    const sections: SettingsSection[] = one
+      ? [
+          { id: "back", rows: [{ kind: "action", id: "all", label: "All Answers", onPress: () => onChoose(null) }] },
+          {
+            id: "answer",
+            title: (timed ? sentAt(one[timed], locale) : undefined) ?? summary(one).heading,
+            rows: asked.map((f) => ({ kind: "info" as const, id: `answer-${f.name}`, label: questionLabel(view, f), value: answerText(f, one[f.name]) || "—" })),
+          },
+        ]
+      : [
+          // Asked with Return to hand, so the field is the whole row.
+          { id: "search", rows: [{ kind: "text", id: "answer-search", label: "Search", placeholder: "Search", value: query, onChange: onQuery, onSubmit: onQuery }] },
+          {
+            id: "answers",
+            ...(found.length === 0 ? { footer: "No matches." } : {}),
+            rows: found.map((row) => ({ kind: "link" as const, id: `answer-${row.id}`, label: summary(row).heading, value: summary(row).line, onPress: () => onChoose(row.id) })),
+          },
+        ];
+    return (
+      <Sheet size="page" fill title="Answers" confirm={{ label: "Done", onPress: onClose }} dismissible onDismiss={onClose}>
+        <SettingsForm sections={sections} />
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet size="settings" title="Answers" confirm={{ label: "Done", onPress: onClose }} dismissible onDismiss={onClose}>
+      <html.div style={styles.list}>
+        {one ? (
+          <>
+            <html.button style={styles.back} onClick={() => onChoose(null)}>
+              ← All answers
+            </html.button>
+            {timed && sentAt(one[timed], locale) ? <html.span style={styles.line}>{sentAt(one[timed], locale)}</html.span> : null}
+            {asked.map((f) => (
+              <html.div key={f.name} style={styles.question}>
+                <html.span dir="auto" style={styles.line}>{questionLabel(view, f)}</html.span>
+                <html.span dir="auto" style={styles.said}>{answerText(f, one[f.name]) || "—"}</html.span>
+              </html.div>
+            ))}
+          </>
+        ) : (
+          <>
+            <html.input type="search" aria-label="Search answers" placeholder="Search" value={query} onChange={(e: { target: { value: string } }) => onQuery(e.target.value)} style={styles.search} />
+            {found.length === 0 ? <html.span style={styles.line}>No matches.</html.span> : null}
+            {found.map((row) => (
+              <html.button key={row.id} style={styles.answer} onClick={() => onChoose(row.id)}>
+                <html.span dir="auto" style={styles.said}>{summary(row).heading}</html.span>
+                {summary(row).line ? <html.span dir="auto" style={styles.line}>{summary(row).line}</html.span> : null}
+              </html.button>
+            ))}
+          </>
+        )}
+      </html.div>
+    </Sheet>
+  );
+}
+
+const styles = css.create({
+  // The web's card scrolls what doesn't fit in it.
+  list: { display: "flex", flexDirection: "column", paddingInline: 12, paddingBlock: 12, gap: 4, maxHeight: "65vh", overflowY: "auto" },
+  search: {
+    minHeight: 36,
+    marginBottom: 8,
+    paddingInline: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#3a3a3c" },
+    backgroundColor: "transparent",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" },
+    fontSize: 14,
+  },
+  answer: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    textAlign: "start",
+    paddingInline: 4,
+    paddingBlock: 8,
+    gap: 2,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#38383a" },
+    backgroundColor: { default: "transparent", ":hover": "rgba(128, 128, 128, 0.12)" },
+    cursor: "pointer",
+  },
+  question: { display: "flex", flexDirection: "column", gap: 2, paddingBlock: 6 },
+  said: { fontSize: 15, color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" } },
+  line: { fontSize: 13, color: "#8e8e93" },
+  back: { alignSelf: "flex-start", borderWidth: 0, backgroundColor: "transparent", color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" }, fontSize: 14, cursor: "pointer" },
+});

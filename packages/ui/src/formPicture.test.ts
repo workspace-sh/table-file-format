@@ -75,8 +75,7 @@ test("a date is a switch, and the system's picker once it's on", () => {
   assert.deepEqual(rowsOf(form)[0], [{ kind: "toggle", at: "day", label: FORM_WORDS.giveDate.date, on: false, role: "giveDate" }]);
   const answered = formReduce(EMPTY_FORM, { type: "answer", at: "day", draft: "2027-03-04" }, { form, check });
   assert.deepEqual(rowsOf(form, answered)[0], [
-    { kind: "toggle", at: "day", label: FORM_WORDS.giveDate.date, on: true, role: "giveDate" },
-    { kind: "date", at: "day", label: "day", mode: "date", draft: "2027-03-04" },
+    { kind: "date", at: "day", label: "day", mode: "date", draft: "2027-03-04", clear: FORM_WORDS.clearDate },
   ]);
 });
 

@@ -8,7 +8,7 @@
 
 import { useMemo } from "react";
 import { checkEntry, formDefinition } from "@workspace.sh/table-core";
-import { usePlatformControls } from "@workspace.sh/table-ui";
+import { useAnswers, usePlatformControls } from "@workspace.sh/table-ui";
 import { TableForm } from "@workspace.sh/table-ui/form";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { addFormEntry } from "./formEntry.ts";
@@ -20,13 +20,19 @@ export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow 
   const canAdd = onAddRow && onUpdateRow && allRows && !source;
   // The platform's own grouped form where the host gives one (the Mac's), else TableForm.
   const Drawn = usePlatformControls().Form ?? TableForm;
+  // How many there are, in the form, and the list it opens.
+  const answers = useAnswers({ view, schema, rows: allRows && !source ? allRows : null });
   return (
+    <>
     <Drawn
+      {...(answers.lead ? { lead: answers.lead } : {})}
       preview
       form={form}
       check={(values, given) => checkEntry(form, values, given)}
       closed={closed}
       {...(canAdd ? { onSubmit: async (values: Record<string, unknown>, given: { consent: boolean }) => addFormEntry({ schema, view, form, rows: allRows, onAddRow, onUpdateRow }, values, given) } : {})}
     />
+    {answers.sheet}
+    </>
   );
 }

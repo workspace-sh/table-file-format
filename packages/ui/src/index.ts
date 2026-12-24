@@ -46,3 +46,4 @@ export {
 } from "./cellEditor";
 export { ContextMenuButton, ContextMenuView, type ContextMenuButtonProps, type ContextMenuConfig, type ContextMenuItem, type ContextMenuViewHandle, type ContextMenuViewProps } from "./contextMenu";
 export { ChartView } from "./ChartView";
+export { useAnswers } from "./AnswerList";
