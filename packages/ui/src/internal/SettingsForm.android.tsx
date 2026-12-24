@@ -37,6 +37,7 @@ import {
 import { clickable, fillMaxSize, fillMaxWidth, imePadding, padding, selectable, toggleable, verticalScroll, weight, width } from "@expo/ui/jetpack-compose/modifiers";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { SettingsFormProps, SettingsFormSlot, SettingsRow, SettingsSection } from "../controlSlots";
+import { useFollowedText } from "./followText";
 import { InSettingsSheet } from "./settingsSheet";
 
 // Material Symbols (weight 400) as vector drawables, which Compose's Icon draws.
@@ -148,12 +149,16 @@ function Field({ row, compact }: { row: Extract<SettingsRow, { kind: "text" }>; 
 function FieldOf({ row, compact }: { row: Extract<SettingsRow, { kind: "text" }>; compact?: boolean }) {
   // The field's text is native state, seeded once; edits come as onValueChange.
   const text = useNativeState(row.value);
+  const told = useFollowedText(text, row.value, row.follows);
   return (
     <OutlinedTextField
       value={text}
       autoFocus={row.autoFocus}
       singleLine
-      onValueChange={row.onChange}
+      onValueChange={(value: string) => {
+        told(value);
+        row.onChange(value);
+      }}
       keyboardOptions={row.onSubmit ? { imeAction: "done" } : undefined}
       keyboardActions={row.onSubmit ? { onDone: (value) => row.onSubmit!(value) } : undefined}
       modifiers={compact ? [width(160)] : [fillMaxWidth(), padding(16, 4, 16, 4)]}
