@@ -77,6 +77,36 @@ export type FormDrafts = Readonly<Record<string, FormDraft | undefined>>;
 
 const text = (draft: FormDraft | undefined): string => (typeof draft === "string" ? draft : "");
 
+/** A value as the draft its question's control holds: for a form filled in before it's drawn. */
+export function draftOf(field: FormField, value: unknown): FormDraft | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === "boolean") return formControl(field) === "yesNo" ? (value ? "yes" : "no") : value;
+  const typed = String(value);
+  if (field.type === "date") return typed.slice(0, 10);
+  if (field.type === "datetime") return typed.slice(0, 16);
+  return typed;
+}
+
+/** The drafts a form starts with: what's known of the entry, for the questions it asks. */
+export function initialDrafts(form: FormDefinition, values: Record<string, unknown> | undefined): FormDrafts {
+  return Object.fromEntries(form.fields.flatMap((f) => {
+    const draft = draftOf(f, values?.[f.name]);
+    return draft === undefined ? [] : [[f.name, draft]];
+  }));
+}
+
+/** Whether anything has been typed or chosen since a form started as `start`. */
+export function draftsChanged(start: FormDrafts, now: FormDrafts): boolean {
+  const said = (drafts: FormDrafts) => JSON.stringify(Object.entries(drafts).filter(([, v]) => v !== undefined && v !== "" && v !== false && !(Array.isArray(v) && v.length === 0)).sort(([a], [b]) => a.localeCompare(b)));
+  return said(start) !== said(now);
+}
+
+/** The first question that's typed into, which a form opened to add something starts at. */
+export function firstTyped(form: FormDefinition): string | undefined {
+  return form.fields.find((f) => ["line", "lines", "number"].includes(formControl(f)))?.name;
+}
+
 /** A month's two halves, either of them empty. */
 export function monthParts(draft: FormDraft | undefined): { year: string; month: string } {
   const typed = text(draft);

@@ -76,13 +76,13 @@ export function renderView(
     case "board":
       // BoardView handles its own horizontal scroll: snap-paging on touch
       // viewports, free scroll on wide ones.
-      return <BoardView {...common} onUpdateRow={cb.onUpdateRow} onOpenBody={cb.onOpenBody} onUpdateView={cb.onUpdateView} />;
+      return <BoardView {...common} onAddRow={cb.onAddRow} onUpdateRow={cb.onUpdateRow} onOpenBody={cb.onOpenBody} onUpdateView={cb.onUpdateView} />;
     case "gallery":
-      return <GalleryView {...common} onOpenBody={cb.onOpenBody} />;
+      return <GalleryView {...common} onAddRow={cb.onAddRow} onOpenBody={cb.onOpenBody} />;
     case "list":
-      return <ListView {...common} onOpenBody={cb.onOpenBody} onUpdateView={cb.onUpdateView} />;
+      return <ListView {...common} onAddRow={cb.onAddRow} onOpenBody={cb.onOpenBody} onUpdateView={cb.onUpdateView} />;
     case "calendar":
-      return <CalendarView {...common} onOpenBody={cb.onOpenBody} />;
+      return <CalendarView {...common} onAddRow={cb.onAddRow} onUpdateRow={cb.onUpdateRow} onOpenBody={cb.onOpenBody} />;
     case "chart":
       return <ChartView {...common} />;
     default:

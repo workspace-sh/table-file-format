@@ -119,7 +119,7 @@ struct TableFormContent: View {
       Form {
         SwiftUI.Section {
           VStack(alignment: .leading, spacing: 8) {
-            SwiftUI.Text(picture.title).font(.title.bold())
+            if !picture.title.isEmpty { SwiftUI.Text(picture.title).font(.title.bold()) }
             if let description = picture.description { Paragraphs(paragraphs: description, quiet: true) }
           }
         } footer: {

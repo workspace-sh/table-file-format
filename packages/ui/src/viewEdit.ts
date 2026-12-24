@@ -556,6 +556,17 @@ export function questionLabel(view: View, field: Field): string {
   return view.form?.questions?.[field.name]?.label ?? field.title ?? columnWords(field.name);
 }
 
+/**
+ * The form a new row is asked with, from a view that isn't a table: every column
+ * a person can fill in, those the view shows first and in its order, each worded
+ * by its column.
+ */
+export function addingView(view: View, schema: TableSchema): View {
+  const can = schema.fields.filter(canBeAsked).map((f) => f.name);
+  const shown = (view.fields ?? []).filter((n) => can.includes(n));
+  return { id: view.id, name: view.name, layout: "form", fields: [...shown, ...can.filter((n) => !shown.includes(n))] };
+}
+
 // ─── Adding a question, which adds its column ───
 
 /** What a new question's answer is. */

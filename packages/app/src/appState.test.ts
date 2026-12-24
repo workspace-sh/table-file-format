@@ -1252,3 +1252,11 @@ test("a new table's first view becomes a form named from the table, though it's 
   // "All" beside other views was someone's own choice of name.
   assert.equal(namedAsForm(view, { ...table, views: [view, { ...view, id: "two" }] }, "sign-ups", { layout: "form" }).name, undefined);
 });
+
+test("a row added with what's in it is one step to undo", () => {
+  const before = start();
+  const rows = before.tables[before.active]!.rows.length;
+  const added = run(before, { type: "addRow", id: "new-row", values: { title: "Party" } });
+  assert.equal(added.tables[added.active]!.rows.find((r) => r.id === "new-row")!.title, "Party");
+  assert.equal(run(added, { type: "undo" }).tables[added.active]!.rows.length, rows);
+});

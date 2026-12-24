@@ -43,7 +43,11 @@ import {
   type FormDraft,
   type FormEvent,
   type FormState,
+  draftsChanged,
+  firstTyped,
+  initialDrafts,
 } from "./formFill";
+import type { FormHandle } from "./formPicture";
 import { FORM_WORDS, formFormat, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
 
@@ -72,6 +76,16 @@ export interface TableFormProps {
   words?: Partial<FormWords>;
   /** How numbers, months and dates are written and read. Absent: the display settings', else the browser's. */
   locale?: string;
+  /** What's known of the entry already, by field name: filled in, and theirs to change. */
+  initial?: Record<string, unknown>;
+  /** Only the questions, for a sheet that has its own title and buttons: no heading, preview note or Send. */
+  bare?: boolean;
+  /** Starts in the first question that's typed into, the keyboard up. */
+  autoFocus?: boolean;
+  /** Given the form's Send, for a button outside it. */
+  handle?: { current: FormHandle | null };
+  /** Told whether anything has been typed or chosen since it opened. */
+  onTyped?: (typed: boolean) => void;
 }
 
 /**
@@ -83,7 +97,7 @@ const LEAVE_MS = 200;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- React Strict DOM types its events and refs as any. */
 
-export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked }: TableFormProps) {
+export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped }: TableFormProps) {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -91,7 +105,10 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   const context = { form, check, ...(locale ? { locale } : {}) };
 
   // Every event goes through the one state, read at once: a press on Send sees what was typed just before it.
-  const [state, setState] = useState<FormState>(EMPTY_FORM);
+  const [start] = useState(() => initialDrafts(form, initial));
+  const [state, setState] = useState<FormState>(() => ({ ...EMPTY_FORM, drafts: start }));
+  const typedRef = useRef(onTyped);
+  typedRef.current = onTyped;
   const latest = useRef({ state, context, onSubmit });
   latest.current.context = context;
   latest.current.onSubmit = closed ? undefined : onSubmit;
@@ -99,8 +116,9 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
     const next = formReduce(latest.current.state, event, latest.current.context);
     latest.current.state = next;
     setState(next);
+    if (event.type === "answer") typedRef.current?.(draftsChanged(start, next.drafts));
     return next;
-  }, []);
+  }, [start]);
 
   // ---- Focus ----
   const controls = useRef(new Map<string, any>());
@@ -168,6 +186,16 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         if (at) goTo(at);
       });
   }, [tell, goTo]);
+
+  useEffect(() => {
+    if (handle) handle.current = { send };
+  }, [handle, send]);
+  // Once, as it opens: the first field takes the keyboard.
+  useEffect(() => {
+    const at = autoFocus ? firstTyped(form) : undefined;
+    if (at !== undefined) goTo(at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The page's own form events, which React Strict DOM has no props for: sent by a press on the button,
   // and never by the browser, which would check it in its own words and load the page again.
@@ -293,7 +321,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
     body = (
       <html.form ref={formElement} aria-busy={sending} style={styles.form}>
         {blocked ? <html.p style={[styles.notice, styles.noticeQuiet]}>{words.cannotSend}</html.p> : null}
-        {note ? <html.p style={styles.note}>{note === "all" ? words.answerAll : words.skipOptional}</html.p> : null}
+        {note && !bare ? <html.p style={styles.note}>{note === "all" ? words.answerAll : words.skipOptional}</html.p> : null}
         {shown.fields.map((field) => (
           <html.div key={field.id || field.name} ref={hold(places, field.name)} style={styles.question}>
             <Question field={field} draft={state.drafts[field.name]} trouble={wordsFor(field.name)} {...control} />
@@ -337,7 +365,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
             {failure}
           </html.p>
         ) : null}
-        {blocked ? null : (
+        {blocked || bare ? null : (
           <html.button
             type="submit"
             // Not `disabled`, which would drop focus as it's pressed.
@@ -366,15 +394,15 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
 
   const status = sending ? words.sending : state.phase !== "filling" || tries === 0 ? "" : said.length > 0 ? words.summary(said.length) : (failure ?? "");
   return (
-    <html.div style={[styles.page, preview && styles.previewPage]}>
+    <html.div style={[styles.page, preview && styles.previewPage, bare && styles.barePage]}>
       {preview ? (
         <html.div style={styles.previewNote}>
           <html.span style={styles.previewName}>{words.preview}</html.span>
           <html.span>{onSubmit ? words.previewAdds : words.previewLooks}</html.span>
         </html.div>
       ) : null}
-      <html.div style={[styles.column, preview && styles.previewColumn]}>
-        {heading}
+      <html.div style={[styles.column, preview && styles.previewColumn, bare && styles.bareColumn]}>
+        {bare ? null : heading}
         {body}
       </html.div>
       <html.div role="status" style={styles.unseen}>
@@ -738,6 +766,8 @@ const styles = css.create({
     paddingRight: "max(var(--form-margin, 20px), env(safe-area-inset-right, 0px))",
   },
 
+  // In a sheet: the card around it has the space.
+  barePage: { paddingBlock: 12, minHeight: 0 },
   previewPage: {
     maxWidth: "46rem",
     marginInline: "auto",
@@ -766,6 +796,11 @@ const styles = css.create({
   previewName: {
     fontWeight: "600",
     color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  // In a sheet, under its bar.
+  bareColumn: {
+    paddingTop: "0.75rem",
+    paddingBottom: "1rem",
   },
   previewColumn: {
     paddingTop: "2rem",

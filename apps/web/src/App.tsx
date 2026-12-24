@@ -1395,6 +1395,7 @@ function renderView(
           rows={rows}
           schema={schema}
           bodies={bodies}
+          onAddRow={cb.onAddRow}
           onUpdateRow={cb.onUpdateRow}
           onOpenBody={cb.onOpenBody}
           onUpdateView={cb.onUpdateView}
@@ -1409,6 +1410,7 @@ function renderView(
           schema={schema}
           bodies={bodies}
           onOpenBody={cb.onOpenBody}
+          onAddRow={cb.onAddRow}
           onAttachFile={cb.onAttachFile}
           {...common}
         />
@@ -1420,6 +1422,7 @@ function renderView(
           rows={rows}
           schema={schema}
           bodies={bodies}
+          onAddRow={cb.onAddRow}
           onOpenBody={cb.onOpenBody}
           onUpdateView={cb.onUpdateView}
           {...common}
@@ -1432,6 +1435,8 @@ function renderView(
           rows={rows}
           schema={schema}
           bodies={bodies}
+          onAddRow={cb.onAddRow}
+          onUpdateRow={cb.onUpdateRow}
           onOpenBody={cb.onOpenBody}
           {...common}
         />

@@ -250,7 +250,7 @@ export type AppAction =
   | { type: "unmerge"; rowId: string; field: string }
   /** Ask for a cell's note, starting from the one it has (D57). */
   | { type: "askCellNote"; rowId: string; field: string; note?: string }
-  | { type: "addRow"; id: string }
+  | { type: "addRow"; id: string; values?: Record<string, unknown> }
   | { type: "insertRow"; anchor: string; where: "above" | "below"; id: string }
   | { type: "deleteRow"; rowId: string }
   // Several, from a range of cells selected: asked once, undone as one.
@@ -912,9 +912,11 @@ function step(state: AppState, action: AppAction): AppState {
       return edit(state, "Edit Note", (t) => withCellNote(t, action.rowId, action.field, action.note));
     case "addRow":
       if (state.tables[state.active]?.indexed) {
-        return queued(state, state.active, { kind: "add", rowId: action.id }, { name: "Add Row", back: { kind: "remove", rowId: action.id } });
+        const added = queued(state, state.active, { kind: "add", rowId: action.id }, { name: "Add Row", back: { kind: "remove", rowId: action.id } });
+        return Object.entries(action.values ?? {}).reduce((held: AppState, [field, value]) => tableApp(held, { type: "updateRow", rowId: action.id, field, value }), added);
       }
-      return edit(state, "Add Row", (t) => withRow(t, action.id));
+      // With what it holds, when it was filled in first: one step, so undo takes the row whole.
+      return edit(state, "Add Row", (t) => Object.entries(action.values ?? {}).reduce((held, [field, value]) => withCell(held, action.id, field, value), withRow(t, action.id)));
     case "insertRow": {
       // Only in a Sheet view whose order isn't decided by a sort (D41).
       const view = currentView(state);
@@ -1621,9 +1623,9 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
     onMoveField: (name, delta) => dispatch({ type: "moveField", name, delta }),
     onRestoreSchema: (schema) => dispatch({ type: "restoreSchema", schema }),
     onAddField: (field, place) => dispatch({ type: "addField", field, place }),
-    onAddRow: () => {
+    onAddRow: (values) => {
       const id = newId();
-      dispatch({ type: "addRow", id });
+      dispatch({ type: "addRow", id, ...(values ? { values } : {}) });
       return id;
     },
     onDeleteRow: (rowId) => dispatch({ type: "deleteRow", rowId }),

@@ -204,6 +204,7 @@ import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
 import { cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
+import { AddRow, type Adding } from "./AddRow";
 import { frozenColumnsOf, hiddenPatch, isUnstarted, LAYOUT_LABELS, layoutPatch, START_LAYOUTS } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
@@ -368,6 +369,20 @@ const styles = css.create({
     flexShrink: 0,
   },
   /** "+ Field" under an edge-to-edge grid. */
+  // "+ New" under a calendar's day, a board's column, a gallery and a list.
+  addEntry: {
+    minHeight: 44,
+    fontWeight: "500",
+    alignSelf: "stretch",
+    paddingInline: 12,
+    borderRadius: 8,
+    borderWidth: 0,
+    backgroundColor: { default: "transparent", ":hover": "rgba(128, 128, 128, 0.12)" },
+    color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" },
+    fontSize: 15,
+    textAlign: "start",
+    cursor: "pointer",
+  },
   // Under an empty table's "+ New row": what else it can be. Its line, then
   // the choices side by side, as wide as each other, on a phone too.
   startWith: {
@@ -7001,10 +7016,13 @@ export function BoardView({
   onUpdateRow,
   onUpdateView,
   onOpenBody,
+  onAddRow,
+  allRows,
   relatedTables,
   onOpenRelation,
   onWidest,
 }: ViewProps) {
+  const [adding, setAdding] = useState<Adding | null>(null);
   const colorsOf = useRowColors(view, schema);
   const board = boardColumns(view, rows, schema);
   const groupField = board.field;
@@ -7433,6 +7451,15 @@ export function BoardView({
         {groupRows.length > drawnIn(key).length ? (
           <html.span style={styles.boardMore}>{`+${groupRows.length - drawnIn(key).length} more`}</html.span>
         ) : null}
+        {onAddRow && !schema.fields.find((f) => f.name === groupField)?.computed ? (
+          <AddEntry
+            label="+ New card"
+            onPress={() => {
+              const value = columnValue(key);
+              setAdding({ title: "New Card", initial: value === null || value === undefined ? {} : { [groupField]: value } });
+            }}
+          />
+        ) : null}
       </html.div>
     );
   });
@@ -7475,6 +7502,7 @@ export function BoardView({
           </Bleed>
         </html.div>
         {ghost}
+        {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
       </>
     );
   }
@@ -7491,6 +7519,7 @@ export function BoardView({
         </BoardScroll>
       </Bleed>
       {ghost}
+        {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
     </>
   );
 }
@@ -7548,11 +7577,14 @@ export function GalleryView({
   schema,
   bodies,
   onOpenBody,
+  onAddRow,
+  allRows,
   relatedTables,
   onOpenRelation,
   onAttachFile,
   remoteImages,
 }: ViewProps) {
+  const [adding, setAdding] = useState<Adding | null>(null);
   const colorsOf = useRowColors(view, schema);
   const galleryField = view.gallery_field;
   // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
@@ -7624,6 +7656,7 @@ export function GalleryView({
     onOpen: onOpenBody,
   });
   return (
+    <>
     <html.div
       {...measureProps}
       {...cards.containerProps}
@@ -7784,6 +7817,11 @@ export function GalleryView({
       })}
       <EaseNextUpdate pending={easeNext} />
     </html.div>
+    {onAddRow ? (
+      <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} />
+    ) : null}
+    {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
+    </>
   );
 }
 
@@ -7794,10 +7832,13 @@ export function ListView({
   schema,
   bodies,
   onOpenBody,
+  onAddRow,
+  allRows,
   onUpdateView,
   relatedTables,
   onOpenRelation,
 }: ViewProps) {
+  const [adding, setAdding] = useState<Adding | null>(null);
   const colorsOf = useRowColors(view, schema);
   const fields = visibleFields(view, schema);
   const titleField = fields[0] ?? schema.fields[0]?.name;
@@ -7846,6 +7887,7 @@ export function ListView({
   });
 
   return (
+    <>
     <html.div {...cards.containerProps} style={styles.list}>
       {listed.map(({ row, starts }, i) => {
         const dropReg = canDrag ? registerRow(row.id) : undefined;
@@ -7959,6 +8001,11 @@ export function ListView({
           );
         })()}
     </html.div>
+    {onAddRow ? (
+      <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} />
+    ) : null}
+    {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
+    </>
   );
 }
 
@@ -7988,7 +8035,16 @@ const CALENDAR_HOUR = 44;
  * it. Where the table can be edited, an entry drags to another day, its end
  * drags to change its length, and a double click adds a row on a day.
  */
-export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow }: ViewProps) {
+/** Adds a row from a view that isn't a table: what it's filled with is the view's to say. */
+function AddEntry({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <html.button style={styles.addEntry} onClick={onPress}>
+      {label}
+    </html.button>
+  );
+}
+
+export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow, allRows }: ViewProps) {
   const colorsOf = useRowColors(view, schema);
   const calField = view.calendar_field;
   const { ChooseOne, CalendarControls, DateInput: DateInputControl, Select: SelectControl } = usePlatformControls();
@@ -8130,11 +8186,21 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
     const type = schema.fields.find((f) => f.name === calField)?.type;
     return type === "datetime" ? `${day}T09:00:00` : day;
   };
+  const canAdd = !!onAddRow && !schema.fields.find((f) => f.name === calField)?.computed;
+  const [adding, setAdding] = useState<Adding | null>(null);
+  // A new event is asked about on this day; added, the calendar goes to wherever it was put.
   const addOn = (day: string) => {
-    if (!onAddRow || !onUpdateRow || schema.fields.find((f) => f.name === calField)?.computed) return;
-    const id = onAddRow();
-    if (typeof id === "string") onUpdateRow(id, calField, valueOn(day));
+    if (!canAdd) return;
+    setAdding({
+      title: "New Event",
+      initial: { [calField]: valueOn(day) },
+      then: (values) => {
+        const at = values[calField];
+        if (typeof at === "string") jumpTo(at);
+      },
+    });
   };
+  const newOn = (day: string, label: string) => (canAdd ? <AddEntry label={label} onPress={() => addOn(day)} /> : null);
   const drop = (id: string, end: boolean, day: string, minutes?: number) => {
     if (!onUpdateRow) return;
     const entry = entries.find((e) => e.row.id === id);
@@ -8708,6 +8774,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
       {searching ? searchResults() : range === "agenda" || (range === "week" && isCompact && !turned) ? (
         <html.div style={styles.calendarAgenda}>
           {range === "week" ? agendaOf(thisWeek[0]!, thisWeek[6]!) : agendaOf(firstOfCursor, lastOfCursor)}
+          {newOn(chosenInView, `+ New on ${longDay(chosenInView)}`)}
         </html.div>
       ) : isCompact && range === "month" ? (
         phoneMonth()
@@ -8720,6 +8787,8 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
         </GridEdges>
       )}
 
+      {!searching && !isCompact && range !== "agenda" ? newOn(chosenInView, `+ New on ${longDay(chosenInView)}`) : null}
+
       {!searching && range === "month" && isCompact ? (
         <FollowsMonth shift={belowShift ?? phoneMonthHeight(monthPosition(cursor)) - phoneTallest}>
         <html.div style={styles.calendarAgendaDay}>
@@ -8729,6 +8798,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
           ) : (
             entriesOn(entries, chosenInView).map((entry) => entryLine(entry, chosenInView))
           )}
+          {newOn(chosenInView, "+ New")}
         </html.div>
         </FollowsMonth>
       ) : null}
@@ -8761,6 +8831,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
           onClose={() => setListedDay(null)}
         />
       ) : null}
+      {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
       {!ChooseOne ? (
         <BottomSheet visible={listedDay !== null} onDismiss={() => setListedDay(null)} title={listedDay ? longDay(listedDay) : ""}>
           {listedRows.map((e) => (

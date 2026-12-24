@@ -123,7 +123,8 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose }: BodyEditorPro
     // The platform's sheet (PlatformControls): a card over the page on the
     // web and macOS, the system's sheet on a phone.
     <Sheet
-      title={rowTitle || rowId}
+      // Its name, never its id, which means nothing to whoever is reading.
+      title={rowTitle && rowTitle !== rowId ? rowTitle : "Untitled"}
       // The file it's kept in, for those working on the format. In a host's own
       // editor, what a reader wants to know: that it's saved. A Mac's sheet says
       // that at its foot, so it has no line here.

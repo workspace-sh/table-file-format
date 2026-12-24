@@ -147,6 +147,8 @@ const SCROLL_ID = (at: string) => `question:${at}`;
 const WIDE = frame({ maxWidth: 100_000, alignment: "leading" });
 
 function Heading({ picture }: { picture: FormPicture }) {
+  // In a sheet there's no heading: only, if it couldn't be added, why.
+  if (!picture.title && !picture.preview && !picture.description) return picture.note ? <Section modifiers={CARD}><Wrong text={picture.note} /></Section> : null;
   return (
     <Section modifiers={CARD}
       footer={
@@ -328,6 +330,7 @@ function Typed({ row, act, hold }: { row: Extract<PictureRow, { kind: "text" }>;
     <TextField
       ref={(el: TextFieldRef | null) => hold(row.at, el)}
       text={text}
+      autoFocus={row.autoFocus}
       placeholder={row.placeholder}
       axis={row.several ? "vertical" : "horizontal"}
       {...(row.maxLength !== undefined ? { maxLength: row.maxLength } : {})}
