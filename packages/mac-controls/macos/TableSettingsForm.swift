@@ -106,14 +106,22 @@ private struct TextRow: View {
           }
           .onAppear { if row.autoFocus == true { focused = true } }
       }
+    } else if row.grows == true, !compact, row.submits != true {
+      // Words that run to several lines read from the leading edge, under
+      // their label: beside it, a form sets them against the trailing edge.
+      VStack(alignment: .leading, spacing: 4) {
+        Text(row.label ?? "")
+        field.multilineTextAlignment(.leading)
+      }
     } else {
       field
     }
   }
 
   private var field: some View {
-    let whole = compact || row.submits == true
-    return TextField(whole ? "" : (row.label ?? ""), text: $text, prompt: Text(row.placeholder ?? (whole ? (row.label ?? "") : "")), axis: row.grows == true ? .vertical : .horizontal)
+    // No label of its own when it has the row, or stands under its label.
+    let whole = compact || row.submits == true || row.grows == true
+    return TextField(whole ? "" : (row.label ?? ""), text: $text, prompt: Text(row.placeholder ?? (compact || row.submits == true ? (row.label ?? "") : "")), axis: row.grows == true ? .vertical : .horizontal)
       .labelsHidden(whole)
       .focused($focused)
       .onChange(of: text) { _, next in
@@ -197,7 +205,8 @@ private struct RowView: View {
         LabeledContent {
           HStack(spacing: 8) {
             ForEach(actions) { action in RowView(row: action, send: send) }
-            Toggle(row.label ?? "", isOn: isOn).labelsHidden()
+            // The form's own switch: inside a row's content the system would draw a checkbox.
+            Toggle(row.label ?? "", isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.mini)
           }
           .fixedSize()
         } label: {
