@@ -8,7 +8,7 @@
  */
 import type { ReactElement } from "react";
 import { Button, Form, HStack, Host, LabeledContent, ListForEach, Picker, Section, Text, TextField, Toggle, useNativeState, VStack, Image, Spacer } from "@expo/ui/swift-ui";
-import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag, font, lineLimit, accessibilityLabel, buttonStyle, contentShape, frame, shapes } from "@expo/ui/swift-ui/modifiers";
+import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag, font, lineLimit, accessibilityLabel, buttonStyle, contentShape, frame, shapes, listRowInsets } from "@expo/ui/swift-ui/modifiers";
 import type { SettingsFormProps, SettingsRow, SettingsSection } from "../controlSlots";
 import { useFollowedText } from "./followText";
 
@@ -121,6 +121,14 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
       }
       return <Toggle label={row.label} isOn={row.value} onIsOnChange={row.onChange} />;
     case "compound":
+      // A row that opens brings its own height (a finger's), so the list adds none above or below.
+      if (row.parts.some((p) => (p.kind === "toggle" || p.kind === "info") && p.onOpen)) {
+        return (
+          <HStack modifiers={[listRowInsets({ top: 0, leading: 16, bottom: 0, trailing: 16 })]}>
+            <Parts parts={row.parts} />
+          </HStack>
+        );
+      }
       return row.firstLine ? (
         <VStack alignment="leading" spacing={8}>
           <Parts parts={row.parts.slice(0, row.firstLine)} />

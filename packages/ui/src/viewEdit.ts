@@ -258,6 +258,13 @@ export function columnShownPatch(view: View, schema: TableSchema, name: string, 
   return { fields: next.length === schema.fields.length ? undefined : next };
 }
 
+/** Whether a condition still lacks what it compares with: a form asks its question of everyone until it has it. */
+export function unfinishedCondition(filter: ViewFilter): boolean {
+  if (!takesValue(filter.operator)) return false;
+  const v = filter.value;
+  return v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+}
+
 /** A new filter: on the first field, with its first operator. Null when there's no field. */
 export function newFilter(live: Field[]): ViewFilter | null {
   const first = live[0];

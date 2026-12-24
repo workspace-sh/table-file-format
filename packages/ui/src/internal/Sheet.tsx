@@ -22,7 +22,7 @@ export function Sheet({ title, subtitle, cancel, confirm, status, dismissible, o
           <html.span style={styles.title}>{title}</html.span>
           {subtitle !== undefined && <html.span style={styles.subtitle}>{subtitle}</html.span>}
         </html.div>
-        <html.button style={styles.closeButton} onClick={cancel?.onPress ?? onDismiss}>
+        <html.button style={styles.closeButton} onClick={cancel && !cancel.back ? cancel.onPress : onDismiss}>
           ✕
         </html.button>
       </html.div>

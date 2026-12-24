@@ -24,6 +24,7 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  unfinishedCondition,
   columnWords,
   conditionFor,
   FORM_TEXTS,
@@ -310,13 +311,15 @@ export function ViewSettings({
                 <html.div key={c.question} style={styles.rule}>
                   <FilterRow
                     filter={first!}
-                    fields={earlierQuestions(view, schema, c.question)}
+                    // Named as the form asks them, not by their columns' stored names.
+                    fields={earlierQuestions(view, schema, c.question).map((f) => ({ ...f, title: questionLabel(view, f) }))}
                     field={byName.get(first!.field)}
-                    label={label}
+                    label={(f) => questionLabel(view, f)}
                     onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
                     onRemove={() => onChange(conditionPatch(view, c.question, null))}
                   />
                   {rest.length > 0 && <html.span style={styles.note}>And {rest.length} more.</html.span>}
+                  {c.when.some(unfinishedCondition) && <html.span style={styles.note}>Give it a value. Until then this is asked of everyone.</html.span>}
                 </html.div>
               );
             })}
@@ -880,12 +883,15 @@ function viewSettingsSections({
       {
         id: "condition",
         title: "Show Only If",
-        footer: conditions.length > 0 ? "Asked only when the answer above meets this." : start ? "Asked of everyone." : "A condition needs a question above, and not one every row needs.",
+        footer: conditions.some((c) => c.when.some(unfinishedCondition))
+          ? "Give it a value. Until then this is asked of everyone."
+          : conditions.length > 0 ? "Asked only when the answer above meets this." : start ? "Asked of everyone." : "A condition needs a question above, and not one every row needs.",
         onRemove: () => onChange(conditionPatch(view, name, null)),
         rows: [
           ...conditions.map((c): SettingsRow => {
             const [first, ...rest] = c.when;
-            const parts = conditionParts(`when-${name}`, first!, (next) => onChange(conditionPatch(view, name, [next, ...rest])), earlierQuestions(view, schema, name));
+            const above = earlierQuestions(view, schema, name).map((f) => ({ ...f, title: questionLabel(view, f) }));
+            const parts = conditionParts(`when-${name}`, first!, (next) => onChange(conditionPatch(view, name, [next, ...rest])), above);
             if (rest.length > 0) parts.push({ kind: "info", id: `when-${name}-more`, label: "And", value: `${rest.length} more condition${rest.length === 1 ? "" : "s"}` });
             return { kind: "compound", id: `when-${name}`, parts, removeLabel: "Remove condition" };
           }),

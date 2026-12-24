@@ -17,6 +17,7 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  unfinishedCondition,
   conditionFor,
   formTextPatch,
   questionWordsPatch,
@@ -335,4 +336,11 @@ test("a form's words and a question's are kept as typed, and nothing is left beh
   assert.deepEqual(questionWordsPatch({ ...view, ...worded }, "email", { label: "", required: false }), { form: undefined });
   assert.equal(conditionFor(view, formSchema, "name"), null);
   assert.equal(conditionFor(view, formSchema, "email")![0]!.field, "name");
+});
+
+test("a condition without what it compares with is unfinished", () => {
+  assert.equal(unfinishedCondition({ field: "a", operator: "eq" }), true);
+  assert.equal(unfinishedCondition({ field: "a", operator: "in", value: [] }), true);
+  assert.equal(unfinishedCondition({ field: "a", operator: "eq", value: false }), false);
+  assert.equal(unfinishedCondition({ field: "a", operator: "empty" }), false);
 });
