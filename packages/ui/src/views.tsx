@@ -204,7 +204,7 @@ import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
 import { cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
-import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
+import { frozenColumnsOf, hiddenPatch, isUnstarted, LAYOUT_LABELS, layoutPatch, START_LAYOUTS } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
 
@@ -368,6 +368,32 @@ const styles = css.create({
     flexShrink: 0,
   },
   /** "+ Field" under an edge-to-edge grid. */
+  // Under an empty table's "+ New row": what else it can be.
+  startWith: {
+    display: "flex",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    paddingBlock: 16,
+    paddingInline: 16,
+  },
+  startWithLabel: {
+    fontSize: 13,
+    color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#8e8e93" },
+  },
+  startWithChoice: {
+    minHeight: 44,
+    paddingInline: 16,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#3a3a3c" },
+    backgroundColor: { default: "transparent", ":hover": "rgba(128, 128, 128, 0.12)" },
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" },
+    fontSize: 14,
+    cursor: "pointer",
+  },
   addFieldBelow: {
     display: "flex",
     flexDirection: "row",
@@ -3986,6 +4012,9 @@ export function TableView({
     }
   }, [rows, focusRowId, given?.version]);
   const [newRowHot, setNewRowHot] = useState(false);
+  // A new, empty table offers what to start as; Table just puts the offer away.
+  const [keptAsTable, setKeptAsTable] = useState<string>();
+  const startOffer = !!onUpdateView && !!onAddRow && keptAsTable !== view.id && isUnstarted(view, schema, (allRows ?? rows).length);
   const addRow = onAddRow
     ? () => {
         const id = onAddRow();
@@ -6757,6 +6786,20 @@ export function TableView({
     </html.div>
     </GridKeys>
     </EdgeToEdge>
+    {startOffer && (
+      <html.div style={styles.startWith}>
+        <html.span style={styles.startWithLabel}>Start with</html.span>
+        {START_LAYOUTS.map((layout) => (
+          <html.button
+            key={layout}
+            style={styles.startWithChoice}
+            onClick={() => (layout === "table" ? setKeptAsTable(view.id) : onUpdateView!(layoutPatch(view, schema, layout)))}
+          >
+            {LAYOUT_LABELS[layout]}
+          </html.button>
+        ))}
+      </html.div>
+    )}
     {/* A table with no columns has no header to put the "+" on. */}
     {canAddField && fields.length === 0 && <html.div style={styles.addFieldBelow}>{addFieldButton(false)}</html.div>}
       {formulaCell && openFormulaField && (() => {
