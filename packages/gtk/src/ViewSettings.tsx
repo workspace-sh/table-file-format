@@ -50,6 +50,11 @@ import {
   filterWithOperator,
   layoutOptions,
   layoutPatch,
+  moveQuestion,
+  questionColumns,
+  questionLabel,
+  questionShownPatch,
+  questionsNote,
   newFilter,
   newSort,
   operatorsFor,
@@ -251,8 +256,8 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
   const filters = view.filter ?? [];
   const sorts = view.sort ?? [];
   const fieldOptions = (fields: Field[]) => fields.map((f) => ({ value: f.name, label: label(f) }));
-  const layouts = layoutOptions(schema, view.layout).filter((o) => !o.disabled || o.value === view.layout);
-  const unavailable = layoutOptions(schema, view.layout).filter((o) => o.disabled);
+  const layouts = layoutOptions(schema).filter((o) => !o.disabled || o.value === view.layout);
+  const unavailable = layoutOptions(schema).filter((o) => o.disabled);
 
   return (
     <AdwDialog title="View Settings" contentWidth={560} contentHeight={640} onClosed={onClose}>
@@ -376,6 +381,38 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                     }}
                   />
                 ))}
+            </AdwPreferencesGroup>
+          ) : null}
+
+          {view.layout === "form" ? (
+            <AdwPreferencesGroup title="Questions" description={questionsNote(view, schema, "")}>
+              {questionColumns(view, schema).map((q, i, all) => {
+                const asked = all.filter((o) => o.asked).length;
+                const words = questionLabel(view, q.field);
+                const move = (to: number) => {
+                  const patch = moveQuestion(view, schema, i, to);
+                  if (patch) onChange(patch);
+                };
+                return (
+                  <AdwSwitchRow
+                    key={`${q.field.name}:${q.asked}:${refused}`}
+                    title={q.cannot ? `${words} (can't be asked)` : words}
+                    subtitle={q.locked ? "Always asked" : undefined}
+                    active={q.asked}
+                    sensitive={!q.locked}
+                    onNotifyActive={(active) => {
+                      if (!!active === q.asked) return;
+                      const patch = questionShownPatch(view, schema, q.field.name, !!active);
+                      // The last question can't go: the switch goes back.
+                      if (patch) onChange(patch);
+                      else setRefused((n) => n + 1);
+                    }}
+                  >
+                    {q.asked && asked > 1 ? <GtkButton iconName="go-up-symbolic" cssClasses={["flat"]} tooltipText="Ask earlier" valign={Gtk.Align.CENTER} sensitive={i > 0} onClicked={() => move(i - 1)} /> : null}
+                    {q.asked && asked > 1 ? <GtkButton iconName="go-down-symbolic" cssClasses={["flat"]} tooltipText="Ask later" valign={Gtk.Align.CENTER} sensitive={i < asked - 1} onClicked={() => move(i + 1)} /> : null}
+                  </AdwSwitchRow>
+                );
+              })}
             </AdwPreferencesGroup>
           ) : null}
 

@@ -260,7 +260,13 @@ function CompactPart({ row, colors }: { row: SettingsRow; colors: Colors }): Rea
         </Text>
       );
     case "toggle":
-      return <Switch value={row.value} onCheckedChange={row.onChange} />;
+      // Among other parts a switch still says what it's for.
+      return (
+        <>
+          <Text modifiers={[padding(12, 0, 12, 0)]}>{row.label}</Text>
+          <Switch value={row.value} onCheckedChange={row.onChange} />
+        </>
+      );
     case "action":
       return (
         <TextButton onClick={row.onPress} enabled={!row.disabled}>
