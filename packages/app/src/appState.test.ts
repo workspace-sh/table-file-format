@@ -1228,3 +1228,17 @@ test("a column added from a form is asked by it, in one step to undo, though the
   assert.equal(undone.tables[undone.active]!.schema.fields.some((f) => f.name === "company"), false);
   assert.equal(undone.tables[undone.active]!.views.find((v) => v.id === "new-1")!.fields, undefined);
 });
+
+test("choosing a layout whose column the table hasn't adds it, and one undo takes back both", () => {
+  const made = run(start(), { type: "showTable", key: "charts/sales" }, { type: "addView", id: "new-1" });
+  const table = made.tables[made.active]!;
+  const plain = { ...table, schema: { ...table.schema, fields: table.schema.fields.filter((f) => f.type !== "date" && f.type !== "datetime") } };
+  const without: AppState = { ...made, tables: { ...made.tables, [made.active]: plain } };
+  const changed = run(without, { type: "updateView", patch: { layout: "calendar", calendar_field: "date" } });
+  const now = changed.tables[changed.active]!;
+  assert.equal(now.schema.fields.find((f) => f.name === "date")?.type, "date");
+  assert.equal(now.views.find((v) => v.id === "new-1")!.calendar_field, "date");
+  const undone = run(changed, { type: "undo" }).tables[changed.active]!;
+  assert.equal(undone.schema.fields.some((f) => f.name === "date"), false);
+  assert.equal(undone.views.find((v) => v.id === "new-1")!.layout, "table");
+});

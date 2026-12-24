@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { Field, TableSchema, View } from "@workspace.sh/table-core";
 import {
   sheetNote,
-  canUseLayout,
+  columnToAdd,
   filterOnField,
   conditionPatch,
   conditionalQuestions,
@@ -81,10 +81,6 @@ test("a layout starts from the field it needs, and isn't offered without one", (
   assert.equal(layoutFieldFor("calendar", schema), "due");
   const plain: TableSchema = { fields: [title] };
   assert.equal(layoutFieldFor("board", plain), "title");
-  assert.equal(canUseLayout("calendar", plain), false);
-  assert.equal(canUseLayout("table", plain), true);
-  const deprecated: TableSchema = { fields: [{ ...due, deprecated: true }] };
-  assert.equal(canUseLayout("calendar", deprecated), false);
 });
 
 test("a list field is asked about its items", () => {
@@ -95,19 +91,29 @@ test("a list field is asked about its items", () => {
 });
 
 
-test("layouts the table can't use are offered disabled, with the reason", () => {
-  const noDates = { fields: [{ name: "title", type: "string" as const }] };
-  const cal = layoutOptions(noDates).find((o) => o.value === "calendar")!;
-  assert.deepEqual(cal, { value: "calendar", label: "Calendar (needs a date field)", disabled: true });
-  assert.equal(layoutOptions(noDates).find((o) => o.value === "board")!.disabled, false);
+test("every layout can be chosen; one the table has no column for says what it adds", () => {
+  const plain: TableSchema = { fields: [{ name: "title", type: "string" }] };
+  const view = { id: "v", name: "V", layout: "table" as const };
+  const labels = layoutOptions(plain, view).map((o) => o.label);
+  assert.deepEqual(labels, ["Table", "Board (adds Status)", "List", "Gallery", "Calendar (adds Date)", "Chart", "Form"]);
+  assert.deepEqual(columnToAdd("calendar", view, plain), { name: "date", title: "Date", type: "date" });
+  assert.deepEqual(columnToAdd("board", view, plain)!.categories, ["To do", "In progress", "Done"]);
+  assert.deepEqual(layoutPatch(view, plain, "board"), { layout: "board", board_field: "status" });
+  // Nothing is added where a column will do, or one already named still does.
+  const has: TableSchema = { fields: [{ name: "stage", type: "string", categories: ["a"] }, { name: "due", type: "datetime" }] };
+  assert.equal(columnToAdd("board", view, has), null);
+  assert.equal(columnToAdd("calendar", view, has), null);
+  assert.equal(columnToAdd("board", { ...view, board_field: "title" }, plain), null);
+  // A name already taken is left alone.
+  assert.equal(columnToAdd("calendar", view, { fields: [{ name: "date", type: "string" }] })!.name, "date_2");
 });
 
 test("switching to a board or calendar starts from a field it can use, and keeps one already set", () => {
   const schema = { fields: [{ name: "title", type: "string" as const }, { name: "when", type: "date" as const }] };
   const view = { id: "v", name: "V", layout: "table" as const };
   assert.deepEqual(layoutPatch(view, schema, "calendar"), { layout: "calendar", calendar_field: "when" });
-  assert.deepEqual(layoutPatch({ ...view, board_field: "x" }, schema, "board"), { layout: "board" });
-  assert.deepEqual(layoutPatch({ ...view, calendar_field: "other" }, schema, "calendar"), { layout: "calendar" });
+  assert.deepEqual(layoutPatch({ ...view, board_field: "title" }, schema, "board"), { layout: "board" });
+  assert.deepEqual(layoutPatch({ ...view, calendar_field: "when" }, schema, "calendar"), { layout: "calendar" });
 });
 
 test("a sort drops a dragged order; no filters or sorts is none at all", () => {
@@ -255,11 +261,6 @@ test("a view made a form asks every column a person can fill in, and back again 
   const columns = layoutPatch(changed, formSchema, "list").fields!;
   assert.deepEqual(columns, ["email", "name", "id", "total", "loose", "photo", "old"]);
   assert.deepEqual(layoutPatch({ ...changed, layout: "list", fields: columns }, formSchema, "form").fields, ["email", "name"]);
-});
-
-test("a form is offered to a table with a column to fill in", () => {
-  assert.equal(canUseLayout("form", formSchema), true);
-  assert.equal(canUseLayout("form", { fields: [{ name: "id", type: "string" }, { name: "n", type: "number", computed: { expr: "1", dialect: "cel" } }] }), false);
 });
 
 test("questions are listed in the form's order, then the columns it could ask; one every row needs stays", () => {
