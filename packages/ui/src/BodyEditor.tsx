@@ -31,18 +31,6 @@ const styles = css.create({
       "@media (prefers-color-scheme: dark)": "#f5f5f7",
     },
   },
-  name: {
-    fontSize: 20,
-    fontWeight: "600",
-    paddingInline: 12,
-    paddingBlock: 12,
-    borderWidth: 0,
-    borderBottomWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#38383a" },
-    backgroundColor: "transparent",
-    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
-  },
   // On a host's material (PanelSurface), the page is written on it.
   textareaOnSurface: {
     backgroundColor: "transparent",
@@ -55,8 +43,6 @@ interface BodyEditorProps {
   content: string;
   onSave: (content: string) => void;
   onClose: () => void;
-  /** The row's name, typed at the head of its page: what it's called in the table. Absent: nothing to type. */
-  name?: { label: string; value: string; onChange: (value: string) => void };
 }
 
 /**
@@ -72,22 +58,7 @@ export function BodyEditor(props: BodyEditorProps) {
   return <PageEditor key={props.rowId} {...props} />;
 }
 
-function PageEditor({ rowId, rowTitle, content, onSave, onClose, name }: BodyEditorProps) {
-  // The name as typed, kept after a pause and on closing, as the page is.
-  const [named, setNamed] = useState(name?.value ?? "");
-  const naming = useRef({ named, was: name?.value ?? "", onChange: name?.onChange });
-  naming.current = { ...naming.current, named, onChange: name?.onChange };
-  const keepName = useCallback(() => {
-    const { named, was, onChange } = naming.current;
-    if (named === was || !onChange) return;
-    naming.current.was = named;
-    onChange(named);
-  }, []);
-  useEffect(() => {
-    const timer = setTimeout(keepName, SAVE_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [named, keepName]);
-  useEffect(() => keepName, [keepName]);
+function PageEditor({ rowId, rowTitle, content, onSave, onClose }: BodyEditorProps) {
   // Its file, as the writer names it (D64); a row named only by its id has no title in it.
   const pageFile = bodyFileName(rowId, rowTitle === rowId ? undefined : rowTitle);
   const [draft, setDraft] = useState(content);
@@ -125,7 +96,6 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose, name }: BodyEdi
   useEffect(() => flush, [flush]);
 
   const close = useCallback(() => {
-    keepName();
     if (pageSave(latest.current.saved, latest.current.draft) !== "ask") {
       flush();
       onClose();
@@ -141,7 +111,7 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose, name }: BodyEdi
       latest.current.onSave("");
       onClose();
     });
-  }, [flush, keepName, onClose, pageFile]);
+  }, [flush, onClose, pageFile]);
 
   // Escape closes it, as Done does (internal/useEscape: the document on the
   // web, the text input on macOS, nothing on touch screens).
@@ -153,7 +123,8 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose, name }: BodyEdi
     // The platform's sheet (PlatformControls): a card over the page on the
     // web and macOS, the system's sheet on a phone.
     <Sheet
-      title={rowTitle || rowId}
+      // Its name, never its id, which means nothing to whoever is reading.
+      title={rowTitle && rowTitle !== rowId ? rowTitle : "Untitled"}
       // The file it's kept in, for those working on the format. In a host's own
       // editor, what a reader wants to know: that it's saved. A Mac's sheet says
       // that at its foot, so it has no line here.
@@ -169,22 +140,7 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose, name }: BodyEdi
       dismissible={next !== "ask"}
       onDismiss={close}
       fill={!!HostEditor}
-      // A field at the head of the page can't sit under a bar of glass.
-      solidBar={!!name}
     >
-      {name ? (
-        <html.input
-          type="text"
-          dir="auto"
-          aria-label={name.label}
-          placeholder={name.label}
-          value={named}
-          // A row with no name yet is one just made: typing starts there.
-          autoFocus={name.value === ""}
-          onChange={(e: { target: { value: string } }) => setNamed(e.target.value)}
-          style={styles.name}
-        />
-      ) : null}
       {HostEditor ? (
         <HostEditor initialText={content} onChange={setDraft} />
       ) : (

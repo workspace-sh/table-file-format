@@ -10,8 +10,7 @@ import { categoriesPatch, rawChoices } from "@workspace.sh/table-core";
 function withoutUndefined(field: Field): Field {
   return Object.fromEntries(Object.entries(field).filter(([, v]) => v !== undefined)) as Field;
 }
-import { hasChoices, isSheet, newFieldId, renameProblem, renamesInIndex } from "@workspace.sh/table-core";
-import { columnWords } from "@workspace.sh/table-ui/shared";
+import { isSheet, newFieldId, renameProblem, renamesInIndex } from "@workspace.sh/table-core";
 import { insertRowAt, sheetDependents } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
@@ -326,26 +325,6 @@ export function rowNameFor(table: ParsedTable, rowId: string): string | null {
     }
   }
   return null;
-}
-
-/** The column a row is named by, to be typed on its page: the first that holds plain text a person writes. */
-export function nameColumn(table: ParsedTable): Field | null {
-  return table.schema.fields.find((f) => f.type === "string" && !f.computed && !f.deprecated && !f.attachment && !f.relation && !hasChoices(f) && (f.format === undefined || f.format === "default")) ?? null;
-}
-
-/** What a row's page edits as its name: null where there's no such column, or the row isn't held. */
-export function pageName(table: ParsedTable, rowId: string): { field: string; label: string; value: string } | null {
-  const column = nameColumn(table);
-  const row = column ? table.rows.find((r) => r.id === rowId) : undefined;
-  if (!column || !row) return null;
-  const value = row[column.name];
-  return { field: column.name, label: column.title ?? columnWords(column.name), value: typeof value === "string" ? value : "" };
-}
-
-/** A page's name field (BodyEditor's `name`), saving what's typed to the row; nothing where it has none. */
-export function namedPage(table: ParsedTable, rowId: string, dispatch: (action: { type: "updateRow"; rowId: string; field: string; value: unknown }) => void): { name?: { label: string; value: string; onChange: (value: string) => void } } {
-  const name = pageName(table, rowId);
-  return name ? { name: { label: name.label, value: name.value, onChange: (value) => dispatch({ type: "updateRow", rowId, field: name.field, value }) } } : {};
 }
 
 /** How many formulas read view `view` of table `key` by place (D41): none unless it's a Sheet view. */

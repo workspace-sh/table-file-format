@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 
 import type { EntryProblem, FormDefinition, FormField } from "@workspace.sh/table-core";
 import {
+  draftOf,
+  draftsChanged,
+  firstTyped,
+  initialDrafts,
   CONSENT,
   EMPTY_FORM,
   cannotSend,
@@ -285,4 +289,17 @@ test("which questions need an answer is said when there's something to tell apar
   assert.equal(requiredNote(formOf(needed, ask("b", "string"))), "some");
   assert.equal(requiredNote(formOf(needed, { ...needed, name: "b" })), "all");
   assert.equal(requiredNote(formOf(ask("a", "string"), ask("b", "string"))), null);
+});
+
+test("a form filled in before it's drawn holds what's known as its controls would", () => {
+  const form = formOf(ask("name", "string"), ask("when", "datetime"), ask("day", "date"), ask("done", "boolean"), ask("sure", "boolean", { required: true }), ask("size", "number"), ask("tags", "array", { choices: some("a", "b") }));
+  const known = { when: "2026-12-25T09:00:00", day: "2026-12-25", done: true, sure: false, size: 3, tags: ["b"], gone: "x" };
+  assert.deepEqual(initialDrafts(form, known), { when: "2026-12-25T09:00", day: "2026-12-25", done: true, sure: "no", size: "3", tags: ["b"] });
+  assert.equal(draftOf(form.fields[0]!, null), undefined);
+  assert.equal(firstTyped(form), "name");
+  assert.equal(firstTyped(formOf(ask("done", "boolean"))), undefined);
+  const start = initialDrafts(form, { day: "2026-12-25" });
+  assert.equal(draftsChanged(start, { ...start, name: "" }), false);
+  assert.equal(draftsChanged(start, { ...start, name: "Party" }), true);
+  assert.equal(draftsChanged(start, { ...start, day: "2026-12-26" }), true);
 });

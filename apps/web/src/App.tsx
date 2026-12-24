@@ -64,7 +64,6 @@ import {
   openSpreadsheet,
   spreadsheetText,
   rowTitleFor,
-  namedPage,
   save,
   schemaVersions,
   tableNameOf,
@@ -1326,7 +1325,6 @@ export function App() {
           key={`${state.active}/${state.openPage}`}
           rowId={state.openPage}
           rowTitle={rowTitleFor(table, state.openPage)}
-          {...namedPage(table, state.openPage, dispatch)}
           content={table.bodies?.[state.openPage] ?? ""}
           onSave={(content) => dispatch({ type: "updateBody", rowId: state.openPage!, content, table: state.active })}
           onClose={() => dispatch({ type: "openPage", rowId: null })}

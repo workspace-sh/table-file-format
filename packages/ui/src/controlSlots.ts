@@ -222,8 +222,6 @@ export interface SheetProps {
    * sheet gives it the whole space rather than a scroller of its own.
    */
   fill?: boolean;
-  /** The bar is opaque and what's held starts under it, where the platform's is otherwise glass over it. */
-  solidBar?: boolean;
   children: ReactNode;
 }
 

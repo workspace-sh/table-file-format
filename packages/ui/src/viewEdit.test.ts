@@ -17,6 +17,7 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  addingView,
   isUnstarted,
   columnWords,
   questionField,
@@ -315,4 +316,9 @@ test("only a new table nothing has been done with is offered what to start as", 
   assert.equal(isUnstarted({ ...view, sort: [{ field: "title", direction: "asc" }] }, schema, 0), false);
   assert.equal(isUnstarted(view, { fields: [...schema.fields, { name: "b", type: "string" }] }, 0), false);
   assert.equal(isUnstarted({ ...view, layout: "board" }, schema, 0), false);
+});
+
+test("a row added from a view is asked every column a person can fill in, the view's own first", () => {
+  const asked = addingView({ ...plainView, layout: "board", fields: ["email", "total", "name"] }, formSchema);
+  assert.deepEqual([asked.layout, asked.fields], ["form", ["email", "name", "tags"]]);
 });

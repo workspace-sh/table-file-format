@@ -17,9 +17,12 @@ import {
   DURATION_UNITS,
   EMPTY_FORM,
   cannotSend,
+  draftsChanged,
   durationDraft,
   durationParts,
   entryValues,
+  firstTyped,
+  initialDrafts,
   formControl,
   formInputHints,
   formReduce,
@@ -58,6 +61,21 @@ export interface TableFormProps {
   preview?: boolean;
   words?: Partial<FormWords>;
   locale?: string;
+  /** What's known of the entry already, by field name: filled in, and theirs to change. */
+  initial?: Record<string, unknown>;
+  /** Only the questions, for a sheet that has its own title and buttons: no heading, preview note or Send. */
+  bare?: boolean;
+  /** Starts in the first question that's typed into, the keyboard up. */
+  autoFocus?: boolean;
+  /** Given the form's Send, for a button outside it. */
+  handle?: { current: FormHandle | null };
+  /** Told whether anything has been typed or chosen since it opened. */
+  onTyped?: (typed: boolean) => void;
+}
+
+/** What a sheet around a form asks of it. */
+export interface FormHandle {
+  send: () => void;
 }
 
 /** The keyboard a text answer asks for, by the names SwiftUI's UIKit and AppKit share. */
@@ -105,6 +123,8 @@ export type PictureRow =
       maxLength?: number;
       /** What Return does: on to the next question, or send. Absent where Return is a new line. */
       returns?: "next" | "send";
+      /** Where typing starts as the form opens. */
+      autoFocus?: boolean;
       /** The part of a two-part answer it is (a month's year, a duration's amount): said to assistive technology. */
       label?: string;
     }
@@ -193,27 +213,34 @@ export function draftNow(mode: "date" | "time" | "datetime", d: Date = new Date(
 }
 
 /** A form, filled in on a native platform: its picture and what to do with an action. */
-export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
+export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
   const context = { form, check, ...(locale ? { locale } : {}) };
 
-  const [state, setState] = useState<FormState>(EMPTY_FORM);
+  const [start] = useState(() => initialDrafts(form, initial));
+  const [state, setState] = useState<FormState>(() => ({ ...EMPTY_FORM, drafts: start }));
   // Native text fields hold their own text, seeded once: another entry is a new set of them.
   const [round, setRound] = useState(0);
-  const [focus, setFocus] = useState<{ at: string; n: number } | undefined>(undefined);
+  const [focus, setFocus] = useState<{ at: string; n: number } | undefined>(() => {
+    const at = autoFocus ? firstTyped(form) : undefined;
+    return at === undefined ? undefined : { at, n: 1 };
+  });
   const [tries, setTries] = useState(0);
   const latest = useRef({ state, context, onSubmit });
   latest.current.context = context;
   latest.current.onSubmit = closed ? undefined : onSubmit;
 
+  const typedRef = useRef(onTyped);
+  typedRef.current = onTyped;
   const tell = useCallback((event: FormEvent): FormState => {
     const next = formReduce(latest.current.state, event, latest.current.context);
     latest.current.state = next;
     setState(next);
+    if (event.type === "answer") typedRef.current?.(draftsChanged(start, next.drafts));
     return next;
-  }, []);
+  }, [start]);
   const goTo = useCallback((at: string) => setFocus((was) => ({ at, n: (was?.n ?? 0) + 1 })), []);
 
   const leaving = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -265,6 +292,10 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
         if (at) goTo(at);
       });
   }, [tell, goTo]);
+
+  useEffect(() => {
+    if (handle) handle.current = { send };
+  }, [handle, send]);
 
   const act = useCallback(
     (a: PictureAction) => {
@@ -337,7 +368,22 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
   );
 
   const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
-  return { picture, act };
+  if (autoFocus) markFocus(picture, firstTyped(form));
+  return { picture: bare ? questionsOnly(picture) : picture, act };
+}
+
+/** A form's questions alone: a sheet around it has the title and the buttons. */
+export function questionsOnly(picture: FormPicture): FormPicture {
+  const { description: _d, preview: _p, note: _n, send, ...rest } = picture;
+  // Why it couldn't be added is still said.
+  const why = send?.summary ?? send?.failure;
+  return { ...rest, title: "", ...(why ? { note: why } : {}) };
+}
+
+/** The text field a form opens in, marked so its drawing gives it the keyboard as it's made. */
+function markFocus(picture: FormPicture, at: string | undefined): void {
+  const row = picture.sections.find((s) => s.at === at)?.rows[0];
+  if (row?.kind === "text") row.autoFocus = true;
 }
 
 /** What a form shows, given how far it's been filled in: the picture a platform draws. */

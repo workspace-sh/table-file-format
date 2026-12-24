@@ -22,7 +22,7 @@ import { derive } from "./appState.ts";
 import type { Row } from "@workspace.sh/table-core";
 import { useIndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
 import { LayoutView } from "./layoutView.tsx";
-import { namedPage, rowTitleFor } from "./edits.ts";
+import { rowTitleFor } from "./edits.ts";
 import { askName } from "./askName";
 import { viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import { previewLinkAddress, previewLinked, previewRows, type EmbedPreviewed } from "./embedPreviewRead.ts";
@@ -380,7 +380,6 @@ function Shown({
           key={`${state.active}/${state.openPage}`}
           rowId={state.openPage}
           rowTitle={rowTitleFor(table, state.openPage)}
-          {...namedPage(table, state.openPage, dispatch)}
           content={table.bodies?.[state.openPage] ?? ""}
           onSave={(content) => dispatch({ type: "updateBody", rowId: state.openPage!, content, table: state.active })}
           onClose={() => dispatch({ type: "openPage", rowId: null })}

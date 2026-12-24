@@ -13,7 +13,7 @@ import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { html, css } from "react-strict-dom";
 import { isSheet, newId, newViewId } from "@workspace.sh/table-core";
 import type { Row } from "@workspace.sh/table-core";
-import { asStored, bundleOf, bundleTables, ingestingText, isReview, offeredName, namedPage, readingText, reviewCallbacks, rowTitleFor, sheetReaders, tableNameOf, undoRedoMenu, viewCallbacks, viewSearches, viewsMenu } from "@workspace.sh/table-app";
+import { asStored, bundleOf, bundleTables, ingestingText, isReview, offeredName, readingText, reviewCallbacks, rowTitleFor, sheetReaders, tableNameOf, undoRedoMenu, viewCallbacks, viewSearches, viewsMenu } from "@workspace.sh/table-app";
 import { useDepartedToast } from "@workspace.sh/table-app/react";
 import { BodyEditor, CellEditorContext, PageGutter, PageScrollContext, PortalHost, ViewSettings, canInsertAt, pageScrollOver } from "@workspace.sh/table-ui";
 import type { PlaceMeasure } from "@workspace.sh/table-ui/shared";
@@ -457,7 +457,6 @@ export default function TableScreen() {
             key={`${state.active}/${state.openPage}`}
             rowId={state.openPage}
             rowTitle={rowTitleFor(table, state.openPage)}
-          {...namedPage(table, state.openPage, dispatch)}
             content={table.bodies?.[state.openPage] ?? ""}
             onSave={(content) => dispatch({ type: "updateBody", rowId: state.openPage!, content, table: state.active })}
             onClose={() => dispatch({ type: "openPage", rowId: null })}
