@@ -84,6 +84,21 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
     case "choice":
       return <Choice row={row} />;
     case "info":
+      if (row.remove) {
+        return (
+          <HStack spacing={8}>
+            <VStack alignment="leading" spacing={2}>
+              <Text>{row.label}</Text>
+              <Text modifiers={[foregroundStyle("secondary"), font({ textStyle: "footnote" })]}>{row.value}</Text>
+            </VStack>
+            <Spacer />
+            {/* Borderless, so only a press on it takes it away, not one anywhere on the row. */}
+            <Button onPress={row.remove.run} modifiers={[buttonStyle("borderless"), accessibilityLabel(row.remove.label)]}>
+              <Image systemName="minus.circle.fill" size={20} modifiers={[foregroundStyle(PlatformColor("systemRed") as unknown as string)]} />
+            </Button>
+          </HStack>
+        );
+      }
       if (row.onOpen) {
         return (
           <Button onPress={row.onOpen} modifiers={[buttonStyle("plain")]}>

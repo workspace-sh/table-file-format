@@ -841,10 +841,111 @@ export function deleteSectionPatch(view: View, id: string): Partial<View> {
   return { form: withSaid(form, "sections", sections.length ? sections : undefined) };
 }
 
-/** `markdown` with a link to `section` at its end. */
-export function withLink(markdown: string, section: ViewFormSection): string {
-  const before = markdown.trimEnd();
-  return `${before}${before ? " " : ""}[${sectionName(section).replace(/[[\]]/g, "")}](#${section.id})`;
+// Settings never show a link's markdown: a field holds the plain words, and its links are rows beneath it
+// (`formLinks`). What's typed is put back around the links where they were (`editedWords`).
+
+/** A link within the form, as `[words](#id)` is written (not a picture's). */
+const IN_FORM = /(?<!!)\[([^\]\n]*)\]\(#([a-z0-9-]+)\)/g;
+
+interface Span {
+  start: number;
+  end: number;
+  to: string;
+}
+
+/** `markdown` as its field shows it, and where in that its links are. */
+function unmarked(markdown: string): { words: string; spans: Span[] } {
+  const spans: Span[] = [];
+  let words = "";
+  let read = 0;
+  for (const found of markdown.matchAll(IN_FORM)) {
+    words += markdown.slice(read, found.index);
+    spans.push({ start: words.length, end: words.length + found[1]!.length, to: found[2]! });
+    words += found[1];
+    read = found.index + found[0].length;
+  }
+  return { words: words + markdown.slice(read), spans };
+}
+
+/** The words with their links written back in. A link left with no words goes, as does a bracket that would break one. */
+function marked(words: string, spans: Span[]): string {
+  let out = "";
+  let read = 0;
+  for (const { start, end, to } of [...spans].sort((a, b) => a.start - b.start)) {
+    // A link can't run on to another line: it stops at the first.
+    const line = words.slice(start, end).split("\n")[0]!;
+    const linked = line.replace(/[[\]]/g, "");
+    if (start < read || !linked.trim()) continue;
+    out += `${words.slice(read, start)}[${linked}](#${to})`;
+    read = start + line.length;
+  }
+  return out + words.slice(read);
+}
+
+/** What a field with links in it shows. */
+export const plainWords = (markdown: string): string => unmarked(markdown).words;
+
+/** The links a field's words have, in order. */
+export function formLinks(markdown: string): { words: string; to: string }[] {
+  const { words, spans } = unmarked(markdown);
+  return spans.map((s) => ({ words: words.slice(s.start, s.end), to: s.to }));
+}
+
+/**
+ * `markdown` after its field's words were changed to `next`. A link stays on its words: on what's left of them
+ * when some are deleted or typed over, with what's typed inside them taken in, and gone with the last of them.
+ */
+export function editedWords(markdown: string, next: string): string {
+  const { words, spans } = unmarked(markdown);
+  if (!spans.length) return next;
+  // One change at a time, as typing, pasting and correcting are: what's the same at each end, and what lies between.
+  let head = 0;
+  while (head < words.length && head < next.length && words[head] === next[head]) head++;
+  let tail = 0;
+  while (tail < words.length - head && tail < next.length - head && words[words.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  const cut = words.length - tail;
+  const put = next.length - tail;
+  const moved = spans.map((s) => {
+    // Wholly before the change, or wholly after it.
+    if (s.end <= head) return s;
+    if (s.start >= cut) return { ...s, start: s.start + put - cut, end: s.end + put - cut };
+    // Changed within it: it takes what was typed. Over one of its ends: it keeps what's left.
+    const start = s.start <= head ? s.start : put;
+    const end = s.end >= cut ? s.end + put - cut : head;
+    return { ...s, start, end };
+  });
+  return marked(next, moved);
+}
+
+/** `markdown` with the first `phrase` of its words not yet linked made a link to `to`. Null where it hasn't them. */
+export function linkWords(markdown: string, phrase: string, to: string): string | null {
+  const wanted = phrase.trim();
+  if (!wanted || wanted.includes("\n")) return null;
+  const { words, spans } = unmarked(markdown);
+  for (let at = words.indexOf(wanted); at >= 0; at = words.indexOf(wanted, at + 1)) {
+    if (!spans.some((s) => at < s.end && at + wanted.length > s.start)) return marked(words, [...spans, { start: at, end: at + wanted.length, to }]);
+  }
+  return null;
+}
+
+/** `markdown` with its `index`th link taken off, its words left. */
+export function unlinkAt(markdown: string, index: number): string {
+  const { words, spans } = unmarked(markdown);
+  return marked(words, spans.filter((_, i) => i !== index));
+}
+
+/** A link being made: which field's words, which of them, and the text they go to. */
+export interface LinkDraft {
+  field: string;
+  words: string;
+  to: string;
+}
+
+/** A link begun for `field`: all its words, where they're one line and none is linked, and the one text there is. */
+export function newLink(field: string, markdown: string, sections: readonly ViewFormSection[]): LinkDraft {
+  const { words, spans } = unmarked(markdown);
+  const all = spans.length === 0 && !words.trim().includes("\n") ? words.trim() : "";
+  return { field, words: all, to: sections.length === 1 ? sections[0]!.id : "" };
 }
 
 /** The questions a piece of text's condition may be about: any the form asks. */
