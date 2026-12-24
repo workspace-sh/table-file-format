@@ -55,8 +55,9 @@ const SheetContext = createContext<SheetFacts | null>(null);
 let shown: { owner: string; sections: SettingsSection[]; sheet: SheetFacts } | null = null;
 
 /** A row as the inspector reads it: its words and values, without what it does. */
-/** The id of the button that opens a row, beside the row's own. */
+/** The id of the button that opens a row, beside the row's own, and of the one that takes it away. */
 const OPEN = ":open";
+const REMOVE = ":remove";
 const opening = (row: { id: string; onOpen?: () => void }) => (row.onOpen ? { actions: [{ kind: "action", id: `${row.id}${OPEN}`, label: "Edit" }] } : {});
 
 function plain(row: SettingsRow): object {
@@ -64,7 +65,7 @@ function plain(row: SettingsRow): object {
     case "text":
       return { kind: row.kind, id: row.id, label: row.label, value: row.value, placeholder: row.placeholder, autoFocus: row.autoFocus, submits: !!row.onSubmit, grows: row.grows };
     case "info":
-      return { kind: row.kind, id: row.id, label: row.label, value: row.warning ?? row.value, ...opening(row) };
+      return { kind: row.kind, id: row.id, label: row.label, value: row.warning ?? row.value, ...(row.remove ? { actions: [{ kind: "action", id: `${row.id}${REMOVE}`, label: row.remove.label, role: "destructive" }] } : opening(row)) };
     case "choice":
       return { kind: row.kind, id: row.id, label: row.label, value: row.value, options: row.options, style: row.style };
     case "toggle":
@@ -105,9 +106,14 @@ export function onSettingsFormEvent(e: SettingsFormEvent): void {
   }
   // A row that opens has a button of its own for it (plain()): its press is the row's.
   const opens = e.id?.endsWith(OPEN) ? e.id.slice(0, -OPEN.length) : undefined;
-  const id = opens ?? e.id;
+  const removes = e.id?.endsWith(REMOVE) ? e.id.slice(0, -REMOVE.length) : undefined;
+  const id = opens ?? removes ?? e.id;
   const row = id === undefined ? undefined : sections.map((s) => find(s.rows, id)).find(Boolean);
   if (!row) return;
+  if (removes !== undefined) {
+    if (e.what === "press" && row.kind === "info") row.remove?.run();
+    return;
+  }
   if (opens !== undefined) {
     if (e.what === "press" && (row.kind === "toggle" || row.kind === "info")) row.onOpen?.();
     return;

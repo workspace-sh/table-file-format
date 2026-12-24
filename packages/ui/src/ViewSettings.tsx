@@ -32,7 +32,13 @@ import {
   sectionName,
   sectionPatch,
   textConditionFields,
-  withLink,
+  editedWords,
+  formLinks,
+  linkWords,
+  newLink,
+  plainWords,
+  unlinkAt,
+  type LinkDraft,
   type TextDraft,
   columnWords,
   conditionFor,
@@ -125,6 +131,8 @@ export function ViewSettings({
   // A piece of text being written, and the one whose page is open.
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
   const [editingText, setEditingText] = useState<string | null>(null);
+  // A link being made in one of the form's fields.
+  const [linking, setLinking] = useState<LinkDraft | null>(null);
   const openedText = view.layout === "form" && editingText !== null ? view.form?.sections?.find((s) => s.id === editingText) : undefined;
   const textPatch = textDraft && addTextPatch(view, textDraft);
   const addText = () => {
@@ -372,9 +380,9 @@ export function ViewSettings({
             <html.input type="text" aria-label="Title" placeholder="No title" value={openedText.title ?? ""} onChange={(e: { target: { value: string } }) => onChange(sectionPatch(view, openedText.id, { title: e.target.value }))} style={[styles.input, styles.textInput]} />
           </FieldRow>
           <FieldRow label="Text">
-            <html.textarea aria-label="Text" rows={4} value={openedText.text ?? ""} onChange={(e: { target: { value: string } }) => onChange(sectionPatch(view, openedText.id, { text: e.target.value }))} style={[styles.input, styles.textInput]} />
+            <html.textarea aria-label="Text" rows={4} value={plainWords(openedText.text ?? "")} onChange={(e: { target: { value: string } }) => onChange(sectionPatch(view, openedText.id, { text: editedWords(openedText.text ?? "", e.target.value) }))} style={[styles.input, styles.textInput]} />
           </FieldRow>
-          <LinkTo view={view} not={openedText.id} style={styles.input} onPick={(to) => onChange(sectionPatch(view, openedText.id, { text: withLink(openedText.text ?? "", to) }))} />
+          <Links field={`text-${openedText.id}`} markdown={openedText.text ?? ""} view={view} not={openedText.id} draft={linking} onDraft={setLinking} onChange={(text) => onChange(sectionPatch(view, openedText.id, { text }))} />
           {openedText.title ? (
             <FieldRow label="Folded">
               <Toggle role="setting" checked={openedText.folded === true} onChange={(on) => onChange(sectionPatch(view, openedText.id, { folded: on }))} style={styles.check}>
@@ -550,12 +558,12 @@ export function ViewSettings({
             <Fragment key={text.key}>
             <FieldRow label={text.label}>
               {"grows" in text ? (
-                <html.textarea aria-label={text.label} rows={2} placeholder={formTextPlaceholder(view, text.key)} value={view.form?.[text.key] ?? ""} onChange={(e: { target: { value: string } }) => onChange(formTextPatch(view, text.key, e.target.value))} style={[styles.input, styles.textInput]} />
+                <html.textarea aria-label={text.label} rows={2} placeholder={formTextPlaceholder(view, text.key)} value={LINKING.has(text.key) ? plainWords(view.form?.[text.key] ?? "") : (view.form?.[text.key] ?? "")} onChange={(e: { target: { value: string } }) => onChange(formTextPatch(view, text.key, LINKING.has(text.key) ? editedWords(view.form?.[text.key] ?? "", e.target.value) : e.target.value))} style={[styles.input, styles.textInput]} />
               ) : (
                 <html.input type="text" aria-label={text.label} placeholder={formTextPlaceholder(view, text.key)} value={view.form?.[text.key] ?? ""} onChange={(e: { target: { value: string } }) => onChange(formTextPatch(view, text.key, e.target.value))} style={[styles.input, styles.textInput]} />
               )}
             </FieldRow>
-            {LINKING.has(text.key) ? <LinkTo view={view} style={styles.input} onPick={(to) => onChange(formTextPatch(view, text.key, withLink(view.form?.[text.key] ?? "", to)))} /> : null}
+            {LINKING.has(text.key) ? <Links field={text.key} markdown={view.form?.[text.key] ?? ""} view={view} draft={linking} onDraft={setLinking} onChange={(next) => onChange(formTextPatch(view, text.key, next))} /> : null}
             </Fragment>
           ))}
         </>
@@ -733,7 +741,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText })}
+          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking })}
         />
       </SheetControl>
     );
@@ -778,22 +786,64 @@ function fieldOptions(fields: Field[], none?: string): SelectOption[] {
 /** The form's words that can link to its text: what's said once it's sent has none in view. */
 const LINKING: ReadonlySet<string> = new Set(["description", "consent"]);
 
-/** "Link to…": a section chosen is linked to at the end of the words it's beside. Nothing without one to link to. */
-function LinkTo({ view, not, style, onPick }: { view: View; not?: string; style: unknown; onPick: (to: ViewFormSection) => void }) {
-  const sections = (view.form?.sections ?? []).filter((s) => s.id !== not);
-  if (sections.length === 0) return null;
+/** What a link's row says it goes to. */
+const goesTo = (sections: readonly ViewFormSection[], id: string) => {
+  const section = sections.find((s) => s.id === id);
+  return `→ ${section ? sectionName(section) : "text that isn’t there"}`;
+};
+
+/** A field's links, each in words with a way to take it off, and making one: nothing of how they're written. */
+function Links({ field, markdown, view, not, draft, onDraft, onChange }: { field: string; markdown: string; view: View; not?: string; draft: LinkDraft | null; onDraft: (draft: LinkDraft | null) => void; onChange: (markdown: string) => void }) {
+  const all = view.form?.sections ?? [];
+  const sections = all.filter((s) => s.id !== not);
+  const links = formLinks(markdown);
+  const open = draft?.field === field ? draft : null;
+  const made = open?.to ? linkWords(markdown, open.words, open.to) : null;
+  if (links.length === 0 && sections.length === 0) return null;
   return (
-    <FieldRow label="Link to…">
-      <Select
-        value=""
-        options={[{ value: "", label: "Choose text" }, ...sections.map((s) => ({ value: s.id, label: sectionName(s) }))]}
-        onChange={(id) => {
-          const to = sections.find((s) => s.id === id);
-          if (to) onPick(to);
-        }}
-        style={style as never}
-      />
-    </FieldRow>
+    <>
+      {links.map((link, i) => (
+        <html.div key={i} style={styles.row}>
+          <html.span style={styles.check}>
+            “{link.words}” {goesTo(all, link.to)}
+          </html.span>
+          <html.button style={styles.remove} aria-label={`Remove the link on ${link.words}`} onClick={() => onChange(unlinkAt(markdown, i))}>
+            ×
+          </html.button>
+        </html.div>
+      ))}
+      {open ? (
+        <html.div style={styles.rule}>
+          <FieldRow label="Words">
+            <html.input type="text" aria-label="Words to link" placeholder="Which words" value={open.words} onChange={(e: { target: { value: string } }) => onDraft({ ...open, words: e.target.value })} style={[styles.input, styles.textInput]} />
+          </FieldRow>
+          <FieldRow label="Go to">
+            <Select value={open.to} options={[{ value: "", label: "Choose text" }, ...sections.map((s) => ({ value: s.id, label: sectionName(s) }))]} onChange={(to) => onDraft({ ...open, to })} style={styles.input} />
+          </FieldRow>
+          {open.words.trim() && open.to && made === null ? <html.span style={styles.note}>Those words aren’t there, or are linked already.</html.span> : null}
+          <html.div style={styles.row}>
+            <html.button
+              style={[styles.add, made === null && styles.off]}
+              disabled={made === null}
+              onClick={() => {
+                if (made === null) return;
+                onChange(made);
+                onDraft(null);
+              }}
+            >
+              Add link
+            </html.button>
+            <html.button style={styles.add} onClick={() => onDraft(null)}>
+              Cancel
+            </html.button>
+          </html.div>
+        </html.div>
+      ) : sections.length > 0 ? (
+        <html.button style={styles.add} onClick={() => onDraft(newLink(field, markdown, sections))}>
+          Link…
+        </html.button>
+      ) : null}
+    </>
   );
 }
 
@@ -839,6 +889,8 @@ function viewSettingsSections({
   addingText,
   editingText,
   onEditText,
+  linking,
+  onLinking,
   reorderHint = "Touch and hold to reorder.",
 }: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders"> & {
   arrange: ViewSettingsProps["onChange"];
@@ -853,6 +905,9 @@ function viewSettingsSections({
   /** The piece of text opened in place of the list, by its section's id, and opening one. */
   editingText?: string | undefined;
   onEditText?: (id: string | null) => void;
+  /** A link being made in one of the form's fields. */
+  linking?: LinkDraft | null;
+  onLinking?: (draft: LinkDraft | null) => void;
 }): SettingsSection[] {
   const choices = viewFieldChoices(schema);
   const live = choices.live;
@@ -1018,31 +1073,53 @@ function viewSettingsSections({
     return {
       id: "words",
       title: "Words",
-      rows: FORM_TEXTS.flatMap((text): SettingsRow[] => [
-        {
-          kind: "text",
-          id: `form-${text.key}`,
-          label: text.label,
-          value: view.form?.[text.key] ?? "",
-          placeholder: formTextPlaceholder(view, text.key),
-          ...("grows" in text ? { grows: true } : {}),
-          // A link put in from the row below shows in the field.
-          ...(LINKING.has(text.key) ? { follows: true } : {}),
-          onChange: (value: string) => onChange(formTextPatch(view, text.key, value)),
-        },
-        ...(LINKING.has(text.key) ? linkRows(`link-${text.key}`, `Link in ${text.label.toLowerCase()}`, undefined, (to) => onChange(formTextPatch(view, text.key, withLink(view.form?.[text.key] ?? "", to)))) : []),
-      ]),
+      rows: FORM_TEXTS.flatMap((text): SettingsRow[] => {
+        const written = view.form?.[text.key] ?? "";
+        const links = LINKING.has(text.key);
+        const set = (next: string) => onChange(formTextPatch(view, text.key, next));
+        return [
+          {
+            kind: "text",
+            id: `form-${text.key}`,
+            label: text.label,
+            // The plain words: their links are the rows beneath.
+            value: links ? plainWords(written) : written,
+            placeholder: formTextPlaceholder(view, text.key),
+            ...("grows" in text ? { grows: true } : {}),
+            onChange: (value: string) => set(links ? editedWords(written, value) : value),
+          },
+          ...(links ? linkRows(text.key, written, undefined, set) : []),
+        ];
+      }),
     };
   }
-  /** "Link to…" for the words above it: nothing without a piece of text to link to. */
-  function linkRows(id: string, label: string, not: string | undefined, pick: (to: ViewFormSection) => void): SettingsRow[] {
-    const to = (view.form?.sections ?? []).filter((s) => s.id !== not);
-    if (to.length === 0) return [];
+  /** A field's links, each in words with a way to take it off, and making one: nothing of how they're written. */
+  function linkRows(field: string, markdown: string, not: string | undefined, set: (markdown: string) => void): SettingsRow[] {
+    const all = view.form?.sections ?? [];
+    const sections = all.filter((s) => s.id !== not);
+    const rows: SettingsRow[] = formLinks(markdown).map((link, i) => ({ kind: "info", id: `${field}-link-${i}`, label: `“${link.words}”`, value: goesTo(all, link.to), remove: { label: "Remove Link", run: () => set(unlinkAt(markdown, i)) } }));
+    if (sections.length === 0 || !onLinking) return rows;
+    const open = linking?.field === field ? linking : null;
+    if (!open) return [...rows, { kind: "action", id: `${field}-link`, label: "Link…", role: "add", onPress: () => onLinking(newLink(field, markdown, sections)) }];
+    const made = open.to ? linkWords(markdown, open.words, open.to) : null;
     return [
-      choice(id, label, "", [{ value: "", label: "Choose text" }, ...to.map((s) => ({ value: s.id, label: sectionName(s) }))], (picked) => {
-        const section = to.find((s) => s.id === picked);
-        if (section) pick(section);
-      }),
+      ...rows,
+      { kind: "text", id: `${field}-link-words`, label: "Words", value: open.words, placeholder: "Which words", follows: true, onChange: (words) => onLinking({ ...open, words }) },
+      choice(`${field}-link-to`, "Go to", open.to, [{ value: "", label: "Choose text" }, ...sections.map((s) => ({ value: s.id, label: sectionName(s) }))], (to) => onLinking({ ...open, to })),
+      ...(open.words.trim() && open.to && made === null ? [{ kind: "info" as const, id: `${field}-link-none`, label: "Not found", value: "Those words aren’t there, or are linked already" }] : []),
+      {
+        kind: "action",
+        id: `${field}-link-make`,
+        label: "Add Link",
+        role: "add",
+        disabled: made === null,
+        onPress: () => {
+          if (made === null) return;
+          set(made);
+          onLinking(null);
+        },
+      },
+      { kind: "action", id: `${field}-link-cancel`, label: "Cancel", onPress: () => onLinking(null) },
     ];
   }
   /** One piece of text: its title and words, whether it's folded, when it's shown, and deleting it. */
@@ -1056,8 +1133,8 @@ function viewSettingsSections({
         id: "text",
         rows: [
           { kind: "text", id: `text-title-${id}`, label: "Title", value: section.title ?? "", placeholder: "No title", grows: true, onChange: (title) => onChange(sectionPatch(view, id, { title })) },
-          { kind: "text", id: `text-words-${id}`, label: "Text", value: section.text ?? "", placeholder: "What it says", grows: true, follows: true, onChange: (text) => onChange(sectionPatch(view, id, { text })) },
-          ...linkRows(`text-link-${id}`, "Link to…", id, (to) => onChange(sectionPatch(view, id, { text: withLink(section.text ?? "", to) }))),
+          { kind: "text", id: `text-words-${id}`, label: "Text", value: plainWords(section.text ?? ""), placeholder: "What it says", grows: true, onChange: (next) => onChange(sectionPatch(view, id, { text: editedWords(section.text ?? "", next) })) },
+          ...linkRows(`text-${id}`, section.text ?? "", id, (text) => onChange(sectionPatch(view, id, { text }))),
           ...(section.title ? [{ kind: "toggle" as const, id: `text-folded-${id}`, label: "Folded", value: section.folded === true, onChange: (folded: boolean) => onChange(sectionPatch(view, id, { folded })) }] : []),
         ],
       },

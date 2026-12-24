@@ -252,8 +252,8 @@ export type SettingsRow =
       /** Return pressed: the text as typed. */
       onSubmit?: (value: string) => void;
     }
-  /** A fact shown, not edited: its label and its value. */
-  | { kind: "info"; id: string; label: string; value: string; onOpen?: () => void; warning?: string }
+  /** A fact shown, not edited: its label and its value. `remove`: it can be taken away, and what that's called. */
+  | { kind: "info"; id: string; label: string; value: string; onOpen?: () => void; warning?: string; remove?: { label: string; run: () => void } }
   /** One choice from a list, labelled: a menu. */
   | {
       kind: "choice";

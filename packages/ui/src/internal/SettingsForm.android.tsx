@@ -298,6 +298,13 @@ function FormRow({ row, colors }: { row: SettingsRow; colors: Colors }): ReactEl
           <ListItem.SupportingContent>
             <Text>{row.value}</Text>
           </ListItem.SupportingContent>
+          {row.remove ? (
+            <ListItem.TrailingContent>
+              <TextButton onClick={row.remove.run}>
+                <Text>{row.remove.label}</Text>
+              </TextButton>
+            </ListItem.TrailingContent>
+          ) : null}
         </ListItem>
       );
     case "toggle":
