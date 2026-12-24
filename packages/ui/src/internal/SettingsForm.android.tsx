@@ -260,7 +260,7 @@ function CompactPart({ row, colors }: { row: SettingsRow; colors: Colors }): Rea
   switch (row.kind) {
     case "info":
       return (
-        <Text color={colors.onSurfaceVariant} style={{ typography: "bodyMedium" }} modifiers={[padding(12, 0, 12, 0)]}>
+        <Text color={colors.onSurfaceVariant} style={{ typography: "bodyMedium" }} modifiers={[padding(12, 0, 12, 0), ...(row.onOpen ? [clickable(row.onOpen)] : [])]}>
           {`${row.label} ${row.value}`}
         </Text>
       );
@@ -268,7 +268,7 @@ function CompactPart({ row, colors }: { row: SettingsRow; colors: Colors }): Rea
       // Among other parts a switch still says what it's for.
       return (
         <>
-          <Text modifiers={[padding(12, 0, 12, 0)]}>{row.label}</Text>
+          <Text modifiers={[padding(12, 12, 12, 12), ...(row.onOpen ? [clickable(row.onOpen)] : [])]}>{row.label}</Text>
           <Switch value={row.value} onCheckedChange={row.onChange} />
         </>
       );

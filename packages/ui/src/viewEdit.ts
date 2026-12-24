@@ -679,11 +679,56 @@ export function newCondition(view: View, schema: TableSchema): { question: strin
   const picked = (question: Field) => earlierQuestions(view, schema, question.name).filter((f) => f.type === "boolean" || enumOptions(f).length > 0).at(-1);
   const question = free.find(picked) ?? free[0];
   if (!question) return null;
-  const before = picked(question) ?? earlierQuestions(view, schema, question.name).at(-1);
+  const when = conditionFor(view, schema, question.name);
+  return when ? { question: question.name, when } : null;
+}
+
+/** The condition `question` starts with: on the nearest choice or yes or no before it, else the one asked just before. Null where it can have none. */
+export function conditionFor(view: View, schema: TableSchema, question: string): ViewFilter[] | null {
+  if (!conditionalQuestions(view, schema).some((f) => f.name === question)) return null;
+  const earlier = earlierQuestions(view, schema, question);
+  const before = earlier.filter((f) => f.type === "boolean" || enumOptions(f).length > 0).at(-1) ?? earlier.at(-1);
   const filter = before ? newFilter([before]) : null;
   // Several choices are held together, so they are asked for one of them.
   if (filter && before!.type === "array") filter.operator = "contains";
-  return filter ? { question: question.name, when: [filter] } : null;
+  return filter ? [filter] : null;
+}
+
+// ─── A form's own words, and each question's ───
+
+/** The words a form says for itself, as its settings ask for them. `grows`: more than a line. */
+export const FORM_TEXTS = [
+  { key: "title", label: "Title" },
+  { key: "description", label: "Introduction", grows: true },
+  { key: "consent", label: "Line to agree to", grows: true },
+  { key: "send_label", label: "Send button" },
+  { key: "confirmation", label: "After sending", grows: true },
+] as const;
+export type FormTextKey = (typeof FORM_TEXTS)[number]["key"];
+
+/** What a form's text shows while it's empty: what's said in its place. */
+export function formTextPlaceholder(view: View, key: FormTextKey): string {
+  return { title: view.name, description: "Said above the questions", consent: "Nothing to agree to", send_label: "Send", confirmation: "The usual thanks" }[key];
+}
+
+/** `map` with `key` set, or taken out when there's nothing to say; undefined once empty. */
+function withSaid<T extends object>(map: T | undefined, key: string, value: unknown): T | undefined {
+  const next: Record<string, unknown> = { ...(map as Record<string, unknown> | undefined) };
+  if (value === "" || value === false || value === undefined) delete next[key];
+  else next[key] = value;
+  return Object.keys(next).length > 0 ? (next as T) : undefined;
+}
+
+/** One of the form's own texts, kept exactly as typed. */
+export function formTextPatch(view: View, key: FormTextKey, value: string): Partial<View> {
+  return { form: withSaid(view.form, key, value) };
+}
+
+/** How the form asks `question`: its wording, help, or that it must be answered. */
+export function questionWordsPatch(view: View, question: string, words: { label?: string; help?: string; required?: boolean }): Partial<View> {
+  let asked = view.form?.questions?.[question];
+  for (const [key, value] of Object.entries(words)) asked = withSaid(asked, key, value);
+  return { form: withSaid(view.form, "questions", withSaid(view.form?.questions, question, asked)) };
 }
 
 /** A condition moved to another question; one about a question not asked before that one starts afresh. */

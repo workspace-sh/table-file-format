@@ -17,6 +17,9 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  conditionFor,
+  formTextPatch,
+  questionWordsPatch,
   addingView,
   isUnstarted,
   columnWords,
@@ -321,4 +324,15 @@ test("only a new table nothing has been done with is offered what to start as", 
 test("a row added from a view is asked every column a person can fill in, the view's own first", () => {
   const asked = addingView({ ...plainView, layout: "board", fields: ["email", "total", "name"] }, formSchema);
   assert.deepEqual([asked.layout, asked.fields], ["form", ["email", "name", "tags"]]);
+});
+
+test("a form's words and a question's are kept as typed, and nothing is left behind once cleared", () => {
+  const view = { ...plainView, layout: "form" as const, fields: ["name", "email"] };
+  assert.deepEqual(formTextPatch(view, "consent", "I agree "), { form: { consent: "I agree " } });
+  assert.deepEqual(formTextPatch({ ...view, form: { consent: "Yes" } }, "consent", ""), { form: undefined });
+  const worded = questionWordsPatch(view, "email", { label: "Your email", required: true });
+  assert.deepEqual(worded, { form: { questions: { email: { label: "Your email", required: true } } } });
+  assert.deepEqual(questionWordsPatch({ ...view, ...worded }, "email", { label: "", required: false }), { form: undefined });
+  assert.equal(conditionFor(view, formSchema, "name"), null);
+  assert.equal(conditionFor(view, formSchema, "email")![0]!.field, "name");
 });

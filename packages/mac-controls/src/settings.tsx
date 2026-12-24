@@ -55,16 +55,20 @@ const SheetContext = createContext<SheetFacts | null>(null);
 let shown: { owner: string; sections: SettingsSection[]; sheet: SheetFacts } | null = null;
 
 /** A row as the inspector reads it: its words and values, without what it does. */
+/** The id of the button that opens a row, beside the row's own. */
+const OPEN = ":open";
+const opening = (row: { id: string; onOpen?: () => void }) => (row.onOpen ? { actions: [{ kind: "action", id: `${row.id}${OPEN}`, label: "Edit" }] } : {});
+
 function plain(row: SettingsRow): object {
   switch (row.kind) {
     case "text":
-      return { kind: row.kind, id: row.id, label: row.label, value: row.value, placeholder: row.placeholder, autoFocus: row.autoFocus, submits: !!row.onSubmit };
+      return { kind: row.kind, id: row.id, label: row.label, value: row.value, placeholder: row.placeholder, autoFocus: row.autoFocus, submits: !!row.onSubmit, grows: row.grows };
     case "info":
-      return { kind: row.kind, id: row.id, label: row.label, value: row.value };
+      return { kind: row.kind, id: row.id, label: row.label, value: row.value, ...opening(row) };
     case "choice":
       return { kind: row.kind, id: row.id, label: row.label, value: row.value, options: row.options, style: row.style };
     case "toggle":
-      return { kind: row.kind, id: row.id, label: row.label, on: row.value };
+      return { kind: row.kind, id: row.id, label: row.label, on: row.value, ...opening(row) };
     case "compound":
       return { kind: row.kind, id: row.id, parts: row.parts.map(plain) };
     case "action":
@@ -98,8 +102,15 @@ export function onSettingsFormEvent(e: SettingsFormEvent): void {
     else if (e.what === "move" && e.from !== undefined && e.to !== undefined) section?.onMove?.(e.from, e.to);
     return;
   }
-  const row = e.id === undefined ? undefined : sections.map((s) => find(s.rows, e.id!)).find(Boolean);
+  // A row that opens has a button of its own for it (plain()): its press is the row's.
+  const opens = e.id?.endsWith(OPEN) ? e.id.slice(0, -OPEN.length) : undefined;
+  const id = opens ?? e.id;
+  const row = id === undefined ? undefined : sections.map((s) => find(s.rows, id)).find(Boolean);
   if (!row) return;
+  if (opens !== undefined) {
+    if (e.what === "press" && (row.kind === "toggle" || row.kind === "info")) row.onOpen?.();
+    return;
+  }
   if (row.kind === "text" && e.what === "change") row.onChange(String(e.value ?? ""));
   else if (row.kind === "text" && e.what === "submit") row.onSubmit?.(String(e.value ?? ""));
   else if (row.kind === "choice" && e.what === "change") row.onChange(String(e.value ?? ""));

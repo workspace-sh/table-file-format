@@ -204,7 +204,8 @@ export interface SheetProps {
   /** Under the title: what's edited (the page's file). */
   subtitle?: string;
   /** Leaving without keeping, where there's such a thing: Cancel in settings puts back what changed since they opened. A page has none: it's saved as it's typed. */
-  cancel?: { label: string; onPress: () => void };
+  /** `back`: it goes back a page within the sheet, so it's drawn as that (a chevron), not as leaving. */
+  cancel?: { label: string; onPress: () => void; back?: boolean };
   /** Finishing: Done. */
   confirm?: { label: string; onPress: () => void; disabled?: boolean };
   /** A word on the state, where the platform shows one ("Saved"). */
@@ -245,12 +246,14 @@ export type SettingsRow =
        * Not for a value the app rewrites as it's typed, which would undo the typing.
        */
       follows?: boolean;
+      /** More than a line is expected: it grows with what's typed, under its label. */
+      grows?: boolean;
       onChange: (value: string) => void;
       /** Return pressed: the text as typed. */
       onSubmit?: (value: string) => void;
     }
   /** A fact shown, not edited: its label and its value. */
-  | { kind: "info"; id: string; label: string; value: string }
+  | { kind: "info"; id: string; label: string; value: string; onOpen?: () => void }
   /** One choice from a list, labelled: a menu. */
   | {
       kind: "choice";
@@ -266,7 +269,8 @@ export type SettingsRow =
       onChange: (value: string) => void;
     }
   /** On or off, labelled. */
-  | { kind: "toggle"; id: string; label: string; value: boolean; onChange: (value: boolean) => void }
+  /** `onOpen`: the row opens a page of its own too, by anywhere but its switch. */
+  | { kind: "toggle"; id: string; label: string; value: boolean; onChange: (value: boolean) => void; onOpen?: () => void }
   /**
    * Several controls in one row, unlabelled, that together make one thing:
    * a filter (field, operator, value) or a sort (field, direction).
