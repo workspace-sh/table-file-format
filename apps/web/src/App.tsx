@@ -1232,6 +1232,7 @@ export function App() {
             schema={table.schema}
             // Turning a Sheet view into anything else asks first (D41): the reducer's question.
             onChange={(patch) => dispatch({ type: "updateView", patch })}
+            onAddField={(field) => dispatch({ type: "addField", field })}
             onArrange={(patch) => dispatch({ type: "arrange", patch })}
             personal={derived.arranged}
             onSaveForEveryone={() => dispatch({ type: "saveForEveryone" })}

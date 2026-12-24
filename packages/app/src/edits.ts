@@ -284,8 +284,9 @@ function insertBeside<T>(items: T[], item: T, nameOf: (t: T) => string, place?: 
 export function withField(table: ParsedTable, field: Field, fromView?: string, place?: FieldPlace): ParsedTable {
   if (table.schema.fields.some((f) => f.name === field.name)) return table;
   const views = table.views.map((v) =>
-    v.id === fromView && Array.isArray(v.fields) && !v.fields.includes(field.name)
-      ? { ...v, fields: insertBeside(v.fields, field.name, (n) => n, place) }
+    // A form asks only what it lists, so one that lists nothing yet starts its list with this.
+    v.id === fromView && (Array.isArray(v.fields) || v.layout === "form") && !v.fields?.includes(field.name)
+      ? { ...v, fields: insertBeside(v.fields ?? [], field.name, (n) => n, place) }
       : v,
   );
   // A new field's id is random (D62): two people adding "notes" on two devices make two fields.

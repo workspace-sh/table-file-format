@@ -1312,7 +1312,9 @@ A form view asks for a new row, and shows none:
   says nothing about is asked for as the schema has it; it neither adds a
   field to the form nor orders them, which `fields` does. Each has any of:
   - `label`: what the field is called in this form. Absent: its `title`, or
-    its name.
+    its name. A name written the way a program writes one is shown as words,
+    so `launched_at` and `launchedAt` read "Launched at"; one with a space or
+    a capital of its own is shown as it is. What's stored doesn't change.
   - `help`: a line shown with it. A field's own `description` isn't shown:
     it was written for people who can see the table.
   - `required`: `true` when an entry must fill it in. It only adds: a field

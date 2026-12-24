@@ -1209,3 +1209,22 @@ test("a table removed while it's on screen leaves, and another of the same file 
   assert.equal(next.openPage, null);
   assert.equal(next.viewIds["crm/deals"], undefined);
 });
+
+test("a view nobody has named takes its table's name when it becomes a form; a named one keeps its own", () => {
+  const made = run(start(), { type: "addView", id: "new-1" }, { type: "updateView", patch: { layout: "form", fields: ["title"] } });
+  const table = made.tables[made.active]!;
+  const view = table.views.find((v) => v.id === "new-1")!;
+  assert.equal(view.name, table.meta?.title);
+  assert.notEqual(view.name, "New view");
+  const named = run(start(), { type: "addView", id: "new-1" }, { type: "updateView", patch: { name: "Sign up" } }, { type: "updateView", patch: { layout: "form", fields: ["title"] } });
+  assert.equal(named.tables[named.active]!.views.find((v) => v.id === "new-1")!.name, "Sign up");
+});
+
+test("a column added from a form is asked by it, in one step to undo, though the form listed nothing", () => {
+  const form = run(start(), { type: "addView", id: "new-1" }, { type: "updateView", patch: { layout: "form" } });
+  const added = run(form, { type: "addField", field: { name: "company", type: "string" } });
+  assert.deepEqual(added.tables[added.active]!.views.find((v) => v.id === "new-1")!.fields, ["company"]);
+  const undone = run(added, { type: "undo" });
+  assert.equal(undone.tables[undone.active]!.schema.fields.some((f) => f.name === "company"), false);
+  assert.equal(undone.tables[undone.active]!.views.find((v) => v.id === "new-1")!.fields, undefined);
+});

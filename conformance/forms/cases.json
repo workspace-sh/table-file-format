@@ -106,23 +106,23 @@
             "id": "ew7kgjqepfnz5",
             "name": "started",
             "type": "date",
-            "label": "started",
+            "label": "Started",
             "required": false,
             "choices": [],
             "constraints": {"minimum":"2020-01-01", "exclusiveMaximum":"2027-01-01", "maxLength":10}
           },
-          {"id":"kq3ufmy8b9xpe", "name":"site", "type":"string", "format":"uri", "label":"site", "required":false,"choices":[],"constraints":{"maxLength":2048}},
-          {"id":"7n1wsgc4hedra", "name":"ref", "type":"string", "format":"uuid", "label":"ref", "required":false,"choices":[],"constraints":{"maxLength":255}},
+          {"id":"kq3ufmy8b9xpe", "name":"site", "type":"string", "format":"uri", "label":"Site", "required":false,"choices":[],"constraints":{"maxLength":2048}},
+          {"id":"7n1wsgc4hedra", "name":"ref", "type":"string", "format":"uuid", "label":"Ref", "required":false,"choices":[],"constraints":{"maxLength":255}},
           {
             "id": "h4c8rjzq1odpo",
             "name": "code",
             "type": "string",
-            "label": "code",
+            "label": "Code",
             "required": false,
             "choices": [],
             "constraints": {"pattern":"^[A-Z]{3}$", "minLength":3, "maxLength":255}
           },
-          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"news", "required":false,"choices":[],"constraints":{}}
+          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"News", "required":false,"choices":[],"constraints":{}}
         ],
         "max_per_person": 1,
         "closes": "2027-01-31T23:59:59Z",
@@ -142,7 +142,7 @@
         "fields": [
           {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
           {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
-          {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string", "label":"notes", "required":false,"choices":[],"constraints":{"maxLength":255}}
+          {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string", "label":"Notes", "required":false,"choices":[],"constraints":{"maxLength":255}}
         ],
         "schema-version": 2
       },
@@ -170,19 +170,19 @@
         "fields": [
           {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
           {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
-          {"id":"gkqm1e9scu4do", "name":"cv", "type":"string", "label":"cv", "required":false,"choices":[],"constraints":{"maxLength":255},"unsupported":"attachment"},
+          {"id":"gkqm1e9scu4do", "name":"cv", "type":"string", "label":"Cv", "required":false,"choices":[],"constraints":{"maxLength":255},"unsupported":"attachment"},
           {
             "id": "nf8wzh3x5tyra",
             "name": "friend",
             "type": "string",
-            "label": "friend",
+            "label": "Friend",
             "required": true,
             "choices": [],
             "constraints": {"maxLength":255},
             "unsupported": "relation"
           },
-          {"id":"rx1joduh6bk7c", "name":"shape", "type":"object", "label":"shape", "required":false,"choices":[],"constraints":{},"unsupported":"type"},
-          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"news", "required":false,"required_when_asked":true,"when":[{"field":"name", "operator":"not_empty"}],"choices":[],"constraints":{}}
+          {"id":"rx1joduh6bk7c", "name":"shape", "type":"object", "label":"Shape", "required":false,"choices":[],"constraints":{},"unsupported":"type"},
+          {"id":"ay5tbbg7m3xwe", "name":"news", "type":"boolean", "label":"News", "required":false,"required_when_asked":true,"when":[{"field":"name", "operator":"not_empty"}],"choices":[],"constraints":{}}
         ],
         "schema-version": 2
       },
@@ -226,7 +226,7 @@
       },
       "problems": []
     },
-    {"name":"branching","view":{"id":"v6","name":"Branching","layout":"form","fields":["name","email","platforms","size"],"form":{"questions":{"platforms":{"required":true},"size":{"required":true,"when":[{"field":"platforms","operator":"contains","value":"mac"}]}}}},"definition":{"id":"v6","title":"Branching","fields":[{"id":"edo3uxkf5wfry","name":"name","type":"string","label":"Name","required":true,"choices":[],"constraints":{"maxLength":20}},{"id":"aorkh5w1gdd37","name":"email","type":"string","format":"email","label":"Email","required":true,"choices":[],"constraints":{"maxLength":254}},{"id":"7yfj9gjwqhktd","name":"platforms","type":"array","label":"platforms","required":true,"choices":[{"value":"mac","label":"Mac","color":"blue"},{"value":"web","label":"Web"},{"value":"linux","label":"linux"}],"constraints":{"maxItems":3}},{"id":"xjsra8cdgjcmp","name":"size","type":"integer","label":"Team size","required":false,"when":[{"field":"platforms","operator":"contains","value":"mac"}],"required_when_asked":true,"choices":[],"constraints":{"minimum":1,"maximum":10000}}],"schema-version":2},"problems":[]}
+    {"name":"branching","view":{"id":"v6","name":"Branching","layout":"form","fields":["name","email","platforms","size"],"form":{"questions":{"platforms":{"required":true},"size":{"required":true,"when":[{"field":"platforms","operator":"contains","value":"mac"}]}}}},"definition":{"id":"v6","title":"Branching","fields":[{"id":"edo3uxkf5wfry","name":"name","type":"string","label":"Name","required":true,"choices":[],"constraints":{"maxLength":20}},{"id":"aorkh5w1gdd37","name":"email","type":"string","format":"email","label":"Email","required":true,"choices":[],"constraints":{"maxLength":254}},{"id":"7yfj9gjwqhktd","name":"platforms","type":"array","label":"Platforms","required":true,"choices":[{"value":"mac","label":"Mac","color":"blue"},{"value":"web","label":"Web"},{"value":"linux","label":"linux"}],"constraints":{"maxItems":3}},{"id":"xjsra8cdgjcmp","name":"size","type":"integer","label":"Team size","required":false,"when":[{"field":"platforms","operator":"contains","value":"mac"}],"required_when_asked":true,"choices":[],"constraints":{"minimum":1,"maximum":10000}}],"schema-version":2},"problems":[]}
   ],
   "checks": [
     {

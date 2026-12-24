@@ -424,6 +424,44 @@ fn problems(schema: &J, view: &J) -> Result<J, String> {
     Ok(J::Array(out))
 }
 
+/// A column's name as a form shows it when neither the form nor the column says
+/// what to call it: `launched_at` and `launchedAt` read "Launched at". Only a
+/// name written the way a program writes one is changed; one a person typed
+/// (with a space or a capital of its own) is left as it is.
+fn words(name: &str) -> String {
+    let lower = |c: char| c == '_' || c.is_numeric() || (c.is_alphabetic() && !c.is_uppercase());
+    let spaced = if name.chars().all(lower) {
+        name.split('_').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+    } else if camel(name) {
+        name.char_indices().fold(String::new(), |mut out, (at, c)| {
+            if at > 0 && c.is_ascii_uppercase() {
+                out.push(' ');
+            }
+            out.push(c.to_ascii_lowercase());
+            out
+        })
+    } else {
+        return name.to_string();
+    };
+    let mut chars = spaced.chars();
+    chars.next().map_or_else(|| name.to_string(), |first| first.to_uppercase().chain(chars).collect())
+}
+
+/// `launchedAt`: two lower-case letters or more, then words each with a capital.
+fn camel(name: &str) -> bool {
+    let b = name.as_bytes();
+    let head = b.iter().take_while(|c| c.is_ascii_lowercase()).count();
+    let mut at = head;
+    while head >= 2 && at < b.len() && b[at].is_ascii_uppercase() {
+        let tail = b[at + 1..].iter().take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).count();
+        if tail == 0 {
+            return false;
+        }
+        at += tail + 1;
+    }
+    head >= 2 && at > head && at == b.len()
+}
+
 // --- A form as it's given to whoever fills it in ---------------------------------------------------
 
 /// A form's definition: made key by key from what it's allowed to say, never copied from the view or
@@ -453,7 +491,7 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
             put(&mut f, key::FORMAT, how);
         }
         let question = |k: &str| of(key::QUESTIONS).and_then(|q| q.get(name)).and_then(|q| q.get(k));
-        put(&mut f, key::LABEL, said(question(key::LABEL)).or(said(field.get("title"))).unwrap_or(name));
+        put(&mut f, key::LABEL, said(question(key::LABEL)).or(said(field.get("title"))).map(str::to_string).unwrap_or_else(|| words(name)));
         if let Some(h) = said(question(key::HELP)) {
             put(&mut f, key::HELP, h);
         }
@@ -1181,6 +1219,13 @@ mod tests {
     }
 
     #[test]
+    fn a_column_with_nothing_else_to_call_it_is_shown_as_words() {
+        for (name, shown) in [("title", "Title"), ("launched_at", "Launched at"), ("launchedAt", "Launched at"), ("éte_2", "Éte 2"), ("Full name", "Full name"), ("iPhone", "iPhone"), ("userID", "userID"), ("e-mail", "e-mail"), ("URL", "URL"), ("_", "_")] {
+            assert_eq!(words(name), shown, "{name}");
+        }
+    }
+
+    #[test]
     fn a_question_is_asked_only_when_the_earlier_answers_call_for_it() {
         let d = definition(&schema(), &branching()).unwrap();
         let size = &d["fields"][2];
@@ -1255,7 +1300,7 @@ mod tests {
         }
         assert_eq!((&d["title"], &d["max_per_person"]), (&json!("Sign up"), &json!(2.0)));
         assert_eq!(d["fields"][1]["label"], "How many?");
-        assert_eq!(d["fields"][2], json!({"id": "ddddddddddddd", "name": "platforms", "type": "array", "label": "platforms", "required": true, "choices": [{"value": "mac", "label": "Mac", "color": "blue"}, {"value": "web", "label": "web"}], "constraints": {"maxItems": 2}}));
+        assert_eq!(d["fields"][2], json!({"id": "ddddddddddddd", "name": "platforms", "type": "array", "label": "Platforms", "required": true, "choices": [{"value": "mac", "label": "Mac", "color": "blue"}, {"value": "web", "label": "web"}], "constraints": {"maxItems": 2}}));
         assert!(definition(&schema(), &json!({"id": "v", "name": "All", "layout": "table"})).is_err());
         for (said, given) in [(json!("email"), json!("email")), (json!("Given-Name"), json!("given-name"))] {
             let mut v = view();
