@@ -48,6 +48,7 @@ function FieldOf({ row, compact }: { row: Extract<SettingsRow, { kind: "text" }>
   const field = (
     <TextField
       text={text}
+      {...(row.grows ? { axis: "vertical" as const } : {})}
       autoFocus={row.autoFocus}
       placeholder={row.placeholder ?? row.label}
       onTextChange={(value: string) => {
@@ -56,13 +57,23 @@ function FieldOf({ row, compact }: { row: Extract<SettingsRow, { kind: "text" }>
         row.onChange(value);
       }}
       modifiers={[
-        ...(compact || row.onSubmit ? [] : [multilineTextAlignment("trailing")]),
+        ...(compact || row.onSubmit || row.grows ? [] : [multilineTextAlignment("trailing")]),
         ...(row.onSubmit ? [onSubmit(() => row.onSubmit!(typed))] : []),
       ]}
     />
   );
   // A field that submits (adding to a list) is the whole row, its label its placeholder.
-  return compact || row.onSubmit ? field : <LabeledContent label={row.label}>{field}</LabeledContent>;
+  if (compact || row.onSubmit) return field;
+  // Longer words have the row's width, their label above.
+  if (row.grows) {
+    return (
+      <VStack alignment="leading" spacing={4}>
+        <Text modifiers={[foregroundStyle("secondary")]}>{row.label}</Text>
+        {field}
+      </VStack>
+    );
+  }
+  return <LabeledContent label={row.label}>{field}</LabeledContent>;
 }
 
 function Row({ row }: { row: SettingsRow }): ReactElement {

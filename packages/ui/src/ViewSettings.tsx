@@ -24,6 +24,12 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  columnWords,
+  conditionFor,
+  FORM_TEXTS,
+  formTextPatch,
+  formTextPlaceholder,
+  questionWordsPatch,
   NEW_QUESTION,
   QUESTION_KINDS,
   questionField,
@@ -60,8 +66,6 @@ import {
   conditionPatch,
   conditionalQuestions,
   earlierQuestions,
-  moveCondition,
-  newCondition,
   questionConditions,
   colorTargetPatch,
   newColorRule,
@@ -95,6 +99,9 @@ export function ViewSettings({
 }: ViewSettingsProps) {
   // A question being added.
   const [draft, setDraft] = useState<QuestionDraft | null>(null);
+  // The question whose wording and condition are open, in place of the list.
+  const [editing, setEditing] = useState<string | null>(null);
+  const opened = view.layout === "form" && editing && view.fields?.includes(editing) ? schema.fields.find((f) => f.name === editing) : undefined;
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
     if (!madeField) return;
@@ -273,7 +280,58 @@ export function ViewSettings({
         </>
       )}
 
-      {view.layout === "form" && (
+      {opened && (
+        <>
+          <html.button style={styles.add} onClick={() => setEditing(null)}>
+            ← Questions
+          </html.button>
+          <html.span style={styles.section}>{questionLabel(view, opened)}</html.span>
+          <FieldRow label="Wording">
+            <html.input type="text" aria-label="Wording" placeholder={opened.title ?? columnWords(opened.name)} value={view.form?.questions?.[opened.name]?.label ?? ""} onChange={(e: { target: { value: string } }) => onChange(questionWordsPatch(view, opened.name, { label: e.target.value }))} style={[styles.input, styles.textInput]} />
+          </FieldRow>
+          <FieldRow label="Help">
+            <html.input type="text" aria-label="Help" placeholder="Said under the question" value={view.form?.questions?.[opened.name]?.help ?? ""} onChange={(e: { target: { value: string } }) => onChange(questionWordsPatch(view, opened.name, { help: e.target.value }))} style={[styles.input, styles.textInput]} />
+          </FieldRow>
+          <FieldRow label="Required">
+            {opened.constraints?.required ? (
+              <html.span style={styles.note}>Every row needs it.</html.span>
+            ) : (
+              <Toggle role="setting" checked={view.form?.questions?.[opened.name]?.required === true} onChange={(on) => onChange(questionWordsPatch(view, opened.name, { required: on }))} style={styles.check}>
+                Must be answered
+              </Toggle>
+            )}
+          </FieldRow>
+          <html.span style={styles.section}>Show Only If</html.span>
+          {questionConditions(view)
+            .filter((c) => c.question === opened.name)
+            .map((c) => {
+              const [first, ...rest] = c.when;
+              return (
+                <html.div key={c.question} style={styles.rule}>
+                  <FilterRow
+                    filter={first!}
+                    fields={earlierQuestions(view, schema, c.question)}
+                    field={byName.get(first!.field)}
+                    label={label}
+                    onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
+                    onRemove={() => onChange(conditionPatch(view, c.question, null))}
+                  />
+                  {rest.length > 0 && <html.span style={styles.note}>And {rest.length} more.</html.span>}
+                </html.div>
+              );
+            })}
+          {!questionConditions(view).some((c) => c.question === opened.name) &&
+            (conditionFor(view, schema, opened.name) ? (
+              <html.button style={styles.add} onClick={() => onChange(conditionPatch(view, opened.name, conditionFor(view, schema, opened.name)))}>
+                + Add condition
+              </html.button>
+            ) : (
+              <html.span style={styles.note}>Asked always: a condition needs a question above, and not one every row needs.</html.span>
+            ))}
+        </>
+      )}
+
+      {view.layout === "form" && !opened && (
         <>
           <html.span style={styles.section}>Questions</html.span>
           {questionColumns(view, schema).map((q, i, all) => {
@@ -298,6 +356,11 @@ export function ViewSettings({
                 >
                   {q.cannot ? `${words} (can't be asked)` : q.locked ? `${words} (always asked)` : words}
                 </Toggle>
+                {q.asked && !q.cannot && (
+                  <html.button style={styles.remove} aria-label={`Edit ${words}`} onClick={() => setEditing(name)}>
+                    ✎
+                  </html.button>
+                )}
                 {q.asked && asked > 1 && (
                   <>
                     <html.button style={[styles.remove, i === 0 && styles.off]} aria-label={`Ask ${words} earlier`} disabled={i === 0} onClick={() => move(i - 1)}>
@@ -356,46 +419,16 @@ export function ViewSettings({
             </html.div>
           )}
 
-          <html.span style={styles.section}>Show Only If</html.span>
-          {questionConditions(view).map((c) => {
-            const [first, ...rest] = c.when;
-            const conditions = questionConditions(view);
-            const open = conditionalQuestions(view, schema).filter((f) => f.name === c.question || !conditions.some((o) => o.question === f.name));
-            return (
-              <html.div key={c.question} style={styles.rule}>
-                <FieldRow label="Ask">
-                  <Select
-                    value={c.question}
-                    options={open.map((f) => ({ value: f.name, label: questionLabel(view, f) }))}
-                    onChange={(to) => onChange(moveCondition(view, schema, c.question, to))}
-                    style={styles.input}
-                  />
-                </FieldRow>
-                <html.span style={styles.note}>only when</html.span>
-                <FilterRow
-                  filter={first!}
-                  fields={earlierQuestions(view, schema, c.question)}
-                  field={byName.get(first!.field)}
-                  label={label}
-                  onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
-                  onRemove={() => onChange(conditionPatch(view, c.question, null))}
-                />
-                {rest.length > 0 && <html.span style={styles.note}>And {rest.length} more.</html.span>}
-              </html.div>
-            );
-          })}
-          {newCondition(view, schema) && (
-            <html.button
-              style={styles.add}
-              onClick={() => {
-                const made = newCondition(view, schema);
-                if (made) onChange(conditionPatch(view, made.question, made.when));
-              }}
-            >
-              + Add condition
-            </html.button>
-          )}
-          <html.span style={styles.note}>A question here is asked only when the answer above meets its condition.</html.span>
+          <html.span style={styles.section}>Words</html.span>
+          {FORM_TEXTS.map((text) => (
+            <FieldRow key={text.key} label={text.label}>
+              {"grows" in text ? (
+                <html.textarea aria-label={text.label} rows={2} placeholder={formTextPlaceholder(view, text.key)} value={view.form?.[text.key] ?? ""} onChange={(e: { target: { value: string } }) => onChange(formTextPatch(view, text.key, e.target.value))} style={[styles.input, styles.textInput]} />
+              ) : (
+                <html.input type="text" aria-label={text.label} placeholder={formTextPlaceholder(view, text.key)} value={view.form?.[text.key] ?? ""} onChange={(e: { target: { value: string } }) => onChange(formTextPatch(view, text.key, e.target.value))} style={[styles.input, styles.textInput]} />
+              )}
+            </FieldRow>
+          ))}
         </>
       )}
 
@@ -570,7 +603,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding })}
+          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding, editing: opened?.name, onEdit: setEditing })}
         />
       </SheetControl>
     );
@@ -640,6 +673,8 @@ function viewSettingsSections({
   onReset,
   sheetReaders,
   adding,
+  editing,
+  onEdit,
   reorderHint = "Touch and hold to reorder.",
 }: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders"> & {
   arrange: ViewSettingsProps["onChange"];
@@ -647,6 +682,9 @@ function viewSettingsSections({
   reorderHint?: string;
   /** Add Question, where a column can be added. */
   adding?: AddingQuestion;
+  /** The question opened in place of the list, and opening one. */
+  editing?: string | undefined;
+  onEdit?: (question: string | null) => void;
 }): SettingsSection[] {
   const choices = viewFieldChoices(schema);
   const live = choices.live;
@@ -805,7 +843,58 @@ function viewSettingsSections({
 
   // What a form asks, in its order (SPEC section 4, "Forms"): the asked ones as
   // rows that move, the rest as switches after them.
-  if (view.layout === "form") sections.push(questionSection(), conditionSection());
+  if (view.layout === "form" && editing) return questionPage(editing);
+  if (view.layout === "form") sections.push(questionSection(), wordsSection());
+  function wordsSection(): SettingsSection {
+    return {
+      id: "words",
+      title: "Words",
+      rows: FORM_TEXTS.map((text) => ({
+        kind: "text" as const,
+        id: `form-${text.key}`,
+        label: text.label,
+        value: view.form?.[text.key] ?? "",
+        placeholder: formTextPlaceholder(view, text.key),
+        ...("grows" in text ? { grows: true } : {}),
+        onChange: (value: string) => onChange(formTextPatch(view, text.key, value)),
+      })),
+    };
+  }
+  /** One question's wording, help, whether it must be answered, and when it's asked. */
+  function questionPage(name: string): SettingsSection[] {
+    const field = byName.get(name)!;
+    const asked = view.form?.questions?.[name];
+    const conditions = questionConditions(view).filter((c) => c.question === name);
+    const start = conditionFor(view, schema, name);
+    return [
+      { id: "back", rows: [{ kind: "action", id: "back", label: "Back to Questions", onPress: () => onEdit?.(null) }] },
+      {
+        id: "wording",
+        title: questionLabel(view, field),
+        footer: field.constraints?.required ? "Every row needs it, so it must be answered." : undefined,
+        rows: [
+          { kind: "text", id: `label-${name}`, label: "Wording", value: asked?.label ?? "", placeholder: field.title ?? columnWords(name), grows: true, onChange: (label) => onChange(questionWordsPatch(view, name, { label })) },
+          { kind: "text", id: `help-${name}`, label: "Help", value: asked?.help ?? "", placeholder: "Said under the question", grows: true, onChange: (help) => onChange(questionWordsPatch(view, name, { help })) },
+          ...(field.constraints?.required ? [] : [{ kind: "toggle" as const, id: `required-${name}`, label: "Required", value: asked?.required === true, onChange: (required: boolean) => onChange(questionWordsPatch(view, name, { required })) }]),
+        ],
+      },
+      {
+        id: "condition",
+        title: "Show Only If",
+        footer: conditions.length > 0 ? "Asked only when the answer above meets this." : start ? "Asked of everyone." : "A condition needs a question above, and not one every row needs.",
+        onRemove: () => onChange(conditionPatch(view, name, null)),
+        rows: [
+          ...conditions.map((c): SettingsRow => {
+            const [first, ...rest] = c.when;
+            const parts = conditionParts(`when-${name}`, first!, (next) => onChange(conditionPatch(view, name, [next, ...rest])), earlierQuestions(view, schema, name));
+            if (rest.length > 0) parts.push({ kind: "info", id: `when-${name}-more`, label: "And", value: `${rest.length} more condition${rest.length === 1 ? "" : "s"}` });
+            return { kind: "compound", id: `when-${name}`, parts, removeLabel: "Remove condition" };
+          }),
+          ...(conditions.length === 0 && start ? [{ kind: "action" as const, id: "add-condition", label: "Add Condition", role: "add" as const, onPress: () => onChange(conditionPatch(view, name, start)) }] : []),
+        ],
+      },
+    ];
+  }
   /** Add Question: a button, then what's needed to make its column. */
   function addRows(): SettingsRow[] {
     if (!adding) return [];
@@ -853,39 +942,14 @@ function viewSettingsSections({
             kind: "compound",
             id: `asked-${q.field.name}`,
             removeLabel: "Stop asking",
-            parts: [q.locked ? { kind: "info", id: `question-${q.field.name}`, label: questionLabel(view, q.field), value: "Always asked" } : toggle(q)],
+            parts: [
+              q.locked ? { kind: "info", id: `question-${q.field.name}`, label: questionLabel(view, q.field), value: "Always asked" } : toggle(q),
+              ...(q.cannot ? [] : [{ kind: "action" as const, id: `edit-${q.field.name}`, label: "Edit", onPress: () => onEdit?.(q.field.name) }]),
+            ],
           }),
         ),
         ...columns.filter((q) => !q.asked).map(toggle),
         ...addRows(),
-      ],
-    };
-  }
-  function conditionSection(): SettingsSection {
-    const conditions = questionConditions(view);
-    const askedName = (name: string) => {
-      const f = byName.get(name);
-      return f ? questionLabel(view, f) : name;
-    };
-    return {
-      id: "conditions",
-      title: "Show Only If",
-      footer: conditions.length > 0 ? "A question here is asked only when the answer above meets its condition." : "Ask a question only after a certain answer.",
-      onRemove: (i) => onChange(conditionPatch(view, conditions[i]!.question, null)),
-      rows: [
-        ...conditions.map((c, i): SettingsRow => {
-          const open = conditionalQuestions(view, schema).filter((f) => f.name === c.question || !conditions.some((o) => o.question === f.name));
-          const [first, ...rest] = c.when;
-          const parts: SettingsRow[] = [
-            choice(`when-${i}-question`, "Question", c.question, open.map((f) => ({ value: f.name, label: askedName(f.name) })), (to) => onChange(moveCondition(view, schema, c.question, to))),
-            ...conditionParts(`when-${i}`, first!, (next) => onChange(conditionPatch(view, c.question, [next, ...rest])), earlierQuestions(view, schema, c.question)),
-          ];
-          if (rest.length > 0) parts.push({ kind: "info", id: `when-${i}-more`, label: "And", value: `${rest.length} more condition${rest.length === 1 ? "" : "s"}` });
-          return { kind: "compound", id: `when-${i}`, parts, firstLine: 1, removeLabel: "Remove condition" };
-        }),
-        ...(newCondition(view, schema)
-          ? [{ kind: "action" as const, id: "add-condition", label: "Add Condition", role: "add" as const, onPress: () => { const made = newCondition(view, schema); if (made) onChange(conditionPatch(view, made.question, made.when)); } }]
-          : []),
       ],
     };
   }

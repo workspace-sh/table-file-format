@@ -58,7 +58,7 @@ let shown: { owner: string; sections: SettingsSection[]; sheet: SheetFacts } | n
 function plain(row: SettingsRow): object {
   switch (row.kind) {
     case "text":
-      return { kind: row.kind, id: row.id, label: row.label, value: row.value, placeholder: row.placeholder, autoFocus: row.autoFocus, submits: !!row.onSubmit };
+      return { kind: row.kind, id: row.id, label: row.label, value: row.value, placeholder: row.placeholder, autoFocus: row.autoFocus, submits: !!row.onSubmit, grows: row.grows };
     case "info":
       return { kind: row.kind, id: row.id, label: row.label, value: row.value };
     case "choice":

@@ -245,6 +245,8 @@ export type SettingsRow =
        * Not for a value the app rewrites as it's typed, which would undo the typing.
        */
       follows?: boolean;
+      /** More than a line is expected: it grows with what's typed, under its label. */
+      grows?: boolean;
       onChange: (value: string) => void;
       /** Return pressed: the text as typed. */
       onSubmit?: (value: string) => void;

@@ -31,6 +31,7 @@ public struct SettingsRowData: Decodable, Equatable, Identifiable {
   /// A text of several lines (a file's source, to repair): an editor the row's width, in a
   /// monospaced face, under its label. Return is a new line.
   var multiline: Bool?
+  var grows: Bool?
   var options: [SettingsOptionData]?
   /// A choice's: "menu", "inline" or "segmented".
   var style: String?
@@ -112,7 +113,7 @@ private struct TextRow: View {
 
   private var field: some View {
     let whole = compact || row.submits == true
-    return TextField(whole ? "" : (row.label ?? ""), text: $text, prompt: Text(row.placeholder ?? (whole ? (row.label ?? "") : "")))
+    return TextField(whole ? "" : (row.label ?? ""), text: $text, prompt: Text(row.placeholder ?? (whole ? (row.label ?? "") : "")), axis: row.grows == true ? .vertical : .horizontal)
       .labelsHidden(whole)
       .focused($focused)
       .onChange(of: text) { _, next in
