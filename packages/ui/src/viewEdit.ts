@@ -5,6 +5,8 @@
 
 import { chartPatch, chartSettings, hasChoices } from "@workspace.sh/table-core";
 import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { newField, type AddableChoice } from "./fieldEdit";
+import { fieldKey } from "./fieldKey";
 import { totalKindsFor } from "./display";
 
 export const OPERATOR_LABELS: Record<FilterOperator, string> = {
@@ -377,6 +379,8 @@ export interface ViewSettingsProps {
   onReset?: () => void;
   /** How many formulas read this view by place (D41): said beside the Sheet switch, as they depend on it. */
   sheetReaders?: number;
+  /** A form's new question, as the column it needs: added to the table and asked by this view. Absent: none can be added. */
+  onAddField?: (field: Field) => void;
 }
 
 /** What the Sheet switch means, and, while formulas read this view by place, that they depend on it. */
@@ -491,9 +495,70 @@ export function moveQuestion(view: View, schema: TableSchema, from: number, to: 
   return { fields: [...listed, ...(view.fields ?? []).filter((n) => !listed.includes(n))] };
 }
 
+/**
+ * A column's name as a form shows it when nothing else names it: `launched_at`
+ * and `launchedAt` read "Launched at". A name a person typed is left alone. As
+ * the engine does it for the form's own questions.
+ */
+export function columnWords(name: string): string {
+  const program = /^[\p{Ll}\p{Lo}\p{Lm}\p{M}\p{N}_]+$/u.test(name);
+  if (!program && !/^[a-z]{2,}(?:[A-Z][a-z0-9]+)+$/.test(name)) return name;
+  const spaced = program ? name.split("_").filter(Boolean).join(" ") : name.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`);
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : name;
+}
+
 /** What a form calls a column: the question's own words, else the column's. */
 export function questionLabel(view: View, field: Field): string {
-  return view.form?.questions?.[field.name]?.label ?? field.title ?? field.name;
+  return view.form?.questions?.[field.name]?.label ?? field.title ?? columnWords(field.name);
+}
+
+// ─── Adding a question, which adds its column ───
+
+/** What a new question's answer is. */
+export type QuestionKind = "words" | "choice" | "number" | "date" | "yesno" | "email";
+
+export const QUESTION_KINDS: { value: QuestionKind; label: string }[] = [
+  { value: "words", label: "Words" },
+  { value: "choice", label: "Choice" },
+  { value: "number", label: "Number" },
+  { value: "date", label: "Date" },
+  { value: "yesno", label: "Yes or No" },
+  { value: "email", label: "Email" },
+];
+
+const COLUMN_FOR: Record<QuestionKind, Exclude<AddableChoice, "formula">> = { words: "string", choice: "choice", number: "number", date: "date", yesno: "boolean", email: "email" };
+
+/** A question being written. `choices`: the options of a choice, separated by commas. */
+export interface QuestionDraft {
+  kind: QuestionKind;
+  words: string;
+  choices: string;
+}
+
+export const NEW_QUESTION: QuestionDraft = { kind: "words", words: "", choices: "" };
+
+/**
+ * The column a new question makes: its title the words asked, its key made from
+ * them. Null until there are words, and, for a choice, an option.
+ */
+export function questionField(draft: QuestionDraft, schema: TableSchema): Field | null {
+  const choices = [...new Set(draft.choices.split(/[,\n]/).map((c) => c.trim()).filter(Boolean))];
+  if (draft.kind === "choice" && choices.length === 0) return null;
+  const existing = new Set(["id", ...schema.fields.map((f) => f.name)]);
+  const { field } = newField({ name: draft.words, type: COLUMN_FOR[draft.kind], existing, fields: schema.fields });
+  if (!field) return null;
+  const made = field.name.length > NAME_LENGTH ? { ...field, name: fieldKey(shortened(field.name), existing), title: draft.words.trim() } : field;
+  return draft.kind === "choice" ? { ...made, categories: choices } : made;
+}
+
+/** The longest key a question's words make: formulas and files read it. */
+const NAME_LENGTH = 40;
+
+/** A key cut to `NAME_LENGTH`, at the end of a word where there is one. */
+function shortened(key: string): string {
+  const cut = key.slice(0, NAME_LENGTH + 1);
+  const at = cut.lastIndexOf("_");
+  return at > 0 ? cut.slice(0, at) : cut.slice(0, NAME_LENGTH);
 }
 
 /** Said under the questions: why some can't be switched off, and where new columns are. */

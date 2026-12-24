@@ -444,6 +444,7 @@ function TablePane({
           schema={table.schema}
           // The reducer asks first when a sheet that formulas read would go (viewPatchPrompt).
           onChange={callbacks.onUpdateView}
+          onAddField={callbacks.onAddField}
           onDelete={viewActions.onDeleteView}
           onArrange={viewActions.onArrange}
           personal={viewActions.arranged}

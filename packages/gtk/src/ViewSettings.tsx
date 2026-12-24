@@ -51,6 +51,11 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  NEW_QUESTION,
+  QUESTION_KINDS,
+  questionField,
+  type QuestionDraft,
+  type QuestionKind,
   questionColumns,
   questionLabel,
   questionShownPatch,
@@ -244,7 +249,14 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
   revision?: number;
 }
 
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, revision = 0 }: GtkViewSettingsProps) {
+export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, revision = 0 }: GtkViewSettingsProps) {
+  const [draft, setDraft] = useState<QuestionDraft | null>(null);
+  const madeField = draft && questionField(draft, schema);
+  const addQuestion = () => {
+    if (!madeField) return;
+    onAddField?.(madeField);
+    setDraft(null);
+  };
   const arrange = onArrange ?? onChange;
   const choices = viewFieldChoices(schema);
   const chartable = chartFields(choices.live);
@@ -413,6 +425,24 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                   </AdwSwitchRow>
                 );
               })}
+              {onAddField && !draft ? <AdwActionRow title="Add Question" activatable={false}><GtkButton iconName="list-add-symbolic" cssClasses={["flat"]} tooltipText="Add Question" valign={Gtk.Align.CENTER} onClicked={() => setDraft(NEW_QUESTION)} /></AdwActionRow> : null}
+              {draft ? <Choice title="Answer" options={QUESTION_KINDS} value={draft.kind} onChange={(kind) => kind && setDraft({ ...draft, kind: kind as QuestionKind })} /> : null}
+              {draft ? (
+                <AdwActionRow title="Question" activatable={false}>
+                  <GtkEntry text={draft.words} valign={Gtk.Align.CENTER} onChanged={(e) => { const words = e.getText(); if (words !== draft.words) setDraft({ ...draft, words }); }} />
+                </AdwActionRow>
+              ) : null}
+              {draft?.kind === "choice" ? (
+                <AdwActionRow title="Choices" activatable={false}>
+                  <GtkEntry text={draft.choices} placeholderText="Yes, No, Maybe" valign={Gtk.Align.CENTER} onChanged={(e) => { const choices = e.getText(); if (choices !== draft.choices) setDraft({ ...draft, choices }); }} />
+                </AdwActionRow>
+              ) : null}
+              {draft ? (
+                <AdwActionRow title="" activatable={false}>
+                  <GtkButton label="Cancel" valign={Gtk.Align.CENTER} onClicked={() => setDraft(null)} />
+                  <GtkButton label="Add" cssClasses={["suggested-action"]} valign={Gtk.Align.CENTER} sensitive={!!madeField} onClicked={addQuestion} />
+                </AdwActionRow>
+              ) : null}
             </AdwPreferencesGroup>
           ) : null}
 
@@ -441,7 +471,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                   <AdwActionRow key={`ask-${c.question}`} title="Ask" subtitle={rest.length > 0 ? `And ${rest.length} more condition${rest.length === 1 ? "" : "s"}` : undefined} activatable={false}>
                     <Pick
                       tooltip="Question"
-                      options={open.map((f) => ({ value: f.name, label: view.form?.questions?.[f.name]?.label ?? label(f) }))}
+                      options={open.map((f) => ({ value: f.name, label: questionLabel(view, f) }))}
                       value={c.question}
                       onChange={(to) => onChange(moveCondition(view, schema, c.question, to))}
                     />

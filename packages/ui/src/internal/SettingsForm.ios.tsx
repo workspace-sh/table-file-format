@@ -6,6 +6,7 @@
  * a swipe removes such a row, and touch and hold drags it to reorder,
  * where the section allows it.
  */
+import { useEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import {
   Button,
@@ -57,6 +58,20 @@ function FieldOf({ row, compact }: { row: Extract<SettingsRow, { kind: "text" }>
   const text = useNativeState(row.value);
   // The text as typed, for Return: SwiftUI's submit says only that it happened.
   let typed = row.value;
+  // What this field has sent: the app's value catching up with those is no news.
+  const sent = useRef(new Set<string>());
+  const held = useRef(row.value);
+  useEffect(() => {
+    if (!row.follows) return;
+    if (sent.current.has(row.value)) {
+      if (row.value === held.current) sent.current.clear();
+      return;
+    }
+    if (row.value !== held.current) {
+      held.current = row.value;
+      text.value = row.value;
+    }
+  }, [row.follows, row.value, text]);
   const field = (
     <TextField
       text={text}
@@ -64,6 +79,8 @@ function FieldOf({ row, compact }: { row: Extract<SettingsRow, { kind: "text" }>
       placeholder={row.placeholder ?? row.label}
       onTextChange={(value: string) => {
         typed = value;
+        held.current = value;
+        sent.current.add(value);
         row.onChange(value);
       }}
       modifiers={[

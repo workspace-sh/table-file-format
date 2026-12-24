@@ -17,6 +17,10 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  columnWords,
+  questionField,
+  questionLabel,
+  NEW_QUESTION,
   questionColumns,
   questionShownPatch,
   questionsNote,
@@ -275,4 +279,27 @@ test("questions are listed in the form's order, then the columns it could ask; o
     questionsNote(view, formSchema, "Touch and hold to reorder."),
     "Every row needs Your name, so it's always asked. Columns added later start off. Touch and hold to reorder.",
   );
+});
+
+test("a column with nothing else to call it is shown as words, as the engine shows it", () => {
+  const shown: [string, string][] = [["title", "Title"], ["launched_at", "Launched at"], ["launchedAt", "Launched at"], ["éte_2", "Éte 2"], ["Full name", "Full name"], ["iPhone", "iPhone"], ["userID", "userID"], ["e-mail", "e-mail"], ["URL", "URL"], ["_", "_"]];
+  for (const [name, words] of shown) assert.equal(columnWords(name), words, name);
+  assert.equal(questionLabel(plainView, { name: "launched_at", type: "string" }), "Launched at");
+  assert.equal(questionLabel(plainView, { name: "launched_at", type: "string", title: "Went live" }), "Went live");
+});
+
+test("a new question makes the column its answers need, titled with the words asked", () => {
+  const make = (kind: typeof NEW_QUESTION.kind, words: string, choices = "") => questionField({ kind, words, choices }, formSchema);
+  assert.deepEqual(make("words", " What do you do? "), { name: "what_do_you_do", title: "What do you do?", type: "string" });
+  assert.deepEqual(make("email", "email"), { name: "email_2", title: "email", type: "string", format: "email" });
+  assert.equal(make("number", "Team size")!.type, "number");
+  assert.equal(make("date", "Start")!.type, "date");
+  assert.equal(make("yesno", "Coming")!.type, "boolean");
+  assert.equal(make("words", "id")!.name, "id_2");
+  const long = make("words", "What would you most like us to build before the alpha opens?")!;
+  assert.deepEqual([long.name, long.title], ["what_would_you_most_like_us_to_build", "What would you most like us to build before the alpha opens?"]);
+  assert.equal(make("words", "x".repeat(60))!.name, "x".repeat(40));
+  assert.equal(make("words", "  "), null);
+  assert.equal(make("choice", "Size"), null);
+  assert.deepEqual(make("choice", "Size", "Small, Large,Small, \n")!.categories, ["Small", "Large"]);
 });

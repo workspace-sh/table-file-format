@@ -20,7 +20,19 @@ export interface Made {
 
 /** A new view: a plain table of everything, for its settings to make into what's wanted. `id`: the app's, else a new one. */
 export function newView(id: string = newViewId()): View {
-  return { id, name: "New view", layout: "table" };
+  return { id, name: NEW_VIEW_NAME, layout: "table" };
+}
+
+/** What a view is called until someone names it. */
+export const NEW_VIEW_NAME = "New view";
+
+/**
+ * A view's changes, with its name taken from the table when it becomes a form
+ * nobody has named: a form's name is the heading the people answering it read.
+ */
+export function namedAsForm(view: View, table: ParsedTable, tableName: string, patch: Partial<View>): Partial<View> {
+  if (patch.layout !== "form" || view.layout === "form" || view.name !== NEW_VIEW_NAME || patch.name !== undefined) return patch;
+  return { ...patch, name: table.meta?.title ?? tableName };
 }
 
 /** A new table titled `title` in `bundle`, named from the title, last in the bundle's order. */

@@ -24,6 +24,11 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  NEW_QUESTION,
+  QUESTION_KINDS,
+  questionField,
+  type QuestionDraft,
+  type QuestionKind,
   questionColumns,
   questionLabel,
   questionShownPatch,
@@ -86,7 +91,27 @@ export function ViewSettings({
   onSaveForEveryone,
   onReset,
   sheetReaders,
+  onAddField,
 }: ViewSettingsProps) {
+  // A question being added, and how many have been: each starts with empty fields.
+  const [draft, setDraft] = useState<QuestionDraft | null>(null);
+  const [added, setAdded] = useState(0);
+  const madeField = draft && questionField(draft, schema);
+  const addQuestion = () => {
+    if (!madeField) return;
+    onAddField?.(madeField);
+    // The next one opens in its place, so the keyboard and the sheet stay as they are.
+    setDraft(NEW_QUESTION);
+    setAdded(added + 1);
+  };
+  // Done keeps a question written and not yet added; Cancel drops it with the rest.
+  const done = () => {
+    if (madeField) onAddField?.(madeField);
+    onClose?.();
+  };
+  // Words with nothing to make a column of yet (a choice with no options): Done waits.
+  const unfinished = !!draft && draft.words.trim() !== "" && !madeField;
+  const adding: AddingQuestion | undefined = onAddField ? { draft, serial: added, ready: !!madeField, set: setDraft, add: addQuestion } : undefined;
   const { Sheet: SheetControl, SettingsForm } = usePlatformControls();
   const arrange = onArrange ?? onChange;
   const choices = viewFieldChoices(schema);
@@ -289,6 +314,49 @@ export function ViewSettings({
             );
           })}
           <html.span style={styles.note}>{questionsNote(view, schema, "")}</html.span>
+          {adding && !draft && (
+            <html.button style={styles.add} onClick={() => setDraft(NEW_QUESTION)}>
+              + Add question
+            </html.button>
+          )}
+          {adding && draft && (
+            <html.div style={styles.rule}>
+              <FieldRow label="Answer">
+                <Select value={draft.kind} options={QUESTION_KINDS} onChange={(kind) => setDraft({ ...draft, kind: kind as QuestionKind })} style={styles.input} />
+              </FieldRow>
+              <FieldRow label="Question">
+                <html.input
+                  type="text"
+                  aria-label="Question"
+                  value={draft.words}
+                  onChange={(e: { target: { value: string } }) => setDraft({ ...draft, words: e.target.value })}
+                  onKeyDown={(e: { key: string }) => e.key === "Enter" && addQuestion()}
+                  style={[styles.input, styles.textInput]}
+                />
+              </FieldRow>
+              {draft.kind === "choice" && (
+                <FieldRow label="Choices">
+                  <html.input
+                    type="text"
+                    aria-label="Choices"
+                    placeholder="Yes, No, Maybe"
+                    value={draft.choices}
+                    onChange={(e: { target: { value: string } }) => setDraft({ ...draft, choices: e.target.value })}
+                    onKeyDown={(e: { key: string }) => e.key === "Enter" && addQuestion()}
+                    style={[styles.input, styles.textInput]}
+                  />
+                </FieldRow>
+              )}
+              <html.div style={styles.row}>
+                <html.button style={[styles.add, !madeField && styles.off]} disabled={!madeField} onClick={addQuestion}>
+                  Add
+                </html.button>
+                <html.button style={styles.add} onClick={() => setDraft(null)}>
+                  {draft.words ? "Cancel" : "Close"}
+                </html.button>
+              </html.div>
+            </html.div>
+          )}
 
           <html.span style={styles.section}>Show Only If</html.span>
           {questionConditions(view).map((c) => {
@@ -300,7 +368,7 @@ export function ViewSettings({
                 <FieldRow label="Ask">
                   <Select
                     value={c.question}
-                    options={open.map((f) => ({ value: f.name, label: view.form?.questions?.[f.name]?.label ?? label(f) }))}
+                    options={open.map((f) => ({ value: f.name, label: questionLabel(view, f) }))}
                     onChange={(to) => onChange(moveCondition(view, schema, c.question, to))}
                     style={styles.input}
                   />
@@ -498,13 +566,13 @@ export function ViewSettings({
         size="settings"
         title="View settings"
         cancel={onCancel && { label: "Cancel", onPress: onCancel }}
-        confirm={{ label: "Done", onPress: onClose }}
+        confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
-        onDismiss={onClose}
+        onDismiss={done}
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint })}
+          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding })}
         />
       </SheetControl>
     );
@@ -518,9 +586,9 @@ export function ViewSettings({
         size="settings"
         title="View settings"
         cancel={onCancel && { label: "Cancel", onPress: onCancel }}
-        confirm={{ label: "Done", onPress: onClose }}
+        confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
-        onDismiss={onClose}
+        onDismiss={done}
       >
         <html.div style={styles.sheetBody}>{body}</html.div>
       </SheetControl>
@@ -530,7 +598,7 @@ export function ViewSettings({
     <html.div style={styles.panel} role="dialog" aria-label="View settings">
       <html.div style={styles.row}>
         <html.span style={styles.heading}>View settings</html.span>
-        <html.button style={styles.close} onClick={onClose} aria-label="Close view settings">
+        <html.button style={styles.close} onClick={done} aria-label="Close view settings">
           ×
         </html.button>
       </html.div>
@@ -544,6 +612,18 @@ function fieldOptions(fields: Field[], none?: string): SelectOption[] {
     ...(none !== undefined ? [{ value: "", label: none }] : []),
     ...fields.map((f) => ({ value: f.name, label: f.title ?? f.name })),
   ];
+}
+
+/** A question being added, for the settings' form to draw. */
+export interface AddingQuestion {
+  /** Null until Add Question is pressed. */
+  draft: QuestionDraft | null;
+  /** How many have been added: each starts with empty fields. */
+  serial: number;
+  /** Whether there's enough to make its column. */
+  ready: boolean;
+  set: (draft: QuestionDraft | null) => void;
+  add: () => void;
 }
 
 /**
@@ -563,11 +643,14 @@ function viewSettingsSections({
   onSaveForEveryone,
   onReset,
   sheetReaders,
+  adding,
   reorderHint = "Touch and hold to reorder.",
 }: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders"> & {
   arrange: ViewSettingsProps["onChange"];
   /** How the form's rows are reordered, said under the sorts: a phone's gesture unless the form says otherwise. */
   reorderHint?: string;
+  /** Add Question, where a column can be added. */
+  adding?: AddingQuestion;
 }): SettingsSection[] {
   const choices = viewFieldChoices(schema);
   const live = choices.live;
@@ -628,7 +711,7 @@ function viewSettingsSections({
   };
 
   const viewRows: SettingsRow[] = [
-    { kind: "text", id: "name", label: "Name", value: view.name, onChange: (name) => onChange({ name }) },
+    { kind: "text", id: "name", label: "Name", value: view.name, follows: true, onChange: (name) => onChange({ name }) },
     choice("layout", "Layout", view.layout, layoutOptions(schema), (next) => onChange(layoutPatch(view, schema, next as ViewLayout))),
   ];
   if (view.layout === "board") {
@@ -727,6 +810,21 @@ function viewSettingsSections({
   // What a form asks, in its order (SPEC section 4, "Forms"): the asked ones as
   // rows that move, the rest as switches after them.
   if (view.layout === "form") sections.push(questionSection(), conditionSection());
+  /** Add Question: a button, then what's needed to make its column. */
+  function addRows(): SettingsRow[] {
+    if (!adding) return [];
+    const { draft, serial, set } = adding;
+    if (!draft) return [{ kind: "action", id: "add-question", label: "Add Question", role: "add", onPress: () => set(NEW_QUESTION) }];
+    return [
+      choice(`new-question-kind-${serial}`, "Answer", draft.kind, QUESTION_KINDS, (kind) => set({ ...draft, kind: kind as QuestionKind })),
+      { kind: "text", id: `new-question-words-${serial}`, label: "Question", value: draft.words, autoFocus: true, onChange: (words) => set({ ...draft, words }) },
+      ...(draft.kind === "choice"
+        ? [{ kind: "text" as const, id: `new-question-choices-${serial}`, label: "Choices", placeholder: "Yes, No, Maybe", value: draft.choices, onChange: (choices: string) => set({ ...draft, choices }) }]
+        : []),
+      { kind: "action", id: "new-question-add", label: "Add", role: "add", disabled: !adding.ready, onPress: adding.add },
+      { kind: "action", id: "new-question-cancel", label: draft.words ? "Cancel" : "Close", onPress: () => set(null) },
+    ];
+  }
   function questionSection(): SettingsSection {
     const ask = (name: string, on: boolean) => {
       const patch = questionShownPatch(view, schema, name, on);
@@ -743,7 +841,10 @@ function viewSettingsSections({
     return {
       id: "questions",
       title: "Questions",
-      footer: questionsNote(view, schema, reorderHint),
+      footer:
+        adding?.draft?.words.trim() && !adding.ready && adding.draft.kind === "choice"
+          ? "Add its choices, or cancel the question."
+          : questionsNote(view, schema, reorderHint),
       onMove: (from, to) => {
         const patch = moveQuestion(view, schema, from, to);
         if (patch) onChange(patch);
@@ -758,12 +859,16 @@ function viewSettingsSections({
           }),
         ),
         ...columns.filter((q) => !q.asked).map(toggle),
+        ...addRows(),
       ],
     };
   }
   function conditionSection(): SettingsSection {
     const conditions = questionConditions(view);
-    const askedName = (name: string) => view.form?.questions?.[name]?.label ?? byName.get(name)?.title ?? name;
+    const askedName = (name: string) => {
+      const f = byName.get(name);
+      return f ? questionLabel(view, f) : name;
+    };
     return {
       id: "conditions",
       title: "Show Only If",

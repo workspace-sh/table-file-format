@@ -516,6 +516,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           view={derived.shown.view}
           schema={table.schema}
           onChange={(patch) => dispatch({ type: "updateView", patch })}
+          onAddField={(field) => dispatch({ type: "addField", field })}
           sheetReaders={sheetReaders(state.tables, state.active, view)}
           onDelete={table.views.length > 1 && !reviewing ? () => dispatch({ type: "deleteView" }) : undefined}
           onClose={() => dispatch({ type: "settings", open: false })}
