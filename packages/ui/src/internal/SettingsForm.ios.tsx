@@ -20,6 +20,7 @@ import {
   TextField,
   Toggle,
   useNativeState,
+  VStack,
 } from "@expo/ui/swift-ui";
 import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import type { SettingsFormProps, SettingsRow, SettingsSection } from "../controlSlots";
@@ -90,18 +91,13 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
     case "toggle":
       return <Toggle label={row.label} isOn={row.value} onIsOnChange={row.onChange} />;
     case "compound":
-      return (
-        <HStack spacing={8}>
-          {row.parts.map((part) =>
-            part.kind === "choice" ? (
-              <Choice key={part.id} row={part} compact />
-            ) : part.kind === "text" ? (
-              <Field key={part.id} row={part} compact />
-            ) : (
-              <Row key={part.id} row={part} />
-            ),
-          )}
-        </HStack>
+      return row.firstLine ? (
+        <VStack alignment="leading" spacing={8}>
+          <Parts parts={row.parts.slice(0, row.firstLine)} />
+          <Parts parts={row.parts.slice(row.firstLine)} />
+        </VStack>
+      ) : (
+        <Parts parts={row.parts} />
       );
     case "action":
       return (
@@ -114,6 +110,23 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
         />
       );
   }
+}
+
+/** A row's controls side by side, unlabelled. */
+function Parts({ parts }: { parts: SettingsRow[] }) {
+  return (
+    <HStack spacing={8}>
+      {parts.map((part) =>
+        part.kind === "choice" ? (
+          <Choice key={part.id} row={part} compact />
+        ) : part.kind === "text" ? (
+          <Field key={part.id} row={part} compact />
+        ) : (
+          <Row key={part.id} row={part} />
+        ),
+      )}
+    </HStack>
+  );
 }
 
 function FormSection({ section }: { section: SettingsSection }) {
