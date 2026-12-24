@@ -55,15 +55,20 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onC
   const one = chosen === null ? undefined : rows.find((r) => r.id === chosen);
   const found = rows.filter((row) => answerMatches(row, names, query)).reverse();
   const summary = (row: Row) => answerSummary(row, asked, timed, locale);
+  // An answer open is a page of its own: its heading, and the way back to the list.
+  const bar = {
+    title: one ? summary(one).heading : "Answers",
+    ...(one ? { cancel: { label: "All Answers", back: true, onPress: () => onChoose(null) } } : {}),
+    confirm: { label: "Done", onPress: onClose },
+  };
 
   // A phone's sheet and settings form: the list is the system's.
   if (Sheet.presentsSettings && SettingsForm) {
     const sections: SettingsSection[] = one
       ? [
-          { id: "back", rows: [{ kind: "action", id: "all", label: "All Answers", onPress: () => onChoose(null) }] },
           {
             id: "answer",
-            title: (timed ? sentAt(one[timed], locale) : undefined) ?? summary(one).heading,
+            ...(timed && sentAt(one[timed], locale) ? { title: sentAt(one[timed], locale)! } : {}),
             rows: asked.map((f) => ({ kind: "info" as const, id: `answer-${f.name}`, label: questionLabel(view, f), value: answerText(f, one[f.name]) || "—" })),
           },
         ]
@@ -77,20 +82,17 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onC
           },
         ];
     return (
-      <Sheet size="page" fill title="Answers" confirm={{ label: "Done", onPress: onClose }} dismissible onDismiss={onClose}>
+      <Sheet size="page" fill {...bar} dismissible onDismiss={onClose}>
         <SettingsForm sections={sections} />
       </Sheet>
     );
   }
 
   return (
-    <Sheet size="settings" title="Answers" confirm={{ label: "Done", onPress: onClose }} dismissible onDismiss={onClose}>
+    <Sheet size="settings" {...bar} dismissible onDismiss={onClose}>
       <html.div style={styles.list}>
         {one ? (
           <>
-            <html.button style={styles.back} onClick={() => onChoose(null)}>
-              ← All answers
-            </html.button>
             {timed && sentAt(one[timed], locale) ? <html.span style={styles.line}>{sentAt(one[timed], locale)}</html.span> : null}
             {asked.map((f) => (
               <html.div key={f.name} style={styles.question}>
@@ -149,5 +151,4 @@ const styles = css.create({
   question: { display: "flex", flexDirection: "column", gap: 2, paddingBlock: 6 },
   said: { fontSize: 15, color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" } },
   line: { fontSize: 13, color: "#8e8e93" },
-  back: { alignSelf: "flex-start", borderWidth: 0, backgroundColor: "transparent", color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" }, fontSize: 14, cursor: "pointer" },
 });

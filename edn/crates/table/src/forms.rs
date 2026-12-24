@@ -286,6 +286,16 @@ fn conditions<'t>(list: &J, of: impl Fn(&str) -> Option<Option<&'t str>>) -> Opt
         .map(|c| {
             let name = c.get("field")?.as_str()?;
             let ty = of(name)?;
+            // Half made: compared with nothing, it would hide the question, from everyone or once answered.
+            let needs = !matches!(c.get("operator").and_then(J::as_str), Some("empty" | "not_empty"));
+            if needs && match c.get("value") {
+                None | Some(J::Null) => true,
+                Some(J::String(s)) => s.is_empty(),
+                Some(J::Array(a)) => a.is_empty(),
+                Some(_) => false,
+            } {
+                return None;
+            }
             let test = Test::of(c, |_| {
                 let Some(ty) = ty else { return Order::Nothing };
                 match kind_of(ty) {
@@ -1216,6 +1226,18 @@ mod tests {
 
     fn op(name: &str, input: J) -> J {
         serde_json::from_str(&call(name, &input).unwrap().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_condition_with_no_value_yet_asks_everyone_and_says_so() {
+        for half in [json!({"field": "kind", "operator": "eq"}), json!({"field": "kind", "operator": "eq", "value": ""}), json!({"field": "kind", "operator": "in", "value": []}), json!({"field": "kind", "operator": "contains", "value": null})] {
+            let list = json!([half]);
+            assert!(conditions(&list, |_| Some(Some("string"))).is_none(), "{half}");
+        }
+        for whole in [json!({"field": "kind", "operator": "empty"}), json!({"field": "kind", "operator": "eq", "value": false}), json!({"field": "kind", "operator": "eq", "value": 0})] {
+            let list = json!([whole]);
+            assert!(conditions(&list, |_| Some(Some("string"))).is_some(), "{whole}");
+        }
     }
 
     #[test]

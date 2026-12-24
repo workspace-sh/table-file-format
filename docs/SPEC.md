@@ -1387,7 +1387,7 @@ conditions on earlier answers, written as a view filter's are:
   definition gives such a question `required: false`, with
   `required_when_asked` beside its `when`.
 - A `when` that can't be worked out (an operator not known, a field not asked
-  earlier, no conditions) is as if absent, except that its question is never
+  earlier, no conditions, no value where the operator compares with one) is as if absent, except that its question is never
   required: hiding by mistake would lose answers, and insisting would block
   them. A field the schema requires is always asked. Both are problems of
   the view's.
