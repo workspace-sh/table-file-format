@@ -2,7 +2,7 @@
 // Native, and table-gtk's on Linux. An app wires one set of callbacks and
 // hands them to either.
 
-import type { CellFormula, Field, ParsedTable, Row, SheetRef, TableSchema, View, ViewRows } from "@workspace.sh/table-core";
+import type { AgreedWording, CellFormula, Field, ParsedTable, Row, SheetRef, TableSchema, View, ViewRows } from "@workspace.sh/table-core";
 
 export interface ViewProps {
   /**
@@ -98,7 +98,7 @@ export interface ViewProps {
    * Add an empty row. The app mints its id (D23) and may return it: the
    * table then opens that row's first cell for typing.
    */
-  onAddRow?: (values?: Record<string, unknown>) => string | void;
+  onAddRow?: (values?: Record<string, unknown>, agreed?: AgreedWording) => string | void;
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
   /**

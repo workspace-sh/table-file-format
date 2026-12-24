@@ -7,7 +7,7 @@
 // `asking` and `telling` its own way, and writes the bundles in `dirty`.
 
 import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
-import { coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
+import { agreedWording, type AgreedWording, coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
 import { columnToAdd, canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements } from "./arrangements.ts";
@@ -250,7 +250,7 @@ export type AppAction =
   | { type: "unmerge"; rowId: string; field: string }
   /** Ask for a cell's note, starting from the one it has (D57). */
   | { type: "askCellNote"; rowId: string; field: string; note?: string }
-  | { type: "addRow"; id: string; values?: Record<string, unknown> }
+  | { type: "addRow"; id: string; values?: Record<string, unknown>; agreed?: AgreedWording }
   | { type: "insertRow"; anchor: string; where: "above" | "below"; id: string }
   | { type: "deleteRow"; rowId: string }
   // Several, from a range of cells selected: asked once, undone as one.
@@ -918,7 +918,11 @@ function step(state: AppState, action: AppAction): AppState {
         return Object.entries(action.values ?? {}).reduce((held: AppState, [field, value]) => tableApp(held, { type: "updateRow", rowId: action.id, field, value }), added);
       }
       // With what it holds, when it was filled in first: one step, so undo takes the row whole.
-      return edit(state, "Add Row", (t) => Object.entries(action.values ?? {}).reduce((held, [field, value]) => withCell(held, action.id, field, value), withRow(t, action.id)));
+      return edit(state, "Add Row", (t) => {
+        const added = Object.entries(action.values ?? {}).reduce((held, [field, value]) => withCell(held, action.id, field, value), withRow(t, action.id));
+        // A form's entry that agreed keeps the words it agreed to, once.
+        return action.agreed && !agreedWording(added, action.agreed.id) ? { ...added, agreed: [...(added.agreed ?? []), action.agreed] } : added;
+      });
     case "insertRow": {
       // Only in a Sheet view whose order isn't decided by a sort (D41).
       const view = currentView(state);
@@ -1633,9 +1637,9 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
     onMoveField: (name, delta) => dispatch({ type: "moveField", name, delta }),
     onRestoreSchema: (schema) => dispatch({ type: "restoreSchema", schema }),
     onAddField: (field, place) => dispatch({ type: "addField", field, place }),
-    onAddRow: (values) => {
+    onAddRow: (values, agreed) => {
       const id = newId();
-      dispatch({ type: "addRow", id, ...(values ? { values } : {}) });
+      dispatch({ type: "addRow", id, ...(values ? { values } : {}), ...(agreed ? { agreed } : {}) });
       return id;
     },
     onDeleteRow: (rowId) => dispatch({ type: "deleteRow", rowId }),

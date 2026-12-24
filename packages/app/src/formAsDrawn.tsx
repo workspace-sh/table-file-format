@@ -13,11 +13,11 @@ import { TableForm } from "@workspace.sh/table-ui/form";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { addFormEntry } from "./formEntry.ts";
 
-export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow }: ViewProps) {
+export function FormView({ view, schema, allRows, source, onAddRow }: ViewProps) {
   const form = useMemo(() => formDefinition(schema, view), [schema, view]);
   const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
   // A table read from its index has its rows elsewhere, so its form has nothing to send.
-  const canAdd = onAddRow && onUpdateRow && allRows && !source;
+  const canAdd = onAddRow && allRows && !source;
   // The platform's own grouped form where the host gives one (the Mac's), else TableForm.
   const Drawn = usePlatformControls().Form ?? TableForm;
   const inBar = useContext(OptionsInBar) !== null;
@@ -32,7 +32,7 @@ export function FormView({ view, schema, allRows, source, onAddRow, onUpdateRow 
       form={form}
       check={(values, given) => checkEntry(form, values, given)}
       closed={closed}
-      {...(canAdd ? { onSubmit: async (values: Record<string, unknown>, given: { consent: boolean }) => addFormEntry({ schema, view, form, rows: allRows, onAddRow, onUpdateRow }, values, given) } : {})}
+      {...(canAdd ? { onSubmit: async (values: Record<string, unknown>, given: { consent: boolean }) => addFormEntry({ schema, view, form, rows: allRows, onAddRow }, values, given) } : {})}
     />
     {answers.sheet}
     </>
