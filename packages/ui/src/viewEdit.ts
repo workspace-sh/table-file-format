@@ -394,3 +394,75 @@ export function sheetPatch(on: boolean): Partial<View> {
 export function orderNote(view: View, sorts: ViewSort[]): string | undefined {
   return view.order && view.order.length > 0 && sorts.length === 0 ? "Rows are in the order they were dragged into. Adding a sort replaces it." : undefined;
 }
+
+// ─── A form's questions asked only sometimes (SPEC section 4, "Forms"; D72) ───
+
+/** A question that a condition can be put on, or one can be asked about: a field the form asks for that a person fills in. */
+function askable(view: View, schema: TableSchema): Field[] {
+  const byName = new Map(schema.fields.map((f) => [f.name, f]));
+  return (view.fields ?? []).flatMap((name) => {
+    const f = byName.get(name);
+    return f && !f.computed && !f.deprecated && !f.attachment && !f.relation && name !== view.form?.time_field ? [f] : [];
+  });
+}
+
+/** The questions asked before `question`: what its condition may be about. */
+export function earlierQuestions(view: View, schema: TableSchema, question: string): Field[] {
+  const all = askable(view, schema);
+  const at = all.findIndex((f) => f.name === question);
+  return at < 0 ? [] : all.slice(0, at);
+}
+
+/** The questions that may be asked only sometimes: not the first, and not one every row needs. */
+export function conditionalQuestions(view: View, schema: TableSchema): Field[] {
+  return askable(view, schema).slice(1).filter((f) => !f.constraints?.required);
+}
+
+/** A form's conditions, one for each question that has any, in the form's order. */
+export function questionConditions(view: View): { question: string; when: ViewFilter[] }[] {
+  const questions = view.form?.questions ?? {};
+  return (view.fields ?? []).flatMap((question) => {
+    const when = questions[question]?.when;
+    return Array.isArray(when) && when.length > 0 ? [{ question, when }] : [];
+  });
+}
+
+/** `question`'s conditions set, or taken off with none, keeping what else the form says of it. */
+export function conditionPatch(view: View, question: string, when: ViewFilter[] | null): Partial<View> {
+  const questions = { ...view.form?.questions };
+  const { when: _was, ...rest } = questions[question] ?? {};
+  const next = when && when.length > 0 ? { ...rest, when } : rest;
+  if (Object.keys(next).length > 0) questions[question] = next;
+  else delete questions[question];
+  const form = { ...view.form, questions };
+  if (Object.keys(questions).length === 0) delete (form as { questions?: unknown }).questions;
+  return { form };
+}
+
+/**
+ * A new condition, on a question that can have one and hasn't. A follow-up usually hangs on a choice or a
+ * yes or no, so the first question with one of those before it, about the nearest; else the first, about
+ * the one asked just before it.
+ */
+export function newCondition(view: View, schema: TableSchema): { question: string; when: ViewFilter[] } | null {
+  const taken = new Set(questionConditions(view).map((c) => c.question));
+  const free = conditionalQuestions(view, schema).filter((f) => !taken.has(f.name));
+  const picked = (question: Field) => earlierQuestions(view, schema, question.name).filter((f) => f.type === "boolean" || enumOptions(f).length > 0).at(-1);
+  const question = free.find(picked) ?? free[0];
+  if (!question) return null;
+  const before = picked(question) ?? earlierQuestions(view, schema, question.name).at(-1);
+  const filter = before ? newFilter([before]) : null;
+  // Several choices are held together, so they are asked for one of them.
+  if (filter && before!.type === "array") filter.operator = "contains";
+  return filter ? { question: question.name, when: [filter] } : null;
+}
+
+/** A condition moved to another question; one about a question not asked before that one starts afresh. */
+export function moveCondition(view: View, schema: TableSchema, from: string, to: string): Partial<View> {
+  const was = questionConditions(view).find((c) => c.question === from)?.when ?? [];
+  const earlier = earlierQuestions(view, schema, to);
+  const kept = was.filter((c) => earlier.some((f) => f.name === c.field));
+  const fresh = earlier.length ? newFilter([earlier.at(-1)!]) : null;
+  const off = conditionPatch(view, from, null);
+  return conditionPatch({ ...view, ...off }, to, kept.length ? kept : fresh ? [fresh] : null);
+}

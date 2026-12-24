@@ -33,6 +33,12 @@ import {
   frozenRowsPatch,
   colorRulesOf,
   colorRulesPatch,
+  conditionPatch,
+  conditionalQuestions,
+  earlierQuestions,
+  moveCondition,
+  newCondition,
+  questionConditions,
   colorTargetPatch,
   newColorRule,
   withColorRule,
@@ -373,6 +379,51 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
             </AdwPreferencesGroup>
           ) : null}
 
+          {view.layout === "form" ? (
+            <AdwPreferencesGroup
+              title="Show Only If"
+              description="A question here is asked only when the answer above meets its condition."
+              headerSuffix={
+                <GtkButton
+                  iconName="list-add-symbolic"
+                  cssClasses={["flat"]}
+                  tooltipText="Add Condition"
+                  sensitive={newCondition(view, schema) !== null}
+                  onClicked={() => {
+                    const made = newCondition(view, schema);
+                    if (made) onChange(conditionPatch(view, made.question, made.when));
+                  }}
+                />
+              }
+            >
+              {questionConditions(view).flatMap((c) => {
+                const asked = questionConditions(view);
+                const open = conditionalQuestions(view, schema).filter((f) => f.name === c.question || !asked.some((o) => o.question === f.name));
+                const [first, ...rest] = c.when;
+                return [
+                  <AdwActionRow key={`ask-${c.question}`} title="Ask" subtitle={rest.length > 0 ? `And ${rest.length} more condition${rest.length === 1 ? "" : "s"}` : undefined} activatable={false}>
+                    <Pick
+                      tooltip="Question"
+                      options={open.map((f) => ({ value: f.name, label: view.form?.questions?.[f.name]?.label ?? label(f) }))}
+                      value={c.question}
+                      onChange={(to) => onChange(moveCondition(view, schema, c.question, to))}
+                    />
+                  </AdwActionRow>,
+                  <FilterRow
+                    key={`when-${c.question}`}
+                    filter={first!}
+                    fields={earlierQuestions(view, schema, c.question)}
+                    onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
+                    onRemove={() => onChange(conditionPatch(view, c.question, null))}
+                  />,
+                ];
+              })}
+            </AdwPreferencesGroup>
+          ) : null}
+
+          {/* A form asks for a new row and shows none: nothing here to filter, colour or sort. */}
+          {view.layout !== "form" ? (
+            <>
           <AdwPreferencesGroup
             title="Filters"
             headerSuffix={
@@ -473,6 +524,8 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
               />
             ))}
           </AdwPreferencesGroup>
+            </>
+          ) : null}
 
           {onArrange && personal ? (
             <AdwPreferencesGroup
