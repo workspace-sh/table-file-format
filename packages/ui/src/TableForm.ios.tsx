@@ -39,7 +39,7 @@ import {
 import { PageGutter } from "./pageGutter";
 import { PageScrollContext } from "./pageScroll";
 import { CONSENT } from "./formFill";
-import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
+import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureLink, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
 
 export type { FormAnswer, FormCheck, FormWords, TableFormProps } from "./formPicture";
 
@@ -106,7 +106,7 @@ export function TableForm(props: TableFormProps) {
         {/* A drag down the form puts the keyboard away, as Settings and Contacts do. */}
         <Form modifiers={[scrollContentBackground("hidden"), scrollDismissesKeyboard("interactively"), goTo]}>
           {picture.lead ? <Lead lead={picture.lead} act={act} /> : null}
-          <Heading picture={picture} />
+          <Heading picture={picture} act={act} />
           <Body picture={picture} act={act} hold={hold} />
           {page ? (
             // Room to scroll the last of it clear of the screen's bottom bar.
@@ -163,7 +163,7 @@ function Lead({ lead, act }: { lead: NonNullable<FormPicture["lead"]>; act: Act 
   );
 }
 
-function Heading({ picture }: { picture: FormPicture }) {
+function Heading({ picture, act }: { picture: FormPicture; act: Act }) {
   // In a sheet there's no heading: only, if it couldn't be added, why.
   if (!picture.title && !picture.preview && !picture.description) return picture.note ? <Section modifiers={CARD}><Wrong text={picture.note} /></Section> : null;
   return (
@@ -181,6 +181,7 @@ function Heading({ picture }: { picture: FormPicture }) {
         <Text modifiers={[font({ textStyle: "title", weight: "bold" })]}>{picture.title}</Text>
         {picture.description ? <Paragraphs paragraphs={picture.description} quiet /> : null}
       </VStack>
+      {picture.descriptionLinks ? <Within links={picture.descriptionLinks} act={act} /> : null}
     </Section>
   );
 }
@@ -216,6 +217,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
           <Toggle isOn={consent.on} onIsOnChange={(on) => act({ type: "consent", on })}>
             <Paragraphs paragraphs={consent.paragraphs} />
           </Toggle>
+          {consent.links ? <Within links={consent.links} act={act} /> : null}
         </Section>
       ) : null}
       {send ? (
@@ -232,6 +234,23 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
           </Button>
         </Section>
       ) : null}
+    </>
+  );
+}
+
+/** The places words link to, each a row that goes there: SwiftUI's text has no link that stays in the form. */
+function Within({ links, act }: { links: PictureLink[]; act: Act }) {
+  return (
+    <>
+      {links.map((l) => (
+        <Button key={l.to} onPress={() => act({ type: "within", to: l.to })} modifiers={[accessibilityLabel(l.label)]}>
+          <HStack spacing={8}>
+            <Text>{l.label}</Text>
+            <Spacer />
+            <Image systemName="arrow.turn.down.right" size={13} modifiers={[SECONDARY]} />
+          </HStack>
+        </Button>
+      ))}
     </>
   );
 }
@@ -268,11 +287,20 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
         {section.wrong ? <Wrong text={section.wrong} /> : null}
       </VStack>
     ) : undefined;
+  const { fold } = section;
   return (
-    <Section modifiers={[...CARD, scrollId(SCROLL_ID(section.at))]} {...(section.header ? { header: <Text>{section.header}</Text> } : {})} footer={footer}>
-      {section.rows.map((row, i) => (
-        <Row key={i} row={row} act={act} hold={hold} />
-      ))}
+    // A folded section's title is its first row, so there's no header to say it twice.
+    <Section modifiers={[...CARD, scrollId(SCROLL_ID(section.at))]} {...(section.header && !fold ? { header: <Text>{section.header}</Text> } : {})} footer={footer}>
+      {fold ? (
+        <Button onPress={() => act({ type: "fold", to: section.at.slice(1) })} modifiers={[accessibilityLabel(`${fold.title}, ${fold.open ? "open" : "closed"}`)]}>
+          <HStack spacing={8}>
+            <Text modifiers={[foregroundStyle("primary"), font({ weight: "semibold" })]}>{fold.title}</Text>
+            <Spacer />
+            <Image systemName={fold.open ? "chevron.down" : "chevron.right"} size={13} modifiers={[SECONDARY]} />
+          </HStack>
+        </Button>
+      ) : null}
+      {fold && !fold.open ? null : section.rows.map((row, i) => <Row key={i} row={row} act={act} hold={hold} />)}
     </Section>
   );
 }
@@ -280,7 +308,16 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
 function Row({ row, act, hold }: { row: PictureRow; act: Act; hold: Hold }) {
   switch (row.kind) {
     case "note":
-      return <Text modifiers={[SECONDARY]}>{row.text}</Text>;
+      return row.own ? (
+        <>
+          <Text markdownEnabled modifiers={[WIDE]}>
+            {row.text}
+          </Text>
+          {row.links ? <Within links={row.links} act={act} /> : null}
+        </>
+      ) : (
+        <Text modifiers={[SECONDARY]}>{row.text}</Text>
+      );
     case "toggle":
       return <Toggle label={row.label} isOn={row.on} onIsOnChange={(on) => act({ type: "toggle", at: row.at, on })} />;
     case "options":

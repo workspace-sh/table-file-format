@@ -41,8 +41,9 @@ import {
   type FormDraft,
   type FormEvent,
   type FormState,
+  formPieces,
 } from "./formFill";
-import { FORM_WORDS, formFormat, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
+import { FORM_WORDS, formFormat, formRuns, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormRun, type FormWords } from "./formWords";
 
 export type { FormAnswer, FormCheck, FormWords };
 
@@ -147,8 +148,17 @@ export type PictureRow =
   | { kind: "date"; at: string; label: string; mode: "date" | "time" | "datetime"; draft: string; clear: string }
   /** Two controls side by side that make one answer (a month and its year, an amount and its unit). */
   | { kind: "pair"; at: string; parts: [PictureRow, PictureRow] }
-  /** Words in place of a control: a kind of answer that can't be given here. */
-  | { kind: "note"; text: string };
+  /**
+   * Words in place of a control: a kind of answer that can't be given here; or, with `own`, a paragraph of
+   * the form's own text, with the places in the form its words link to.
+   */
+  | { kind: "note"; text: string; own?: true; links?: PictureLink[] };
+
+/** A place in the form that words link to, and what a control that goes there is called. */
+export interface PictureLink {
+  to: string;
+  label: string;
+}
 
 export interface PictureSection {
   id: string;
@@ -161,6 +171,8 @@ export interface PictureSection {
   help?: string;
   room?: { text: string; over: boolean };
   wrong?: string;
+  /** A folded piece of text: only its title until it's opened. A drawing with no way to fold shows it all, under `header`. */
+  fold?: { title: string; open: boolean };
 }
 
 export interface FormPicture {
@@ -169,6 +181,7 @@ export interface FormPicture {
   title: string;
   /** The description, a paragraph each, as markdown. Absent once sent, closed or already answered. */
   description?: string[];
+  descriptionLinks?: PictureLink[];
   /** In a preview: what it is and what sending does. */
   preview?: string;
   /** Said in place of the questions: closed, already answered, nothing to ask. */
@@ -176,7 +189,7 @@ export interface FormPicture {
   /** Said above the questions: what's required, or why it can't be sent. */
   note?: string;
   sections: PictureSection[];
-  consent?: { paragraphs: string[]; on: boolean; wrong?: string };
+  consent?: { paragraphs: string[]; on: boolean; wrong?: string; links?: PictureLink[] };
   send?: {
     label: string;
     sending: boolean;
@@ -209,6 +222,10 @@ export type PictureAction =
   | { type: "consent"; on: boolean }
   | { type: "send" }
   | { type: "goTo"; at: string }
+  /** A link within the form: its section is opened and brought into view. */
+  | { type: "within"; to: string }
+  /** A folded section's title pressed. */
+  | { type: "fold"; to: string }
   | { type: "another" }
   | { type: "lead" };
 
@@ -240,6 +257,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     return at === undefined ? undefined : { at, n: 1 };
   });
   const [tries, setTries] = useState(0);
+  // The folded sections that have been opened.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const latest = useRef({ state, context, onSubmit });
   latest.current.context = context;
   latest.current.onSubmit = closed ? undefined : onSubmit;
@@ -370,6 +389,15 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
           return send();
         case "goTo":
           return goTo(a.at);
+        case "within":
+          setOpened((was) => new Set(was).add(a.to));
+          return goTo(`#${a.to}`);
+        case "fold":
+          return setOpened((was) => {
+            const next = new Set(was);
+            if (!next.delete(a.to)) next.add(a.to);
+            return next;
+          });
         case "lead":
           return leadRef.current?.onPress?.();
         case "another":
@@ -384,7 +412,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     [tell, goTo, send],
   );
 
-  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
+  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
   if (autoFocus) markFocus(picture, firstTyped(form));
   if (lead) picture.lead = { label: lead.label, value: lead.value, opens: !!lead.onPress };
   return { picture: bare ? questionsOnly(picture) : picture, act };
@@ -392,7 +420,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
 
 /** A form's questions alone: a sheet around it has the title and the buttons. */
 export function questionsOnly(picture: FormPicture): FormPicture {
-  const { description: _d, preview: _p, note: _n, send, ...rest } = picture;
+  const { description: _d, descriptionLinks: _l, preview: _p, note: _n, send, ...rest } = picture;
   // Why it couldn't be added is still said.
   const why = send?.summary ?? send?.failure;
   return { ...rest, title: "", ...(why ? { note: why } : {}) };
@@ -417,6 +445,7 @@ export function formPictureOf({
   alreadySent = false,
   preview = false,
   bare = false,
+  opened = new Set(),
   canSubmit,
   focus,
 }: {
@@ -434,6 +463,8 @@ export function formPictureOf({
   preview?: boolean;
   /** A sheet for adding a row: required questions are marked, not optional ones. */
   bare?: boolean;
+  /** The folded sections that are open. */
+  opened?: ReadonlySet<string>;
   /** There's somewhere to send it (a preview may have nowhere). */
   canSubmit: boolean;
   focus?: { at: string; n: number };
@@ -461,7 +492,22 @@ export function formPictureOf({
 
   const picture: FormPicture = { title: form.title, sections: [], ...(focus ? { focus } : {}) };
   if (preview) picture.preview = `${words.preview}. ${onSubmit ? words.previewAdds : words.previewLooks}`;
-  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description) picture.description = plainParagraphs(form.description);
+  // The questions and, but for a sheet of questions alone, the text among them.
+  const pieces = formPieces(form, shown, state.drafts, locale).filter((p) => !bare || p.kind === "question");
+  const places = new Map(pieces.flatMap((p) => (p.kind === "section" ? [[p.section.id, p.section.title] as const] : [])));
+  /** The places `paragraphs` link to that are there to go to, each once. */
+  const linksIn = (paragraphs: FormRun[][]): { links?: PictureLink[] } => {
+    const found = new Map<string, PictureLink>();
+    for (const run of paragraphs.flat()) if (run.to !== undefined && places.has(run.to) && !found.has(run.to)) found.set(run.to, { to: run.to, label: places.get(run.to) || run.words });
+    return found.size > 0 ? { links: [...found.values()] } : {};
+  };
+  const worded = (runs: FormRun[]) => runs.map((run) => run.words).join("");
+  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description) {
+    const paragraphs = formRuns(form.description);
+    picture.description = paragraphs.map(worded);
+    const { links } = linksIn(paragraphs);
+    if (links) picture.descriptionLinks = links;
+  }
 
   if (state.phase === "sent") {
     picture.sent = { paragraphs: plainParagraphs(form.confirmation?.trim() ? form.confirmation : words.confirmation) };
@@ -471,10 +517,21 @@ export function formPictureOf({
   } else {
     if (blocked) picture.note = words.cannotSend;
     else if (note) picture.note = note === "all" ? words.answerAll : words.skipOptional;
-    picture.sections = shown.fields.map((field) => question(field, state.drafts[field.name], wordsFor(field.name), words, locale, round, nextStop(shown, field.name) === null, bare));
-    if (form.consent) {
+    picture.sections = pieces.map((piece) => {
+      if (piece.kind === "question") return question(piece.field, state.drafts[piece.field.name], wordsFor(piece.field.name), words, locale, round, nextStop(shown, piece.field.name) === null, bare);
+      const { id, title, text, folded } = piece.section;
+      const rows: PictureRow[] = formRuns(text ?? "").map((runs) => ({ kind: "note", text: worded(runs), own: true, ...linksIn([runs]) }));
+      // Without a title there is nothing to open it by.
+      const fold = folded === true && title ? { fold: { title, open: opened.has(id) } } : {};
+      return { id: `#${id}`, at: `#${id}`, ...(title ? { header: title } : {}), rows, ...fold };
+    });
+    // Beside the box, the consent's own words: what they link to is read in the form. A sheet of questions
+    // alone draws no text, so it has the whole of it.
+    const consent = bare ? form.consent : (form.consent_words ?? form.consent);
+    if (consent) {
       const wrong = wordsFor(CONSENT);
-      picture.consent = { paragraphs: plainParagraphs(form.consent), on: state.consent, ...(wrong ? { wrong } : {}) };
+      const paragraphs = formRuns(consent);
+      picture.consent = { paragraphs: paragraphs.map(worded), on: state.consent, ...(wrong ? { wrong } : {}), ...linksIn(paragraphs) };
     }
     if (!blocked) {
       const summary = said.length > 0 && tries > 0 ? words.summary(said.length) : undefined;

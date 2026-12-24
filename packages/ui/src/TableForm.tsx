@@ -286,7 +286,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
       </html.div>
     );
   // Beside the box, the consent's own words: what they link to is in the form, to be read there.
-  const consent = form.consent_words ?? form.consent;
+  const consent = bare ? form.consent : (form.consent_words ?? form.consent);
 
   const troubles = formTroubles(state, context);
   const said = troublesSaid(state, troubles);
