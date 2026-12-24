@@ -6,7 +6,7 @@ import { bundles as fixtures } from "@workspace.sh/table-fixtures";
 
 import { derive, initialAppState, isEditable, tableApp, viewCallbacks, viewIdOf, type AppAction, type AppState } from "./appState.ts";
 import { fromBundle } from "./bundles.ts";
-import { newView } from "./creating.ts";
+import { namedAsForm, newView, withNewFile } from "./creating.ts";
 import { viewAddress } from "./history.ts";
 import type { Library } from "./library.ts";
 
@@ -1241,4 +1241,14 @@ test("choosing a layout whose column the table hasn't adds it, and one undo take
   const undone = run(changed, { type: "undo" }).tables[changed.active]!;
   assert.equal(undone.schema.fields.some((f) => f.name === "date"), false);
   assert.equal(undone.views.find((v) => v.id === "new-1")!.layout, "table");
+});
+
+test("a new table's first view becomes a form named from the table, though it's called All", () => {
+  const made = withNewFile({}, {}, "Sign ups");
+  const table = made.tables[made.key]!;
+  const view = table.views[0]!;
+  assert.equal(view.name, "All");
+  assert.equal(namedAsForm(view, table, "sign-ups", { layout: "form" }).name, "Sign ups");
+  // "All" beside other views was someone's own choice of name.
+  assert.equal(namedAsForm(view, { ...table, views: [view, { ...view, id: "two" }] }, "sign-ups", { layout: "form" }).name, undefined);
 });

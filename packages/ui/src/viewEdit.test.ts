@@ -17,6 +17,7 @@ import {
   layoutOptions,
   layoutPatch,
   moveQuestion,
+  isUnstarted,
   columnWords,
   questionField,
   questionLabel,
@@ -303,4 +304,15 @@ test("a new question makes the column its answers need, titled with the words as
   assert.equal(make("words", "  "), null);
   assert.equal(make("choice", "Size"), null);
   assert.deepEqual(make("choice", "Size", "Small, Large,Small, \n")!.categories, ["Small", "Large"]);
+});
+
+test("only a new table nothing has been done with is offered what to start as", () => {
+  const schema: TableSchema = { fields: [{ id: "f", name: "title", type: "string" }] };
+  const view = { id: "v", name: "All", layout: "table" as const };
+  assert.equal(isUnstarted(view, schema, 0), true);
+  assert.equal(isUnstarted(view, schema, 1), false);
+  assert.equal(isUnstarted({ ...view, name: "Mine" }, schema, 0), false);
+  assert.equal(isUnstarted({ ...view, sort: [{ field: "title", direction: "asc" }] }, schema, 0), false);
+  assert.equal(isUnstarted(view, { fields: [...schema.fields, { name: "b", type: "string" }] }, 0), false);
+  assert.equal(isUnstarted({ ...view, layout: "board" }, schema, 0), false);
 });

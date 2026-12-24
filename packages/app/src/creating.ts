@@ -3,6 +3,7 @@
 // name is asked for; how it asks is the app's own.
 
 import { newBundle, newTable, newViewId } from "@workspace.sh/table-core";
+import { FIRST_VIEW_NAME } from "@workspace.sh/table-ui/shared";
 import type { BundleMeta, ParsedTable, View } from "@workspace.sh/table-core";
 
 import { bundleTables, fromBundle } from "./bundles.ts";
@@ -31,7 +32,9 @@ export const NEW_VIEW_NAME = "New view";
  * nobody has named: a form's name is the heading the people answering it read.
  */
 export function namedAsForm(view: View, table: ParsedTable, tableName: string, patch: Partial<View>): Partial<View> {
-  if (patch.layout !== "form" || view.layout === "form" || view.name !== NEW_VIEW_NAME || patch.name !== undefined) return patch;
+  // A new table's one view, still called what it was made with, is as unnamed as a new view.
+  const unnamed = view.name === NEW_VIEW_NAME || (view.name === FIRST_VIEW_NAME && table.views.length === 1);
+  if (patch.layout !== "form" || view.layout === "form" || !unnamed || patch.name !== undefined) return patch;
   return { ...patch, name: table.meta?.title ?? tableName };
 }
 
