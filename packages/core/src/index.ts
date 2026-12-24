@@ -36,6 +36,7 @@ export {
   formDefinition,
   checkEntry,
   shownFields,
+  shownSections,
   makeEntry,
   acceptEntry,
   type FormField,

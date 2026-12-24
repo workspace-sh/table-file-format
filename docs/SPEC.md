@@ -1392,6 +1392,48 @@ conditions on earlier answers, written as a view filter's are:
   them. A field the schema requires is always asked. Both are problems of
   the view's.
 
+**Text in a form.** `sections` is an ordered list of text the form shows
+among its questions:
+
+```json
+"sections": [
+  { "id": "about-you", "title": "About you", "before": "email" },
+  { "id": "privacy", "title": "How we use your answers", "text": "Kept until the alpha ends.", "folded": true }
+],
+"consent": "I agree to [how you use my answers](#privacy)."
+```
+
+- `id` is what a link within the form names: lower-case letters, digits and
+  hyphens, unique in the form.
+- `title` (plain text) and `text` (markdown): at least one of them.
+- `before`: the question it's shown above. Absent, or naming a question the
+  form doesn't ask: after the last question and above the consent. Several in
+  one place keep their order.
+- `folded`: only the title shows until it's opened, which a link to it does.
+  Without a title it isn't folded.
+- `when`, as a question has, but on any question the form asks.
+- `[words](#id)`, written inline, in any of the form's markdown goes to that
+  section. It is never drawn as a link with that address, which would change
+  the page's: it's a control that goes there, keeping what's been typed. An
+  `#id` with no section shown is drawn as plain text.
+- A section that can't be shown, a `before` naming no question asked and a
+  link to no section are problems of the view's.
+
+**What is agreed to** when the consent links to sections is the consent's
+words followed by each section they link to, directly or through another, its
+title as a heading, in the form's order. A definition gives that whole wording
+as `consent`, and the words alone as `consent_words`; an entry says `consent`
+back. So a change to a linked section is a change to the consent, and a reader
+that doesn't know sections shows the whole wording. A section agreed to is
+always shown, whatever `when` it has.
+
+**What a row keeps** of that is its `consent_field`'s, when the form names
+one: a text field of the table that the form doesn't ask for. Whoever adds an
+entry that agreed writes the wording's id there: the first 130 bits of the
+SHA-256 of the wording, written as a row's id is.
+
+A definition is at most 64 KiB; a longer one is a problem of the view's.
+
 **What an entry has to be**
 
 - Each value is checked against its field's type, constraints and choices,
