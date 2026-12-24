@@ -264,8 +264,10 @@ export type SettingsRow =
   /**
    * Several controls in one row, unlabelled, that together make one thing:
    * a filter (field, operator, value) or a sort (field, direction).
+   * `firstLine`: how many go on the first line and the rest beneath, for
+   * more than fit on a phone's (a form's question, then its condition).
    */
-  | { kind: "compound"; id: string; parts: SettingsRow[]; removeLabel: string }
+  | { kind: "compound"; id: string; parts: SettingsRow[]; firstLine?: number; removeLabel: string }
   /** A button row: adding, destroying, or anything else. */
   | { kind: "action"; id: string; label: string; role?: "add" | "destructive"; disabled?: boolean; onPress: () => void };
 

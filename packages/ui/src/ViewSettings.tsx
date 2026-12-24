@@ -700,7 +700,7 @@ function viewSettingsSections({
             ...conditionParts(`when-${i}`, first!, (next) => onChange(conditionPatch(view, c.question, [next, ...rest])), earlierQuestions(view, schema, c.question)),
           ];
           if (rest.length > 0) parts.push({ kind: "info", id: `when-${i}-more`, label: "And", value: `${rest.length} more condition${rest.length === 1 ? "" : "s"}` });
-          return { kind: "compound", id: `when-${i}`, parts, removeLabel: "Remove condition" };
+          return { kind: "compound", id: `when-${i}`, parts, firstLine: 1, removeLabel: "Remove condition" };
         }),
         ...(newCondition(view, schema)
           ? [{ kind: "action" as const, id: "add-condition", label: "Add Condition", role: "add" as const, onPress: () => { const made = newCondition(view, schema); if (made) onChange(conditionPatch(view, made.question, made.when)); } }]
@@ -749,11 +749,12 @@ function viewSettingsSections({
         const first = rule.filter[0] ?? newFilter(live);
         const parts: SettingsRow[] = first ? conditionParts(`color-${i}`, first, (next) => set(withFirstCondition(rule, next))) : [];
         if (rule.filter.length > 1) parts.push({ kind: "info", id: `color-${i}-more`, label: "And", value: `${rule.filter.length - 1} more condition${rule.filter.length === 2 ? "" : "s"}` });
+        const firstLine = parts.length;
         parts.push(
           choice(`color-${i}-color`, "Colour", RULE_COLORS.includes(rule.color as never) ? rule.color : "gray", RULE_COLORS.map((c) => ({ value: c, label: colorLabel(c) })), (c) => set({ ...rule, color: c })),
           choice(`color-${i}-target`, "Colours", rule.field ?? "", [{ value: "", label: "Whole row" }, ...fieldOptions(live).map((o) => ({ ...o, label: `${o.label} only` }))], (t) => set(colorTargetPatch(rule, t))),
         );
-        return { kind: "compound", id: `color-${i}`, parts, removeLabel: "Remove colour" };
+        return { kind: "compound", id: `color-${i}`, parts, firstLine, removeLabel: "Remove colour" };
       }),
       {
         kind: "action",
