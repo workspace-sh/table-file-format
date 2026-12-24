@@ -6,6 +6,7 @@
 import { chartPatch, chartSettings, hasChoices } from "@workspace.sh/table-core";
 import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import { newField, type AddableChoice } from "./fieldEdit";
+import { fieldKey } from "./fieldKey";
 import { totalKindsFor } from "./display";
 
 export const OPERATOR_LABELS: Record<FilterOperator, string> = {
@@ -543,8 +544,21 @@ export const NEW_QUESTION: QuestionDraft = { kind: "words", words: "", choices: 
 export function questionField(draft: QuestionDraft, schema: TableSchema): Field | null {
   const choices = [...new Set(draft.choices.split(/[,\n]/).map((c) => c.trim()).filter(Boolean))];
   if (draft.kind === "choice" && choices.length === 0) return null;
-  const { field } = newField({ name: draft.words, type: COLUMN_FOR[draft.kind], existing: new Set(["id", ...schema.fields.map((f) => f.name)]), fields: schema.fields });
-  return field && draft.kind === "choice" ? { ...field, categories: choices } : field;
+  const existing = new Set(["id", ...schema.fields.map((f) => f.name)]);
+  const { field } = newField({ name: draft.words, type: COLUMN_FOR[draft.kind], existing, fields: schema.fields });
+  if (!field) return null;
+  const made = field.name.length > NAME_LENGTH ? { ...field, name: fieldKey(shortened(field.name), existing), title: draft.words.trim() } : field;
+  return draft.kind === "choice" ? { ...made, categories: choices } : made;
+}
+
+/** The longest key a question's words make: formulas and files read it. */
+const NAME_LENGTH = 40;
+
+/** A key cut to `NAME_LENGTH`, at the end of a word where there is one. */
+function shortened(key: string): string {
+  const cut = key.slice(0, NAME_LENGTH + 1);
+  const at = cut.lastIndexOf("_");
+  return at > 0 ? cut.slice(0, at) : cut.slice(0, NAME_LENGTH);
 }
 
 /** Said under the questions: why some can't be switched off, and where new columns are. */

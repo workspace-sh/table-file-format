@@ -239,6 +239,12 @@ export type SettingsRow =
       value: string;
       placeholder?: string;
       autoFocus?: boolean;
+      /**
+       * Its value can change without being typed here (a view named as it
+       * becomes a form), so a field that holds its own text takes the new one.
+       * Not for a value the app rewrites as it's typed, which would undo the typing.
+       */
+      follows?: boolean;
       onChange: (value: string) => void;
       /** Return pressed: the text as typed. */
       onSubmit?: (value: string) => void;

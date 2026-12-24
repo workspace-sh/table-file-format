@@ -100,9 +100,17 @@ export function ViewSettings({
   const addQuestion = () => {
     if (!madeField) return;
     onAddField?.(madeField);
-    setDraft(null);
+    // The next one opens in its place, so the keyboard and the sheet stay as they are.
+    setDraft(NEW_QUESTION);
     setAdded(added + 1);
   };
+  // Done keeps a question written and not yet added; Cancel drops it with the rest.
+  const done = () => {
+    if (madeField) onAddField?.(madeField);
+    onClose?.();
+  };
+  // Words with nothing to make a column of yet (a choice with no options): Done waits.
+  const unfinished = !!draft && draft.words.trim() !== "" && !madeField;
   const adding: AddingQuestion | undefined = onAddField ? { draft, serial: added, ready: !!madeField, set: setDraft, add: addQuestion } : undefined;
   const { Sheet: SheetControl, SettingsForm } = usePlatformControls();
   const arrange = onArrange ?? onChange;
@@ -344,7 +352,7 @@ export function ViewSettings({
                   Add
                 </html.button>
                 <html.button style={styles.add} onClick={() => setDraft(null)}>
-                  Cancel
+                  {draft.words ? "Cancel" : "Close"}
                 </html.button>
               </html.div>
             </html.div>
@@ -558,9 +566,9 @@ export function ViewSettings({
         size="settings"
         title="View settings"
         cancel={onCancel && { label: "Cancel", onPress: onCancel }}
-        confirm={{ label: "Done", onPress: onClose }}
+        confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
-        onDismiss={onClose}
+        onDismiss={done}
         fill
       >
         <SettingsForm
@@ -578,9 +586,9 @@ export function ViewSettings({
         size="settings"
         title="View settings"
         cancel={onCancel && { label: "Cancel", onPress: onCancel }}
-        confirm={{ label: "Done", onPress: onClose }}
+        confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
-        onDismiss={onClose}
+        onDismiss={done}
       >
         <html.div style={styles.sheetBody}>{body}</html.div>
       </SheetControl>
@@ -590,7 +598,7 @@ export function ViewSettings({
     <html.div style={styles.panel} role="dialog" aria-label="View settings">
       <html.div style={styles.row}>
         <html.span style={styles.heading}>View settings</html.span>
-        <html.button style={styles.close} onClick={onClose} aria-label="Close view settings">
+        <html.button style={styles.close} onClick={done} aria-label="Close view settings">
           ×
         </html.button>
       </html.div>
@@ -703,7 +711,7 @@ function viewSettingsSections({
   };
 
   const viewRows: SettingsRow[] = [
-    { kind: "text", id: "name", label: "Name", value: view.name, onChange: (name) => onChange({ name }) },
+    { kind: "text", id: "name", label: "Name", value: view.name, follows: true, onChange: (name) => onChange({ name }) },
     choice("layout", "Layout", view.layout, layoutOptions(schema), (next) => onChange(layoutPatch(view, schema, next as ViewLayout))),
   ];
   if (view.layout === "board") {
@@ -814,7 +822,7 @@ function viewSettingsSections({
         ? [{ kind: "text" as const, id: `new-question-choices-${serial}`, label: "Choices", placeholder: "Yes, No, Maybe", value: draft.choices, onChange: (choices: string) => set({ ...draft, choices }) }]
         : []),
       { kind: "action", id: "new-question-add", label: "Add", role: "add", disabled: !adding.ready, onPress: adding.add },
-      { kind: "action", id: "new-question-cancel", label: "Cancel", onPress: () => set(null) },
+      { kind: "action", id: "new-question-cancel", label: draft.words ? "Cancel" : "Close", onPress: () => set(null) },
     ];
   }
   function questionSection(): SettingsSection {
@@ -833,7 +841,10 @@ function viewSettingsSections({
     return {
       id: "questions",
       title: "Questions",
-      footer: questionsNote(view, schema, reorderHint),
+      footer:
+        adding?.draft?.words.trim() && !adding.ready && adding.draft.kind === "choice"
+          ? "Add its choices, or cancel the question."
+          : questionsNote(view, schema, reorderHint),
       onMove: (from, to) => {
         const patch = moveQuestion(view, schema, from, to);
         if (patch) onChange(patch);

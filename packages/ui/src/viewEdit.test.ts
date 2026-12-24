@@ -296,6 +296,9 @@ test("a new question makes the column its answers need, titled with the words as
   assert.equal(make("date", "Start")!.type, "date");
   assert.equal(make("yesno", "Coming")!.type, "boolean");
   assert.equal(make("words", "id")!.name, "id_2");
+  const long = make("words", "What would you most like us to build before the alpha opens?")!;
+  assert.deepEqual([long.name, long.title], ["what_would_you_most_like_us_to_build", "What would you most like us to build before the alpha opens?"]);
+  assert.equal(make("words", "x".repeat(60))!.name, "x".repeat(40));
   assert.equal(make("words", "  "), null);
   assert.equal(make("choice", "Size"), null);
   assert.deepEqual(make("choice", "Size", "Small, Large,Small, \n")!.categories, ["Small", "Large"]);
