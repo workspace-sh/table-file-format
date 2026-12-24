@@ -595,8 +595,9 @@ export function ViewSettings({
     return (
       <SheetControl
         size="settings"
-        title="View settings"
-        cancel={onCancel && { label: "Cancel", onPress: onCancel }}
+        // A question open is a page of its own: its name, and the way back to the list.
+        title={opened ? questionLabel(view, opened) : "View settings"}
+        cancel={opened ? { label: "Back", onPress: () => setEditing(null), back: true } : onCancel && { label: "Cancel", onPress: onCancel }}
         confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
         onDismiss={done}
@@ -867,10 +868,8 @@ function viewSettingsSections({
     const conditions = questionConditions(view).filter((c) => c.question === name);
     const start = conditionFor(view, schema, name);
     return [
-      { id: "back", rows: [{ kind: "action", id: "back", label: "Back to Questions", onPress: () => onEdit?.(null) }] },
       {
         id: "wording",
-        title: questionLabel(view, field),
         footer: field.constraints?.required ? "Every row needs it, so it must be answered." : undefined,
         rows: [
           { kind: "text", id: `label-${name}`, label: "Wording", value: asked?.label ?? "", placeholder: field.title ?? columnWords(name), grows: true, onChange: (label) => onChange(questionWordsPatch(view, name, { label })) },
@@ -943,8 +942,10 @@ function viewSettingsSections({
             id: `asked-${q.field.name}`,
             removeLabel: "Stop asking",
             parts: [
-              q.locked ? { kind: "info", id: `question-${q.field.name}`, label: questionLabel(view, q.field), value: "Always asked" } : toggle(q),
-              ...(q.cannot ? [] : [{ kind: "action" as const, id: `edit-${q.field.name}`, label: "Edit", onPress: () => onEdit?.(q.field.name) }]),
+              {
+                ...(q.locked ? { kind: "info" as const, id: `question-${q.field.name}`, label: questionLabel(view, q.field), value: "Always asked" } : (toggle(q) as Extract<SettingsRow, { kind: "toggle" }>)),
+                ...(q.cannot ? {} : { onOpen: () => onEdit?.(q.field.name) }),
+              },
             ],
           }),
         ),

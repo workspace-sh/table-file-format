@@ -8,7 +8,7 @@
  */
 import type { ReactElement } from "react";
 import { Button, Form, HStack, Host, LabeledContent, ListForEach, Picker, Section, Text, TextField, Toggle, useNativeState, VStack, Image, Spacer } from "@expo/ui/swift-ui";
-import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag, font, lineLimit } from "@expo/ui/swift-ui/modifiers";
+import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag, font, lineLimit, accessibilityLabel, buttonStyle, contentShape, frame, shapes } from "@expo/ui/swift-ui/modifiers";
 import type { SettingsFormProps, SettingsRow, SettingsSection } from "../controlSlots";
 import { useFollowedText } from "./followText";
 
@@ -83,12 +83,42 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
     case "choice":
       return <Choice row={row} />;
     case "info":
+      if (row.onOpen) {
+        return (
+          <Button onPress={row.onOpen} modifiers={[buttonStyle("plain")]}>
+            <HStack spacing={8} modifiers={OPENS}>
+              <Text>{row.label}</Text>
+              <Spacer />
+              <Text modifiers={[foregroundStyle("secondary")]}>{row.value}</Text>
+              <Image systemName="chevron.right" size={13} modifiers={[foregroundStyle("secondary")]} />
+            </HStack>
+          </Button>
+        );
+      }
       return (
         <LabeledContent label={row.label}>
           <Text modifiers={[foregroundStyle("secondary")]}>{row.value}</Text>
         </LabeledContent>
       );
     case "toggle":
+      // A row that opens too: its name and chevron open it, and the switch stays the switch.
+      // (Plain buttons, or a press anywhere in the row would press them all.)
+      if (row.onOpen) {
+        return (
+          <HStack spacing={12}>
+            <Button onPress={row.onOpen} modifiers={[buttonStyle("plain"), accessibilityLabel(`Edit ${row.label}`)]}>
+              <HStack modifiers={OPENS}>
+                <Text>{row.label}</Text>
+                <Spacer />
+              </HStack>
+            </Button>
+            <Toggle label={row.label} isOn={row.value} onIsOnChange={row.onChange} modifiers={[labelsHidden()]} />
+            <Button onPress={row.onOpen} modifiers={[buttonStyle("plain"), accessibilityLabel(`Edit ${row.label}`)]}>
+              <Image systemName="chevron.right" size={13} modifiers={[foregroundStyle("secondary")]} />
+            </Button>
+          </HStack>
+        );
+      }
       return <Toggle label={row.label} isOn={row.value} onIsOnChange={row.onChange} />;
     case "compound":
       return row.firstLine ? (
@@ -124,6 +154,9 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
       );
   }
 }
+
+/** The part of a row that opens it: the row's width and a finger's height, all of it pressable. */
+const OPENS = [frame({ maxWidth: 100_000, minHeight: 44, alignment: "leading" }), contentShape(shapes.rectangle())];
 
 /** A row's controls side by side, unlabelled. */
 function Parts({ parts }: { parts: SettingsRow[] }) {

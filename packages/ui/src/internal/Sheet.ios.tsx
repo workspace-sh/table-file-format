@@ -77,7 +77,7 @@ function NativeSheet({ size, title, subtitle, cancel, confirm, dismissible, onDi
           // colour of its own: bar and page are the sheet's one surface.
           ...(page && !fill ? {} : { translucent: true, backgroundColor: "transparent" }),
           headerLeftBarButtonItems: cancel
-            ? [{ type: "button", icon: { type: "sfSymbol", name: "xmark" }, accessibilityLabel: cancel.label, onPress: afterLettingGo(cancel.onPress) }]
+            ? [{ type: "button", icon: { type: "sfSymbol", name: cancel.back ? "chevron.backward" : "xmark" }, accessibilityLabel: cancel.label, onPress: afterLettingGo(cancel.onPress) }]
             : [],
           headerRightBarButtonItems: confirm
             ? [
