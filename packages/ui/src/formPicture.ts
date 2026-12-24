@@ -256,7 +256,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     tell({ type: "sending" });
     // Started in a promise, so a host that throws is a failure to send like any other.
     Promise.resolve()
-      .then(() => submit(entryValues(now.form, entry.drafts, now.locale), { consent: entry.consent }))
+      // Read as the questions were drawn: a follow-up that must be answered is read as one.
+      .then(() => submit(entryValues(askedForm(now.form, entry.drafts, now.locale), entry.drafts, now.locale), { consent: entry.consent }))
       .catch((): FormAnswer => ({ ok: false }))
       .then((answer) => {
         const after = tell({ type: "answered", answer });
