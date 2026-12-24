@@ -4,7 +4,7 @@
 // here: `check` says (table-core's forms, worked out by the engine), so a
 // form accepts what the table will. Free of any renderer, as shared.ts.
 
-import { completeSeconds, displayOf, shownFields, type EntryProblem, type Field, type FormDefinition, type FormField } from "@workspace.sh/table-core";
+import { completeSeconds, displayOf, shownFields, shownSections, type EntryProblem, type Field, type FormDefinition, type FormField, type FormSection } from "@workspace.sh/table-core";
 
 import { dateOfStored, storedOfDate } from "./dateEntry";
 import type { DurationUnit } from "./formWords";
@@ -368,6 +368,24 @@ export type FormEvent =
 export function askedForm(form: FormDefinition, drafts: FormDrafts, locale?: string): FormDefinition {
   if (!form.fields.some((f) => f.when)) return form;
   return { ...form, fields: shownFields(form, entryValues(form, drafts, locale)) };
+}
+
+/** What a form draws between its heading and its consent, in order. */
+export type FormPiece = { kind: "question"; field: FormField } | { kind: "section"; section: FormSection };
+
+/**
+ * The questions that are asked and the sections that are shown, as they're
+ * drawn (SPEC section 4, "Text in a form"): a section above the question it
+ * names in `before`, whether or not that one is asked just now, and after the
+ * last when it names none. `asked` is `askedForm` over the same drafts.
+ */
+export function formPieces(form: FormDefinition, asked: FormDefinition, drafts: FormDrafts, locale?: string): FormPiece[] {
+  const questions = new Set(asked.fields.map((f) => f.name));
+  if (!form.sections?.length) return asked.fields.map((field) => ({ kind: "question", field }));
+  const sections = shownSections(form, entryValues(asked, drafts, locale));
+  const placed = (name: string | undefined) => (name !== undefined && form.fields.some((f) => f.name === name) ? name : null);
+  const above = (name: string | null): FormPiece[] => sections.filter((s) => placed(s.before) === name).map((section) => ({ kind: "section", section }));
+  return [...form.fields.flatMap((field) => [...above(field.name), ...(questions.has(field.name) ? [{ kind: "question" as const, field }] : [])]), ...above(null)];
 }
 
 export function formTroubles(state: FormState, context: FormContext): FormTrouble[] {

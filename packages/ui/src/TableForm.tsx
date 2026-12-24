@@ -10,10 +10,10 @@
 // On the web for now. React Native needs its own of three things used here
 // (radio buttons and checkboxes, date inputs, and focusing an answer).
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import type { FormDefinition, FormField } from "@workspace.sh/table-core";
+import type { FormDefinition, FormField, FormSection } from "@workspace.sh/table-core";
 
 import { useDisplaySettings } from "./DisplaySettings";
 import { focusInput } from "./focusInput";
@@ -27,6 +27,7 @@ import {
   entryValues,
   formControl,
   formInputHints,
+  formPieces,
   formReduce,
   askedForm,
   formStops,
@@ -48,7 +49,7 @@ import {
   initialDrafts,
 } from "./formFill";
 import type { FormHandle, FormLead } from "./formPicture";
-import { FORM_WORDS, formFormat, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
+import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
 
 export type { FormAnswer, FormCheck, FormWords };
@@ -64,8 +65,12 @@ export interface TableFormProps {
    * place of the form's own words. Absent only in a preview that can't send.
    */
   onSubmit?: (values: Record<string, unknown>, given: { consent: boolean }) => Promise<FormAnswer>;
-  /** Draws the description, the consent and what's said once it's sent, which are markdown. Absent: their words, in paragraphs. */
-  renderMarkdown?: (markdown: string) => ReactNode;
+  /**
+   * Draws the form's markdown: its description, its sections, the consent and what's said once it's sent. Absent:
+   * their words, in paragraphs. A link to `#…` is within the form: it's drawn as what `within` gives for it, never
+   * as an address.
+   */
+  renderMarkdown?: (markdown: string, within: (to: string, words: ReactNode) => ReactNode) => ReactNode;
   /** It takes no more entries, as whoever receives them says: their clock decides, not this one's. */
   closed?: boolean;
   /** This person has sent as many entries as they may (`max_per_person`), as whoever receives them knows. */
@@ -228,24 +233,60 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
     was.current = state.phase;
   }, [state.phase, form, goTo]);
 
+  // ---- Text in the form ----
+  // The folded sections that have been opened, and the one a link last asked for.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const [wanted, setWanted] = useState<{ id: string; n: number } | null>(null);
+  const goToSection = (to: string) => {
+    setOpened((was) => new Set(was).add(to));
+    setWanted((was) => ({ id: to, n: (was?.n ?? 0) + 1 }));
+  };
+  // Once it's drawn open.
+  useEffect(() => {
+    if (!wanted) return;
+    const el = places.current.get(`#${wanted.id}`);
+    el?.scrollIntoView?.({ block: "nearest" });
+    el?.focus?.({ preventScroll: true });
+  }, [wanted]);
+
   // ---- Drawing ----
   const id = useId();
   const fieldOf = (at: string) => form.fields.find((f) => f.name === at);
   const idOf = (at: string, part = "") => `${id}${at === CONSENT ? "consent" : (fieldOf(at)?.id ?? "")}${part}`;
+  // What's drawn and gone through: questions and sections come and go as the answers they depend on change.
+  const shown = askedForm(form, state.drafts, locale);
+  // A sheet for adding a row has the questions alone.
+  const pieces = formPieces(form, shown, state.drafts, locale).filter((p) => !bare || p.kind === "question");
+  const sections = new Set(state.phase === "sent" ? [] : pieces.flatMap((p) => (p.kind === "section" ? [p.section.id] : [])));
+  /** A link within the form: a control that goes there, keeping what's typed; its words alone when there's no such section shown. */
+  const within = (to: string, linked: ReactNode): ReactNode => {
+    const section = to.replace(/^#/, "");
+    return sections.has(section) ? (
+      <html.button type="button" onClick={() => goToSection(section)} style={styles.within}>
+        {linked}
+      </html.button>
+    ) : (
+      linked
+    );
+  };
   const markdown = (source: string, style?: any) =>
     renderMarkdown ? (
       <html.div dir="auto" style={style}>
-        {renderMarkdown(source)}
+        {renderMarkdown(source, within)}
       </html.div>
     ) : (
       <html.div style={[styles.paragraphs, style]}>
-        {plainParagraphs(source).map((p, i) => (
+        {formRuns(source).map((runs, i) => (
           <html.p key={i} dir="auto">
-            {p}
+            {runs.map((run, j) => (
+              <Fragment key={j}>{run.to === undefined ? run.words : within(run.to, run.words)}</Fragment>
+            ))}
           </html.p>
         ))}
       </html.div>
     );
+  // Beside the box, the consent's own words: what they link to is in the form, to be read there.
+  const consent = form.consent_words ?? form.consent;
 
   const troubles = formTroubles(state, context);
   const said = troublesSaid(state, troubles);
@@ -255,8 +296,6 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   };
   const sending = state.phase === "sending";
   const failure = closed || state.failed?.code === "entry.closed" ? words.closedSince : state.failed ? (state.failed.message ?? words.notSent) : null;
-  // What's drawn and gone through: questions come and go as the answers they depend on change.
-  const shown = askedForm(form, state.drafts, locale);
   const note = requiredNote(shown);
 
   const control = {
@@ -325,28 +364,62 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
       <html.form ref={formElement} aria-busy={sending} style={styles.form}>
         {blocked ? <html.p style={[styles.notice, styles.noticeQuiet]}>{words.cannotSend}</html.p> : null}
         {note && !bare ? <html.p style={styles.note}>{note === "all" ? words.answerAll : words.skipOptional}</html.p> : null}
-        {shown.fields.map((field) => (
-          <html.div key={field.id || field.name} ref={hold(places, field.name)} style={styles.question}>
-            <Question field={field} draft={state.drafts[field.name]} trouble={wordsFor(field.name)} {...control} />
-          </html.div>
-        ))}
-        {form.consent ? (
-          <html.div ref={hold(places, CONSENT)} style={styles.question}>
-            <html.label for={idOf(CONSENT)} style={styles.boxRow}>
-              <html.input
-                id={idOf(CONSENT)}
-                ref={control.hold(CONSENT)}
-                type="checkbox"
-                checked={state.consent}
-                onChange={(e: any) => tell({ type: "consent", agreed: e.target.checked })}
-                onKeyDown={control.enter(CONSENT)}
-                aria-required={true}
-                aria-invalid={consentTrouble ? true : undefined}
-                aria-describedby={consentTrouble ? idOf(CONSENT, "t") : undefined}
-                style={[styles.box, styles.tickBox, state.consent && styles.boxOn, state.consent && styles.tickOn, !!consentTrouble && styles.boxWrong]}
+        {pieces.map((piece) =>
+          piece.kind === "question" ? (
+            <html.div key={piece.field.id || piece.field.name} ref={hold(places, piece.field.name)} style={styles.question}>
+              <Question field={piece.field} draft={state.drafts[piece.field.name]} trouble={wordsFor(piece.field.name)} {...control} />
+            </html.div>
+          ) : (
+            <html.div key={`#${piece.section.id}`} ref={hold(places, `#${piece.section.id}`)} tabIndex={-1} style={styles.question}>
+              <Section
+                section={piece.section}
+                open={opened.has(piece.section.id)}
+                toggle={() =>
+                  setOpened((was) => {
+                    const next = new Set(was);
+                    if (!next.delete(piece.section.id)) next.add(piece.section.id);
+                    return next;
+                  })
+                }
+                markdown={markdown}
               />
-              {markdown(form.consent, styles.boxText)}
-            </html.label>
+            </html.div>
+          ),
+        )}
+        {consent ? (
+          <html.div ref={hold(places, CONSENT)} style={styles.question}>
+            {/* A label can't hold a control of its own, so words with a link name the box from beside it. */}
+            {(() => {
+              const linked = linksWithin(consent);
+              const box = (
+                <html.input
+                  id={idOf(CONSENT)}
+                  ref={control.hold(CONSENT)}
+                  type="checkbox"
+                  checked={state.consent}
+                  onChange={(e: any) => tell({ type: "consent", agreed: e.target.checked })}
+                  onKeyDown={control.enter(CONSENT)}
+                  aria-required={true}
+                  aria-invalid={consentTrouble ? true : undefined}
+                  aria-labelledby={linked ? idOf(CONSENT, "w") : undefined}
+                  aria-describedby={consentTrouble ? idOf(CONSENT, "t") : undefined}
+                  style={[styles.box, styles.tickBox, state.consent && styles.boxOn, state.consent && styles.tickOn, !!consentTrouble && styles.boxWrong]}
+                />
+              );
+              return linked ? (
+                <html.div style={styles.boxRow}>
+                  {box}
+                  <html.div id={idOf(CONSENT, "w")} style={styles.boxText}>
+                    {markdown(consent)}
+                  </html.div>
+                </html.div>
+              ) : (
+                <html.label for={idOf(CONSENT)} style={styles.boxRow}>
+                  {box}
+                  {markdown(consent, styles.boxText)}
+                </html.label>
+              );
+            })()}
             <Trouble id={idOf(CONSENT, "t")} text={consentTrouble} />
           </html.div>
         ) : null}
@@ -357,7 +430,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
               {said.map((t) => (
                 <html.li key={t.at}>
                   <html.button onClick={() => goTo(t.at)} style={styles.troubleLink}>
-                    <html.span dir="auto">{t.at === CONSENT ? plainParagraphs(form.consent ?? "")[0] : fieldOf(t.at)?.label}</html.span>
+                    <html.span dir="auto">{t.at === CONSENT ? formRuns(consent ?? "")[0]?.map((run) => run.words).join("") : fieldOf(t.at)?.label}</html.span>
                   </html.button>
                 </html.li>
               ))}
@@ -419,6 +492,31 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         {status && tries % 2 === 0 ? `${status} ` : status}
       </html.div>
     </html.div>
+  );
+}
+
+/** A piece of the form's own text: its title and words, or only its title until it's opened. */
+function Section({ section, open, toggle, markdown }: { section: FormSection; open: boolean; toggle: () => void; markdown: (source: string, style?: any) => ReactNode }) {
+  // Without a title there is nothing to open it by.
+  const folds = section.folded === true && !!section.title;
+  return (
+    <>
+      {section.title ? (
+        folds ? (
+          <html.button type="button" aria-expanded={open} onClick={toggle} style={styles.sectionFold}>
+            <html.span dir="auto">{section.title}</html.span>
+            <html.span aria-hidden={true} style={styles.sectionMark}>
+              {open ? "▾" : "▸"}
+            </html.span>
+          </html.button>
+        ) : (
+          <html.h3 dir="auto" style={styles.sectionTitle}>
+            {section.title}
+          </html.h3>
+        )
+      ) : null}
+      {section.text && (!folds || open) ? markdown(section.text, styles.sectionText) : null}
+    </>
   );
 }
 
@@ -862,6 +960,47 @@ const styles = css.create({
   },
   plain: {
     color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  sectionTitle: {
+    fontSize: "1.25rem",
+    lineHeight: 1.3,
+    fontWeight: "600",
+    marginBottom: "0.5rem",
+  },
+  sectionFold: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    columnGap: 12,
+    minHeight: 44,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "1.0625rem",
+    fontWeight: "600",
+    textAlign: "start",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  sectionMark: {
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+  },
+  sectionText: {
+    color: { default: "#3a3a3f", "@media (prefers-color-scheme: dark)": "#d1d1d6" },
+  },
+  within: {
+    display: "inline",
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    textAlign: "start",
+    textDecorationLine: "underline",
+    color: { default: "#0a66d8", "@media (prefers-color-scheme: dark)": "#4c9bff" },
   },
 
   form: {

@@ -42,6 +42,7 @@ export {
   acceptEntry,
   type FormField,
   type FormDefinition,
+  type FormSection,
   type FormEntry,
   type EntryProblem,
   type FormProblem,

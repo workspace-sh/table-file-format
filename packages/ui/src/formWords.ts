@@ -371,3 +371,28 @@ export function plainParagraphs(markdown: string): string[] {
     .filter((block) => block !== "");
 }
 
+
+/** A stretch of a form's text: words, and the section they go to when they're a link within the form. */
+export interface FormRun {
+  words: string;
+  to?: string;
+}
+
+/** A link within the form, `[words](#id)`: never an address. */
+const WITHIN = /(?<!!)\[([^\]]*)\]\(#([a-z0-9-]+)\)/g;
+
+/** Whether a form's markdown links within the form. */
+export const linksWithin = (markdown: string): boolean => new RegExp(WITHIN.source).test(markdown);
+
+/** `plainParagraphs`, with the links within the form kept as what they are. */
+export function formRuns(markdown: string): FormRun[][] {
+  const links: FormRun[] = [];
+  // Held aside by a mark no markdown rule reads, while the rest is made plain.
+  const held = markdown.replace(WITHIN, (_, words: string, to: string) => `\u0001${links.push({ words: plainParagraphs(words).join(" ") || to, to }) - 1}\u0001`);
+  return plainParagraphs(held).map((paragraph) =>
+    paragraph
+      .split("\u0001")
+      .map((part, i): FormRun => (i % 2 ? links[Number(part)]! : { words: part }))
+      .filter((run) => run.words !== ""),
+  );
+}

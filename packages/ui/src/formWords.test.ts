@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { EntryProblem, FormField } from "@workspace.sh/table-core";
-import { FORM_WORDS, formFormat, monthNames, plainParagraphs, troubleWords } from "./formWords";
+import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, plainParagraphs, troubleWords } from "./formWords";
 
 const ask = (type: FormField["type"], more: Partial<FormField> = {}): FormField => ({ id: "a", name: "a", type, label: "A", required: true, choices: [], constraints: {}, ...more });
 const en = formFormat("en-GB");
@@ -57,4 +57,14 @@ test("months are in the reader's language, January first", () => {
   assert.equal(monthNames("en")[0], "January");
   assert.equal(monthNames("fr")[11], "décembre");
   assert.equal(monthNames("en").length, 12);
+});
+
+test("a link within the form stays a link, and is never an address", () => {
+  assert.deepEqual(formRuns("I agree to [how you use **my** answers](#privacy), and to [the rules](https://example.org/rules).\n\n## More\n\nSee [](#more)."), [
+    [{ words: "I agree to " }, { words: "how you use my answers", to: "privacy" }, { words: ", and to the rules (https://example.org/rules)." }],
+    [{ words: "More" }],
+    [{ words: "See " }, { words: "more", to: "more" }, { words: "." }],
+  ]);
+  assert.equal(linksWithin("[a](#b)"), true);
+  assert.equal(linksWithin("![a](#b) [c](https://example.org/#d)"), false);
 });
