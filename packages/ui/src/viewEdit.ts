@@ -4,7 +4,7 @@
 // layout starts from. Views are SPEC section 4.
 
 import { chartPatch, chartSettings, hasChoices } from "@workspace.sh/table-core";
-import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewForm, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import { newField, type AddableChoice } from "./fieldEdit";
 import { fieldKey } from "./fieldKey";
 import { totalKindsFor } from "./display";
@@ -516,7 +516,12 @@ export function questionShownPatch(view: View, schema: TableSchema, name: string
   if (questionColumns(view, schema).some((q) => q.field.name === name && q.locked)) return null;
   const next = fields.filter((n) => n !== name);
   const can = new Set(askableColumns(view, schema).map((f) => f.name));
-  return next.some((n) => can.has(n)) ? { fields: next } : null;
+  if (!next.some((n) => can.has(n))) return null;
+  const sections = sectionsOf(view);
+  if (!sections.some((s) => s.before === name)) return { fields: next };
+  // The text above it stays where it was: above the next question asked, or after the last.
+  const after = fields.slice(fields.indexOf(name) + 1).find((n) => can.has(n));
+  return { fields: next, form: { ...view.form, sections: sections.map((s) => (s.before === name ? placed(s, after) : s)) } };
 }
 
 /** A question moved from `from` to `to`, both places among the ones listed as asked. */
@@ -729,4 +734,120 @@ export function moveCondition(view: View, schema: TableSchema, from: string, to:
   const fresh = earlier.length ? newFilter([earlier.at(-1)!]) : null;
   const off = conditionPatch(view, from, null);
   return conditionPatch({ ...view, ...off }, to, kept.length ? kept : fresh ? [fresh] : null);
+}
+
+// ─── Text among the questions (SPEC section 4, "Text in a form") ───
+
+const sectionsOf = (view: View): ViewFormSection[] => view.form?.sections ?? [];
+
+/** `section` above the question `before`, or after the last without one. */
+function placed(section: ViewFormSection, before: string | undefined): ViewFormSection {
+  const { before: _was, ...rest } = section;
+  return before === undefined ? rest : { ...rest, before };
+}
+
+/** What a piece of text is called where there's a list of them: its title, else how its words begin. */
+export function sectionName(section: ViewFormSection): string {
+  if (section.title?.trim()) return section.title.trim();
+  const words = (section.text ?? "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#*_`]/g, "").trim().replace(/\s+/g, " ");
+  return words.length > 32 ? `${words.slice(0, 31).trimEnd()}…` : words || "Text";
+}
+
+/** One line of a form's settings: a question it asks, or a piece of its text, in the order they're drawn. */
+export type ListedQuestion = { kind: "question"; column: QuestionColumn } | { kind: "text"; section: ViewFormSection };
+
+export function listedQuestions(view: View, schema: TableSchema): ListedQuestion[] {
+  const asked = questionColumns(view, schema).filter((q) => q.asked);
+  const names = new Set(asked.map((q) => q.field.name));
+  const text = (before: string | undefined): ListedQuestion[] =>
+    sectionsOf(view)
+      .filter((s) => (s.before !== undefined && names.has(s.before) ? s.before : undefined) === before)
+      .map((section) => ({ kind: "text", section }));
+  return [...asked.flatMap((column): ListedQuestion[] => [...text(column.field.name), { kind: "question", column }]), ...text(undefined)];
+}
+
+/** A line of the list moved from `from` to `to`: the questions' order, and where each piece of text sits among them. */
+export function moveListed(view: View, schema: TableSchema, from: number, to: number): Partial<View> | null {
+  const list = listedQuestions(view, schema);
+  if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return null;
+  const [moved] = list.splice(from, 1);
+  list.splice(to, 0, moved!);
+  const listed = list.flatMap((l) => (l.kind === "question" ? [l.column.field.name] : []));
+  // A name the table hasn't is kept, after the rest.
+  const fields = [...listed, ...(view.fields ?? []).filter((n) => !listed.includes(n))];
+  if (!sectionsOf(view).length) return { fields };
+  const sections = list.flatMap((l, i) => {
+    if (l.kind !== "text") return [];
+    const next = list.slice(i + 1).find((o) => o.kind === "question");
+    return [placed(l.section, next?.kind === "question" ? next.column.field.name : undefined)];
+  });
+  return { fields, form: { ...view.form, sections } };
+}
+
+/** An id a link can name, from a title, that no other section of the form has. */
+function newSectionId(view: View, title: string): string {
+  const slug =
+    title
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 40)
+      .replace(/^-+|-+$/g, "") || "text";
+  const taken = new Set(sectionsOf(view).map((s) => s.id));
+  if (!taken.has(slug)) return slug;
+  let n = 2;
+  while (taken.has(`${slug}-${n}`)) n++;
+  return `${slug}-${n}`;
+}
+
+/** A piece of text being written, before it's added. */
+export interface TextDraft {
+  title: string;
+  text: string;
+}
+
+export const NEW_TEXT: TextDraft = { title: "", text: "" };
+
+/** The form with `draft` added after its last question. Null until there's something to show. */
+export function addTextPatch(view: View, draft: TextDraft): Partial<View> | null {
+  const title = draft.title.trim();
+  const text = draft.text.trim();
+  if (!title && !text) return null;
+  const section: ViewFormSection = { id: newSectionId(view, title), ...(title ? { title } : {}), ...(text ? { text } : {}) };
+  return { form: { ...view.form, sections: [...sectionsOf(view), section] } };
+}
+
+/** One piece of text changed: what's empty is left unsaid. Its id stays, since links name it. */
+export function sectionPatch(view: View, id: string, change: { title?: string; text?: string; folded?: boolean; when?: ViewFilter[] | null }): Partial<View> {
+  const sections = sectionsOf(view).map((s) => {
+    if (s.id !== id) return s;
+    let next: ViewFormSection = s;
+    for (const [key, value] of Object.entries(change)) next = (withSaid(next, key, value === null ? undefined : value) ?? { id }) as ViewFormSection;
+    return next;
+  });
+  return { form: { ...view.form, sections } };
+}
+
+/** `markdown` with its links to the section `id` left as their words. */
+const unlinked = (markdown: string, id: string) => markdown.replace(new RegExp(`\\[([^\\]]*)\\]\\(#${id}\\)`, "g"), "$1");
+
+/** A piece of text deleted, and the links to it with it. */
+export function deleteSectionPatch(view: View, id: string): Partial<View> {
+  const sections = sectionsOf(view)
+    .filter((s) => s.id !== id)
+    .map((s) => (s.text === undefined ? s : { ...s, text: unlinked(s.text, id) }));
+  let form: ViewForm = { ...view.form };
+  for (const key of ["description", "consent", "confirmation"] as const) if (typeof form[key] === "string") form = { ...form, [key]: unlinked(form[key], id) };
+  return { form: withSaid(form, "sections", sections.length ? sections : undefined) };
+}
+
+/** `markdown` with a link to `section` at its end. */
+export function withLink(markdown: string, section: ViewFormSection): string {
+  const before = markdown.trimEnd();
+  return `${before}${before ? " " : ""}[${sectionName(section).replace(/[[\]]/g, "")}](#${section.id})`;
+}
+
+/** The questions a piece of text's condition may be about: any the form asks. */
+export function textConditionFields(view: View, schema: TableSchema): Field[] {
+  return askable(view, schema);
 }

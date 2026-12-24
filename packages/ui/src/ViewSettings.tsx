@@ -5,11 +5,11 @@
 // sorts and grouping are the reader's own until they save them for
 // everyone (D4, D41): the app keeps those outside the table.
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type React from "react";
 import { html, css } from "react-strict-dom";
 import { Select, Toggle, usePlatformControls } from "./PlatformControls";
-import type { ChartBucket, ChartType, Field, FilterOperator, TableSchema, View, ViewFilter, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
+import type { ChartBucket, ChartType, Field, FilterOperator, TableSchema, View, ViewFilter, ViewFormSection, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
 import { TOTAL_NAMES, totalKindsFor } from "./display";
 import type { SelectOption, SettingsRow, SettingsSection } from "./controlSlots";
 import { chartPatch, chartSettings, enumOptions } from "@workspace.sh/table-core";
@@ -23,8 +23,17 @@ import {
   filterWithOperator,
   layoutOptions,
   layoutPatch,
-  moveQuestion,
   unfinishedCondition,
+  addTextPatch,
+  deleteSectionPatch,
+  listedQuestions,
+  moveListed,
+  NEW_TEXT,
+  sectionName,
+  sectionPatch,
+  textConditionFields,
+  withLink,
+  type TextDraft,
   columnWords,
   conditionFor,
   FORM_TEXTS,
@@ -113,9 +122,25 @@ export function ViewSettings({
     // The next one opens in its place, so the keyboard and the sheet stay as they are.
     setDraft(NEW_QUESTION);
   };
+  // A piece of text being written, and the one whose page is open.
+  const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
+  const [editingText, setEditingText] = useState<string | null>(null);
+  const openedText = view.layout === "form" && editingText !== null ? view.form?.sections?.find((s) => s.id === editingText) : undefined;
+  const textPatch = textDraft && addTextPatch(view, textDraft);
+  const addText = () => {
+    if (!textPatch) return;
+    onChange(textPatch);
+    setTextDraft(null);
+  };
+  const addingText: AddingText = { draft: textDraft, ready: !!textPatch, set: setTextDraft, add: addText };
   // Done keeps a question written and not yet added; Cancel drops it with the rest.
   const done = () => {
     if (madeField) onAddField?.(madeField);
+    // Text written and not yet added is kept too.
+    if (textDraft) {
+      const patch = addTextPatch(view, textDraft);
+      if (patch) onChange(patch);
+    }
     onClose?.();
   };
   // Words with nothing to make a column of yet (a choice with no options): Done waits.
@@ -337,17 +362,96 @@ export function ViewSettings({
         </>
       )}
 
-      {view.layout === "form" && !opened && (
+      {openedText && (
+        <>
+          <html.button style={styles.add} onClick={() => setEditingText(null)}>
+            ← Questions
+          </html.button>
+          <html.span style={styles.section}>{sectionName(openedText)}</html.span>
+          <FieldRow label="Title">
+            <html.input type="text" aria-label="Title" placeholder="No title" value={openedText.title ?? ""} onChange={(e: { target: { value: string } }) => onChange(sectionPatch(view, openedText.id, { title: e.target.value }))} style={[styles.input, styles.textInput]} />
+          </FieldRow>
+          <FieldRow label="Text">
+            <html.textarea aria-label="Text" rows={4} value={openedText.text ?? ""} onChange={(e: { target: { value: string } }) => onChange(sectionPatch(view, openedText.id, { text: e.target.value }))} style={[styles.input, styles.textInput]} />
+          </FieldRow>
+          <LinkTo view={view} not={openedText.id} style={styles.input} onPick={(to) => onChange(sectionPatch(view, openedText.id, { text: withLink(openedText.text ?? "", to) }))} />
+          {openedText.title ? (
+            <FieldRow label="Folded">
+              <Toggle role="setting" checked={openedText.folded === true} onChange={(on) => onChange(sectionPatch(view, openedText.id, { folded: on }))} style={styles.check}>
+                Only the title until it's opened
+              </Toggle>
+            </FieldRow>
+          ) : null}
+          <html.span style={styles.section}>Show Only If</html.span>
+          {openedText.when?.[0] ? (
+            <html.div style={styles.rule}>
+              <FilterRow
+                filter={openedText.when[0]}
+                fields={textConditionFields(view, schema).map((f) => ({ ...f, title: questionLabel(view, f) }))}
+                field={byName.get(openedText.when[0].field)}
+                label={(f) => questionLabel(view, f)}
+                onChange={(next) => onChange(sectionPatch(view, openedText.id, { when: [next, ...openedText.when!.slice(1)] }))}
+                onRemove={() => onChange(sectionPatch(view, openedText.id, { when: null }))}
+              />
+              {openedText.when.length > 1 && <html.span style={styles.note}>And {openedText.when.length - 1} more.</html.span>}
+              {openedText.when.some(unfinishedCondition) && <html.span style={styles.note}>Give it a value. Until then this is always shown.</html.span>}
+            </html.div>
+          ) : textConditionFields(view, schema).length > 0 ? (
+            <html.button style={styles.add} onClick={() => onChange(sectionPatch(view, openedText.id, { when: [newFilter(textConditionFields(view, schema))!] }))}>
+              + Add condition
+            </html.button>
+          ) : null}
+          <html.button
+            style={styles.add}
+            onClick={() => {
+              setEditingText(null);
+              onChange(deleteSectionPatch(view, openedText.id));
+            }}
+          >
+            Delete text
+          </html.button>
+        </>
+      )}
+
+      {view.layout === "form" && !opened && !openedText && (
         <>
           <html.span style={styles.section}>Questions</html.span>
-          {questionColumns(view, schema).map((q, i, all) => {
-            const name = q.field.name;
-            const asked = all.filter((o) => o.asked).length;
-            const words = questionLabel(view, q.field);
+          {[
+            ...listedQuestions(view, schema),
+            ...questionColumns(view, schema).filter((q) => !q.asked).map((column) => ({ kind: "question" as const, column })),
+          ].map((line, i) => {
+            const count = listedQuestions(view, schema).length;
             const move = (to: number) => {
-              const patch = moveQuestion(view, schema, i, to);
+              const patch = moveListed(view, schema, i, to);
               if (patch) onChange(patch);
             };
+            const arrows = (words: string) =>
+              count > 1 && (
+                <>
+                  <html.button style={[styles.remove, i === 0 && styles.off]} aria-label={`Move ${words} earlier`} disabled={i === 0} onClick={() => move(i - 1)}>
+                    ↑
+                  </html.button>
+                  <html.button style={[styles.remove, i === count - 1 && styles.off]} aria-label={`Move ${words} later`} disabled={i === count - 1} onClick={() => move(i + 1)}>
+                    ↓
+                  </html.button>
+                </>
+              );
+            if (line.kind === "text") {
+              const words = sectionName(line.section);
+              return (
+                <html.div key={`#${line.section.id}`} style={styles.row}>
+                  <html.span style={styles.check}>{words}</html.span>
+                  <html.span style={styles.note}>Text</html.span>
+                  <html.button style={styles.remove} aria-label={`Edit ${words}`} onClick={() => setEditingText(line.section.id)}>
+                    ✎
+                  </html.button>
+                  {arrows(words)}
+                </html.div>
+              );
+            }
+            const q = line.column;
+            const name = q.field.name;
+            const words = questionLabel(view, q.field);
             return (
               <html.div key={name} style={styles.row}>
                 <Toggle
@@ -368,16 +472,7 @@ export function ViewSettings({
                     ✎
                   </html.button>
                 )}
-                {q.asked && asked > 1 && (
-                  <>
-                    <html.button style={[styles.remove, i === 0 && styles.off]} aria-label={`Ask ${words} earlier`} disabled={i === 0} onClick={() => move(i - 1)}>
-                      ↑
-                    </html.button>
-                    <html.button style={[styles.remove, i === asked - 1 && styles.off]} aria-label={`Ask ${words} later`} disabled={i === asked - 1} onClick={() => move(i + 1)}>
-                      ↓
-                    </html.button>
-                  </>
-                )}
+                {q.asked && arrows(words)}
               </html.div>
             );
           })}
@@ -426,15 +521,42 @@ export function ViewSettings({
             </html.div>
           )}
 
+          {!textDraft && (
+            <html.button style={styles.add} onClick={() => setTextDraft(NEW_TEXT)}>
+              + Add text
+            </html.button>
+          )}
+          {textDraft && (
+            <html.div style={styles.rule}>
+              <FieldRow label="Title">
+                <html.input type="text" aria-label="Title of the text" value={textDraft.title} onChange={(e: { target: { value: string } }) => setTextDraft({ ...textDraft, title: e.target.value })} style={[styles.input, styles.textInput]} />
+              </FieldRow>
+              <FieldRow label="Text">
+                <html.textarea aria-label="Words of the text" rows={3} value={textDraft.text} onChange={(e: { target: { value: string } }) => setTextDraft({ ...textDraft, text: e.target.value })} style={[styles.input, styles.textInput]} />
+              </FieldRow>
+              <html.div style={styles.row}>
+                <html.button style={[styles.add, !textPatch && styles.off]} disabled={!textPatch} onClick={addText}>
+                  Add
+                </html.button>
+                <html.button style={styles.add} onClick={() => setTextDraft(null)}>
+                  {textDraft.title || textDraft.text ? "Cancel" : "Close"}
+                </html.button>
+              </html.div>
+            </html.div>
+          )}
+
           <html.span style={styles.section}>Words</html.span>
           {FORM_TEXTS.map((text) => (
-            <FieldRow key={text.key} label={text.label}>
+            <Fragment key={text.key}>
+            <FieldRow label={text.label}>
               {"grows" in text ? (
                 <html.textarea aria-label={text.label} rows={2} placeholder={formTextPlaceholder(view, text.key)} value={view.form?.[text.key] ?? ""} onChange={(e: { target: { value: string } }) => onChange(formTextPatch(view, text.key, e.target.value))} style={[styles.input, styles.textInput]} />
               ) : (
                 <html.input type="text" aria-label={text.label} placeholder={formTextPlaceholder(view, text.key)} value={view.form?.[text.key] ?? ""} onChange={(e: { target: { value: string } }) => onChange(formTextPatch(view, text.key, e.target.value))} style={[styles.input, styles.textInput]} />
               )}
             </FieldRow>
+            {LINKING.has(text.key) ? <LinkTo view={view} style={styles.input} onPick={(to) => onChange(formTextPatch(view, text.key, withLink(view.form?.[text.key] ?? "", to)))} /> : null}
+            </Fragment>
           ))}
         </>
       )}
@@ -611,7 +733,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding, editing: opened?.name, onEdit: setEditing })}
+          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText })}
         />
       </SheetControl>
     );
@@ -653,6 +775,37 @@ function fieldOptions(fields: Field[], none?: string): SelectOption[] {
   ];
 }
 
+/** The form's words that can link to its text: what's said once it's sent has none in view. */
+const LINKING: ReadonlySet<string> = new Set(["description", "consent"]);
+
+/** "Link to…": a section chosen is linked to at the end of the words it's beside. Nothing without one to link to. */
+function LinkTo({ view, not, style, onPick }: { view: View; not?: string; style: unknown; onPick: (to: ViewFormSection) => void }) {
+  const sections = (view.form?.sections ?? []).filter((s) => s.id !== not);
+  if (sections.length === 0) return null;
+  return (
+    <FieldRow label="Link to…">
+      <Select
+        value=""
+        options={[{ value: "", label: "Choose text" }, ...sections.map((s) => ({ value: s.id, label: sectionName(s) }))]}
+        onChange={(id) => {
+          const to = sections.find((s) => s.id === id);
+          if (to) onPick(to);
+        }}
+        style={style as never}
+      />
+    </FieldRow>
+  );
+}
+
+/** A piece of text being added, for the settings' form to draw. */
+export interface AddingText {
+  /** Null until Add Text is pressed. */
+  draft: TextDraft | null;
+  ready: boolean;
+  set: (draft: TextDraft | null) => void;
+  add: () => void;
+}
+
 /** A question being added, for the settings' form to draw. */
 export interface AddingQuestion {
   /** Null until Add Question is pressed. */
@@ -683,6 +836,9 @@ function viewSettingsSections({
   adding,
   editing,
   onEdit,
+  addingText,
+  editingText,
+  onEditText,
   reorderHint = "Touch and hold to reorder.",
 }: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders"> & {
   arrange: ViewSettingsProps["onChange"];
@@ -693,6 +849,10 @@ function viewSettingsSections({
   /** The question opened in place of the list, and opening one. */
   editing?: string | undefined;
   onEdit?: (question: string | null) => void;
+  addingText?: AddingText;
+  /** The piece of text opened in place of the list, by its section's id, and opening one. */
+  editingText?: string | undefined;
+  onEditText?: (id: string | null) => void;
 }): SettingsSection[] {
   const choices = viewFieldChoices(schema);
   const live = choices.live;
@@ -852,21 +1012,103 @@ function viewSettingsSections({
   // What a form asks, in its order (SPEC section 4, "Forms"): the asked ones as
   // rows that move, the rest as switches after them.
   if (view.layout === "form" && editing) return questionPage(editing);
+  if (view.layout === "form" && editingText !== undefined) return textPage(editingText);
   if (view.layout === "form") sections.push(questionSection(), wordsSection());
   function wordsSection(): SettingsSection {
     return {
       id: "words",
       title: "Words",
-      rows: FORM_TEXTS.map((text) => ({
-        kind: "text" as const,
-        id: `form-${text.key}`,
-        label: text.label,
-        value: view.form?.[text.key] ?? "",
-        placeholder: formTextPlaceholder(view, text.key),
-        ...("grows" in text ? { grows: true } : {}),
-        onChange: (value: string) => onChange(formTextPatch(view, text.key, value)),
-      })),
+      rows: FORM_TEXTS.flatMap((text): SettingsRow[] => [
+        {
+          kind: "text",
+          id: `form-${text.key}`,
+          label: text.label,
+          value: view.form?.[text.key] ?? "",
+          placeholder: formTextPlaceholder(view, text.key),
+          ...("grows" in text ? { grows: true } : {}),
+          // A link put in from the row below shows in the field.
+          ...(LINKING.has(text.key) ? { follows: true } : {}),
+          onChange: (value: string) => onChange(formTextPatch(view, text.key, value)),
+        },
+        ...(LINKING.has(text.key) ? linkRows(`link-${text.key}`, `Link in ${text.label.toLowerCase()}`, undefined, (to) => onChange(formTextPatch(view, text.key, withLink(view.form?.[text.key] ?? "", to)))) : []),
+      ]),
     };
+  }
+  /** "Link to…" for the words above it: nothing without a piece of text to link to. */
+  function linkRows(id: string, label: string, not: string | undefined, pick: (to: ViewFormSection) => void): SettingsRow[] {
+    const to = (view.form?.sections ?? []).filter((s) => s.id !== not);
+    if (to.length === 0) return [];
+    return [
+      choice(id, label, "", [{ value: "", label: "Choose text" }, ...to.map((s) => ({ value: s.id, label: sectionName(s) }))], (picked) => {
+        const section = to.find((s) => s.id === picked);
+        if (section) pick(section);
+      }),
+    ];
+  }
+  /** One piece of text: its title and words, whether it's folded, when it's shown, and deleting it. */
+  function textPage(id: string): SettingsSection[] {
+    const section = view.form!.sections!.find((s) => s.id === id)!;
+    const fields = textConditionFields(view, schema);
+    const when = section.when ?? [];
+    const start = newFilter(fields);
+    return [
+      {
+        id: "text",
+        rows: [
+          { kind: "text", id: `text-title-${id}`, label: "Title", value: section.title ?? "", placeholder: "No title", grows: true, onChange: (title) => onChange(sectionPatch(view, id, { title })) },
+          { kind: "text", id: `text-words-${id}`, label: "Text", value: section.text ?? "", placeholder: "What it says", grows: true, follows: true, onChange: (text) => onChange(sectionPatch(view, id, { text })) },
+          ...linkRows(`text-link-${id}`, "Link to…", id, (to) => onChange(sectionPatch(view, id, { text: withLink(section.text ?? "", to) }))),
+          ...(section.title ? [{ kind: "toggle" as const, id: `text-folded-${id}`, label: "Folded", value: section.folded === true, onChange: (folded: boolean) => onChange(sectionPatch(view, id, { folded })) }] : []),
+        ],
+      },
+      {
+        id: "text-condition",
+        title: "Show Only If",
+        footer: when.some(unfinishedCondition) ? "Give it a value. Until then this is always shown." : when.length > 0 ? "Shown only when the answer meets this." : start ? "Always shown." : "A condition needs a question.",
+        onRemove: () => onChange(sectionPatch(view, id, { when: null })),
+        rows: [
+          ...(when[0]
+            ? [
+                ((): SettingsRow => {
+                  const [first, ...rest] = when;
+                  const parts = conditionParts(`text-when-${id}`, first!, (next) => onChange(sectionPatch(view, id, { when: [next, ...rest] })), fields.map((f) => ({ ...f, title: questionLabel(view, f) })));
+                  if (rest.length > 0) parts.push({ kind: "info", id: `text-when-${id}-more`, label: "And", value: `${rest.length} more condition${rest.length === 1 ? "" : "s"}` });
+                  return { kind: "compound", id: `text-when-${id}`, parts, removeLabel: "Remove condition" };
+                })(),
+              ]
+            : start
+              ? [{ kind: "action" as const, id: "add-text-condition", label: "Add Condition", role: "add" as const, onPress: () => onChange(sectionPatch(view, id, { when: [start] })) }]
+              : []),
+        ],
+      },
+      {
+        id: "text-delete",
+        rows: [
+          {
+            kind: "action",
+            id: "delete-text",
+            label: "Delete Text",
+            role: "destructive",
+            onPress: () => {
+              onEditText?.(null);
+              onChange(deleteSectionPatch(view, id));
+            },
+          },
+        ],
+      },
+    ];
+  }
+  /** Add Text: a button, then its title and words. */
+  function addTextRows(): SettingsRow[] {
+    if (!addingText) return [];
+    const { draft, set } = addingText;
+    if (!draft) return [{ kind: "action", id: "add-text", label: "Add Text", role: "add", onPress: () => set(NEW_TEXT) }];
+    return [
+      { kind: "text", id: "new-text-title", label: "Title", value: draft.title, autoFocus: true, follows: true, onChange: (title) => set({ ...draft, title }) },
+      { kind: "text", id: "new-text-words", label: "Text", value: draft.text, follows: true, grows: true, onChange: (text) => set({ ...draft, text }) },
+      { kind: "action", id: "new-text-add", label: "Add", role: "add", disabled: !addingText.ready, onPress: addingText.add },
+      { kind: "action", id: "new-text-cancel", label: draft.title || draft.text ? "Cancel" : "Close", onPress: () => set(null) },
+    ];
   }
   /** One question's wording, help, whether it must be answered, and when it's asked. */
   function questionPage(name: string): SettingsSection[] {
@@ -946,12 +1188,18 @@ function viewSettingsSections({
           ? "Add its choices, or cancel the question."
           : questionsNote(view, schema, reorderHint),
       onMove: (from, to) => {
-        const patch = moveQuestion(view, schema, from, to);
+        const patch = moveListed(view, schema, from, to);
         if (patch) onChange(patch);
       },
       rows: [
-        ...columns.filter((q) => q.asked).map(
-          (q): SettingsRow => ({
+        // The questions asked and the text among them, in the order they're drawn: the lines that move.
+        ...listedQuestions(view, schema).map((line): SettingsRow => {
+          if (line.kind === "text") {
+            const { id } = line.section;
+            return { kind: "compound", id: `asked-text-${id}`, removeLabel: "Delete", parts: [{ kind: "info", id: `text-${id}`, label: sectionName(line.section), value: "Text", onOpen: () => onEditText?.(id) }] };
+          }
+          const q = line.column;
+          return {
             kind: "compound",
             id: `asked-${q.field.name}`,
             removeLabel: "Stop asking",
@@ -962,10 +1210,11 @@ function viewSettingsSections({
                 ...(needsValue(q.field.name) ? { warning: NEEDS_VALUE } : {}),
               },
             ],
-          }),
-        ),
+          };
+        }),
         ...columns.filter((q) => !q.asked).map(toggle),
         ...addRows(),
+        ...addTextRows(),
       ],
     };
   }
