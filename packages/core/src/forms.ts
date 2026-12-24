@@ -433,7 +433,7 @@ function formMessage(p: Omit<FormProblem, "message">): string {
     case "form.hold-rule":
       return "one of the form's hold rules can't be worked out, so it holds every entry";
     case "form.when":
-      return `the condition on ${p.field} can't be worked out (it may name only questions above it), so it's asked of everyone and required from no one`;
+      return `the condition on ${p.field} can't be worked out (it may name only questions above it, and needs a value to compare with), so it's asked of everyone and required from no one`;
     case "form.when-required":
       return `${p.field} has a condition, but every row needs it, so it's always asked`;
   }

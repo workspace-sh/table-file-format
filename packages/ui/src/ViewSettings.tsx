@@ -311,7 +311,8 @@ export function ViewSettings({
                 <html.div key={c.question} style={styles.rule}>
                   <FilterRow
                     filter={first!}
-                    fields={earlierQuestions(view, schema, c.question)}
+                    // Named as the form asks them, not by their columns' stored names.
+                    fields={earlierQuestions(view, schema, c.question).map((f) => ({ ...f, title: questionLabel(view, f) }))}
                     field={byName.get(first!.field)}
                     label={(f) => questionLabel(view, f)}
                     onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
