@@ -118,11 +118,12 @@ export function chartYPatch(view: View, field: string | undefined, total?: ViewT
   return chartPatch(view, { y: field ? { field, total: total ?? chartSettings(view).y?.total ?? "sum" } : undefined }, schema);
 }
 
-/** The layouts a picker offers. A form isn't one: it's made with what it asks for, not switched to from a table. */
-export const LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar", "chart"];
+/** The layouts a picker offers. */
+export const LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar", "chart", "form"];
 
 /** Whether the table has what this layout needs. */
 export function canUseLayout(layout: ViewLayout, schema: TableSchema): boolean {
+  if (layout === "form") return schema.fields.some(canBeAsked);
   if (layout === "board" || layout === "calendar" || layout === "chart") return layoutFieldFor(layout, schema) !== null;
   return true;
 }
@@ -137,11 +138,11 @@ export const LAYOUT_LABELS: Record<ViewLayout, string> = {
   form: "Form",
 };
 
-/** Every layout, each marked when the table can't use it and why. A view that is a form has that choice too, so its own is always among them. */
-export function layoutOptions(schema: TableSchema, current?: ViewLayout): { value: ViewLayout; label: string; disabled: boolean }[] {
-  return (current === "form" ? [...LAYOUTS, current] : LAYOUTS).map((l) => {
+/** Every layout, each marked when the table can't use it and why. */
+export function layoutOptions(schema: TableSchema): { value: ViewLayout; label: string; disabled: boolean }[] {
+  return LAYOUTS.map((l) => {
     const usable = canUseLayout(l, schema);
-    const why = usable ? "" : l === "calendar" ? " (needs a date field)" : " (needs a text field)";
+    const why = usable ? "" : l === "calendar" ? " (needs a date field)" : l === "form" ? " (needs a column to fill in)" : " (needs a text field)";
     return { value: l, label: LAYOUT_LABELS[l] + why, disabled: !usable };
   });
 }
@@ -149,6 +150,8 @@ export function layoutOptions(schema: TableSchema, current?: ViewLayout): { valu
 /** Changing layout: a board or calendar starts from a field it can use when it has none yet. */
 export function layoutPatch(view: View, schema: TableSchema, layout: ViewLayout): Partial<View> {
   const patch: Partial<View> = { layout };
+  if (layout === "form" && view.layout !== "form") patch.fields = firstQuestions(view, schema);
+  if (layout !== "form" && view.layout === "form" && view.fields) patch.fields = columnsAfterForm(view, schema);
   if (layout === "board" && !view.board_field) patch.board_field = layoutFieldFor("board", schema) ?? undefined;
   if (layout === "calendar" && !view.calendar_field) patch.calendar_field = layoutFieldFor("calendar", schema) ?? undefined;
   if (layout === "chart" && !chartSettings(view).x) {
@@ -393,6 +396,112 @@ export function sheetPatch(on: boolean): Partial<View> {
 /** Said under the sorts when rows are in a dragged order and no sort is set. */
 export function orderNote(view: View, sorts: ViewSort[]): string | undefined {
   return view.order && view.order.length > 0 && sorts.length === 0 ? "Rows are in the order they were dragged into. Adding a sort replaces it." : undefined;
+}
+
+// ─── A form's questions: which columns it asks for, in what order (SPEC section 4, "Forms") ───
+
+/** The types an entry can hold a value of. A list needs choices, and `binary` text has none. */
+const ANSWERABLE = new Set(["string", "number", "integer", "boolean", "date", "datetime", "time", "year", "yearmonth", "duration", "array"]);
+
+/**
+ * Whether a person can give this column a value in a form: not one worked out or
+ * retired, not the row's own id, nor a kind entries can't hold yet. As the
+ * engine decides it.
+ */
+export function canBeAsked(field: Field): boolean {
+  if (field.name === "id" || field.computed || field.deprecated || field.attachment || field.relation) return false;
+  const type = field.type ?? "string";
+  if (!ANSWERABLE.has(type)) return false;
+  if (type === "array") return enumOptions(field).length > 0;
+  return !(type === "string" && field.format === "binary");
+}
+
+/** The columns this form could ask for, in the table's order. The one given the time answered isn't asked. */
+function askableColumns(view: View, schema: TableSchema): Field[] {
+  return schema.fields.filter((f) => canBeAsked(f) && f.name !== view.form?.time_field);
+}
+
+/**
+ * What a view asks for as it becomes a form: the columns it shows that a person
+ * can fill in, in its order; all of them in the table's when it names none.
+ */
+function firstQuestions(view: View, schema: TableSchema): string[] {
+  const can = askableColumns(view, schema).map((f) => f.name);
+  const shown = view.fields?.filter((n) => can.includes(n)) ?? [];
+  return shown.length > 0 ? shown : can;
+}
+
+/**
+ * The columns a view shows as it stops being a form: what it asked, with those no
+ * form can ask (formulas and the like) after them. None at all, so every column,
+ * when the form asked everything it could in the table's order, or that comes to
+ * the whole table as it stands.
+ */
+function columnsAfterForm(view: View, schema: TableSchema): string[] | undefined {
+  const asked = view.fields ?? [];
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((n, i) => n === b[i]);
+  const can = askableColumns(view, schema).map((f) => f.name);
+  if (same(asked, can)) return undefined;
+  const next = [...asked, ...schema.fields.map((f) => f.name).filter((n) => !can.includes(n) && !asked.includes(n))];
+  return same(next, schema.fields.map((f) => f.name)) ? undefined : next;
+}
+
+/** One column as a form's settings list it. */
+export interface QuestionColumn {
+  field: Field;
+  /** The form asks for it (or lists it, though it can't). */
+  asked: boolean;
+  /** Every row needs it, so once asked it stays asked. */
+  locked: boolean;
+  /** Listed by the form, though no answer can give it a value. */
+  cannot: boolean;
+}
+
+/** A form's questions in its order, then the columns it could ask for and doesn't, in the table's. */
+export function questionColumns(view: View, schema: TableSchema): QuestionColumn[] {
+  const byName = new Map(schema.fields.map((f) => [f.name, f]));
+  const can = new Set(askableColumns(view, schema).map((f) => f.name));
+  const listed = [...new Set(view.fields ?? [])].flatMap((name) => byName.get(name) ?? []);
+  const asked = listed.map((field) => ({ field, asked: true, locked: can.has(field.name) && field.constraints?.required === true, cannot: !can.has(field.name) }));
+  const rest = askableColumns(view, schema).filter((f) => !listed.includes(f));
+  return [...asked, ...rest.map((field) => ({ field, asked: false, locked: false, cannot: false }))];
+}
+
+/**
+ * A column asked or not; one newly asked goes last. Null where it can't be: one
+ * every row needs stays asked, and a form keeps at least one question. What the
+ * form says of a question is kept while it's off.
+ */
+export function questionShownPatch(view: View, schema: TableSchema, name: string, on: boolean): Partial<View> | null {
+  const fields = view.fields ?? [];
+  if (on) return fields.includes(name) ? null : { fields: [...fields, name] };
+  if (questionColumns(view, schema).some((q) => q.field.name === name && q.locked)) return null;
+  const next = fields.filter((n) => n !== name);
+  const can = new Set(askableColumns(view, schema).map((f) => f.name));
+  return next.some((n) => can.has(n)) ? { fields: next } : null;
+}
+
+/** A question moved from `from` to `to`, both places among the ones listed as asked. */
+export function moveQuestion(view: View, schema: TableSchema, from: number, to: number): Partial<View> | null {
+  const listed = questionColumns(view, schema).filter((q) => q.asked).map((q) => q.field.name);
+  if (from === to || from < 0 || from >= listed.length || to < 0 || to >= listed.length) return null;
+  const [moved] = listed.splice(from, 1);
+  listed.splice(to, 0, moved!);
+  // A name the table hasn't is kept, after the rest.
+  return { fields: [...listed, ...(view.fields ?? []).filter((n) => !listed.includes(n))] };
+}
+
+/** What a form calls a column: the question's own words, else the column's. */
+export function questionLabel(view: View, field: Field): string {
+  return view.form?.questions?.[field.name]?.label ?? field.title ?? field.name;
+}
+
+/** Said under the questions: why some can't be switched off, and where new columns are. */
+export function questionsNote(view: View, schema: TableSchema, reorderHint: string): string {
+  const needed = questionColumns(view, schema).filter((q) => q.asked && q.locked);
+  const names = needed.map((q) => questionLabel(view, q.field)).join(", ");
+  const why = needed.length === 0 ? "" : `Every row needs ${names}, so ${needed.length === 1 ? "it's" : "they're"} always asked. `;
+  return `${why}Columns added later start off. ${reorderHint}`.trim();
 }
 
 // ─── A form's questions asked only sometimes (SPEC section 4, "Forms"; D72) ───

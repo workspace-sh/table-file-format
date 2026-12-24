@@ -16,6 +16,10 @@ import {
   filterWithOperator,
   layoutOptions,
   layoutPatch,
+  moveQuestion,
+  questionColumns,
+  questionShownPatch,
+  questionsNote,
   newFilter,
   newSort,
   picksChoice,
@@ -219,4 +223,56 @@ test("a form's conditions: offered for later questions, about earlier ones, and 
   assert.deepEqual(view.form!.questions, { phone: { label: "Which phone?" }, other: { when: [{ field: "devices", operator: "contains", value: "Phone" }] } });
   view = { ...view, ...conditionPatch(view, "other", null) };
   assert.deepEqual(view.form!.questions, { phone: { label: "Which phone?" } });
+});
+
+const formSchema: TableSchema = {
+  fields: [
+    { name: "id", type: "string" },
+    { name: "name", type: "string", title: "Your name", constraints: { required: true } },
+    { name: "email", type: "string", format: "email" },
+    { name: "total", type: "number", computed: { expr: "1", dialect: "cel" } },
+    { name: "tags", type: "array", constraints: { enum: ["a", "b"] } },
+    { name: "loose", type: "array" },
+    { name: "photo", type: "string", attachment: true },
+    { name: "old", type: "string", deprecated: true },
+  ],
+};
+const plainView = { id: "v", name: "V", layout: "table" as const };
+
+test("a view made a form asks every column a person can fill in, and back again is as it was", () => {
+  const made = layoutPatch(plainView, formSchema, "form");
+  assert.deepEqual(made, { layout: "form", fields: ["name", "email", "tags"] });
+  const back = layoutPatch({ ...plainView, ...made }, formSchema, "table");
+  assert.ok("fields" in back && back.fields === undefined);
+  // Columns it already showed are what it asks, in their order.
+  assert.deepEqual(layoutPatch({ ...plainView, fields: ["email", "total", "name"] }, formSchema, "form").fields, ["email", "name"]);
+  // A form whose questions were changed keeps them, with what no form asks after them.
+  const changed = { ...plainView, layout: "form" as const, fields: ["email", "name"] };
+  const columns = layoutPatch(changed, formSchema, "list").fields!;
+  assert.deepEqual(columns, ["email", "name", "id", "total", "loose", "photo", "old"]);
+  assert.deepEqual(layoutPatch({ ...changed, layout: "list", fields: columns }, formSchema, "form").fields, ["email", "name"]);
+});
+
+test("a form is offered to a table with a column to fill in", () => {
+  assert.equal(canUseLayout("form", formSchema), true);
+  assert.equal(canUseLayout("form", { fields: [{ name: "id", type: "string" }, { name: "n", type: "number", computed: { expr: "1", dialect: "cel" } }] }), false);
+});
+
+test("questions are listed in the form's order, then the columns it could ask; one every row needs stays", () => {
+  const view = { ...plainView, layout: "form" as const, fields: ["email", "name", "total"] };
+  assert.deepEqual(
+    questionColumns(view, formSchema).map((q) => [q.field.name, q.asked, q.locked, q.cannot]),
+    [["email", true, false, false], ["name", true, true, false], ["total", true, false, true], ["tags", false, false, false]],
+  );
+  assert.equal(questionShownPatch(view, formSchema, "name", false), null);
+  assert.deepEqual(questionShownPatch(view, formSchema, "tags", true), { fields: ["email", "name", "total", "tags"] });
+  assert.deepEqual(questionShownPatch(view, formSchema, "total", false), { fields: ["email", "name"] });
+  // The last question that can be answered stays.
+  assert.equal(questionShownPatch({ ...view, fields: ["email", "total"] }, formSchema, "email", false), null);
+  assert.deepEqual(moveQuestion(view, formSchema, 1, 0), { fields: ["name", "email", "total"] });
+  assert.equal(moveQuestion(view, formSchema, 0, 3), null);
+  assert.equal(
+    questionsNote(view, formSchema, "Touch and hold to reorder."),
+    "Every row needs Your name, so it's always asked. Columns added later start off. Touch and hold to reorder.",
+  );
 });

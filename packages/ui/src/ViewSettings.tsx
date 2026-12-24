@@ -23,6 +23,11 @@ import {
   filterWithOperator,
   layoutOptions,
   layoutPatch,
+  moveQuestion,
+  questionColumns,
+  questionLabel,
+  questionShownPatch,
+  questionsNote,
   newFilter,
   newSort,
   operatorsFor,
@@ -124,7 +129,7 @@ export function ViewSettings({
         <FieldRow label="Layout">
         <Select
           value={view.layout}
-          options={layoutOptions(schema, view.layout)}
+          options={layoutOptions(schema)}
           onChange={(next) => setLayout(next as ViewLayout)}
           style={styles.input}
         />
@@ -247,6 +252,44 @@ export function ViewSettings({
 
       {view.layout === "form" && (
         <>
+          <html.span style={styles.section}>Questions</html.span>
+          {questionColumns(view, schema).map((q, i, all) => {
+            const name = q.field.name;
+            const asked = all.filter((o) => o.asked).length;
+            const words = questionLabel(view, q.field);
+            const move = (to: number) => {
+              const patch = moveQuestion(view, schema, i, to);
+              if (patch) onChange(patch);
+            };
+            return (
+              <html.div key={name} style={styles.row}>
+                <Toggle
+                  role="setting"
+                  checked={q.asked}
+                  readOnly={q.locked}
+                  onChange={(on) => {
+                    const patch = questionShownPatch(view, schema, name, on);
+                    if (patch) onChange(patch);
+                  }}
+                  style={styles.check}
+                >
+                  {q.cannot ? `${words} (can't be asked)` : q.locked ? `${words} (always asked)` : words}
+                </Toggle>
+                {q.asked && asked > 1 && (
+                  <>
+                    <html.button style={[styles.remove, i === 0 && styles.off]} aria-label={`Ask ${words} earlier`} disabled={i === 0} onClick={() => move(i - 1)}>
+                      ↑
+                    </html.button>
+                    <html.button style={[styles.remove, i === asked - 1 && styles.off]} aria-label={`Ask ${words} later`} disabled={i === asked - 1} onClick={() => move(i + 1)}>
+                      ↓
+                    </html.button>
+                  </>
+                )}
+              </html.div>
+            );
+          })}
+          <html.span style={styles.note}>{questionsNote(view, schema, "")}</html.span>
+
           <html.span style={styles.section}>Show Only If</html.span>
           {questionConditions(view).map((c) => {
             const [first, ...rest] = c.when;
@@ -586,7 +629,7 @@ function viewSettingsSections({
 
   const viewRows: SettingsRow[] = [
     { kind: "text", id: "name", label: "Name", value: view.name, onChange: (name) => onChange({ name }) },
-    choice("layout", "Layout", view.layout, layoutOptions(schema, view.layout), (next) => onChange(layoutPatch(view, schema, next as ViewLayout))),
+    choice("layout", "Layout", view.layout, layoutOptions(schema), (next) => onChange(layoutPatch(view, schema, next as ViewLayout))),
   ];
   if (view.layout === "board") {
     viewRows.push(choice("board", "Columns from", view.board_field, fieldOptions(choices.board), (f) => onChange({ board_field: f || undefined })));
@@ -681,8 +724,43 @@ function viewSettingsSections({
     });
   }
 
-  // A form's questions asked only after certain answers (SPEC section 4, "Forms").
-  if (view.layout === "form") sections.push(conditionSection());
+  // What a form asks, in its order (SPEC section 4, "Forms"): the asked ones as
+  // rows that move, the rest as switches after them.
+  if (view.layout === "form") sections.push(questionSection(), conditionSection());
+  function questionSection(): SettingsSection {
+    const ask = (name: string, on: boolean) => {
+      const patch = questionShownPatch(view, schema, name, on);
+      if (patch) onChange(patch);
+    };
+    const columns = questionColumns(view, schema);
+    const toggle = (q: (typeof columns)[number]): SettingsRow => ({
+      kind: "toggle",
+      id: `question-${q.field.name}`,
+      label: q.cannot ? `${questionLabel(view, q.field)} (can't be asked)` : questionLabel(view, q.field),
+      value: q.asked,
+      onChange: (on) => ask(q.field.name, on),
+    });
+    return {
+      id: "questions",
+      title: "Questions",
+      footer: questionsNote(view, schema, reorderHint),
+      onMove: (from, to) => {
+        const patch = moveQuestion(view, schema, from, to);
+        if (patch) onChange(patch);
+      },
+      rows: [
+        ...columns.filter((q) => q.asked).map(
+          (q): SettingsRow => ({
+            kind: "compound",
+            id: `asked-${q.field.name}`,
+            removeLabel: "Stop asking",
+            parts: [q.locked ? { kind: "info", id: `question-${q.field.name}`, label: questionLabel(view, q.field), value: "Always asked" } : toggle(q)],
+          }),
+        ),
+        ...columns.filter((q) => !q.asked).map(toggle),
+      ],
+    };
+  }
   function conditionSection(): SettingsSection {
     const conditions = questionConditions(view);
     const askedName = (name: string) => view.form?.questions?.[name]?.label ?? byName.get(name)?.title ?? name;

@@ -176,7 +176,7 @@ function SettingsFormView({ sections }: SettingsFormProps): ReactElement {
   return <></>;
 }
 
-export const MacSettingsForm = Object.assign(SettingsFormView, { reorderHint: "Use a sort’s menu to reorder." });
+export const MacSettingsForm = Object.assign(SettingsFormView, { reorderHint: "Use a row’s menu to reorder." });
 
 /**
  * table-ui's Sheet slot for a Mac window: settings are the inspector's
