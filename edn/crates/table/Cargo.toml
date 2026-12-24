@@ -20,3 +20,4 @@ ryu-js = "1"
 # A field's pattern (table-file-format#964), written out from ECMA-262 for a small engine whose time
 # is linear in the text.
 regex-lite = "0.1"
+sha2 = { version = "0.10", default-features = false }
