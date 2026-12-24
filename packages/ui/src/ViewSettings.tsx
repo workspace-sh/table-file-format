@@ -93,16 +93,14 @@ export function ViewSettings({
   sheetReaders,
   onAddField,
 }: ViewSettingsProps) {
-  // A question being added, and how many have been: each starts with empty fields.
+  // A question being added.
   const [draft, setDraft] = useState<QuestionDraft | null>(null);
-  const [added, setAdded] = useState(0);
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
     if (!madeField) return;
     onAddField?.(madeField);
     // The next one opens in its place, so the keyboard and the sheet stay as they are.
     setDraft(NEW_QUESTION);
-    setAdded(added + 1);
   };
   // Done keeps a question written and not yet added; Cancel drops it with the rest.
   const done = () => {
@@ -111,7 +109,7 @@ export function ViewSettings({
   };
   // Words with nothing to make a column of yet (a choice with no options): Done waits.
   const unfinished = !!draft && draft.words.trim() !== "" && !madeField;
-  const adding: AddingQuestion | undefined = onAddField ? { draft, serial: added, ready: !!madeField, set: setDraft, add: addQuestion } : undefined;
+  const adding: AddingQuestion | undefined = onAddField ? { draft, ready: !!madeField, set: setDraft, add: addQuestion } : undefined;
   const { Sheet: SheetControl, SettingsForm } = usePlatformControls();
   const arrange = onArrange ?? onChange;
   const choices = viewFieldChoices(schema);
@@ -618,8 +616,6 @@ function fieldOptions(fields: Field[], none?: string): SelectOption[] {
 export interface AddingQuestion {
   /** Null until Add Question is pressed. */
   draft: QuestionDraft | null;
-  /** How many have been added: each starts with empty fields. */
-  serial: number;
   /** Whether there's enough to make its column. */
   ready: boolean;
   set: (draft: QuestionDraft | null) => void;
@@ -813,13 +809,15 @@ function viewSettingsSections({
   /** Add Question: a button, then what's needed to make its column. */
   function addRows(): SettingsRow[] {
     if (!adding) return [];
-    const { draft, serial, set } = adding;
+    // The same fields for each question, emptied after one is added: made afresh, they'd lose the keyboard, and on
+    // an iPhone the sheet drops to half its height with it.
+    const { draft, set } = adding;
     if (!draft) return [{ kind: "action", id: "add-question", label: "Add Question", role: "add", onPress: () => set(NEW_QUESTION) }];
     return [
-      choice(`new-question-kind-${serial}`, "Answer", draft.kind, QUESTION_KINDS, (kind) => set({ ...draft, kind: kind as QuestionKind })),
-      { kind: "text", id: `new-question-words-${serial}`, label: "Question", value: draft.words, autoFocus: true, onChange: (words) => set({ ...draft, words }) },
+      choice("new-question-kind", "Answer", draft.kind, QUESTION_KINDS, (kind) => set({ ...draft, kind: kind as QuestionKind })),
+      { kind: "text", id: "new-question-words", label: "Question", value: draft.words, autoFocus: true, follows: true, onChange: (words) => set({ ...draft, words }) },
       ...(draft.kind === "choice"
-        ? [{ kind: "text" as const, id: `new-question-choices-${serial}`, label: "Choices", placeholder: "Yes, No, Maybe", value: draft.choices, onChange: (choices: string) => set({ ...draft, choices }) }]
+        ? [{ kind: "text" as const, id: "new-question-choices", label: "Choices", placeholder: "Yes, No, Maybe", value: draft.choices, follows: true, onChange: (choices: string) => set({ ...draft, choices }) }]
         : []),
       { kind: "action", id: "new-question-add", label: "Add", role: "add", disabled: !adding.ready, onPress: adding.add },
       { kind: "action", id: "new-question-cancel", label: draft.words ? "Cancel" : "Close", onPress: () => set(null) },

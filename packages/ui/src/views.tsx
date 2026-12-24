@@ -368,31 +368,48 @@ const styles = css.create({
     flexShrink: 0,
   },
   /** "+ Field" under an edge-to-edge grid. */
-  // Under an empty table's "+ New row": what else it can be.
+  // Under an empty table's "+ New row": what else it can be. Its line, then
+  // the choices side by side, as wide as each other, on a phone too.
   startWith: {
     display: "flex",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-    paddingBlock: 16,
-    paddingInline: 16,
+    flexDirection: "column",
+    gap: 10,
+    paddingBlock: 24,
+    maxWidth: 480,
   },
   startWithLabel: {
     fontSize: 13,
-    color: { default: "#8e8e93", "@media (prefers-color-scheme: dark)": "#8e8e93" },
+    color: { default: "#6c6c70", "@media (prefers-color-scheme: dark)": "#98989f" },
+  },
+  startWithChoices: {
+    display: "flex",
+    flexDirection: "row",
+    gap: 8,
   },
   startWithChoice: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
     minHeight: 44,
-    paddingInline: 16,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#3a3a3c" },
-    backgroundColor: { default: "transparent", ":hover": "rgba(128, 128, 128, 0.12)" },
-    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" },
-    fontSize: 14,
+    paddingBlock: 0,
+    paddingInline: 4,
+    borderRadius: 12,
+    borderWidth: 0,
+    borderStyle: "none",
+    backgroundColor: {
+      default: "rgba(120, 120, 128, 0.12)",
+      ":hover": "rgba(120, 120, 128, 0.2)",
+      "@media (prefers-color-scheme: dark)": "rgba(120, 120, 128, 0.24)",
+    },
     cursor: "pointer",
+  },
+  startWithName: {
+    fontSize: 15,
+    fontWeight: "500",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" },
   },
   addFieldBelow: {
     display: "flex",
@@ -6789,15 +6806,17 @@ export function TableView({
     {startOffer && (
       <html.div style={styles.startWith}>
         <html.span style={styles.startWithLabel}>Start with</html.span>
-        {START_LAYOUTS.map((layout) => (
-          <html.button
-            key={layout}
-            style={styles.startWithChoice}
-            onClick={() => (layout === "table" ? setKeptAsTable(view.id) : onUpdateView!(layoutPatch(view, schema, layout)))}
-          >
-            {LAYOUT_LABELS[layout]}
-          </html.button>
-        ))}
+        <html.div style={styles.startWithChoices}>
+          {START_LAYOUTS.map((layout) => (
+            <html.button
+              key={layout}
+              style={styles.startWithChoice}
+              onClick={() => (layout === "table" ? setKeptAsTable(view.id) : onUpdateView!(layoutPatch(view, schema, layout)))}
+            >
+              <html.span style={styles.startWithName}>{LAYOUT_LABELS[layout]}</html.span>
+            </html.button>
+          ))}
+        </html.div>
       </html.div>
     )}
     {/* A table with no columns has no header to put the "+" on. */}
