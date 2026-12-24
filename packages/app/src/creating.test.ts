@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { BundleMeta, ParsedTable } from "@workspace.sh/table-core";
-import { creating, namePrompt, newView, withNewFile, withNewTable } from "./creating.ts";
+import { START_LAYOUTS } from "@workspace.sh/table-ui/shared";
+import { creating, namePrompt, newView, startedAs, startOf, withNewFile, withNewTable } from "./creating.ts";
 
 const now = new Date("2026-09-30T12:00:00Z");
 const table = (title: string): ParsedTable => ({
@@ -77,4 +78,26 @@ test("a new file's key is unlike the names already used where it will be kept", 
   assert.deepEqual(Object.keys(made!.bundles), ["garden-3"]);
   // With none given, it is unlike the files held, as before.
   assert.equal(creating({}, {}, { kind: "file" }, "Garden")?.key, "garden/garden");
+});
+
+test("startedAs: a new table is a calendar, a board or a form at once, and trying another leaves nothing of the last", () => {
+  const plain = table("Plans");
+  const as = (layout: Parameters<typeof startedAs>[0], from = plain) => startedAs(layout, from, "plans");
+  const calendar = as("calendar");
+  assert.deepEqual([calendar.views[0]!.name, calendar.views[0]!.calendar_field, calendar.schema.fields.map((f) => f.name)], ["Calendar", "date", ["title", "date"]]);
+  const board = as("board", calendar);
+  assert.deepEqual([board.views[0]!.name, board.views[0]!.board_field, board.views[0]!.calendar_field, board.schema.fields.map((f) => f.name)], ["Board", "status", undefined, ["title", "status"]]);
+  const form = as("form", board);
+  assert.deepEqual([form.views[0]!.name, form.views[0]!.fields, form.schema.fields.length], ["Plans", ["title"], 1]);
+  assert.deepEqual(as("table", form), plain);
+});
+
+test("startOf: what a table was started as, until something is done with it", () => {
+  const plain = table("Plans");
+  for (const layout of START_LAYOUTS) assert.equal(startOf(startedAs(layout, plain, "plans"), "plans"), layout, layout);
+  const board = startedAs("board", plain, "plans");
+  assert.equal(startOf({ ...board, rows: [{ id: "r" }] }, "plans"), null, "a row");
+  assert.equal(startOf({ ...board, views: [{ ...board.views[0]!, name: "Mine" }] }, "plans"), null, "a name");
+  assert.equal(startOf({ ...board, views: [...board.views, { id: "w", name: "Two", layout: "table" }] }, "plans"), null, "a view");
+  assert.equal(startOf({ ...board, schema: { fields: [...board.schema.fields, { name: "more", type: "string" }] } }, "plans"), null, "a column");
 });

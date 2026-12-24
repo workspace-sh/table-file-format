@@ -13,7 +13,7 @@ export {
 export { BodyEditor } from "./BodyEditor";
 export { DisplaySettingsProvider, useDirection, useDisplaySettings } from "./DisplaySettings";
 export type { DisplaySettings } from "./DisplaySettings";
-export { CalendarRangeInBar, calendarRange, remember, remembered, setCalendarRange, setViewMemory, tableViewKey, useCalendarRange, type CalendarRangeName, type ViewMemory } from "./viewMemory";
+export { CalendarRangeInBar, OptionsInBar, useAskedFromBar, type OptionsAsked, calendarRange, remember, remembered, setCalendarRange, setViewMemory, tableViewKey, useCalendarRange, type CalendarRangeName, type ViewMemory } from "./viewMemory";
 export { Hinted } from "./FieldHint";
 export { AttachmentsProvider, isImageFile, type AttachmentUrl } from "./Attachments";
 export { PortalHost } from "./internal/PortalHost";

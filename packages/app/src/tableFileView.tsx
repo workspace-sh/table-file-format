@@ -19,8 +19,8 @@ import { addressedView, formQuestionList, newViewId, parseAddress, type ParsedTa
 import { joinPath } from "@workspace.sh/table-core/io";
 import { BodyEditor, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
 import { viewAddress } from "./history.ts";
-import { remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
-import { LAYOUT_LABELS, type ViewProps } from "@workspace.sh/table-ui/shared";
+import { OptionsInBar, remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
+import { LAYOUT_LABELS, START_LAYOUTS, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
@@ -34,6 +34,7 @@ import type { IndexDatabase } from "./indexHost.ts";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
+import { startOf } from "./creating.ts";
 import { isReview, offeredName, waitingCount } from "./review.ts";
 import { askName } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
@@ -112,6 +113,15 @@ export interface TableFileChrome {
   review?: { waiting: number; selected: number; addToTable: () => void; delete: () => void };
   /** A new row; a new field, in a table layout only (from its header). Neither when it's to look at only. */
   canAddRow: boolean;
+  /**
+   * With `optionsInBar`, while nothing has been done with a new table: the layout it is now, what it can be, and
+   * making it that. For the host to offer beside the document, never in it.
+   */
+  start?: { layout: string; choices: { layout: string; label: string }[]; choose: (layout: string) => void };
+  /** With `optionsInBar`: what the view on screen adds ("New Event"), and adding it. Absent where it adds nothing (a form, a chart). */
+  add?: { label: string; onPress: () => void };
+  /** With `optionsInBar`, on a form view: how many answers it has, and opening them. */
+  answers?: { count: number; open: () => void };
   canAddField: boolean;
   newRow: () => void;
   newField: () => void;
@@ -182,6 +192,11 @@ export interface TableFileViewProps {
   discardAttachments?: (folder: string, fileNames: string[]) => Promise<void>;
   /** Cells copied (as shown, tab-separated), for the host to put on the system's clipboard. Absent, nothing offers Copy. */
   onCopyText?: (text: string) => void;
+  /**
+   * The host's own bar offers what can be done in the view (`add` and `answers` of the chrome), so the view
+   * draws only what's in the file. Absent, the view offers them itself.
+   */
+  optionsInBar?: boolean;
   /** Pictures on the web, asked for by a gallery: the host's consent to load from a site, and its way to ask (ViewProps). */
   remoteImages?: ViewProps["remoteImages"];
 }
@@ -193,6 +208,9 @@ export interface TableFileIndex {
   /** Its large tables' first rows by `bundle/table` key (readLargeTableFile's `first`), shown while the rest is read. */
   first?: Record<string, Row[]>;
 }
+
+/** What each layout's view adds, as the bar's button says it. */
+const ADDS: Partial<Record<View["layout"], string>> = { table: "New Row", board: "New Card", calendar: "New Event", gallery: "New", list: "New" };
 
 const noIndex = (): IndexDatabase => {
   throw new Error("this file's host reads no index");
@@ -210,7 +228,9 @@ function alertAsk(confirm: Confirm, answer: (response: string) => void) {
   );
 }
 
-function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
+function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, optionsInBar }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
+  // Asked for from the host's bar, for the view to answer.
+  const [asked, setAsked] = useState({ add: 0, answers: 0 });
   // A large table's rows are saved from its index, after the rest of the file is written.
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>, later?: boolean) => Promise<boolean>) | null>(null);
   const flushIndexed = useRef<(() => Promise<void>) | null>(null);
@@ -414,6 +434,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     const key = `${bundle}/${name}`;
     return { key, title: state.tables[key]?.meta.title ?? tableNameOf(key) };
   });
+  const started = optionsInBar && !editsOff && !reviewing ? startOf(table, tableNameOf(state.active)) : null;
   const file: TableFileChrome = {
     tables,
     address: viewAddress(state.active, view.id, state.openPage ?? undefined),
@@ -471,6 +492,21 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     // Held answers aren't added to: they're added to the table, or deleted.
     canAddRow: !editsOff && !reviewing,
     canAddField: !editsOff && !reviewing && view.layout === "table",
+    ...(started
+      ? {
+          start: {
+            layout: started,
+            choices: START_LAYOUTS.map((l) => ({ layout: l, label: LAYOUT_LABELS[l] })),
+            choose: (l) => dispatch({ type: "startAs", layout: l as View["layout"] }),
+          },
+        }
+      : {}),
+    ...(optionsInBar && !editsOff && !reviewing && ADDS[view.layout]
+      ? { add: { label: ADDS[view.layout]!, onPress: () => setAsked((was) => ({ ...was, add: was.add + 1 })) } }
+      : {}),
+    ...(optionsInBar && view.layout === "form" && !table.indexed
+      ? { answers: { count: table.rows.length, open: () => setAsked((was) => ({ ...was, answers: was.answers + 1 })) } }
+      : {}),
     newRow: () => {
       if (!editsOff && !reviewing) void callbacks.onAddRow?.();
     },
@@ -483,6 +519,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     <DisplaySettingsProvider value={shownDisplay}>
       {chrome?.(file)}
       {onChrome ? <ChromeUp chrome={file} onChrome={onChrome} /> : null}
+      <OptionsInBar.Provider value={optionsInBar ? asked : null}>
       <LayoutView
         key={`${state.active}\u0000${view.id}`}
         layout={view.layout}
@@ -510,6 +547,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         restorePlace={select}
         newFieldRequest={newFieldAsk}
       />
+      </OptionsInBar.Provider>
       {state.settingsOpen && !editsOff ? (
         <ViewSettings
           key={view.id}

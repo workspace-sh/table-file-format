@@ -1261,12 +1261,12 @@ test("a row added with what's in it is one step to undo", () => {
   assert.equal(run(added, { type: "undo" }).tables[added.active]!.rows.length, rows);
 });
 
-test("a new table's one view made a calendar or a board is called that", () => {
+test("a new table's one view made something else is called that", () => {
   const made = withNewFile({}, {}, "Events");
   const table = made.tables[made.key]!;
   const view = table.views[0]!;
   assert.equal(namedForLayout(view, table, "events", { layout: "calendar" }).name, "Calendar");
   assert.equal(namedForLayout(view, table, "events", { layout: "board" }).name, "Board");
-  assert.equal(namedForLayout(view, table, "events", { layout: "gallery" }).name, undefined);
+  assert.equal(namedForLayout(view, table, "events", { layout: "gallery" }).name, "Gallery");
   assert.equal(namedForLayout({ ...view, name: "Mine" }, table, "events", { layout: "board" }).name, undefined);
 });

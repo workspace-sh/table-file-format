@@ -7,7 +7,7 @@
 // `asking` and `telling` its own way, and writes the bundles in `dirty`.
 
 import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
-import { coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View } from "@workspace.sh/table-core";
+import { coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
 import { columnToAdd, canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements } from "./arrangements.ts";
@@ -16,7 +16,7 @@ import { addressTarget, applyTarget, bundleOf, bundleTables, tableNameOf, type A
 import { appCommands, type AppCommand } from "./commands.ts";
 import { canClose, closePrompt, withClosed } from "./closing.ts";
 import { CANCEL, type Confirm } from "./confirm.ts";
-import { namedForLayout, creating, namePrompt, newView, type Making, type NamePrompt } from "./creating.ts";
+import { namedForLayout, creating, namePrompt, newView, startedAs, startOf, type Making, type NamePrompt } from "./creating.ts";
 import { viewerLocale, viewerOrder, withDisplayChoice } from "./displaySettings.ts";
 import {
   bumpSchemaVersion,
@@ -277,6 +277,8 @@ export type AppAction =
   | { type: "deleteField"; name: string }
   | { type: "deleteFields"; names: string[] }
   | { type: "updateView"; patch: Partial<View> }
+  /** A new table nothing has been done with, made what it is to be (creating.ts's startedAs). */
+  | { type: "startAs"; layout: ViewLayout }
   | { type: "addView"; id: string }
   | { type: "deleteView" }
   // This viewer's own
@@ -1035,6 +1037,12 @@ function step(state: AppState, action: AppAction): AppState {
       const adds = patch.layout && patch.layout !== view.layout ? columnToAdd(patch.layout, view, state.tables[state.active]!.schema) : null;
       const shown = adds && patch.fields ? { ...patch, fields: [...patch.fields, adds.name] } : patch;
       return edit(state, onlyTitle(patch) ? "Rename View" : "Change View", (t) => withViewPatch(adds ? withField(withOffered(t, view), adds, view.id) : withOffered(t, view), view.id, shown));
+    }
+    case "startAs": {
+      const table = state.tables[state.active];
+      const name = tableNameOf(state.active);
+      if (!table || startOf(table, name) === null || startOf(table, name) === action.layout) return state;
+      return edit(state, "Start As", (t) => startedAs(action.layout, t, name));
     }
     case "addView": {
       // A plain table of everything; its settings open, where it's made into what's wanted.
