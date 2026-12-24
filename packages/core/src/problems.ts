@@ -158,6 +158,12 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "form.retain": "warning",
   "form.hold-rule": "warning",
   "form.send-label": "warning",
+  // The form still works: what can't be shown is left out or shown plainly.
+  "form.section": "warning",
+  "form.section-before": "warning",
+  "form.section-folded": "warning",
+  "form.section-when": "warning",
+  "form.link": "warning",
 };
 const severityOf = (code: ProblemCode): Severity => SEVERITY[code] ?? "error";
 

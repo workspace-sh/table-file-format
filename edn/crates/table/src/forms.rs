@@ -527,9 +527,6 @@ fn problems(schema: &J, view: &J) -> Result<J, String> {
     if named.is_some() && consent_field(&table, view).is_none() {
         say("form.consent-field", named, Some(key::CONSENT_FIELD));
     }
-    if consent.is_some() && named.is_none() {
-        say("form.consent-not-recorded", None, Some(key::CONSENT_FIELD));
-    }
     if definition(schema, view).is_ok_and(|d| written(&d).len() > MOST_DEFINITION_BYTES) {
         say("form.too-long", None, None);
     }
@@ -1759,6 +1756,37 @@ mod tests {
         for values in ["[]", "{", &format!("{{\"email\":\"{}\"}}", "a".repeat(MOST_VALUES_BYTES))] {
             assert_eq!(codes(&json!({"problems": ask("forms.check", json!({"values": values})).unwrap()})), ["entry.malformed"]);
         }
+    }
+
+    #[test]
+    fn sections_are_given_with_a_form_and_a_consent_takes_in_what_it_links_to() {
+        let mut v = view();
+        v["form"]["consent"] = json!("I agree to [this](#privacy).");
+        v["form"]["sections"] = json!([
+            {"id": "about", "title": "About you", "before": "email"},
+            {"id": "privacy", "title": "Privacy", "text": "Kept a year. See [us](#about).", "folded": true, "when": [{"field": "size", "operator": "gt", "value": 1}]},
+            {"id": "big", "text": "For large teams.", "before": "nowhere", "when": [{"field": "size", "operator": "gt", "value": 10}]},
+            {"id": "big", "title": "Twice"}
+        ]);
+        let d = definition(&schema(), &v).unwrap();
+        assert_eq!(d["consent_words"], json!("I agree to [this](#privacy)."));
+        assert_eq!(d["consent"], json!("I agree to [this](#privacy).\n\n## About you\n\n## Privacy\n\nKept a year. See [us](#about)."));
+        let sections = d["sections"].as_array().unwrap();
+        assert_eq!(sections.iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), ["about", "privacy", "big"]);
+        // What's agreed to is always shown; a place naming no question is left out.
+        assert_eq!((sections[1].get("when"), &sections[1]["folded"], sections[2].get("before")), (None, &json!(true), None));
+        let shown = |values: J| op("forms.shownSections", json!({"form": d, "values": values.to_string()}));
+        assert_eq!(shown(json!({"size": 2})), json!(["about", "privacy"]));
+        assert_eq!(shown(json!({"size": 11})), json!(["about", "privacy", "big"]));
+        let found = problems(&schema(), &v).unwrap();
+        let codes: Vec<&str> = found.as_array().unwrap().iter().filter_map(|p| p["code"].as_str()).collect();
+        assert_eq!(codes, ["form.section", "form.section-when", "form.section-before"]);
+        v["form"]["description"] = json!("[gone](#nowhere)");
+        assert!(problems(&schema(), &v).unwrap().as_array().unwrap().iter().any(|p| p["code"] == "form.link" && p["section"] == "nowhere"));
+        // Without a link, the consent is only its words.
+        v["form"]["consent"] = json!("I agree.");
+        let plain = definition(&schema(), &v).unwrap();
+        assert_eq!((&plain["consent"], plain.get("consent_words")), (&json!("I agree."), None));
     }
 
     #[test]
