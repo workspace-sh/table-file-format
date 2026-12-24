@@ -8,7 +8,7 @@ import { call, formulaEngineSet } from "./engine.js";
 import { withFieldIds } from "./fieldIds.js";
 import { newId } from "./id.js";
 import { heldEntries } from "./held.js";
-import type { Field, ParsedTable, Row, TableSchema, View } from "./types.js";
+import type { AgreedWording, ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
 import { valueMessage, type ValueProblem } from "./validator.js";
 
 /** One field as a form asks for it: what a person filling it in is given, and nothing else of the table. */
@@ -60,14 +60,33 @@ export interface FormDefinition {
   /** How many entries each person may add; any number when absent. */
   max_per_person?: number;
   closes?: string;
-  /** Markdown. */
+  /** Markdown: everything that's agreed to, the sections the consent links to among it. An entry says it back. */
   consent?: string;
+  /** Beside `consent` when that takes in sections: the words written beside the box. */
+  consent_words?: string;
+  /** Text shown among the questions, in the form's order. */
+  sections?: FormSection[];
   /** Markdown, shown once an entry is sent. */
   confirmation?: string;
   /** The send button's words, trimmed; the app's own when absent. */
   send_label?: string;
   retain?: string;
   "schema-version"?: number;
+}
+
+/** Text among a form's questions (SPEC section 4, "Text in a form"). */
+export interface FormSection {
+  /** What a link within the form names: `[words](#id)`. */
+  id: string;
+  title?: string;
+  /** Markdown. */
+  text?: string;
+  /** The question it's shown above; absent: after the last. */
+  before?: string;
+  /** Only its title shows until it's opened. */
+  folded?: true;
+  /** Shown only when earlier answers meet these; `shownSections` decides. */
+  when?: ViewFilter[];
 }
 
 /** An entry as it travels (SPEC section 4, "An entry"). */
@@ -149,18 +168,34 @@ export interface FormProblem {
     /** A question's `when` that can't be worked out, so it is asked of everyone and required from no one. */
     | "form.when"
     /** A `when` on a field every row needs, which is always asked. */
-    | "form.when-required";
+    | "form.when-required"
+    /** A section that can't be shown: no id of its own, or nothing to show. */
+    | "form.section"
+    /** A section placed above a question the form doesn't ask: it's shown after the last. */
+    | "form.section-before"
+    /** A folded section with no title: it isn't folded. */
+    | "form.section-folded"
+    /** A section's condition that can't be worked out, or on one that's agreed to: it's always shown. */
+    | "form.section-when"
+    /** A link to a section there isn't. */
+    | "form.link"
+    /** Its `consent_field` can't hold which wording was agreed to. */
+    | "form.consent-field"
+    /** Longer than a form can be published or linked at. */
+    | "form.too-long";
+  /** The section's id, when it's about one. */
+  section?: string;
   /** The field's name, when it's about one. */
   field?: string;
   /** Where the form says it. */
-  key?: "fields" | "questions" | "time_field" | "hold";
+  key?: "fields" | "questions" | "time_field" | "hold" | "sections" | "consent_field";
   message: string;
 }
 
 /** What adding an entry to a table comes to. */
 export type EntryAnswer =
   /** It can be added: the row, with the form's fields and its time, and no others. */
-  | { answer: "row"; row: Row }
+  | { answer: "row"; row: Row; wording?: AgreedWording }
   /** Its id is already a row's: the same entry again. Nothing to do. */
   | { answer: "already-there" }
   /**
@@ -168,7 +203,7 @@ export type EntryAnswer =
    * hold, whatever else is wrong with them. The rest are `earlier`, with the name and id they were
    * asked by: between the two, no value the entry was asked for is lost.
    */
-  | { answer: "held"; problems: EntryProblem[]; row: Row; earlier: { name: string; id: string; value: unknown }[] }
+  | { answer: "held"; problems: EntryProblem[]; row: Row; earlier: { name: string; id: string; value: unknown }[]; wording?: AgreedWording }
   /** Not an entry that can be read. */
   | { answer: "refused"; problems: EntryProblem[] };
 
@@ -176,6 +211,11 @@ type Values = Readonly<Record<string, unknown>>;
 type Details = EntryProblem["details"];
 /** A problem as the engine finds it: its words are written here. */
 type Found = Omit<EntryProblem, "message">;
+
+/** The id a consent's wording is kept under: what a row's `consent_field` holds. */
+export function wordingId(text: string): string {
+  return call<string>("forms.wordingId", { text });
+}
 
 /**
  * The fields some form view of a table fills: its questions, and its `time_field`. Such a field holds
@@ -276,6 +316,18 @@ export function shownFields(form: FormDefinition, values: Values): FormField[] {
   return form.fields.filter((f) => names.has(f.name)).map((f) => (f.required_when_asked ? { ...f, required: true } : f));
 }
 
+/**
+ * The sections shown, given the answers so far, in the form's order. As with
+ * questions, one that waits on an answer waits for the engine too.
+ */
+export function shownSections(form: FormDefinition, values: Values): FormSection[] {
+  const all = form.sections ?? [];
+  if (!all.some((s) => s.when)) return all;
+  if (!formulaEngineSet()) return all.filter((s) => !s.when);
+  const ids = new Set(call<string[]>("forms.shownSections", { form, values: jsonOf(values) }));
+  return all.filter((s) => ids.has(s.id));
+}
+
 /** Text with half of a surrogate pair in it: not Unicode, and so not JSON. */
 const HALF_A_PAIR = /[\uD800-\uDFFF]/u;
 
@@ -300,7 +352,7 @@ export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows" | "heldEn
   if (indexed || loading) throw new RowsNotLoadedError(path ?? "");
   const text = typeof entry === "string" ? entry : jsonOf(entry);
   const input = { schema: withFieldIds(table.schema), view, entry: HALF_A_PAIR.test(text) ? "" : text, receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) };
-  type Answer = { answer: "row"; row: Row } | { answer: "already-there" } | { answer: "held"; problems: Found[]; row: Row; earlier: { name: string; id: string; value: unknown }[] } | { answer: "refused"; problems: Found[] };
+  type Answer = { answer: "row"; row: Row; wording?: AgreedWording } | { answer: "already-there" } | { answer: "held"; problems: Found[]; row: Row; earlier: { name: string; id: string; value: unknown }[]; wording?: AgreedWording } | { answer: "refused"; problems: Found[] };
   // Asked first what to look for among the rows, then for good with what was found.
   const asked = call<Answer | { answer: "ask"; ask: Ask }>("forms.accept", input);
   const answer = asked.answer === "ask" ? call<Answer>("forms.accept", { ...input, taken: lookFor(asked.ask, table.rows, heldEntries(table)) }) : asked;
@@ -310,7 +362,7 @@ export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows" | "heldEn
   if (answer.answer === "row") return answer;
   const { row } = answer;
   const field = new Map(table.schema.fields.map((f) => [f.name, f]));
-  return { answer: "held", problems: answer.problems.map((p) => said(p, own(row, p.field ?? ""), field.get(p.field ?? ""))), row, earlier: answer.earlier };
+  return { answer: "held", problems: answer.problems.map((p) => said(p, own(row, p.field ?? ""), field.get(p.field ?? ""))), row, earlier: answer.earlier, ...(answer.wording ? { wording: answer.wording } : {}) };
 }
 
 /** What the engine asks of a table's rows: whether one has the id, and which hold a unique field's value or a key's values already. */
@@ -434,6 +486,20 @@ function formMessage(p: Omit<FormProblem, "message">): string {
       return "one of the form's hold rules can't be worked out, so it holds every entry";
     case "form.when":
       return `the condition on ${p.field} can't be worked out (it may name only questions above it, and needs a value to compare with), so it's asked of everyone and required from no one`;
+    case "form.section":
+      return `a section of the form${p.section === undefined ? "" : ` (${p.section})`} can't be shown: it needs an id of its own, and a title or text`;
+    case "form.section-before":
+      return `the section ${p.section} is placed above a question the form doesn't ask, so it's shown after the last`;
+    case "form.section-folded":
+      return `the section ${p.section} has no title, so it can't be folded`;
+    case "form.section-when":
+      return `the condition on the section ${p.section} can't be used (it can't be worked out, or the section is agreed to), so it's always shown`;
+    case "form.link":
+      return `the form links to #${p.section}, and it has no such section`;
+    case "form.consent-field":
+      return `the form's consent_field, ${p.field}, can't hold which wording was agreed to: it needs a text field the form doesn't ask for`;
+    case "form.too-long":
+      return "the form is longer than one can be shared at (64 KiB)";
     case "form.when-required":
       return `${p.field} has a condition, but every row needs it, so it's always asked`;
   }

@@ -179,6 +179,15 @@ function formWithRename(form: ViewForm, from: string, to: string): ViewForm {
     next.questions = keysWithRename(Object.fromEntries(renamed), from, to);
   }
   if (form.time_field === from) next.time_field = to;
+  if (form.consent_field === from) next.consent_field = to;
+  if (Array.isArray(form.sections)) {
+    // Where a section sits, and what it depends on, name questions.
+    next.sections = form.sections.map((s) => ({
+      ...s,
+      ...(s.before === from ? { before: to } : {}),
+      ...(Array.isArray(s.when) ? { when: filtersWithRename(s.when, from, to) } : {}),
+    }));
+  }
   if (Array.isArray(form.hold)) next.hold = form.hold.map((r) => ({ ...r, filter: filtersWithRename(r.filter ?? [], from, to) }));
   return next;
 }

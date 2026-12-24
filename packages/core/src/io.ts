@@ -4,7 +4,8 @@
 // run them over node:fs; a React Native app passes its own `TableFs`. Nothing
 // here imports Node, so Metro and browsers can load it.
 
-import type { BundleMeta, CellFormula, HeldEntry, ParsedBundle, ParsedTable, Row, TableMeta, TableSchema, UnreadLine, ValidationError, View } from "./types.js";
+import type { AgreedWording, BundleMeta, CellFormula, HeldEntry, ParsedBundle, ParsedTable, Row, TableMeta, TableSchema, UnreadLine, ValidationError, View } from "./types.js";
+import { agreedText, parseAgreedText } from "./agreed.js";
 import { heldText, parseHeldText } from "./held.js";
 import { CELLS_DIR, cellDiagnostics, layoutCells, parseCellsText } from "./cells.js";
 import { parseOptionalJsonText, parseRowsText, parseSchemaText, UnreadableSchemaError } from "./parse-text.js";
@@ -229,7 +230,14 @@ export async function readTable(fs: TableFs, dir: string, options: ReadOptions =
   const unreadHeld: string[] = [];
   const heldEntries = heldRaw === null ? undefined : parseHeldText(heldRaw, diagnostics, unreadHeld);
 
+  // What its forms' consents said (SPEC section 4, "Text in a form").
+  const agreedRaw = await fs.readText(joinPath(dir, TableEntry.agreed));
+  const unreadAgreed: string[] = [];
+  const agreed = agreedRaw === null ? undefined : parseAgreedText(agreedRaw, diagnostics, unreadAgreed);
+
   const parsed: ParsedTable = { schema, rows, views, meta, path: dir };
+  if (agreed) parsed.agreed = agreed;
+  if (unreadAgreed.length > 0) parsed.unreadAgreed = unreadAgreed;
   if (heldEntries) parsed.heldEntries = heldEntries;
   if (unreadHeld.length > 0) parsed.unreadHeld = unreadHeld;
   // A table held in the index has its cells' formulas there, as its rows (D52).
@@ -395,6 +403,10 @@ export interface WriteTableInput {
   heldEntries?: HeldEntry[];
   /** Lines of `held.ndjson` that couldn't be read, put back (ParsedTable.unreadHeld). */
   unreadHeld?: string[];
+  /** What was agreed to (ParsedTable.agreed): absent leaves `agreed.ndjson` as it is. */
+  agreed?: AgreedWording[];
+  /** Lines of `agreed.ndjson` that couldn't be read, put back (ParsedTable.unreadAgreed). */
+  unreadAgreed?: string[];
 }
 
 export interface WriteBundleInput {
@@ -443,6 +455,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   const bodiesDir = joinPath(dir, TableEntry.bodies);
   // What `held.ndjson` is to hold: undefined to leave it be, null for none.
   let heldFile: string | null | undefined;
+  let agreedFile: string | null | undefined;
   const bodies = input.bodies ?? {};
   const haveBodies = Object.keys(bodies).length > 0;
   const bodiesWritten = new Set<string>();
@@ -498,6 +511,11 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
     const historyPath = joinPath(dir, TableEntry.history);
     if (input.history && (await fs.readText(historyPath)) === null) await stage(historyPath, input.history);
     // Held entries: written when the table says what they are, and removed (below) when there are none.
+    // What was agreed to, before any row or held entry that names it.
+    if (input.agreed !== undefined || input.unreadAgreed !== undefined) {
+      agreedFile = agreedText(input);
+      if (agreedFile !== null) await stage(joinPath(dir, TableEntry.agreed), agreedFile);
+    }
     if (input.heldEntries !== undefined || input.unreadHeld !== undefined) {
       heldFile = heldText(input);
       if (heldFile !== null) await stage(joinPath(dir, TableEntry.held), heldFile);
@@ -550,6 +568,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   }
   if (held && save !== null) rowsSaved(held, save, true);
   if (heldFile === null && (await fs.readText(joinPath(dir, TableEntry.held))) !== null) await fs.remove(joinPath(dir, TableEntry.held));
+  if (agreedFile === null && (await fs.readText(joinPath(dir, TableEntry.agreed))) !== null) await fs.remove(joinPath(dir, TableEntry.agreed));
   if (cellsWritten) {
     const kept = new Set(cellsWritten.map((f) => f.name));
     for (const entry of (await fs.list(cellsDir)) ?? []) if (!entry.directory && !kept.has(entry.name)) await fs.remove(joinPath(cellsDir, entry.name));

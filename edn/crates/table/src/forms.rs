@@ -9,6 +9,8 @@
 //!   answers to a definition, `[{field?, code, details}]`.
 //! - `forms.entry {form, values, id, at, consent?}`: the answers as an entry. It isn't checked.
 //! - `forms.shown {form, values}`: the names of the questions asked, given the answers so far (`when`).
+//! - `forms.shownSections {form, values}`: the ids of the sections shown, the same way.
+//! - `forms.wordingId {text}`: the id a consent's wording is kept under.
 //! - `forms.accept {schema, view, entry, receivedAt, taken?}`: what adding an entry (its JSON text, as
 //!   received) to the table comes to. The rows aren't here, so it's asked twice: without `taken` it
 //!   answers `{"answer": "ask", "ask": {id, unique, keys}}`, what to look for among the rows, or that
@@ -36,6 +38,8 @@
 
 use serde_json::{Map, Value as J};
 
+mod sections;
+
 use crate::encoding::{instant_of, is_date_time, is_duration, is_email, is_uri, is_uuid};
 use crate::problems::{field_of, keys_of, stringify, truthy, value_details, value_problems, write_js, Code, Field};
 use crate::view::{kind_of, Js, Kind, Order, Test};
@@ -49,6 +53,10 @@ pub const MOST_VALUES_BYTES: usize = 192 * 1024;
 /// The most characters any one text answer may have, whatever a form's creator sets: under the
 /// 32,767 a spreadsheet's cell holds, so an export keeps it whole.
 pub const MOST_CHARACTERS: f64 = 20_000.0;
+
+/// The most bytes a form's definition may be: what one published to a workspace's
+/// members can hold, so a form that works by its link works there too.
+pub const MOST_DEFINITION_BYTES: usize = 64 * 1024;
 
 /// The longest a send button's words may be, in characters: a button, not a sentence.
 pub const MOST_SEND_LABEL: usize = 40;
@@ -107,6 +115,15 @@ mod key {
     /// The send button's words, in place of the app's own.
     pub const SEND_LABEL: &str = "send_label";
     pub const TIME_FIELD: &str = "time_field";
+    /// The field that says which wording of the consent an entry agreed to.
+    pub const CONSENT_FIELD: &str = "consent_field";
+    /// Text shown among the questions: a list of sections.
+    pub const SECTIONS: &str = "sections";
+    pub const TEXT: &str = "text";
+    pub const BEFORE: &str = "before";
+    pub const FOLDED: &str = "folded";
+    /// A definition's, beside `consent` when that takes in sections: the words written beside the box.
+    pub const CONSENT_WORDS: &str = "consent_words";
     pub const RETAIN: &str = "retain";
     /// The rules that hold an entry back: a list of `{FILTER: conditions}`.
     pub const HOLD: &str = "hold";
@@ -328,6 +345,39 @@ fn when<'a>(field: &J, question: Option<&'a J>, earlier: &[&J]) -> Option<(&'a J
     Some((list, readable))
 }
 
+/// Conditions as a definition gives them: key by key, so nothing else written beside one is given away.
+fn given_conditions(list: &J) -> Vec<J> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            let mut o = Map::new();
+            for k in ["field", "operator", "value"] {
+                if let Some(v) = c.get(k) {
+                    put(&mut o, k, v.clone());
+                }
+            }
+            J::Object(o)
+        })
+        .collect()
+}
+
+/// A section's conditions, which may name any question the form asks: its text is no one's answer.
+fn section_when(list: &J, asks: &[&J]) -> Option<Vec<(String, Test)>> {
+    conditions(list, |name| asks.iter().find(|f| said(f.get("name")) == Some(name) && unsupported(f).is_none()).map(|f| Some(said(f.get("type")).unwrap_or("string"))))
+}
+
+/// The field a form's `consent_field` names, when it can hold a wording's id: text of its own that
+/// the form doesn't ask for and gives nothing else.
+fn consent_field<'a>(table: &Table<'a>, view: &J) -> Option<&'a J> {
+    let form = view.get(key::FORM);
+    let name = said(form.and_then(|f| f.get(key::CONSENT_FIELD)))?;
+    let f = table.field(name)?;
+    let text = said(f.get("type")).unwrap_or("string") == "string" && format(f).is_none() && choices(f).next().is_none();
+    let free = !truthy(f.get("computed")) && !names(view.get(key::FIELDS)).any(|n| n == name) && time_field(table, form).and_then(|t| said(t.get("name"))) != Some(name);
+    (name != "id" && text && free).then_some(f)
+}
+
 /// A form's `hold` rules as it lists them; what isn't a list is one rule that can't be read.
 fn hold(form: Option<&J>) -> &[J] {
     match form.and_then(|f| f.get(key::HOLD)) {
@@ -342,6 +392,7 @@ fn hold(form: Option<&J>) -> &[J] {
 fn problems(schema: &J, view: &J) -> Result<J, String> {
     let table = Table::of(schema)?;
     let mut out: Vec<J> = Vec::new();
+    let mut in_sections: Vec<J> = Vec::new();
     if !is_form(view) {
         return Ok(J::Array(out));
     }
@@ -420,6 +471,64 @@ fn problems(schema: &J, view: &J) -> Result<J, String> {
             let required = truthy(field.get("constraints").and_then(|c| c.get("required")));
             say(if required { "form.when-required" } else { "form.when" }, Some(name), Some(key::QUESTIONS));
         }
+    }
+    let (sections, not_shown) = sections::read(of(key::SECTIONS));
+    let consent = said(of(key::CONSENT));
+    let agreed = sections::linked(consent, &sections);
+    let mut of_section = |code: &str, id: &str| {
+        let mut m = Map::new();
+        put(&mut m, "code", code);
+        put(&mut m, "key", key::SECTIONS);
+        if !id.is_empty() {
+            put(&mut m, "section", id);
+        }
+        in_sections.push(J::Object(m));
+    };
+    for id in not_shown {
+        of_section("form.section", id);
+    }
+    for (section, agreed) in sections.iter().zip(&agreed) {
+        if section.before.is_some_and(|name| !asks.iter().any(|f| said(f.get("name")) == Some(name))) {
+            of_section("form.section-before", section.id);
+        }
+        if section.folded && section.title.is_none() {
+            of_section("form.section-folded", section.id);
+        }
+        if section.when.is_some_and(|list| *agreed || section_when(list, &asks).is_none()) {
+            of_section("form.section-when", section.id);
+        }
+    }
+    let texts = [consent, said(of(key::DESCRIPTION)), said(of(key::CONFIRMATION))].into_iter().flatten().chain(sections.iter().filter_map(|s| s.text));
+    for to in texts.flat_map(sections::links) {
+        if !sections.iter().any(|s| s.id == to) {
+            of_section("form.link", to);
+        }
+    }
+    for problem in in_sections {
+        if !out.contains(&problem) {
+            out.push(problem);
+        }
+    }
+    let mut say = |code: &str, field: Option<&str>, at: Option<&str>| {
+        let mut m = Map::new();
+        put(&mut m, "code", code);
+        if let Some(f) = field {
+            put(&mut m, "field", f);
+        }
+        if let Some(k) = at {
+            put(&mut m, "key", k);
+        }
+        let problem = J::Object(m);
+        if !out.contains(&problem) {
+            out.push(problem);
+        }
+    };
+    let named = said(of(key::CONSENT_FIELD));
+    if named.is_some() && consent_field(&table, view).is_none() {
+        say("form.consent-field", named, Some(key::CONSENT_FIELD));
+    }
+    if definition(schema, view).is_ok_and(|d| written(&d).len() > MOST_DEFINITION_BYTES) {
+        say("form.too-long", None, None);
     }
     for r in hold(form) {
         for c in r.get(key::FILTER).and_then(J::as_array).into_iter().flatten() {
@@ -516,22 +625,7 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
         let wanted = question(key::REQUIRED) == Some(&J::Bool(true));
         put(&mut f, key::REQUIRED, truthy(c.and_then(|c| c.get("required"))) || (wanted && condition.is_none()));
         if let Some((list, true)) = condition {
-            // Key by key, as the rest is: nothing else written beside a condition is given away.
-            let given: Vec<J> = list
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|c| {
-                    let mut o = Map::new();
-                    for k in ["field", "operator", "value"] {
-                        if let Some(v) = c.get(k) {
-                            put(&mut o, k, v.clone());
-                        }
-                    }
-                    J::Object(o)
-                })
-                .collect();
-            put(&mut f, key::WHEN, given);
+            put(&mut f, key::WHEN, given_conditions(list));
             put(&mut f, key::REQUIRED_WHEN_ASKED, wanted);
         }
         let offered: Vec<J> = choices(field)
@@ -586,10 +680,47 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
     if let Some(c) = said(of(key::CLOSES)).filter(|c| instant(c).is_some()) {
         put(&mut out, key::CLOSES, c);
     }
-    for k in [key::CONSENT, key::CONFIRMATION] {
-        if let Some(text) = said(of(k)) {
-            put(&mut out, k, text);
+    let (sections, _) = sections::read(of(key::SECTIONS));
+    let consent = said(of(key::CONSENT));
+    let agreed = sections::linked(consent, &sections);
+    if let Some(words) = consent {
+        // What's agreed to is the words and the sections they link to; an entry says it back.
+        let wording = sections::wording(words, &sections, &agreed);
+        if agreed.contains(&true) {
+            put(&mut out, key::CONSENT_WORDS, words);
         }
+        put(&mut out, key::CONSENT, wording);
+    }
+    if let Some(text) = said(of(key::CONFIRMATION)) {
+        put(&mut out, key::CONFIRMATION, text);
+    }
+    let given: Vec<J> = sections
+        .iter()
+        .zip(&agreed)
+        .map(|(section, agreed)| {
+            let mut s = Map::new();
+            put(&mut s, key::ID, section.id);
+            if let Some(t) = section.title {
+                put(&mut s, key::TITLE, t);
+            }
+            if let Some(t) = section.text {
+                put(&mut s, key::TEXT, t);
+            }
+            if let Some(name) = section.before.filter(|name| asks.iter().any(|f| said(f.get("name")) == Some(name))) {
+                put(&mut s, key::BEFORE, name);
+            }
+            if section.folded && section.title.is_some() {
+                put(&mut s, key::FOLDED, true);
+            }
+            // What's agreed to is always there to be read.
+            if let Some(list) = section.when.filter(|list| !agreed && section_when(list, &asks).is_some()) {
+                put(&mut s, key::WHEN, given_conditions(list));
+            }
+            J::Object(s)
+        })
+        .collect();
+    if !given.is_empty() {
+        put(&mut out, key::SECTIONS, given);
     }
     if let Some(words) = send_label(of(key::SEND_LABEL)) {
         put(&mut out, key::SEND_LABEL, words);
@@ -622,6 +753,8 @@ struct Form {
     closes: Option<String>,
     consent: Option<String>,
     schema_version: Option<J>,
+    /// Each section's id, and what it takes for it to be shown.
+    sections: Vec<(String, Option<Vec<(String, Test)>>)>,
 }
 
 impl Form {
@@ -640,7 +773,17 @@ impl Form {
             field.max_items = f.get(key::CONSTRAINTS).and_then(|c| c.get("maxItems")).and_then(J::as_f64);
             asks.push(Ask { id: text(f, key::ID).ok_or("a form's field needs its \"id\"")?, format: text(f, key::FORMAT), unsupported: text(f, key::UNSUPPORTED), field, when });
         }
-        Ok(Form { id: text(form, key::ID).ok_or("the form needs its \"id\"")?, asks, closes: text(form, key::CLOSES), consent: text(form, key::CONSENT), schema_version: form.get(key::SCHEMA_VERSION).filter(|v| v.is_number()).cloned() })
+        let sections = form
+            .get(key::SECTIONS)
+            .and_then(J::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                let tests = s.get(key::WHEN).and_then(|list| conditions(list, |name| given.iter().find(|e| said(e.get(key::NAME)) == Some(name)).map(|e| Some(said(e.get(key::TYPE)).unwrap_or("string")))));
+                Some((text(s, key::ID)?, tests))
+            })
+            .collect();
+        Ok(Form { id: text(form, key::ID).ok_or("the form needs its \"id\"")?, asks, closes: text(form, key::CLOSES), consent: text(form, key::CONSENT), schema_version: form.get(key::SCHEMA_VERSION).filter(|v| v.is_number()).cloned(), sections })
     }
 
     /// The most bytes an entry to this form can take: the most each question's answer can, added up,
@@ -685,8 +828,14 @@ impl Form {
     /// Which questions are asked, given `values` by field name: in the form's order, each on the answers to
     /// the questions asked before it, so one that isn't asked counts as unanswered.
     fn shown(&self, values: impl Fn(&Ask) -> Option<J>) -> Vec<bool> {
+        self.answered(values).0
+    }
+
+    /// `shown`, and the answers to the questions shown, by name.
+    fn answered(&self, values: impl Fn(&Ask) -> Option<J>) -> (Vec<bool>, Map<String, J>) {
         let mut answered = Map::new();
-        self.asks
+        let shown = self
+            .asks
             .iter()
             .map(|ask| {
                 let shown = ask.when.as_ref().is_none_or(|tests| meets(tests, &answered));
@@ -695,7 +844,8 @@ impl Form {
                 }
                 shown
             })
-            .collect()
+            .collect();
+        (shown, answered)
     }
 
     /// Whether the form is closed at `now`: after `closes`, not at it.
@@ -843,6 +993,13 @@ fn shown_names(form: &Form, input: &J) -> J {
     let values = answers(input).unwrap_or_default();
     let shown = form.shown(|ask| answer(values.get(&ask.field.name)).cloned());
     J::Array(form.asks.iter().zip(shown).filter(|(_, shown)| *shown).map(|(ask, _)| J::from(ask.field.name.as_str())).collect())
+}
+
+/// The ids of the sections shown, given the answers as they are now, in the form's order.
+fn shown_sections(form: &Form, input: &J) -> J {
+    let values = answers(input).unwrap_or_default();
+    let (_, answered) = form.answered(|ask| answer(values.get(&ask.field.name)).cloned());
+    J::Array(form.sections.iter().filter(|(_, tests)| tests.as_ref().is_none_or(|tests| meets(tests, &answered))).map(|(id, _)| J::from(id.as_str())).collect())
 }
 
 // --- Making an entry, and reading one --------------------------------------------------------------
@@ -1047,6 +1204,19 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
         }
     }
 
+    // Which words were agreed to: the row says, when the table has a field for it. They're kept with
+    // the table at once only when they're the form's own; other words are a stranger's until someone adds them.
+    let mut kept: Option<J> = None;
+    if let (Some(field), Some(_), Some(words)) = (consent_field(&table, view), &form.consent, &entry.consent) {
+        let id = sections::wording_id(words);
+        if form.consent.as_ref() == Some(words) {
+            kept = Some(J::Object(details(&[("id", id.as_str().into()), ("text", words.as_str().into()), ("since", received_at.into())])));
+        }
+        if let Some(at) = field.get("name").and_then(J::as_str).and_then(place) {
+            cells[at] = Some(id.into());
+        }
+    }
+
     let mut row = Map::new();
     put(&mut row, "id", entry.id.as_str());
     for (f, cell) in table.fields.iter().zip(cells) {
@@ -1136,6 +1306,9 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
         put(&mut answer, "row", row);
         put(&mut answer, "earlier", earlier);
     }
+    if let Some(wording) = kept {
+        put(&mut answer, "wording", wording);
+    }
     Ok(J::Object(answer))
 }
 
@@ -1149,6 +1322,8 @@ pub fn call(op: &str, input: &J) -> Option<Result<String, String>> {
         "forms.check" => given().and_then(|f| check(&f, input)),
         "forms.entry" => given().and_then(|f| entry(&f, input)),
         "forms.shown" => given().map(|f| shown_names(&f, input)),
+        "forms.shownSections" => given().map(|f| shown_sections(&f, input)),
+        "forms.wordingId" => said(input.get("text")).map(|t| J::from(sections::wording_id(t))).ok_or_else(|| "the input needs \"text\"".to_string()),
         "forms.accept" => named("schema").and_then(|s| accept(s, named("view")?, input)),
         _ => return None,
     };
@@ -1581,6 +1756,37 @@ mod tests {
         for values in ["[]", "{", &format!("{{\"email\":\"{}\"}}", "a".repeat(MOST_VALUES_BYTES))] {
             assert_eq!(codes(&json!({"problems": ask("forms.check", json!({"values": values})).unwrap()})), ["entry.malformed"]);
         }
+    }
+
+    #[test]
+    fn sections_are_given_with_a_form_and_a_consent_takes_in_what_it_links_to() {
+        let mut v = view();
+        v["form"]["consent"] = json!("I agree to [this](#privacy).");
+        v["form"]["sections"] = json!([
+            {"id": "about", "title": "About you", "before": "email"},
+            {"id": "privacy", "title": "Privacy", "text": "Kept a year. See [us](#about).", "folded": true, "when": [{"field": "size", "operator": "gt", "value": 1}]},
+            {"id": "big", "text": "For large teams.", "before": "nowhere", "when": [{"field": "size", "operator": "gt", "value": 10}]},
+            {"id": "big", "title": "Twice"}
+        ]);
+        let d = definition(&schema(), &v).unwrap();
+        assert_eq!(d["consent_words"], json!("I agree to [this](#privacy)."));
+        assert_eq!(d["consent"], json!("I agree to [this](#privacy).\n\n## About you\n\n## Privacy\n\nKept a year. See [us](#about)."));
+        let sections = d["sections"].as_array().unwrap();
+        assert_eq!(sections.iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), ["about", "privacy", "big"]);
+        // What's agreed to is always shown; a place naming no question is left out.
+        assert_eq!((sections[1].get("when"), &sections[1]["folded"], sections[2].get("before")), (None, &json!(true), None));
+        let shown = |values: J| op("forms.shownSections", json!({"form": d, "values": values.to_string()}));
+        assert_eq!(shown(json!({"size": 2})), json!(["about", "privacy"]));
+        assert_eq!(shown(json!({"size": 11})), json!(["about", "privacy", "big"]));
+        let found = problems(&schema(), &v).unwrap();
+        let codes: Vec<&str> = found.as_array().unwrap().iter().filter_map(|p| p["code"].as_str()).collect();
+        assert_eq!(codes, ["form.section", "form.section-when", "form.section-before"]);
+        v["form"]["description"] = json!("[gone](#nowhere)");
+        assert!(problems(&schema(), &v).unwrap().as_array().unwrap().iter().any(|p| p["code"] == "form.link" && p["section"] == "nowhere"));
+        // Without a link, the consent is only its words.
+        v["form"]["consent"] = json!("I agree.");
+        let plain = definition(&schema(), &v).unwrap();
+        assert_eq!((&plain["consent"], plain.get("consent_words")), (&json!("I agree."), None));
     }
 
     #[test]

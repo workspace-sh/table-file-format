@@ -12,7 +12,8 @@
 // edit: a delete says what it saw, and a row that has since differed, or that
 // is edited after, comes back. No edit disappears without someone choosing it.
 
-import type { BundleMeta, CellFormula, Field, HeldEntry, ParsedBundle, ParsedTable, Row, View } from "./types.js";
+import { agreedWordings } from "./agreed.js";
+import type { BundleMeta, CellFormula, Field, AgreedWording, HeldEntry, ParsedBundle, ParsedTable, Row, View } from "./types.js";
 
 /** A table's content, for a table added whole. */
 export interface TableContent {
@@ -24,6 +25,8 @@ export interface TableContent {
   cells?: CellFormula[];
   /** Its held entries (SPEC section 4, "Held entries"). */
   heldEntries?: HeldEntry[];
+  /** What its forms' consents said (SPEC section 4, "Text in a form"). */
+  agreed?: AgreedWording[];
 }
 
 export type BundleChange =
@@ -41,6 +44,8 @@ export type BundleChange =
   | { op: "schema"; table: string; key: string; to?: unknown }
   /** A held entry (SPEC section 4, "Held entries"): held with `to`, taken out without. */
   | { op: "held"; table: string; id: string; to?: HeldEntry }
+  /** A consent's wording (SPEC section 4, "Text in a form"): kept with `to`, taken out without. */
+  | { op: "agreed"; table: string; id: string; to?: AgreedWording }
   | { op: "table-add"; table: string; content: TableContent }
   | { op: "table-remove"; table: string };
 
@@ -238,6 +243,17 @@ function diffTable(name: string, before: ParsedTable, after: ParsedTable): Bundl
     })),
   );
   out.push(...diffHeld(name, before, after));
+  out.push(...diffAgreed(name, before, after));
+  return out;
+}
+
+function diffAgreed(name: string, before: ParsedTable, after: ParsedTable): BundleChange[] {
+  if (!before.agreed?.length && !after.agreed?.length) return [];
+  const was = new Map(agreedWordings(before).map((w) => [w.id, w]));
+  const now = new Map(agreedWordings(after).map((w) => [w.id, w]));
+  const out: BundleChange[] = [];
+  for (const id of was.keys()) if (!now.has(id)) out.push({ op: "agreed", table: name, id });
+  for (const [id, wording] of now) if (!same(was.get(id), wording)) out.push({ op: "agreed", table: name, id, to: copy(wording) });
   return out;
 }
 
@@ -274,11 +290,11 @@ export function diffBundle(before: ParsedBundle, after: ParsedBundle): BundleCha
       continue;
     }
     assertLoaded(name, table);
-    const { schema, rows, views, meta, bodies, cells, heldEntries } = table;
+    const { schema, rows, views, meta, bodies, cells, heldEntries, agreed } = table;
     out.push({
       op: "table-add",
       table: name,
-      content: copy({ schema, rows, views, meta, ...(bodies ? { bodies } : {}), ...(cells ? { cells } : {}), ...(heldEntries?.length ? { heldEntries } : {}) }),
+      content: copy({ schema, rows, views, meta, ...(bodies ? { bodies } : {}), ...(cells ? { cells } : {}), ...(heldEntries?.length ? { heldEntries } : {}), ...(agreed?.length ? { agreed } : {}) }),
     });
   }
   for (const name of Object.keys(before.tables)) if (!(name in after.tables)) out.push({ op: "table-remove", table: name });
@@ -334,6 +350,7 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
       ...(table.bodies ? { bodies: { ...table.bodies } } : {}),
       ...(table.cells ? { cells: [...table.cells] } : {}),
       ...(table.heldEntries ? { heldEntries: [...table.heldEntries] } : {}),
+      ...(table.agreed ? { agreed: [...table.agreed] } : {}),
     };
   }
   // Rows copied so far: a row is copied once, the first time a change writes to it.
@@ -483,6 +500,19 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
         // Held already, or a row: two devices given one entry hold it once.
         if (change.to.id !== change.id || held.some(e => e.id === change.id) || table.rows.some(r => r.id === change.id)) break;
         table.heldEntries = [...held, copy(change.to)];
+        break;
+      }
+      case "agreed": {
+        const kept = table.agreed ?? [];
+        const others = kept.filter(w => w.id !== change.id);
+        if (change.to === undefined) {
+          if (others.length < kept.length) table.agreed = others;
+          break;
+        }
+        if (change.to.id !== change.id) break;
+        // Kept already: the earlier of the two times stands.
+        const [first] = agreedWordings({ agreed: [...kept.filter(w => w.id === change.id), copy(change.to)] });
+        table.agreed = [...others, first!];
         break;
       }
       case "schema":

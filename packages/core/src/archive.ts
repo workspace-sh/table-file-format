@@ -25,6 +25,7 @@ import { isTableName, tableOrder } from "./bundle.js";
 import { BODY_EXTENSION, BUNDLE_EXTENSION, bodyFileName, rowIdOfBodyFile, rowTitleIn, BundleEntry, TableEntry, isArchivedRowsFile, tableNameIn, tablePath } from "./layout.js";
 import { rawChunks, readZip, writeZip, type LazyZipEntry, type RawZipEntry } from "./zip.js";
 import { rowsThroughEngine } from "./engine.js";
+import { agreedText, parseAgreedText } from "./agreed.js";
 import { heldText, parseHeldText } from "./held.js";
 import { readRowsThroughEngine } from "./engineRows.js";
 
@@ -256,6 +257,13 @@ export async function readTableArchive(
     // Its edit history travels with it, as it is: this reader doesn't judge its lines (section 14).
     const history = text(`${prefix}${TableEntry.history}`);
     if (history) table.history = history;
+    // What its forms' consents said (SPEC section 4, "Text in a form").
+    const agreedRaw = text(`${prefix}${TableEntry.agreed}`);
+    if (agreedRaw !== undefined) {
+      const unreadAgreed: string[] = [];
+      table.agreed = parseAgreedText(agreedRaw, tableDiagnostics, unreadAgreed);
+      if (unreadAgreed.length > 0) table.unreadAgreed = unreadAgreed;
+    }
     // Its held entries (SPEC section 4, "Held entries").
     const heldRaw = text(`${prefix}${TableEntry.held}`);
     if (heldRaw !== undefined) {
@@ -422,6 +430,8 @@ export function bundleFiles(input: WriteBundleInput | ParsedBundle): BundleFile[
     );
     // Its edit history, byte for byte: it is the table's, and no writer's to rewrite.
     if (t.history) files.push({ path: `${at}${TableEntry.history}`, content: t.history });
+    const agreed = "agreed" in t || "unreadAgreed" in t ? agreedText(t as ParsedTable) : null;
+    if (agreed !== null) files.push({ path: `${at}${TableEntry.agreed}`, content: agreed });
     const held = "heldEntries" in t || "unreadHeld" in t ? heldText(t as ParsedTable) : null;
     if (held !== null) files.push({ path: `${at}${TableEntry.held}`, content: held });
     const bodies = t.bodies ?? {};

@@ -14,6 +14,7 @@
 //   │       ├── views.json        TableEntry.views
 //   │       ├── meta.json         TableEntry.meta
 //   │       ├── history.ndjson    TableEntry.history
+//   │       ├── agreed.ndjson     TableEntry.agreed
 //   │       ├── attachments/      TableEntry.attachments
 //   │       └── bodies/           TableEntry.bodies
 //   │           └── {title}--{row.id}.md   bodyFileName
@@ -109,6 +110,8 @@ export const TableEntry = {
   history: "history.ndjson",
   /** Form entries held for someone who can edit the table to add or delete (section 4, "Held entries"; D71). Optional. */
   held: "held.ndjson",
+  /** What its forms' consents said, when a row says it agreed to one (section 4, "Text in a form"). Optional. */
+  agreed: "agreed.ndjson",
   /** Files its rows point at. Optional. */
   attachments: "attachments",
   /** Its rows' pages, `{title}--{row.id}.md` each (D64). Optional. */

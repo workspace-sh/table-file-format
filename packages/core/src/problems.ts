@@ -46,6 +46,8 @@ export type ProblemCode =
   | "cell.line-unreadable"
   /** A line of `held.ndjson` that isn't a held entry (SPEC section 4, "Held entries"), kept as it was. */
   | "held.line-unreadable"
+  /** A line of `agreed.ndjson` that isn't a wording (SPEC section 4, "Text in a form"), kept as it was. */
+  | "agreed.line-unreadable"
   | "file.malformed"
   | "bundle.not-a-table"
   // Section 9's optional warnings.
@@ -143,6 +145,7 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "pattern.not-checked": "warning",
   "cell.repeated": "warning",
   "held.line-unreadable": "warning",
+  "agreed.line-unreadable": "warning",
   "cell.form-question": "warning",
   "bundle.not-a-table": "warning",
   "relation.dangling": "warning",
@@ -158,6 +161,12 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "form.retain": "warning",
   "form.hold-rule": "warning",
   "form.send-label": "warning",
+  // The form still works: what can't be shown is left out or shown plainly.
+  "form.section": "warning",
+  "form.section-before": "warning",
+  "form.section-folded": "warning",
+  "form.section-when": "warning",
+  "form.link": "warning",
 };
 const severityOf = (code: ProblemCode): Severity => SEVERITY[code] ?? "error";
 

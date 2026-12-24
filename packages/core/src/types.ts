@@ -401,6 +401,10 @@ export interface ViewForm {
   closes?: string;
   /** Markdown: what a person agrees to by sending an entry. */
   consent?: string;
+  /** A text field of the table, not asked for, given the id of the wording agreed to. */
+  consent_field?: string;
+  /** Text the form shows among its questions, in order. */
+  sections?: ViewFormSection[];
   /** Markdown, shown once an entry is sent. */
   confirmation?: string;
   /** The send button's words, at most 40 characters; the app's own (in the reader's language) when absent. */
@@ -425,6 +429,22 @@ export interface ViewFormQuestion {
   /** What it asks of the person themselves, as one of HTML's autofill field names. */
   autocomplete?: string;
   /** Asked only when the answers to earlier questions meet every one of these. */
+  when?: ViewFilter[];
+  [key: string]: unknown;
+}
+
+/** A piece of a form's own text (SPEC section 4, "Text in a form"). */
+export interface ViewFormSection {
+  /** What a link within the form names. */
+  id: string;
+  title?: string;
+  /** Markdown. */
+  text?: string;
+  /** The question it's shown above; absent, after the last. */
+  before?: string;
+  /** Only its title shows until it's opened. */
+  folded?: boolean;
+  /** Shown only when the answers to the form's questions meet every one of these. */
   when?: ViewFilter[];
   [key: string]: unknown;
 }
@@ -543,6 +563,16 @@ export interface HeldReason {
   code: string;
   field?: string;
   details: Record<string, string | number | boolean | null>;
+}
+
+/** A consent's wording, kept once (SPEC section 4, "Text in a form"). */
+export interface AgreedWording {
+  /** What a row's `consent_field` holds: made from `text`. */
+  id: string;
+  /** Markdown, everything that was agreed to. */
+  text: string;
+  /** When it was first agreed to here: a datetime with an offset. */
+  since: string;
 }
 
 /** A form entry held for review: one line of `held.ndjson` (SPEC section 4, "Held entries"; D71). */
@@ -665,6 +695,14 @@ export interface ParsedTable {
   heldEntries?: HeldEntry[];
   /** Lines of `held.ndjson` that couldn't be read, kept as they were. */
   unreadHeld?: string[];
+  /**
+   * What forms' consents have been agreed to, as `agreed.ndjson` holds it
+   * (SPEC section 4, "Text in a form"): every line read, a repeat included.
+   * `agreedWordings()` says which count. Absent: the table has no file.
+   */
+  agreed?: AgreedWording[];
+  /** Lines of `agreed.ndjson` that couldn't be read, kept as they were. */
+  unreadAgreed?: string[];
   /**
    * Parse-level diagnostics from the skip-and-collect reader —
    * malformed NDJSON lines, rows missing a system id, malformed
