@@ -47,6 +47,7 @@ crm.table/
 │   │   ├── meta.json         OPTIONAL: the table's own title and description
 │   │   ├── history.ndjson    OPTIONAL: the table's edit history (section 14)
 │   │   ├── held.ndjson       OPTIONAL: form entries held for review (section 4, "Held entries")
+│   │   ├── agreed.ndjson     OPTIONAL: what forms' consents said (section 4, "Text in a form")
 │   │   ├── attachments/      OPTIONAL
 │   │   └── bodies/           OPTIONAL
 │   │       └── {title}--{row.id}.md
@@ -909,6 +910,7 @@ keeping both sides' lines, wherever a `.table` folder is in it:
 **/*.table/tables/*/rows/*.ndjson   merge=union
 **/*.table/tables/*/cells/*.ndjson  merge=union
 **/*.table/tables/*/history.ndjson  merge=union
+**/*.table/tables/*/agreed.ndjson   merge=union
 ```
 
 - Rows added on both branches all come through, ours then theirs: a
@@ -1431,6 +1433,25 @@ always shown, whatever `when` it has.
 one: a text field of the table that the form doesn't ask for. Whoever adds an
 entry that agreed writes the wording's id there: the first 130 bits of the
 SHA-256 of the wording, written as a row's id is.
+
+The wording itself is kept once in the table's `agreed.ndjson`, so the id a
+row holds can be read as words after the form has changed:
+
+```json
+{"id":"…","text":"I agree to [how you use my answers](#privacy).\n\n## How we use your answers\n\nKept until the alpha ends.","since":"2026-12-24T19:05:00Z"}
+```
+
+- One wording a line: its `id`, its `text` (the whole of what was agreed
+  to), and `since`, when it was first agreed to.
+- Only the form's own wording is written, when an entry that agreed to it is
+  added or held.
+- Nothing changes a line: new words are another id. A writer keeps one line
+  for each id, the earliest, oldest first and then by id. Lines a merge
+  repeats are the same wording. A line that isn't one is kept as it is.
+- As a change, `{"op": "agreed", "table": …, "id": …, "to": {…}}` keeps a
+  wording, and the same without `to` takes it out.
+- A reader that doesn't know it ignores the file and keeps it, as any it
+  doesn't know.
 
 A definition is at most 64 KiB; a longer one is a problem of the view's.
 

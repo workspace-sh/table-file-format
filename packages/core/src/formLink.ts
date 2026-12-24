@@ -9,10 +9,11 @@
 // section 4, "Held entries"), and its sender is told it was received, as for
 // one that's added.
 
+import { agreedChange, agreedWording } from "./agreed.js";
 import type { BundleChange } from "./changes.js";
 import { acceptEntry, checkEntry, formDefinition, formProblems, type FormDefinition, type FormProblem } from "./forms.js";
 import { heldEntries, holdChange, MOST_HELD } from "./held.js";
-import { audienceOf, type ParsedBundle, type ParsedTable, type View } from "./types.js";
+import { audienceOf, type AgreedWording, type ParsedBundle, type ParsedTable, type View } from "./types.js";
 
 /** Why a form can't be given a link: for whoever is making one. `message` is in English, for logs. */
 export interface FormLinkProblem {
@@ -130,6 +131,11 @@ export function takeMemberEntry(bundle: Tables, view: string, entry: string, giv
 /** What holds an entry for its table's editors, rather than being said to its sender. */
 const HELD_FOR_EDITORS: ReadonlySet<string> = new Set(["entry.held-by-rule", "value.unique", "key.primary", "key.unique", "email.repeated", "entry.many"]);
 
+/** Keeping the wording an entry agreed to, when the table hasn't it. */
+function keeping(name: string, table: ParsedTable, wording: AgreedWording | undefined): BundleChange[] {
+  return wording && !agreedWording(table, wording.id) ? [agreedChange(name, wording)] : [];
+}
+
 function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
   const { name, table } = at;
   const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) });
@@ -149,6 +155,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
         return {
           answer: "held",
           changes: [
+            ...keeping(name, table, result.wording),
             holdChange(name, {
               id,
               form: at.view.id,
@@ -165,7 +172,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
     }
     case "row": {
       const { row } = result;
-      return { answer: "added", changes: [{ op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }] };
+      return { answer: "added", changes: [...keeping(name, table, result.wording), { op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }] };
     }
   }
 }

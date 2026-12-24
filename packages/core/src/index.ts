@@ -37,6 +37,7 @@ export {
   checkEntry,
   shownFields,
   shownSections,
+  wordingId,
   makeEntry,
   acceptEntry,
   type FormField,
@@ -47,6 +48,7 @@ export {
   type EntryAnswer,
 } from "./forms.js";
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
+export { AGREED_FILE, agreedChange, agreedText, agreedWording, agreedWordingOf, agreedWordings, parseAgreedText } from "./agreed.js";
 export { addHeldChanges, deleteHeldChanges, HELD_FIELDS, HELD_FILE, heldEntries, heldEntryOf, heldLine, heldTable, heldText, holdChange, MOST_HELD, parseHeldText } from "./held.js";
 export { validate, validateBodies, valueProblems, type ValueProblem } from "./validator.js";
 export {

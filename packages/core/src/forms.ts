@@ -8,7 +8,7 @@ import { call, formulaEngineSet } from "./engine.js";
 import { withFieldIds } from "./fieldIds.js";
 import { newId } from "./id.js";
 import { heldEntries } from "./held.js";
-import type { ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
+import type { AgreedWording, ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
 import { valueMessage, type ValueProblem } from "./validator.js";
 
 /** One field as a form asks for it: what a person filling it in is given, and nothing else of the table. */
@@ -195,7 +195,7 @@ export interface FormProblem {
 /** What adding an entry to a table comes to. */
 export type EntryAnswer =
   /** It can be added: the row, with the form's fields and its time, and no others. */
-  | { answer: "row"; row: Row }
+  | { answer: "row"; row: Row; wording?: AgreedWording }
   /** Its id is already a row's: the same entry again. Nothing to do. */
   | { answer: "already-there" }
   /**
@@ -203,7 +203,7 @@ export type EntryAnswer =
    * hold, whatever else is wrong with them. The rest are `earlier`, with the name and id they were
    * asked by: between the two, no value the entry was asked for is lost.
    */
-  | { answer: "held"; problems: EntryProblem[]; row: Row; earlier: { name: string; id: string; value: unknown }[] }
+  | { answer: "held"; problems: EntryProblem[]; row: Row; earlier: { name: string; id: string; value: unknown }[]; wording?: AgreedWording }
   /** Not an entry that can be read. */
   | { answer: "refused"; problems: EntryProblem[] };
 
@@ -211,6 +211,11 @@ type Values = Readonly<Record<string, unknown>>;
 type Details = EntryProblem["details"];
 /** A problem as the engine finds it: its words are written here. */
 type Found = Omit<EntryProblem, "message">;
+
+/** The id a consent's wording is kept under: what a row's `consent_field` holds. */
+export function wordingId(text: string): string {
+  return call<string>("forms.wordingId", { text });
+}
 
 /**
  * The fields some form view of a table fills: its questions, and its `time_field`. Such a field holds
@@ -347,7 +352,7 @@ export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows" | "heldEn
   if (indexed || loading) throw new RowsNotLoadedError(path ?? "");
   const text = typeof entry === "string" ? entry : jsonOf(entry);
   const input = { schema: withFieldIds(table.schema), view, entry: HALF_A_PAIR.test(text) ? "" : text, receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) };
-  type Answer = { answer: "row"; row: Row } | { answer: "already-there" } | { answer: "held"; problems: Found[]; row: Row; earlier: { name: string; id: string; value: unknown }[] } | { answer: "refused"; problems: Found[] };
+  type Answer = { answer: "row"; row: Row; wording?: AgreedWording } | { answer: "already-there" } | { answer: "held"; problems: Found[]; row: Row; earlier: { name: string; id: string; value: unknown }[]; wording?: AgreedWording } | { answer: "refused"; problems: Found[] };
   // Asked first what to look for among the rows, then for good with what was found.
   const asked = call<Answer | { answer: "ask"; ask: Ask }>("forms.accept", input);
   const answer = asked.answer === "ask" ? call<Answer>("forms.accept", { ...input, taken: lookFor(asked.ask, table.rows, heldEntries(table)) }) : asked;
@@ -357,7 +362,7 @@ export function acceptEntry(table: Pick<ParsedTable, "schema" | "rows" | "heldEn
   if (answer.answer === "row") return answer;
   const { row } = answer;
   const field = new Map(table.schema.fields.map((f) => [f.name, f]));
-  return { answer: "held", problems: answer.problems.map((p) => said(p, own(row, p.field ?? ""), field.get(p.field ?? ""))), row, earlier: answer.earlier };
+  return { answer: "held", problems: answer.problems.map((p) => said(p, own(row, p.field ?? ""), field.get(p.field ?? ""))), row, earlier: answer.earlier, ...(answer.wording ? { wording: answer.wording } : {}) };
 }
 
 /** What the engine asks of a table's rows: whether one has the id, and which hold a unique field's value or a key's values already. */
