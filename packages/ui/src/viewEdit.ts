@@ -123,11 +123,30 @@ export function chartYPatch(view: View, field: string | undefined, total?: ViewT
 /** The layouts a picker offers. */
 export const LAYOUTS: ViewLayout[] = ["table", "board", "list", "gallery", "calendar", "chart", "form"];
 
-/** Whether the table has what this layout needs. */
-export function canUseLayout(layout: ViewLayout, schema: TableSchema): boolean {
-  if (layout === "form") return schema.fields.some(canBeAsked);
-  if (layout === "board" || layout === "calendar" || layout === "chart") return layoutFieldFor(layout, schema) !== null;
-  return true;
+/** The choices a board starts with, where the table has no column of choices. */
+const BOARD_CHOICES = ["To do", "In progress", "Done"];
+
+const isDate = (f: Field) => f.type === "date" || f.type === "datetime";
+
+/** Whether this view already names a column its layout can be drawn from. */
+function hasItsColumn(layout: ViewLayout, view: View, schema: TableSchema): boolean {
+  const live = schema.fields.filter((f) => !f.deprecated);
+  if (layout === "calendar") return live.some((f) => f.name === view.calendar_field && isDate(f));
+  return live.some((f) => f.name === view.board_field && f.type === "string" && !f.relation);
+}
+
+/**
+ * The column a layout needs that the table hasn't, which choosing it adds: a
+ * calendar's Date, a board's Status. Null when there's one it can be drawn
+ * from, and for every other layout.
+ */
+export function columnToAdd(layout: ViewLayout, view: View, schema: TableSchema): Field | null {
+  if ((layout !== "board" && layout !== "calendar") || hasItsColumn(layout, view, schema)) return null;
+  const live = schema.fields.filter((f) => !f.deprecated);
+  if (live.some((f) => (layout === "calendar" ? isDate(f) : f.type === "string" && !f.relation && hasChoices(f)))) return null;
+  const existing = new Set(["id", ...schema.fields.map((f) => f.name)]);
+  const { field } = newField({ name: layout === "calendar" ? "Date" : "Status", type: layout === "calendar" ? "date" : "choice", existing, fields: schema.fields });
+  return field && layout === "board" ? { ...field, categories: [...BOARD_CHOICES] } : field;
 }
 
 export const LAYOUT_LABELS: Record<ViewLayout, string> = {
@@ -140,22 +159,24 @@ export const LAYOUT_LABELS: Record<ViewLayout, string> = {
   form: "Form",
 };
 
-/** Every layout, each marked when the table can't use it and why. */
-export function layoutOptions(schema: TableSchema): { value: ViewLayout; label: string; disabled: boolean }[] {
+/** Every layout, one that would add a column saying which. All can be chosen. */
+export function layoutOptions(schema: TableSchema, view: View = { id: "", name: "", layout: "table" }): { value: ViewLayout; label: string }[] {
   return LAYOUTS.map((l) => {
-    const usable = canUseLayout(l, schema);
-    const why = usable ? "" : l === "calendar" ? " (needs a date field)" : l === "form" ? " (needs a column to fill in)" : " (needs a text field)";
-    return { value: l, label: LAYOUT_LABELS[l] + why, disabled: !usable };
+    const adds = columnToAdd(l, view, schema);
+    return { value: l, label: adds ? `${LAYOUT_LABELS[l]} (adds ${adds.title ?? adds.name})` : LAYOUT_LABELS[l] };
   });
 }
 
-/** Changing layout: a board or calendar starts from a field it can use when it has none yet. */
+/** Changing layout: a board or calendar starts from a column it can use, one it adds when the table has none. */
 export function layoutPatch(view: View, schema: TableSchema, layout: ViewLayout): Partial<View> {
   const patch: Partial<View> = { layout };
   if (layout === "form" && view.layout !== "form") patch.fields = firstQuestions(view, schema);
   if (layout !== "form" && view.layout === "form" && view.fields) patch.fields = columnsAfterForm(view, schema);
-  if (layout === "board" && !view.board_field) patch.board_field = layoutFieldFor("board", schema) ?? undefined;
-  if (layout === "calendar" && !view.calendar_field) patch.calendar_field = layoutFieldFor("calendar", schema) ?? undefined;
+  if ((layout === "board" || layout === "calendar") && !hasItsColumn(layout, view, schema)) {
+    const name = columnToAdd(layout, view, schema)?.name ?? layoutFieldFor(layout, schema) ?? undefined;
+    if (layout === "board") patch.board_field = name;
+    else patch.calendar_field = name;
+  }
   if (layout === "chart" && !chartSettings(view).x) {
     const x = layoutFieldFor("chart", schema);
     if (x) Object.assign(patch, chartPatch(view, { x }, schema));

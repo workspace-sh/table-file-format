@@ -8,7 +8,7 @@
 
 import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
 import { coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View } from "@workspace.sh/table-core";
-import { canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
+import { columnToAdd, canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements } from "./arrangements.ts";
 import { tableBreadcrumb, type Breadcrumb } from "./breadcrumb.ts";
@@ -1029,7 +1029,10 @@ function step(state: AppState, action: AppAction): AppState {
       if (prompt) {
         return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "updateView", key: state.active, viewId: view.id, patch } } };
       }
-      return edit(state, onlyTitle(patch) ? "Rename View" : "Change View", (t) => withViewPatch(withOffered(t, view), view.id, patch));
+      // A layout whose column the table hasn't adds it in the same step, so undo takes back both.
+      const adds = patch.layout && patch.layout !== view.layout ? columnToAdd(patch.layout, view, state.tables[state.active]!.schema) : null;
+      const shown = adds && patch.fields ? { ...patch, fields: [...patch.fields, adds.name] } : patch;
+      return edit(state, onlyTitle(patch) ? "Rename View" : "Change View", (t) => withViewPatch(adds ? withField(withOffered(t, view), adds, view.id) : withOffered(t, view), view.id, shown));
     }
     case "addView": {
       // A plain table of everything; its settings open, where it's made into what's wanted.

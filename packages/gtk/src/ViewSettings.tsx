@@ -268,8 +268,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
   const filters = view.filter ?? [];
   const sorts = view.sort ?? [];
   const fieldOptions = (fields: Field[]) => fields.map((f) => ({ value: f.name, label: label(f) }));
-  const layouts = layoutOptions(schema).filter((o) => !o.disabled || o.value === view.layout);
-  const unavailable = layoutOptions(schema).filter((o) => o.disabled);
+  const layouts = layoutOptions(schema, view);
 
   return (
     <AdwDialog title="View Settings" contentWidth={560} contentHeight={640} onClosed={onClose}>
@@ -280,7 +279,6 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
             <AdwEntryRow title="Name" text={view.name} showApplyButton onApply={(row) => onChange({ name: row.getText() })} />
             <Choice
               title="Layout"
-              subtitle={unavailable.length > 0 ? unavailable.map((o) => o.label).join(", ") : undefined}
               options={layouts}
               value={view.layout}
               onChange={(l) => l && onChange(layoutPatch(view, schema, l as ViewLayout))}
