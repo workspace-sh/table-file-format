@@ -173,7 +173,13 @@ test("text among the questions is drawn in its place, folded or not, with where 
   const picture = at(new Set());
   assert.equal(picture.sections[0]!.at, "#plan");
   assert.equal(picture.sections[0]!.header, "The plan");
-  assert.deepEqual(picture.sections[0]!.rows, [{ kind: "note", text: "A short one. See use and nowhere.", own: true, links: [{ to: "use", label: "How answers are used" }] }]);
+  assert.deepEqual(picture.sections[0]!.rows, [{ kind: "note", text: "A short one. See use and nowhere.", own: true, markdown: "A **short** one. See use and nowhere.", links: [{ to: "use", label: "How answers are used" }] }]);
+  // A link followed leaves a way back where it led, to where it was.
+  const came = (from: string) => formPictureOf({ form: sectioned, state: EMPTY_FORM, check: () => [], words: FORM_WORDS, canSubmit: true, trail: [{ from, to: "use" }] }).sections.at(-1)!.back;
+  assert.deepEqual(came("#plan"), { label: "Back to The plan" });
+  assert.deepEqual(came("#top"), { label: "Back to the start" });
+  assert.deepEqual(came("\u0000consent"), { label: "Back to what you agree to" });
+  assert.equal(picture.sections.at(-1)!.back, undefined);
   assert.equal(picture.sections[1]!.at, form.fields[0]!.name);
   assert.deepEqual(picture.sections.at(-1)!.fold, { title: "How answers are used", open: false });
   assert.deepEqual(at(new Set(["use"])).sections.at(-1)!.fold, { title: "How answers are used", open: true });

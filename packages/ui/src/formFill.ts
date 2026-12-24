@@ -370,6 +370,9 @@ export function askedForm(form: FormDefinition, drafts: FormDrafts, locale?: str
   return { ...form, fields: shownFields(form, entryValues(form, drafts, locale)) };
 }
 
+/** The form's heading, as a place a link can be followed from and gone back to. */
+export const TOP = "#top";
+
 /** What a form draws between its heading and its consent, in order. */
 export type FormPiece = { kind: "question"; field: FormField } | { kind: "section"; section: FormSection };
 

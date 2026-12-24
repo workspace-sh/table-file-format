@@ -38,7 +38,7 @@ import {
 
 import { PageGutter } from "./pageGutter";
 import { PageScrollContext } from "./pageScroll";
-import { CONSENT } from "./formFill";
+import { CONSENT, TOP } from "./formFill";
 import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureLink, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
 
 export type { FormAnswer, FormCheck, FormWords, TableFormProps } from "./formPicture";
@@ -167,7 +167,7 @@ function Heading({ picture, act }: { picture: FormPicture; act: Act }) {
   // In a sheet there's no heading: only, if it couldn't be added, why.
   if (!picture.title && !picture.preview && !picture.description) return picture.note ? <Section modifiers={CARD}><Wrong text={picture.note} /></Section> : null;
   return (
-    <Section modifiers={CARD}
+    <Section modifiers={[...CARD, scrollId(SCROLL_ID(TOP))]}
       footer={
         picture.preview || picture.note ? (
           <VStack alignment="leading" spacing={8}>
@@ -181,7 +181,7 @@ function Heading({ picture, act }: { picture: FormPicture; act: Act }) {
         <Text modifiers={[font({ textStyle: "title", weight: "bold" })]}>{picture.title}</Text>
         {picture.description ? <Paragraphs paragraphs={picture.description} quiet /> : null}
       </VStack>
-      {picture.descriptionLinks ? <Within links={picture.descriptionLinks} act={act} /> : null}
+      {picture.descriptionLinks ? <Within links={picture.descriptionLinks} from={TOP} act={act} /> : null}
     </Section>
   );
 }
@@ -217,7 +217,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
           <Toggle isOn={consent.on} onIsOnChange={(on) => act({ type: "consent", on })}>
             <Paragraphs paragraphs={consent.paragraphs} />
           </Toggle>
-          {consent.links ? <Within links={consent.links} act={act} /> : null}
+          {consent.links ? <Within links={consent.links} from={CONSENT} act={act} /> : null}
         </Section>
       ) : null}
       {send ? (
@@ -239,11 +239,11 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
 }
 
 /** The places words link to, each a row that goes there: SwiftUI's text has no link that stays in the form. */
-function Within({ links, act }: { links: PictureLink[]; act: Act }) {
+function Within({ links, from, act }: { links: PictureLink[]; from: string; act: Act }) {
   return (
     <>
       {links.map((l) => (
-        <Button key={l.to} onPress={() => act({ type: "within", to: l.to })} modifiers={[accessibilityLabel(l.label)]}>
+        <Button key={l.to} onPress={() => act({ type: "within", to: l.to, from })} modifiers={[accessibilityLabel(l.label)]}>
           <HStack spacing={8}>
             <Text>{l.label}</Text>
             <Spacer />
@@ -300,20 +300,28 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
           </HStack>
         </Button>
       ) : null}
-      {fold && !fold.open ? null : section.rows.map((row, i) => <Row key={i} row={row} act={act} hold={hold} />)}
+      {fold && !fold.open ? null : section.rows.map((row, i) => <Row key={i} row={row} at={section.at} act={act} hold={hold} />)}
+      {section.back ? (
+        <Button onPress={() => act({ type: "back" })} modifiers={[accessibilityLabel(section.back.label)]}>
+          <HStack spacing={8}>
+            <Image systemName="arrow.uturn.backward" size={13} />
+            <Text>{section.back.label}</Text>
+          </HStack>
+        </Button>
+      ) : null}
     </Section>
   );
 }
 
-function Row({ row, act, hold }: { row: PictureRow; act: Act; hold: Hold }) {
+function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: Act; hold: Hold }) {
   switch (row.kind) {
     case "note":
       return row.own ? (
         <>
           <Text markdownEnabled modifiers={[WIDE]}>
-            {row.text}
+            {row.markdown ?? row.text}
           </Text>
-          {row.links ? <Within links={row.links} act={act} /> : null}
+          {row.links ? <Within links={row.links} from={at} act={act} /> : null}
         </>
       ) : (
         <Text modifiers={[SECONDARY]}>{row.text}</Text>

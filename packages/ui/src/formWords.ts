@@ -27,6 +27,11 @@ export interface FormWords {
   clearDate: string;
   /** Above the questions: which have to be answered. */
   skipOptional: string;
+  /** Where a link within the form was followed from, to go back to: a section by its title, or one without. */
+  backTo(title: string): string;
+  back: string;
+  backToStart: string;
+  backToConsent: string;
   answerAll: string;
 
   send: string;
@@ -107,6 +112,10 @@ export const FORM_WORDS: FormWords = {
   needed: "(required)",
   clearDate: "Clear",
   skipOptional: "You can skip any question marked optional.",
+  backTo: (title) => `Back to ${title}`,
+  back: "Back",
+  backToStart: "Back to the start",
+  backToConsent: "Back to what you agree to",
   answerAll: "Every question needs an answer.",
 
   send: "Send",
@@ -351,23 +360,42 @@ export function monthNames(locale?: string): string[] {
   });
 }
 
+/** A line that begins an item of a list: its mark, and what follows. */
+const ITEM = /^[ \t]*([-*+]|\d{1,9}[.)])[ \t]+(?=\S)/;
+
+/** A paragraph's lines run together, but for a list's items: each on a line of its own, behind a bullet or its number. */
+function lines(block: string): string {
+  return block
+    .split(/\r?\n/)
+    .reduce<string[]>((out, line) => {
+      const item = ITEM.exec(line);
+      if (item) out.push(`${/\d/.test(item[1]!) ? item[1] : "•"} ${line.slice(item[0].length).trim()}`);
+      else if (out.length) out[out.length - 1] = `${out[out.length - 1]} ${line.trim()}`;
+      else out.push(line.trim());
+      return out;
+    }, [])
+    .join("\n")
+    .trim();
+}
+
 /**
  * A form's markdown where the host draws none: its words, a paragraph each,
- * without the marks that would have shaped them. A link keeps its address.
+ * without the marks that would have shaped them. A list's items keep a line
+ * each. A link keeps its address. With `emphasis`, bold and italic are left
+ * as written, for a host that draws them.
  */
-export function plainParagraphs(markdown: string): string[] {
+export function plainParagraphs(markdown: string, { emphasis = false }: { emphasis?: boolean } = {}): string[] {
   return markdown
     .split(/\r?\n[ \t]*\r?\n/)
-    .map((block) =>
-      block
+    .map((block) => {
+      const linked = block
         .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
-        .replace(/!?\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, text: string, to: string) => (text === "" || text === to ? to : `${text} (${to})`))
-        .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
-        .replace(/(^|[^\w*])[*_](?=\S)([^*_\n]*\S)[*_](?![\w*])/g, "$1$2")
-        .replace(/`([^`]+)`/g, "$1")
-        .replace(/[ \t]*\r?\n[ \t]*/g, " ")
-        .trim(),
-    )
+        .replace(/!?\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, text: string, to: string) => (text === "" || text === to ? to : `${text} (${to})`));
+      const worded = emphasis
+        ? linked
+        : linked.replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2").replace(/(^|[^\w*])[*_](?=\S)([^*_\n]*\S)[*_](?![\w*])/g, "$1$2");
+      return lines(worded.replace(/`([^`]+)`/g, "$1"));
+    })
     .filter((block) => block !== "");
 }
 
@@ -385,11 +413,11 @@ const WITHIN = /(?<!!)\[([^\]]*)\]\(#([a-z0-9-]+)\)/g;
 export const linksWithin = (markdown: string): boolean => new RegExp(WITHIN.source).test(markdown);
 
 /** `plainParagraphs`, with the links within the form kept as what they are. */
-export function formRuns(markdown: string): FormRun[][] {
+export function formRuns(markdown: string, how: { emphasis?: boolean } = {}): FormRun[][] {
   const links: FormRun[] = [];
   // Held aside by a mark no markdown rule reads, while the rest is made plain.
   const held = markdown.replace(WITHIN, (_, words: string, to: string) => `\u0001${links.push({ words: plainParagraphs(words).join(" ") || to, to }) - 1}\u0001`);
-  return plainParagraphs(held).map((paragraph) =>
+  return plainParagraphs(held, how).map((paragraph) =>
     paragraph
       .split("\u0001")
       .map((part, i): FormRun => (i % 2 ? links[Number(part)]! : { words: part }))
