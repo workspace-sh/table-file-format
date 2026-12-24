@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import type { EntryProblem, FormDefinition, FormField } from "@workspace.sh/table-core";
 import {
+  askedForm,
+  formPieces,
   draftOf,
   draftsChanged,
   firstTyped,
@@ -302,4 +304,15 @@ test("a form filled in before it's drawn holds what's known as its controls woul
   assert.equal(draftsChanged(start, { ...start, name: "" }), false);
   assert.equal(draftsChanged(start, { ...start, name: "Party" }), true);
   assert.equal(draftsChanged(start, { ...start, day: "2026-12-26" }), true);
+});
+
+test("a section sits above the question it names, and the rest follow the last one", () => {
+  const field = (name: string) => ({ name, id: name, type: "string", label: name, choices: [], required: false, constraints: {} }) as unknown as FormField;
+  const form = {
+    title: "T",
+    fields: [field("a"), field("b")],
+    sections: [{ id: "end", text: "e" }, { id: "above-b", title: "B", before: "b" }, { id: "gone", title: "G", before: "nothing" }],
+  } as unknown as FormDefinition;
+  const names = formPieces(form, askedForm(form, {}), {}).map((p) => (p.kind === "section" ? `#${p.section.id}` : p.field.name));
+  assert.deepEqual(names, ["a", "#above-b", "b", "#end", "#gone"]);
 });

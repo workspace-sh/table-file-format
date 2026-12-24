@@ -57,9 +57,25 @@ const branching = form("Which devices?", [
   ask("notes", "Anything else?", "string"),
 ]);
 
+const words = "I agree to [how you use my answers](#privacy).";
+const sections = form(
+  "Join the alpha",
+  [ask("name", "Your name", "string", { required: true }), ask("email", "Email", "string", { required: true, format: "email" })],
+  {
+    description: "Read [what the alpha is](#about) before you sign up.",
+    consent_words: words,
+    consent: `${words}\n\n## How we use your answers\n\nKept until the alpha ends. See [who we are](#about).`,
+    sections: [
+      { id: "about", title: "About the alpha", text: "An early version for a few people. It will break, and we'd like to hear when it does.", before: "email" },
+      { id: "privacy", title: "How we use your answers", text: "Kept until the alpha ends. See [who we are](#about).", folded: true },
+    ],
+  },
+);
+
 const CASES: Record<string, { form: FormDefinition } & Partial<TableFormProps> & { dir?: "rtl"; answer?: () => FormAnswer }> = {
   signups: { form: signups },
   branching: { form: branching },
+  sections: { form: sections },
   "cannot-reach": { form: signups, answer: () => ({ ok: false }) },
   refused: { form: signups, answer: () => ({ ok: false, problems: [{ field: "email", code: "value.unique", details: {}, message: "" }] }) },
   "closed-since": { form: signups, answer: () => ({ ok: false, problems: [{ code: "entry.closed", details: {}, message: "" }] }) },
