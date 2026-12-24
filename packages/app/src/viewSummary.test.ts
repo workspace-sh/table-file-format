@@ -112,3 +112,21 @@ test("a table whose reader kept a line it couldn't read isn't called valid, what
   assert.equal(s.validity, "1 validation error");
   assert.equal(s.problems[0]!.code, "line.conflict-marker");
 });
+
+test("a condition with no value yet isn't a problem while its view's settings are open", () => {
+  const table = {
+    meta: {},
+    schema: { fields: [{ name: "name", type: "string" }, { name: "role", type: "string" }] },
+    rows: [],
+    views: [{ id: "f", name: "Sign up", layout: "form", fields: ["name", "role"], form: { questions: { role: { when: [{ field: "name", op: "eq" }] } } } }],
+  } as unknown as ParsedTable;
+  const closed = viewSummary(table, { shown: 0, inView: 0, searching: false });
+  assert.equal(closed.valid, false);
+  assert.deepEqual(closed.problems.map((p) => p.code), ["form.when"]);
+  const open = viewSummary(table, { shown: 0, inView: 0, searching: false, writing: "f" });
+  assert.equal(open.valid, true);
+  assert.deepEqual(open.problems, []);
+  assert.deepEqual(open.errors, []);
+  // Another view's settings being open leaves it a problem.
+  assert.equal(viewSummary(table, { shown: 0, inView: 0, searching: false, writing: "g" }).valid, false);
+});
