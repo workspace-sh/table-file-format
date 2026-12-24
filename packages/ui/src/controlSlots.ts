@@ -274,6 +274,8 @@ export type SettingsRow =
    * more than fit on a phone's (a form's question, then its condition).
    */
   | { kind: "compound"; id: string; parts: SettingsRow[]; firstLine?: number; removeLabel: string }
+  /** A row that opens something of its own: its name, what it says under it, and a chevron. */
+  | { kind: "link"; id: string; label: string; value?: string; onPress: () => void }
   /** A button row: adding, destroying, or anything else. */
   | { kind: "action"; id: string; label: string; role?: "add" | "destructive"; disabled?: boolean; onPress: () => void };
 

@@ -7,22 +7,8 @@
  * where the section allows it.
  */
 import type { ReactElement } from "react";
-import {
-  Button,
-  Form,
-  HStack,
-  Host,
-  LabeledContent,
-  ListForEach,
-  Picker,
-  Section,
-  Text,
-  TextField,
-  Toggle,
-  useNativeState,
-  VStack,
-} from "@expo/ui/swift-ui";
-import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
+import { Button, Form, HStack, Host, LabeledContent, ListForEach, Picker, Section, Text, TextField, Toggle, useNativeState, VStack, Image, Spacer } from "@expo/ui/swift-ui";
+import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag, font, lineLimit } from "@expo/ui/swift-ui/modifiers";
 import type { SettingsFormProps, SettingsRow, SettingsSection } from "../controlSlots";
 import { useFollowedText } from "./followText";
 
@@ -101,6 +87,19 @@ function Row({ row }: { row: SettingsRow }): ReactElement {
         </VStack>
       ) : (
         <Parts parts={row.parts} />
+      );
+    case "link":
+      return (
+        <Button onPress={row.onPress}>
+          <HStack spacing={8}>
+            <VStack alignment="leading" spacing={2}>
+              <Text modifiers={[foregroundStyle("primary"), lineLimit(1)]}>{row.label}</Text>
+              {row.value ? <Text modifiers={[foregroundStyle("secondary"), font({ textStyle: "footnote" }), lineLimit(1)]}>{row.value}</Text> : null}
+            </VStack>
+            <Spacer />
+            <Image systemName="chevron.right" size={13} modifiers={[foregroundStyle("secondary")]} />
+          </HStack>
+        </Button>
       );
     case "action":
       return (

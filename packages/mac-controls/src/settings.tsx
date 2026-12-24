@@ -69,6 +69,8 @@ function plain(row: SettingsRow): object {
       return { kind: row.kind, id: row.id, parts: row.parts.map(plain) };
     case "action":
       return { kind: row.kind, id: row.id, label: row.label, role: row.role, disabled: row.disabled };
+    case "link":
+      return { kind: row.kind, id: row.id, label: row.label, value: row.value };
   }
 }
 
@@ -102,7 +104,7 @@ export function onSettingsFormEvent(e: SettingsFormEvent): void {
   else if (row.kind === "text" && e.what === "submit") row.onSubmit?.(String(e.value ?? ""));
   else if (row.kind === "choice" && e.what === "change") row.onChange(String(e.value ?? ""));
   else if (row.kind === "toggle" && e.what === "toggle") row.onChange(e.value === true);
-  else if (row.kind === "action" && e.what === "press") row.onPress();
+  else if ((row.kind === "action" || row.kind === "link") && e.what === "press") row.onPress();
 }
 
 /** The inspector was closed with a settings form in it: the form is dismissed, as a tap outside a sheet does. */

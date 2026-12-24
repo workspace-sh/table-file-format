@@ -47,7 +47,7 @@ import {
   firstTyped,
   initialDrafts,
 } from "./formFill";
-import type { FormHandle } from "./formPicture";
+import type { FormHandle, FormLead } from "./formPicture";
 import { FORM_WORDS, formFormat, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
 
@@ -86,6 +86,8 @@ export interface TableFormProps {
   handle?: { current: FormHandle | null };
   /** Told whether anything has been typed or chosen since it opened. */
   onTyped?: (typed: boolean) => void;
+  /** A row of its own above the form: its answers, which it opens. */
+  lead?: FormLead;
 }
 
 /**
@@ -97,7 +99,7 @@ const LEAVE_MS = 200;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- React Strict DOM types its events and refs as any. */
 
-export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped }: TableFormProps) {
+export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead }: TableFormProps) {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -403,6 +405,12 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         </html.div>
       ) : null}
       <html.div style={[styles.column, preview && styles.previewColumn, bare && styles.bareColumn]}>
+        {lead ? (
+          <html.button style={styles.lead} disabled={!lead.onPress} onClick={lead.onPress}>
+            <html.span>{lead.label}</html.span>
+            <html.span style={styles.leadValue}>{lead.onPress ? `${lead.value} ›` : lead.value}</html.span>
+          </html.button>
+        ) : null}
         {bare ? null : heading}
         {body}
       </html.div>
@@ -806,6 +814,26 @@ const styles = css.create({
     paddingTop: "0.75rem",
     paddingBottom: "1rem",
   },
+  // A row of the form's own above it, as a question's choices are boxed.
+  lead: {
+    display: "flex",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    width: "100%",
+    minHeight: 44,
+    marginBottom: "1.5rem",
+    paddingInline: 16,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#48484a" },
+    backgroundColor: "transparent",
+    color: "inherit",
+    fontSize: "1.0625rem",
+    cursor: "pointer",
+  },
+  leadValue: { color: "#8e8e93" },
   previewColumn: {
     paddingTop: "2rem",
     paddingBottom: "2.5rem",

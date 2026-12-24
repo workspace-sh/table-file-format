@@ -33,6 +33,9 @@ struct FormPicture: Decodable {
   let send: Send?
   let sent: Sent?
   let focus: Focus?
+  /// A row above the form, which may open something.
+  struct Lead: Decodable { let label: String; let value: String; let opens: Bool }
+  let lead: Lead?
 
   struct Section: Decodable, Identifiable {
     struct Room: Decodable { let text: String; let over: Bool }
@@ -117,6 +120,21 @@ struct TableFormContent: View {
   var body: some View {
     if let picture = model.picture {
       Form {
+        if let lead = picture.lead {
+          SwiftUI.Section {
+            Button { model.act(["type": "lead"]) } label: {
+              HStack {
+                SwiftUI.Text(lead.label)
+                Spacer()
+                SwiftUI.Text(lead.value).foregroundStyle(.secondary)
+                if lead.opens { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
+              }
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!lead.opens)
+          }
+        }
         SwiftUI.Section {
           VStack(alignment: .leading, spacing: 8) {
             if !picture.title.isEmpty { SwiftUI.Text(picture.title).font(.title.bold()) }
