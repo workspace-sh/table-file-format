@@ -1,8 +1,9 @@
 // A chart on the web, iOS, Android and macOS: the shapes of the scene chart.ts
 // lays out, as one SVG, under its words and the places to point at or touch.
 
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { html, css } from "react-strict-dom";
+import { AddRow, type Adding } from "./AddRow";
 import { chartData, chartLegend, chartScene, chartSummary, chartSvg } from "./chart";
 import { chartColor } from "./display";
 import { useDisplaySettings } from "./DisplaySettings";
@@ -10,6 +11,7 @@ import { ChartImage } from "./internal/ChartImage";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { useContainerWidth } from "./internal/useContainerWidth";
 import { useDark } from "./internal/useDark";
+import { OptionsInBar, useAskedFromBar } from "./viewMemory";
 import type { ViewProps } from "./viewProps";
 
 const LINE = 16;
@@ -48,10 +50,43 @@ const styles = css.create({
   legend: { display: "flex", flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 4 },
   entry: { display: "flex", flexDirection: "row", alignItems: "center", gap: 6 },
   swatch: (backgroundColor: string) => ({ width: 8, height: 8, borderRadius: 4, backgroundColor }),
+  addEntry: {
+    minHeight: 44,
+    fontWeight: "500",
+    alignSelf: "stretch",
+    paddingInline: 12,
+    borderRadius: 8,
+    borderWidth: 0,
+    backgroundColor: { default: "transparent", ":hover": "rgba(128, 128, 128, 0.12)" },
+    color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" },
+    fontSize: 15,
+    textAlign: "start",
+    cursor: "pointer",
+  },
   problem: { padding: 24, fontSize: 13, textAlign: "center", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
 });
 
-export function ChartView({ view, rows, schema, relatedTables }: ViewProps) {
+/** The chart, and adding a row from it: an empty chart is otherwise nowhere to start from. */
+export function ChartView(props: ViewProps) {
+  const { view, rows, schema, allRows, onAddRow } = props;
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const add = () => setAdding({ title: "New Row", initial: {} });
+  const inBar = useContext(OptionsInBar) !== null;
+  useAskedFromBar("add", add);
+  return (
+    <>
+      <Drawing {...props} />
+      {onAddRow && !inBar && rows.length === 0 ? (
+        <html.button style={styles.addEntry} onClick={add}>
+          + New row
+        </html.button>
+      ) : null}
+      {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
+    </>
+  );
+}
+
+function Drawing({ view, rows, schema, relatedTables }: ViewProps) {
   const display = useDisplaySettings();
   const dark = useDark();
   const { measureProps, width } = useContainerWidth();

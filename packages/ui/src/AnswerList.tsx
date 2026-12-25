@@ -1,7 +1,7 @@
 // A form's answers, seen from the form: a row in the form ("Answers", how many)
 // or a button in the host's own bar, that opens them, newest first, one line or two each, and each opening whole.
-// On a phone it's the system's list, in the sheet's own form; elsewhere the
-// same, drawn here.
+// On a phone it's the system's list, in the sheet's own form; on the Mac the
+// inspector's, beside the form; elsewhere the same, drawn here.
 
 import { useContext, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -13,6 +13,7 @@ import type { SettingsSection } from "./controlSlots";
 import { useDisplaySettings } from "./DisplaySettings";
 import type { FormLead } from "./formPicture";
 import { usePlatformControls } from "./PlatformControls";
+import { PLATFORM_OS } from "./internal/platformOS";
 import { questionLabel } from "./viewEdit";
 import { OptionsInBar, useAskedFromBar } from "./viewMemory";
 
@@ -85,8 +86,9 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onC
             rows: found.map((row) => ({ kind: "link" as const, id: `answer-${row.id}`, label: summary(row).heading, value: summary(row).line, onPress: () => onChoose(row.id) })),
           },
         ];
+    // A Mac draws a settings form only in its inspector, which a page's sheet isn't: there it was an empty sheet.
     return (
-      <Sheet size="page" fill {...bar} dismissible onDismiss={onClose}>
+      <Sheet size={PLATFORM_OS === "macos" ? "settings" : "page"} fill {...bar} dismissible onDismiss={onClose}>
         <SettingsForm sections={sections} />
       </Sheet>
     );

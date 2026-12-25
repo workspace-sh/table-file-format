@@ -118,7 +118,7 @@ export interface TableFileChrome {
    * making it that. For the host to offer beside the document, never in it.
    */
   start?: { layout: string; choices: { layout: string; label: string }[]; choose: (layout: string) => void };
-  /** With `optionsInBar`: what the view on screen adds ("New Event"), and adding it. Absent where it adds nothing (a form, a chart). */
+  /** With `optionsInBar`: what the view on screen adds ("New Event"), and adding it. Absent where it adds nothing (a form). */
   add?: { label: string; onPress: () => void };
   /** With `optionsInBar`, on a form view: how many answers it has, and opening them. */
   answers?: { count: number; open: () => void };
@@ -210,7 +210,7 @@ export interface TableFileIndex {
 }
 
 /** What each layout's view adds, as the bar's button says it. */
-const ADDS: Partial<Record<View["layout"], string>> = { table: "New Row", board: "New Card", calendar: "New Event", gallery: "New", list: "New" };
+const ADDS: Partial<Record<View["layout"], string>> = { table: "New Row", board: "New Card", calendar: "New Event", gallery: "New", list: "New", chart: "New Row" };
 
 const noIndex = (): IndexDatabase => {
   throw new Error("this file's host reads no index");

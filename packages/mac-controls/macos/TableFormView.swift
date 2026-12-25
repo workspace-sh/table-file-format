@@ -71,6 +71,8 @@ struct FormPicture: Decodable {
       let maxLength: Int?
       let returns: String?
       let label: String?
+      /// The field a form opens in: it takes the keyboard as it appears.
+      let autoFocus: Bool?
     }
 
     private enum Keys: String, CodingKey { case kind, at, label, on, many, options, clear, value, part, mode, draft, parts, text }
@@ -136,9 +138,12 @@ struct TableFormContent: View {
           }
         }
         SwiftUI.Section {
-          VStack(alignment: .leading, spacing: 8) {
-            if !picture.title.isEmpty { SwiftUI.Text(picture.title).font(.title.bold()) }
-            if let description = picture.description { Paragraphs(paragraphs: description, quiet: true) }
+          // Nothing where it has neither (a new event's sheet has its own title): an empty row is an empty box.
+          if !picture.title.isEmpty || picture.description != nil {
+            VStack(alignment: .leading, spacing: 8) {
+              if !picture.title.isEmpty { SwiftUI.Text(picture.title).font(.title.bold()) }
+              if let description = picture.description { Paragraphs(paragraphs: description, quiet: true) }
+            }
           }
         } footer: {
           VStack(alignment: .leading, spacing: 6) {
@@ -316,6 +321,10 @@ private struct Typed: View {
       .autocorrectionDisabled(!row.autocorrect)
       .textContentType(contentType(row.content))
       .focused(focused, equals: FieldFocus(at: row.at))
+      .onAppear {
+        // Once it's in the window: a field that isn't yet can't take the keyboard.
+        if row.autoFocus == true { DispatchQueue.main.async { focused.wrappedValue = FieldFocus(at: row.at) } }
+      }
       .onChange(of: text) { _, now in
         var t = now
         if let most = row.maxLength, t.count > most { t = String(t.prefix(most)); text = t }
