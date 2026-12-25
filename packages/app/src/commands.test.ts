@@ -112,6 +112,7 @@ test("the Views menu lists a table's views, the one shown ticked, and New View o
   const views = [{ id: "v1", name: "All" }, { id: "v2", name: "Board" }];
   const items = viewsMenu({ views, view: "v2", showView: (id) => shown.push(id), addView: () => shown.push("new") });
   assert.deepEqual(items.map((i) => [i.label, i.on ?? false]), [["All", false], ["Board", true], ["New View", false]]);
+  assert.equal(viewsMenu({ views: [{ ...views[0]!, symbol: { sf: "calendar", material: "calendar_month" } }], view: "v1", showView: () => {} })[0]!.sf, "calendar");
   items[0]!.onPress();
   items[2]!.onPress();
   assert.deepEqual(shown, ["v1", "new"]);

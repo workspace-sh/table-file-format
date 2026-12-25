@@ -16,7 +16,7 @@ import type { Row } from "@workspace.sh/table-core";
 import { asStored, bundleOf, bundleTables, ingestingText, isReview, offeredName, readingText, reviewCallbacks, rowTitleFor, sheetReaders, tableNameOf, undoRedoMenu, viewCallbacks, viewSearches, viewsMenu } from "@workspace.sh/table-app";
 import { useDepartedToast } from "@workspace.sh/table-app/react";
 import { BodyEditor, CellEditorContext, PageGutter, PageScrollContext, PortalHost, ViewSettings, canInsertAt, pageScrollOver } from "@workspace.sh/table-ui";
-import type { PlaceMeasure } from "@workspace.sh/table-ui/shared";
+import { LAYOUT_SYMBOLS, type PlaceMeasure } from "@workspace.sh/table-ui/shared";
 import { GlassBar } from "@workspace.sh/glass-bar";
 import { EmbedTest } from "../EmbedTest";
 import { useTableAppContext } from "../TableAppContext";
@@ -227,7 +227,7 @@ export default function TableScreen() {
   // "To review" (a table's held answers) is one of them while answers wait; its rows are added or deleted, not edited.
   const reviewing = isReview(view);
   const views = viewsMenu({
-    views: derived.views.map((v) => ({ ...v, menuName: offeredName(v, derived.stored) })),
+    views: derived.views.map((v) => ({ ...v, menuName: offeredName(v, derived.stored), symbol: LAYOUT_SYMBOLS[v.layout] })),
     view: view.id,
     showView: (viewId) => dispatch({ type: "showView", key: state.active, viewId }),
     addView: () => dispatch({ type: "addView", id: newViewId() }),
