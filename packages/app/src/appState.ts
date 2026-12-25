@@ -1046,7 +1046,7 @@ function step(state: AppState, action: AppAction): AppState {
       const table = state.tables[state.active];
       const name = tableNameOf(state.active);
       if (!table || startOf(table, name) === null || startOf(table, name) === action.layout) return state;
-      return edit(state, "Start As", (t) => startedAs(action.layout, t, name));
+      return edit(state, "Change Layout", (t) => startedAs(action.layout, t, name));
     }
     case "addView": {
       // A plain table of everything; its settings open, where it's made into what's wanted.
