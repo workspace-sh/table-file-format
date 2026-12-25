@@ -20,7 +20,7 @@ import { joinPath } from "@workspace.sh/table-core/io";
 import { BodyEditor, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
 import { viewAddress } from "./history.ts";
 import { OptionsInBar, remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
-import { LAYOUT_LABELS, START_LAYOUTS, type ViewProps } from "@workspace.sh/table-ui/shared";
+import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
@@ -49,10 +49,10 @@ export interface TableFileChrome {
   table: string;
   showTable: (key: string) => void;
   /**
-   * The table's views, with their names and layouts ("Board"). `menuName` is how a views menu says it:
+   * The table's views, with their names and layouts ("Board"), each layout's symbol (LAYOUT_SYMBOLS). `menuName` is how a views menu says it:
    * "To review (3)" for its held answers' view, which is offered while some wait (review.ts).
    */
-  views: { id: string; name: string; menuName: string; layout: string; held?: boolean }[];
+  views: { id: string; name: string; menuName: string; layout: string; symbol: { sf: string; material: string }; held?: boolean }[];
   /** The view on screen. */
   view: string;
   showView: (id: string) => void;
@@ -118,7 +118,7 @@ export interface TableFileChrome {
    * making it that. For the host to offer beside the document, never in it.
    */
   start?: { layout: string; choices: { layout: string; label: string }[]; choose: (layout: string) => void };
-  /** With `optionsInBar`: what the view on screen adds ("New Event"), and adding it. Absent where it adds nothing (a form). */
+  /** With `optionsInBar`: what the view on screen adds ("New Event"), and adding it. A form's is a question. */
   add?: { label: string; onPress: () => void };
   /** With `optionsInBar`, on a form view: how many answers it has, and opening them. */
   answers?: { count: number; open: () => void };
@@ -210,7 +210,7 @@ export interface TableFileIndex {
 }
 
 /** What each layout's view adds, as the bar's button says it. */
-const ADDS: Partial<Record<View["layout"], string>> = { table: "New Row", board: "New Card", calendar: "New Event", gallery: "New", list: "New", chart: "New Row" };
+const ADDS: Partial<Record<View["layout"], string>> = { table: "New Row", board: "New Card", calendar: "New Event", gallery: "New", list: "New", chart: "New Row", form: "Add Question" };
 
 const noIndex = (): IndexDatabase => {
   throw new Error("this file's host reads no index");
@@ -231,6 +231,8 @@ function alertAsk(confirm: Confirm, answer: (response: string) => void) {
 function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, optionsInBar }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
   // Asked for from the host's bar, for the view to answer.
   const [asked, setAsked] = useState({ add: 0, answers: 0 });
+  // Raised by a form's +: its settings, with a question being added.
+  const [askQuestion, setAskQuestion] = useState(0);
   // A large table's rows are saved from its index, after the rest of the file is written.
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>, later?: boolean) => Promise<boolean>) | null>(null);
   const flushIndexed = useRef<(() => Promise<void>) | null>(null);
@@ -442,7 +444,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     showTable: (key) => key !== state.active && dispatch({ type: "showTable", key }),
     views: derived.views
       .filter((v: View) => !lookOnly || !isReview(v))
-      .map((v: View) => ({ id: v.id, name: v.name, menuName: offeredName(v, derived.stored), layout: LAYOUT_LABELS[v.layout], ...(isReview(v) ? { held: true } : {}) })),
+      .map((v: View) => ({ id: v.id, name: v.name, menuName: offeredName(v, derived.stored), layout: LAYOUT_LABELS[v.layout], symbol: LAYOUT_SYMBOLS[v.layout], ...(isReview(v) ? { held: true } : {}) })),
     view: view.id,
     showView: (id) => id !== view.id && dispatch({ type: "showView", key: state.active, viewId: id }),
     count: derived.summary.count,
@@ -502,7 +504,17 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         }
       : {}),
     ...(optionsInBar && !editsOff && !reviewing && ADDS[view.layout]
-      ? { add: { label: ADDS[view.layout]!, onPress: () => setAsked((was) => ({ ...was, add: was.add + 1 })) } }
+      ? {
+          add: {
+            label: ADDS[view.layout]!,
+            // A form's rows are its answers, which Send adds: what's added to the form itself is a question, in its settings.
+            onPress: () => {
+              if (view.layout !== "form") return setAsked((was) => ({ ...was, add: was.add + 1 }));
+              setAskQuestion((n) => n + 1);
+              dispatch({ type: "settings", open: true });
+            },
+          },
+        }
       : {}),
     ...(optionsInBar && view.layout === "form" && !table.indexed
       ? { answers: { count: table.rows.length, open: () => setAsked((was) => ({ ...was, answers: was.answers + 1 })) } }
@@ -555,10 +567,17 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           schema={table.schema}
           onChange={(patch) => dispatch({ type: "updateView", patch })}
           onAddField={(field) => dispatch({ type: "addField", field })}
+          askQuestion={askQuestion}
           sheetReaders={sheetReaders(state.tables, state.active, view)}
           onDelete={table.views.length > 1 && !reviewing ? () => dispatch({ type: "deleteView" }) : undefined}
-          onClose={() => dispatch({ type: "settings", open: false })}
-          onCancel={() => dispatch({ type: "settings", open: false, revert: true })}
+          onClose={() => {
+            setAskQuestion(0);
+            dispatch({ type: "settings", open: false });
+          }}
+          onCancel={() => {
+            setAskQuestion(0);
+            dispatch({ type: "settings", open: false, revert: true });
+          }}
         />
       ) : null}
       {state.openPage !== null ? (

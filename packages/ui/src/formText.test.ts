@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { TableSchema, View } from "@workspace.sh/table-core";
-import { addTextPatch, deleteSectionPatch, listedQuestions, moveListed, questionShownPatch, sectionName, sectionPatch, editedWords, formLinks, linkWords, newLink, plainWords, unlinkAt } from "./viewEdit";
+import { addTextPatch, deleteSectionPatch, askLine, lineKey, listedQuestions, moveLine, questionLines, questionShownPatch, sectionName, sectionPatch, editedWords, formLinks, linkWords, newLink, plainWords, unlinkAt } from "./viewEdit";
 
 const schema: TableSchema = { fields: [{ name: "name", type: "string" }, { name: "email", type: "string" }] };
 const view: View = { id: "v", name: "Sign up", layout: "form", fields: ["name", "email"] };
@@ -21,11 +21,11 @@ test("text is added after the last question, with an id a link can name", () => 
 
 test("moving a line keeps each piece of text above the question that follows it", () => {
   const one = patched(view, addTextPatch(view, { title: "About", text: "" }));
-  const up = patched(one, moveListed(one, schema, 2, 1));
+  const up = patched(one, moveLine(one, schema, [], 2, 1)!.patch);
   assert.deepEqual(order(up), ["name", "#about", "email"]);
   assert.equal(up.form!.sections![0]!.before, "email");
   // The question below it moves to the top, and the text stays above what now follows it.
-  const swapped = patched(up, moveListed(up, schema, 2, 0));
+  const swapped = patched(up, moveLine(up, schema, [], 2, 0)!.patch);
   assert.deepEqual(order(swapped), ["email", "name", "#about"]);
   assert.deepEqual(swapped.fields, ["email", "name"]);
   assert.equal("before" in swapped.form!.sections![0]!, false);
@@ -33,10 +33,37 @@ test("moving a line keeps each piece of text above the question that follows it"
 
 test("a question turned off leaves its text above the next one", () => {
   const one = patched(view, addTextPatch(view, { title: "About", text: "" }));
-  const first = patched(one, moveListed(one, schema, 2, 0));
+  const first = patched(one, moveLine(one, schema, [], 2, 0)!.patch);
   assert.equal(first.form!.sections![0]!.before, "name");
   const off = patched(first, questionShownPatch(first, schema, "name", false));
   assert.equal(off.form!.sections![0]!.before, "email");
+});
+
+test("a question switched off keeps its place, so the next one isn't moved under a finger", () => {
+  const three: TableSchema = { fields: ["a", "b", "c", "d"].map((name) => ({ name, type: "string" as const })) };
+  const listed = (v: View, o: readonly string[]) => questionLines(v, three, o).map((l) => (l.kind === "question" && !l.column.asked ? `(${lineKey(l)})` : lineKey(l)));
+  let v: View = { id: "v", name: "F", layout: "form", fields: ["a", "b", "c"], form: { sections: [{ id: "t", title: "T", before: "a" }] } };
+  let o: readonly string[] = [];
+  const ask = (name: string, on: boolean) => {
+    const change = askLine(v, three, o, name, on)!;
+    v = { ...v, ...change.patch };
+    o = change.order;
+  };
+  assert.deepEqual(listed(v, o), ["#t", "a", "b", "c", "(d)"]);
+  ask("a", false);
+  ask("b", false);
+  assert.deepEqual(listed(v, o), ["#t", "(a)", "(b)", "c", "(d)"]);
+  assert.deepEqual([v.fields, v.form!.sections![0]!.before], [["c"], "c"]);
+  assert.equal(askLine(v, three, o, "c", false), null, "a form keeps one question");
+  // Back on where it was, with the text above it as before.
+  ask("a", true);
+  assert.deepEqual([v.fields, v.form!.sections![0]!.before], [["a", "c"], "a"]);
+  // One made meanwhile is after the last asked, and one never asked can be asked and moved.
+  v = { ...v, fields: [...v.fields!, "e"] };
+  const four: TableSchema = { fields: [...three.fields, { name: "e", type: "string" }] };
+  assert.deepEqual(questionLines(v, four, o).map(lineKey), ["#t", "a", "b", "c", "d", "e"]);
+  const moved = moveLine(v, four, o, 3, 1)!;
+  assert.deepEqual([moved.patch.fields, moved.order], [["c", "a", "e"], ["#t", "c", "a", "b", "d", "e"]]);
 });
 
 test("a field shows the words, and its links apart from them", () => {

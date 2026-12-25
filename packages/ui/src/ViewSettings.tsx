@@ -5,7 +5,7 @@
 // sorts and grouping are the reader's own until they save them for
 // everyone (D4, D41): the app keeps those outside the table.
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type React from "react";
 import { html, css } from "react-strict-dom";
 import { Select, Toggle, usePlatformControls } from "./PlatformControls";
@@ -26,8 +26,10 @@ import {
   unfinishedCondition,
   addTextPatch,
   deleteSectionPatch,
-  listedQuestions,
-  moveListed,
+  askLine,
+  moveLine,
+  ONE_QUESTION,
+  questionLines,
   NEW_TEXT,
   sectionName,
   sectionPatch,
@@ -52,8 +54,9 @@ import {
   type QuestionDraft,
   type QuestionKind,
   questionColumns,
+  type ListedQuestion,
+  type QuestionColumn,
   questionLabel,
-  questionShownPatch,
   questionsNote,
   newFilter,
   newSort,
@@ -99,6 +102,15 @@ export type { ViewSettingsProps } from "./viewEdit";
 import type { ViewSettingsProps } from "./viewEdit";
 
 
+/** A form's questions and its text, as they're listed, and changing them. */
+interface QuestionLines {
+  list: ListedQuestion[];
+  /** The question that couldn't be switched off, being the only one. */
+  refused: string | null;
+  ask: (name: string, on: boolean) => void;
+  move: (from: number, to: number) => void;
+}
+
 /** Said on a question's row when its condition can't be used yet. */
 const NEEDS_VALUE = "Condition needs a value";
 
@@ -115,12 +127,38 @@ export function ViewSettings({
   onReset,
   sheetReaders,
   onAddField,
+  askQuestion = 0,
 }: ViewSettingsProps) {
   // A question being added.
-  const [draft, setDraft] = useState<QuestionDraft | null>(null);
+  const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
+  // Asked for again with this already open (a Mac's inspector stays): a question being written is kept.
+  useEffect(() => {
+    if (askQuestion > 0) setDraft((was) => was ?? NEW_QUESTION);
+  }, [askQuestion]);
+  // Where each question and piece of text is listed, kept while this is open: switching one off doesn't move it.
+  const [order, setOrder] = useState<readonly string[]>([]);
+  // The question that was switched off and couldn't be, being the only one.
+  const [refused, setRefused] = useState<string | null>(null);
+  const lines: QuestionLines = {
+    list: questionLines(view, schema, order),
+    refused,
+    ask: (name, on) => {
+      const change = askLine(view, schema, order, name, on);
+      setRefused(change || on ? null : name);
+      if (!change) return;
+      setOrder(change.order);
+      onChange(change.patch);
+    },
+    move: (from, to) => {
+      const change = moveLine(view, schema, order, from, to);
+      if (!change) return;
+      setOrder(change.order);
+      onChange(change.patch);
+    },
+  };
   // The question whose wording and condition are open, in place of the list.
   const [editing, setEditing] = useState<string | null>(null);
-  const opened = view.layout === "form" && editing && view.fields?.includes(editing) ? schema.fields.find((f) => f.name === editing) : undefined;
+  const opened = view.layout === "form" && editing ? questionColumns(view, schema).find((q) => q.field.name === editing && !q.cannot)?.field : undefined;
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
     if (!madeField) return;
@@ -338,35 +376,39 @@ export function ViewSettings({
               </Toggle>
             )}
           </FieldRow>
-          <html.span style={styles.section}>Show Only If</html.span>
-          {questionConditions(view)
-            .filter((c) => c.question === opened.name)
-            .map((c) => {
-              const [first, ...rest] = c.when;
-              return (
-                <html.div key={c.question} style={styles.rule}>
-                  <FilterRow
-                    filter={first!}
-                    // Named as the form asks them, not by their columns' stored names.
-                    fields={earlierQuestions(view, schema, c.question).map((f) => ({ ...f, title: questionLabel(view, f) }))}
-                    field={byName.get(first!.field)}
-                    label={(f) => questionLabel(view, f)}
-                    onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
-                    onRemove={() => onChange(conditionPatch(view, c.question, null))}
-                  />
-                  {rest.length > 0 && <html.span style={styles.note}>And {rest.length} more.</html.span>}
-                  {c.when.some(unfinishedCondition) && <html.span style={styles.note}>Give it a value. Until then this is asked of everyone.</html.span>}
-                </html.div>
-              );
-            })}
-          {!questionConditions(view).some((c) => c.question === opened.name) &&
-            (conditionFor(view, schema, opened.name) ? (
-              <html.button style={styles.add} onClick={() => onChange(conditionPatch(view, opened.name, conditionFor(view, schema, opened.name)))}>
-                + Add condition
-              </html.button>
-            ) : (
-              <html.span style={styles.note}>Asked always: a condition needs a question above, and not one every row needs.</html.span>
-            ))}
+          {view.fields?.includes(opened.name) && (
+            <>
+              <html.span style={styles.section}>Show Only If</html.span>
+              {questionConditions(view)
+                .filter((c) => c.question === opened.name)
+                .map((c) => {
+                  const [first, ...rest] = c.when;
+                  return (
+                    <html.div key={c.question} style={styles.rule}>
+                      <FilterRow
+                        filter={first!}
+                        // Named as the form asks them, not by their columns' stored names.
+                        fields={earlierQuestions(view, schema, c.question).map((f) => ({ ...f, title: questionLabel(view, f) }))}
+                        field={byName.get(first!.field)}
+                        label={(f) => questionLabel(view, f)}
+                        onChange={(next) => onChange(conditionPatch(view, c.question, [next, ...rest]))}
+                        onRemove={() => onChange(conditionPatch(view, c.question, null))}
+                      />
+                      {rest.length > 0 && <html.span style={styles.note}>And {rest.length} more.</html.span>}
+                      {c.when.some(unfinishedCondition) && <html.span style={styles.note}>Give it a value. Until then this is asked of everyone.</html.span>}
+                    </html.div>
+                  );
+                })}
+              {!questionConditions(view).some((c) => c.question === opened.name) &&
+                (conditionFor(view, schema, opened.name) ? (
+                  <html.button style={styles.add} onClick={() => onChange(conditionPatch(view, opened.name, conditionFor(view, schema, opened.name)))}>
+                    + Add condition
+                  </html.button>
+                ) : (
+                  <html.span style={styles.note}>Asked always: a condition needs a question above, and not one every row needs.</html.span>
+                ))}
+            </>
+          )}
         </>
       )}
 
@@ -424,15 +466,9 @@ export function ViewSettings({
       {view.layout === "form" && !opened && !openedText && (
         <>
           <html.span style={styles.section}>Questions</html.span>
-          {[
-            ...listedQuestions(view, schema),
-            ...questionColumns(view, schema).filter((q) => !q.asked).map((column) => ({ kind: "question" as const, column })),
-          ].map((line, i) => {
-            const count = listedQuestions(view, schema).length;
-            const move = (to: number) => {
-              const patch = moveListed(view, schema, i, to);
-              if (patch) onChange(patch);
-            };
+          {lines.list.map((line, i) => {
+            const count = lines.list.length;
+            const move = (to: number) => lines.move(i, to);
             const arrows = (words: string) =>
               count > 1 && (
                 <>
@@ -466,21 +502,19 @@ export function ViewSettings({
                   role="setting"
                   checked={q.asked}
                   readOnly={q.locked}
-                  onChange={(on) => {
-                    const patch = questionShownPatch(view, schema, name, on);
-                    if (patch) onChange(patch);
-                  }}
+                  onChange={(on) => lines.ask(name, on)}
                   style={styles.check}
                 >
                   {q.cannot ? `${words} (can't be asked)` : q.locked ? `${words} (always asked)` : words}
                 </Toggle>
                 {questionConditions(view).some((c) => c.question === name && c.when.some(unfinishedCondition)) && <html.span style={styles.note}>{NEEDS_VALUE}</html.span>}
-                {q.asked && !q.cannot && (
+                {lines.refused === name && <html.span style={styles.note}>{ONE_QUESTION}</html.span>}
+                {!q.cannot && (
                   <html.button style={styles.remove} aria-label={`Edit ${words}`} onClick={() => setEditing(name)}>
                     ✎
                   </html.button>
                 )}
-                {q.asked && arrows(words)}
+                {arrows(words)}
               </html.div>
             );
           })}
@@ -741,7 +775,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking })}
+          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking })}
         />
       </SheetControl>
     );
@@ -883,6 +917,7 @@ function viewSettingsSections({
   onSaveForEveryone,
   onReset,
   sheetReaders,
+  lines,
   adding,
   editing,
   onEdit,
@@ -896,6 +931,8 @@ function viewSettingsSections({
   arrange: ViewSettingsProps["onChange"];
   /** How the form's rows are reordered, said under the sorts: a phone's gesture unless the form says otherwise. */
   reorderHint?: string;
+  /** A form's questions and text as they're listed. */
+  lines: QuestionLines;
   /** Add Question, where a column can be added. */
   adding?: AddingQuestion;
   /** The question opened in place of the list, and opening one. */
@@ -1203,7 +1240,8 @@ function viewSettingsSections({
           ...(field.constraints?.required ? [] : [{ kind: "toggle" as const, id: `required-${name}`, label: "Required", value: asked?.required === true, onChange: (required: boolean) => onChange(questionWordsPatch(view, name, { required })) }]),
         ],
       },
-      {
+      // One that's off is asked of nobody.
+      ...(view.fields?.includes(name) ? [{
         id: "condition",
         title: "Show Only If",
         footer: conditions.some((c) => c.when.some(unfinishedCondition))
@@ -1220,7 +1258,7 @@ function viewSettingsSections({
           }),
           ...(conditions.length === 0 && start ? [{ kind: "action" as const, id: "add-condition", label: "Add Condition", role: "add" as const, onPress: () => onChange(conditionPatch(view, name, start)) }] : []),
         ],
-      },
+      }] : []),
     ];
   }
   /** Whether this question has a condition waiting for its value. */
@@ -1245,17 +1283,12 @@ function viewSettingsSections({
     ];
   }
   function questionSection(): SettingsSection {
-    const ask = (name: string, on: boolean) => {
-      const patch = questionShownPatch(view, schema, name, on);
-      if (patch) onChange(patch);
-    };
-    const columns = questionColumns(view, schema);
-    const toggle = (q: (typeof columns)[number]): SettingsRow => ({
+    const toggle = (q: QuestionColumn): SettingsRow => ({
       kind: "toggle",
       id: `question-${q.field.name}`,
       label: q.cannot ? `${questionLabel(view, q.field)} (can't be asked)` : questionLabel(view, q.field),
       value: q.asked,
-      onChange: (on) => ask(q.field.name, on),
+      onChange: (on) => lines.ask(q.field.name, on),
     });
     return {
       id: "questions",
@@ -1264,13 +1297,10 @@ function viewSettingsSections({
         adding?.draft?.words.trim() && !adding.ready && adding.draft.kind === "choice"
           ? "Add its choices, or cancel the question."
           : questionsNote(view, schema, reorderHint),
-      onMove: (from, to) => {
-        const patch = moveListed(view, schema, from, to);
-        if (patch) onChange(patch);
-      },
+      onMove: lines.move,
       rows: [
-        // The questions asked and the text among them, in the order they're drawn: the lines that move.
-        ...listedQuestions(view, schema).map((line): SettingsRow => {
+        // Every question, asked or not, and the text among them: the lines that move.
+        ...lines.list.map((line): SettingsRow => {
           if (line.kind === "text") {
             const { id } = line.section;
             return { kind: "compound", id: `asked-text-${id}`, removeLabel: "Delete", parts: [{ kind: "info", id: `text-${id}`, label: sectionName(line.section), value: "Text", onOpen: () => onEditText?.(id) }] };
@@ -1284,12 +1314,11 @@ function viewSettingsSections({
               {
                 ...(q.locked ? { kind: "info" as const, id: `question-${q.field.name}`, label: questionLabel(view, q.field), value: "Always asked" } : (toggle(q) as Extract<SettingsRow, { kind: "toggle" }>)),
                 ...(q.cannot ? {} : { onOpen: () => onEdit?.(q.field.name) }),
-                ...(needsValue(q.field.name) ? { warning: NEEDS_VALUE } : {}),
+                ...(lines.refused === q.field.name ? { warning: ONE_QUESTION } : needsValue(q.field.name) ? { warning: NEEDS_VALUE } : {}),
               },
             ],
           };
         }),
-        ...columns.filter((q) => !q.asked).map(toggle),
         ...addRows(),
         ...addTextRows(),
       ],

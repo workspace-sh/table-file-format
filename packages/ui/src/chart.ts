@@ -56,6 +56,8 @@ export interface ChartData {
   measure: string;
   xTitle: string;
   text: (value: number | undefined) => string;
+  /** What's measured is counted, so it's never a part of one: its axis has whole marks only. */
+  whole?: boolean;
   /** Why there's nothing to draw. */
   problem?: string;
 }
@@ -220,6 +222,7 @@ export function chartData(
   // Rows are counted by their id, which every row has.
   const totalOf = (members: Row[]) => (counting ? members.length : viewTotal(members, yField.name, total));
   const additive = counting || total === "sum" || total === "count" || total === "count_empty";
+  const whole = counting || total === "count" || total === "count_empty";
   const measure = counting ? "Rows" : `${TOTAL_NAMES[total]} of ${yField.title ?? yField.name}`;
   const text = (value: number | undefined): string => {
     if (value === undefined) return "";
@@ -247,7 +250,7 @@ export function chartData(
   if (!s || s.name === x.name) {
     if (type === "pie" && totals.some((v) => v !== undefined && v < 0)) return none("A pie can't show amounts below zero.");
     if (type === "pie" && !totals.some((v) => v !== undefined && v > 0)) return none("Every amount is zero.");
-    return { type, categories, series: [{ key: "", label: measure, color: "blue" }], values: [totals], totals, stacked: false, measure, xTitle: x.title ?? x.name, text };
+    return { type, categories, series: [{ key: "", label: measure, color: "blue" }], values: [totals], totals, stacked: false, measure, xTitle: x.title ?? x.name, text, whole };
   }
   const groups = folded([...applyGroup(rows, s.name, schema)].filter(([, m]) => m.length > 0), MAX_SERIES, sizeOf);
   const serName = labels(s, schema, options.relatedTables);
@@ -260,7 +263,7 @@ export function chartData(
       return both.length === 0 ? (additive ? 0 : undefined) : totalOf(both);
     }),
   );
-  return { type, categories, series, values, totals, stacked: additive && type !== "line", measure, xTitle: x.title ?? x.name, text };
+  return { type, categories, series, values, totals, stacked: additive && type !== "line", measure, xTitle: x.title ?? x.name, text, whole };
 }
 
 // ─── The scene ─────────────────────────────────────────────────────────
@@ -348,7 +351,8 @@ export function chartScene(data: ChartData, width: number, height: number): Char
   const bottom = 26;
   const top = 10;
   const plotH = Math.max(1, height - top - bottom);
-  const step = niceStep(high - low, Math.max(2, Math.floor(plotH / 56)));
+  const round = niceStep(high - low, Math.max(2, Math.floor(plotH / 56)));
+  const step = data.whole ? Math.max(1, round) : round;
   low = Math.floor(low / step) * step;
   high = Math.ceil(high / step) * step;
   const ticks: number[] = [];

@@ -149,6 +149,17 @@ export function columnToAdd(layout: ViewLayout, view: View, schema: TableSchema)
   return field && layout === "board" ? { ...field, categories: [...BOARD_CHOICES] } : field;
 }
 
+/** Each layout's symbol, the same wherever a layout or a view of it is listed: SF Symbols on Apple's platforms, Material Symbols on Android. */
+export const LAYOUT_SYMBOLS: Record<ViewLayout, { sf: string; material: string }> = {
+  table: { sf: "tablecells", material: "table" },
+  board: { sf: "rectangle.split.3x1", material: "view_kanban" },
+  list: { sf: "list.bullet", material: "list" },
+  gallery: { sf: "square.grid.2x2", material: "grid_view" },
+  calendar: { sf: "calendar", material: "calendar_month" },
+  chart: { sf: "chart.bar", material: "bar_chart" },
+  form: { sf: "list.bullet.rectangle", material: "ballot" },
+};
+
 export const LAYOUT_LABELS: Record<ViewLayout, string> = {
   table: "Table",
   board: "Board",
@@ -415,6 +426,8 @@ export interface ViewSettingsProps {
   sheetReaders?: number;
   /** A form's new question, as the column it needs: added to the table and asked by this view. Absent: none can be added. */
   onAddField?: (field: Field) => void;
+  /** Raised to open with a question being added (a form's +); 0 for not. */
+  askQuestion?: number;
 }
 
 /** What the Sheet switch means, and, while formulas read this view by place, that they depend on it. */
@@ -766,23 +779,68 @@ export function listedQuestions(view: View, schema: TableSchema): ListedQuestion
   return [...asked.flatMap((column): ListedQuestion[] => [...text(column.field.name), { kind: "question", column }]), ...text(undefined)];
 }
 
-/** A line of the list moved from `from` to `to`: the questions' order, and where each piece of text sits among them. */
-export function moveListed(view: View, schema: TableSchema, from: number, to: number): Partial<View> | null {
-  const list = listedQuestions(view, schema);
-  if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return null;
-  const [moved] = list.splice(from, 1);
-  list.splice(to, 0, moved!);
-  const listed = list.flatMap((l) => (l.kind === "question" ? [l.column.field.name] : []));
+/** What a line of the list is known by: a question's column, or `#` and a piece of text's id. */
+export const lineKey = (line: ListedQuestion): string => (line.kind === "text" ? `#${line.section.id}` : line.column.field.name);
+
+/**
+ * Every line of a form's settings, asked or not. `order` is the lines as they were last listed (`lineKey`): one not
+ * asked keeps its place among them, so switching a question off never moves it, or the next one, from under a
+ * finger. Without `order`, those not asked come last. The order is the settings', while they're open; no file holds it.
+ */
+export function questionLines(view: View, schema: TableSchema, order: readonly string[] = []): ListedQuestion[] {
+  const lines = listedQuestions(view, schema);
+  const off = questionColumns(view, schema).filter((q) => !q.asked);
+  const at = (q: QuestionColumn) => order.indexOf(q.field.name);
+  // In the order they were listed, so one after another that's off finds it already placed.
+  for (const column of off.filter((q) => at(q) >= 0).sort((a, b) => at(a) - at(b))) {
+    const before = new Set(order.slice(0, at(column)));
+    const above = lines.reduce((last, l, i) => (before.has(lineKey(l)) ? i : last), -1);
+    lines.splice(above + 1, 0, { kind: "question", column });
+  }
+  return [...lines, ...off.filter((q) => at(q) < 0).map((column): ListedQuestion => ({ kind: "question", column }))];
+}
+
+/** The view that asks what `lines` says is asked, in its order, with each piece of text above the next question asked. */
+function patchOf(view: View, lines: readonly ListedQuestion[]): Partial<View> {
+  const asks = (l: ListedQuestion) => l.kind === "question" && l.column.asked;
+  const listed = lines.filter(asks).map(lineKey);
+  const every = new Set(lines.map(lineKey));
   // A name the table hasn't is kept, after the rest.
-  const fields = [...listed, ...(view.fields ?? []).filter((n) => !listed.includes(n))];
+  const fields = [...listed, ...(view.fields ?? []).filter((n) => !every.has(n))];
   if (!sectionsOf(view).length) return { fields };
-  const sections = list.flatMap((l, i) => {
+  const sections = lines.flatMap((l, i) => {
     if (l.kind !== "text") return [];
-    const next = list.slice(i + 1).find((o) => o.kind === "question");
-    return [placed(l.section, next?.kind === "question" ? next.column.field.name : undefined)];
+    const next = lines.slice(i + 1).find(asks);
+    return [placed(l.section, next && lineKey(next))];
   });
   return { fields, form: { ...view.form, sections } };
 }
+
+/** What a change to the lines comes to: the view's, and the lines' order after it. */
+export interface LinesChange {
+  patch: Partial<View>;
+  order: string[];
+}
+
+/** A question asked or not, where it's listed. Null where it can't be, as `questionShownPatch` has it. */
+export function askLine(view: View, schema: TableSchema, order: readonly string[], name: string, on: boolean): LinesChange | null {
+  if (!questionShownPatch(view, schema, name, on)) return null;
+  const lines = questionLines(view, schema, order);
+  const next = lines.map((l): ListedQuestion => (l.kind === "question" && l.column.field.name === name ? { kind: "question", column: { ...l.column, asked: on } } : l));
+  return { patch: patchOf(view, next), order: lines.map(lineKey) };
+}
+
+/** A line moved from `from` to `to`, among all of them. */
+export function moveLine(view: View, schema: TableSchema, order: readonly string[], from: number, to: number): LinesChange | null {
+  const lines = questionLines(view, schema, order);
+  if (from === to || from < 0 || from >= lines.length || to < 0 || to >= lines.length) return null;
+  const [moved] = lines.splice(from, 1);
+  lines.splice(to, 0, moved!);
+  return { patch: patchOf(view, lines), order: lines.map(lineKey) };
+}
+
+/** Said under a question that was switched off and can't be: it's the only one. */
+export const ONE_QUESTION = "A form needs at least one question";
 
 /** An id a link can name, from a title, that no other section of the form has. */
 function newSectionId(view: View, title: string): string {

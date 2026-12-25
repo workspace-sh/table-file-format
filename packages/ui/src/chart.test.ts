@@ -104,6 +104,11 @@ test("a slice is found where it is, and its sizes are its shares", () => {
   assert.match(chartSummary(d), /Won: 2/);
 });
 
+test("an axis that counts has whole marks only", () => {
+  const marks = (view: View, some: typeof rows) => chartScene(chartData(view, some, schema), 400, 420).texts.map((t) => t.text).filter((t) => /^[\d.]+$/.test(t));
+  assert.deepEqual(marks(chart({ type: "bar", x: "stage" }), rows.slice(0, 1)), ["0", "1"]);
+});
+
 test("round steps and short numbers", () => {
   assert.equal(niceStep(100, 5), 20);
   assert.equal(niceStep(0.3, 3), 0.1);
