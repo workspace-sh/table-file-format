@@ -208,6 +208,34 @@ describe("a .table opened as a document", () => {
     await waitFor(() => expect(views().find((v) => v.id === "juycicwios88m")?.filter).toHaveLength(1));
   });
 
+  it("shows the rows a view's filter hides, for this reader only, and filters again", async () => {
+    const path = join(root, "projects.table");
+    const file = join(path, "tables", "projects", "views.json");
+    const before = readFileSync(file, "utf8");
+    await open(path);
+    await cell("Workspace v1");
+    const button = () => screen.queryAllByName("table-file-show-all")[0] as Gtk.Button | undefined;
+    // Nothing hidden, nothing offered.
+    expect(button()).toBeUndefined();
+    await pick(await picker("table-file-views"), 1);
+    await waitFor(async () => expect(await count()).toMatch(/^\d+ of 17 rows · Filtered by status$/));
+    const filtered = await count();
+    expect(button()!.getLabel()).toBe("Show All");
+    await userEvent.click(button()!);
+    await waitFor(async () => expect(await count()).toBe("All 17 rows"));
+    expect(button()!.getLabel()).toBe("Filter Again");
+    await userEvent.click(button()!);
+    await waitFor(async () => expect(await count()).toBe(filtered));
+    // The settings are the view's own: opening them puts its filter back.
+    await userEvent.click(button()!);
+    await waitFor(async () => expect(await count()).toBe("All 17 rows"));
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "View Settings" }));
+    await waitFor(async () => expect(await count()).toBe(filtered));
+    expect(screen.queryByRole(Gtk.AccessibleRole.BUTTON, { name: "Save for Everyone" })).toBeNull();
+    // The file is as it was.
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
   it("reads a table of 50,000 rows through its index, as the table app does: shown, counted, and an edit written back to the file", async () => {
     const tasks = join(root, "projects.table", "tables", "tasks");
     let rows = "";
