@@ -4,7 +4,6 @@
 // sidebar has them. What a view shows comes from table-app's `showView`,
 // the same function the web demo calls.
 
-import { css } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import * as Adw from "@gtkx/gi/adw";
@@ -75,7 +74,6 @@ import {
   loadingViewRows,
   departedText,
   storedTableRows,
-  changedElsewherePrompt,
   sheetReaders,
   asStored,
   ingestingText,
@@ -92,6 +90,7 @@ import { addressedView, HISTORY_FILE, newId, newViewId, type ParsedTable, type R
 import { FewRows, useIndexedTables } from "@workspace.sh/table-gtk/embed";
 import {
   AttachmentsProvider,
+  ChangedElsewhereBar,
   DisplayControls,
   DisplaySettingsProvider,
   LayoutView,
@@ -572,30 +571,6 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
   // Not written: says why, and tries again when pressed.
   return <GtkButton iconName="dialog-warning-symbolic" cssClasses={["flat", "error"]} tooltipText={`Not saved: ${state.message}. Try Again`} onClicked={onRetry} />;
 }
-
-/**
- * A single file changed elsewhere, so a save didn't write over it: said in
- * place, above the table, with what can be done with the edits. Nothing
- * waits on it (no blocking alert for a file's state); it stays until one is
- * chosen, and the edits stay in the working folder meanwhile.
- */
-function ChangedElsewhereBar({ file, onAnswer }: { file: string; onAnswer: (file: string, how: "copy" | "discard") => void }) {
-  const prompt = changedElsewherePrompt(file);
-  const choices = prompt.responses.filter((r): r is typeof r & { id: "copy" | "discard" } => r.id === "copy" || r.id === "discard");
-  return (
-    <GtkBox name="changed-elsewhere" spacing={12} cssClasses={[elsewhereBar]}>
-      <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={2} hexpand valign={Gtk.Align.CENTER}>
-        <GtkLabel label={prompt.heading} xalign={0} wrap cssClasses={["heading"]} />
-        <GtkLabel label={prompt.body} xalign={0} wrap />
-      </GtkBox>
-      {choices.map((r) => (
-        <GtkButton key={r.id} label={r.label} valign={Gtk.Align.CENTER} cssClasses={r.destructive ? ["destructive-action"] : ["suggested-action"]} onClicked={() => onAnswer(file, r.id)} />
-      ))}
-    </GtkBox>
-  );
-}
-
-const elsewhereBar = css({ padding: "10px 12px", backgroundColor: "alpha(@warning_bg_color, 0.18)", borderBottom: "1px solid alpha(@warning_bg_color, 0.4)" });
 
 /** How long after the last edit its bundle is written. */
 const SAVE_DELAY_MS = 400;

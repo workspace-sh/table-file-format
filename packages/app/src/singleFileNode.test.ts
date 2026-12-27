@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readTableArchive } from "@workspace.sh/table-core";
-import { readBundle } from "@workspace.sh/table-core/io";
+import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
-import { appendHistory, discardSingleFileEdits, keepSingleFileEdits, openSingleFile, readTableFile, saveBundle } from "./node.ts";
+import { appendHistory, discardSingleFileEdits, keepSingleFileEdits, onTableSaved, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
 import { ChangedElsewhere } from "./singleFile.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { withCell } from "./edits.ts";
@@ -96,4 +97,169 @@ test("a single file changed elsewhere isn't saved over; its edits are kept as a 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const ROW = "ytjc8tj8w8ftnbf9h86s5k9jfk";
+
+/** A single file of its own, with working folders in a cache of its own, and what a sync and a view do to it. */
+async function withFile(run: (at: { dir: string; file: string; titleIn: (path: string) => Promise<unknown>; view: () => Promise<{ save: (title: string) => Promise<void> }>; sync: (title: string) => Promise<void>; original: Uint8Array }) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), "table-synced-"));
+  const cache = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = join(dir, "xdg-cache");
+  try {
+    const file = join(dir, "projects.table");
+    const original = await bundleToArchive("projects", await readBundle(nodeFs, join(fixtures, "projects.table")));
+    writeFileSync(file, original);
+    await run({
+      dir,
+      file,
+      original,
+      titleIn: async (path) => (await readTableArchive(new Uint8Array(readFileSync(path)))).tables.tasks!.rows.find((r) => r.id === ROW)!.title,
+      view: async () => {
+        const library = await openSingleFile(file);
+        const key = Object.keys(library.bundles)[0]!;
+        const tasks = `${key}/tasks`;
+        return { save: (title) => saveBundle(library, { ...library.tables, [tasks]: withCell(library.tables[tasks]!, ROW, "title", title) }, library.bundles, key) };
+      },
+      sync: (title) =>
+        syncedSingleFiles.edit(file, async (workDir) => {
+          const bundle = await readBundle(nodeFs, workDir);
+          await writeBundleTo(nodeFs, workDir, { ...bundle, tables: { ...bundle.tables, tasks: withCell(bundle.tables.tasks!, ROW, "title", title) } } as never);
+        }),
+    });
+  } finally {
+    if (cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = cache;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a sync and an open table edit one working folder, and neither takes the other's save for a change made elsewhere", async () => {
+  await withFile(async ({ file, titleIn, view, sync }) => {
+    const open = await view();
+    const found = await syncedSingleFiles.open(file);
+    assert.ok(found);
+    const saved: string[] = [];
+    const stop = onTableSaved((path) => saved.push(path));
+    await sync("From another device");
+    assert.equal(await titleIn(file), "From another device");
+    assert.deepEqual(saved, [], "the sync's own write isn't a view's save");
+    await open.save("From here");
+    assert.equal(await titleIn(file), "From here");
+    assert.deepEqual(saved, [file], "by the file's own path");
+    stop();
+    // Kept as it is while the file is what was packed.
+    assert.equal((await syncedSingleFiles.open(file))!.dir, found.dir);
+    // At once: one after the other, and the file whole.
+    await Promise.all([open.save("a"), sync("b"), open.save("c"), sync("d")]);
+    assert.equal(await titleIn(file), "d");
+  });
+});
+
+test("only a file that isn't there is null to a sync: a folder, too, is no single file", async () => {
+  await withFile(async ({ dir, file }) => {
+    assert.equal(await syncedSingleFiles.open(join(dir, "gone.table")), null);
+    assert.equal(await syncedSingleFiles.open(dir), null);
+    writeFileSync(join(dir, "broken.table"), "not a zip");
+    await assert.rejects(syncedSingleFiles.open(join(dir, "broken.table")));
+    assert.ok(await syncedSingleFiles.open(file));
+  });
+});
+
+test("a working folder is never made afresh under a view of the file", async () => {
+  await withFile(async ({ file, dir, view, original }) => {
+    await view();
+    const stop = showsSingleFile(file);
+    writeFileSync(file, await bundleToArchive("projects", { ...(await readBundle(nodeFs, join(fixtures, "projects.table"))), meta: { title: "Theirs" } }));
+    await assert.rejects(syncedSingleFiles.open(file), /open here/);
+    stop();
+    const again = await syncedSingleFiles.open(file);
+    assert.equal((await readBundle(nodeFs, again!.dir)).meta.title, "Theirs");
+    assert.ok(existsSync(dir) && original.length > 0);
+  });
+});
+
+/** Another process of the app, closed after writing an edit in the working folder and before packing it. */
+function closedMidSave(file: string, title: string): void {
+  const script = `
+    import { syncedSingleFiles } from ${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), "node.ts"))};
+    import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
+    import { nodeFs } from "@workspace.sh/table-core/node-fs";
+    const { dir } = await syncedSingleFiles.open(${JSON.stringify(file)});
+    await syncedSingleFiles.edit(${JSON.stringify(file)}, async () => {
+      const bundle = await readBundle(nodeFs, dir);
+      const rows = bundle.tables.tasks.rows.map((r) => r.id === ${JSON.stringify(ROW)} ? { ...r, title: ${JSON.stringify(title)} } : r);
+      await writeBundleTo(nodeFs, dir, { ...bundle, tables: { ...bundle.tables, tasks: { ...bundle.tables.tasks, rows } } });
+      process.kill(process.pid, "SIGKILL");
+      await new Promise(() => {});
+    });
+  `;
+  const ended = spawnSync(process.execPath, [...process.execArgv.filter((a) => !a.startsWith("--test")), "--input-type=module", "-e", script], { cwd: join(dirname(fileURLToPath(import.meta.url)), ".."), encoding: "utf8" });
+  assert.equal(ended.signal, "SIGKILL", ended.stderr);
+}
+
+test("an edit written when the app was closed mid-save is in the file once it's next opened", async () => {
+  await withFile(async ({ file, titleIn }) => {
+    closedMidSave(file, "Nearly lost");
+    assert.notEqual(await titleIn(file), "Nearly lost");
+    await syncedSingleFiles.open(file);
+    assert.equal(await titleIn(file), "Nearly lost");
+  });
+});
+
+test("and kept as a copy beside it when the file has changed since", async () => {
+  await withFile(async ({ dir, file, titleIn }) => {
+    closedMidSave(file, "Nearly lost");
+    writeFileSync(file, await bundleToArchive("projects", { ...(await readBundle(nodeFs, join(fixtures, "projects.table"))), meta: { title: "Theirs" } }));
+    const theirs = readFileSync(file);
+    const library = await openSingleFile(file);
+    assert.equal(Object.values(library.bundles)[0]!.title, "Theirs");
+    assert.deepEqual(readFileSync(file), theirs);
+    assert.deepEqual(readdirSync(dir).filter((n) => n.endsWith(".table")).sort(), ["projects (edited here).table", "projects.table"]);
+    assert.equal(await titleIn(join(dir, "projects (edited here).table")), "Nearly lost");
+  });
+});
+
+test("a file only read is never packed again", async () => {
+  await withFile(async ({ file, original }) => {
+    const before = statSync(file).mtimeMs;
+    await openSingleFile(file);
+    await syncedSingleFiles.open(file);
+    assert.equal(statSync(file).mtimeMs, before);
+    assert.deepEqual(new Uint8Array(readFileSync(file)), original);
+  });
+});
+
+test("once its edits are let go, a table read before writes nothing more", async () => {
+  await withFile(async ({ file, titleIn, view }) => {
+    const open = await view();
+    writeFileSync(file, await bundleToArchive("projects", { ...(await readBundle(nodeFs, join(fixtures, "projects.table"))), meta: { title: "Theirs" } }));
+    await assert.rejects(open.save("Mine"), (e: unknown) => e instanceof ChangedElsewhere);
+    await discardSingleFileEdits(file);
+    await view();
+    // The view closing writes what it still held.
+    await open.save("Mine");
+    assert.notEqual(await titleIn(file), "Mine");
+  });
+});
+
+test("closed without choosing what becomes of the edits: they're kept as a copy, and the sync has the file as it now is", async () => {
+  await withFile(async ({ dir, file, titleIn, view }) => {
+    const open = await view();
+    const close = showsSingleFile(file);
+    writeFileSync(file, await bundleToArchive("projects", { ...(await readBundle(nodeFs, join(fixtures, "projects.table"))), meta: { title: "Theirs" } }));
+    await assert.rejects(open.save("Mine"), (e: unknown) => e instanceof ChangedElsewhere);
+    await assert.rejects(syncedSingleFiles.open(file), /open here/);
+    const told: string[] = [];
+    const stop = onTableSaved((path) => told.push(path));
+    close();
+    stop();
+    assert.deepEqual(told, [file], "the sync is told to look");
+    const now = await syncedSingleFiles.open(file);
+    assert.equal((await readBundle(nodeFs, now!.dir)).meta.title, "Theirs");
+    assert.equal(await titleIn(join(dir, "projects (edited here).table")), "Mine");
+    // A last write of the closed view comes too late to undo it.
+    await open.save("Mine too");
+    assert.notEqual(await titleIn(file), "Mine too");
+  });
 });

@@ -20,3 +20,4 @@ export { AttachmentsProvider, type AttachmentUrl } from "@workspace.sh/table-ui/
 export { DisplayControls, type DisplayControlsProps } from "./DisplayControls.js";
 export { LayoutView } from "./LayoutView.js";
 export { EmbeddedContext, useEmbedded, type Embedded } from "./embedded.js";
+export { ChangedElsewhereBar } from "./NotSaved.js";

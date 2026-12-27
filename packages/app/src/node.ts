@@ -3,7 +3,7 @@
 // two things only a Node app does. A subpath, `@workspace.sh/table-app/node`,
 // as core keeps its node:fs adapter apart.
 
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { appendFile, mkdir, open } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -21,7 +21,7 @@ import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
 import { largeTables } from "./nodeIndex.ts";
-import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackTableFile, workDirFor } from "./singleFile.ts";
+import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 
 export { bundleKey, type Library } from "./library.ts";
@@ -72,7 +72,10 @@ export async function readRows(key: string, table: ParsedTable): Promise<Extract
 // in this user's cache (singleFile.ts), and packed back into the file after
 // each write to it: a bundle saved, a history appended, a large table's rows
 // saved out of its index. Packs of one file run one after another, and those
-// asked for while one runs are made once after it.
+// asked for while one runs are made once after it. An app that syncs a
+// workspace edits its single files here too (syncedSingleFiles), in the same
+// working folders and packed by the same packer, so a table on screen and the
+// sync never write over each other.
 
 /** Where single files are unpacked to be edited: the XDG cache, as Linux keeps rebuildable things. */
 export function singleFilesHome(): string {
@@ -94,18 +97,167 @@ const stampOf = (path: string) => {
  * with it), and read from there as any folder. Writes to it are packed back
  * into the file.
  */
-export async function openSingleFile(path: string, held: Iterable<string> = [], options: { indexedFrom?: number; rowsLater?: boolean; home?: string } = {}): Promise<Library> {
+export function openSingleFile(path: string, held: Iterable<string> = [], options: { indexedFrom?: number; rowsLater?: boolean; home?: string } = {}): Promise<Library> {
   const file = resolve(path);
   const workDir = workDirFor(options.home ?? singleFilesHome(), file);
-  await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), workDir, stampOf(file));
-  singleFiles.set(workDir, { target: file });
-  const library = await loadLibrary([workDir], held, options);
-  const key = Object.keys(library.bundles)[0];
-  if (key !== undefined) library.singleFiles = { [key]: file };
-  return library;
+  return inTurn(file, async () => {
+    await finishLastSave(file, workDir);
+    await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), workDir, stampOf(file));
+    singleFiles.set(workDir, { target: file });
+    const library = await loadLibrary([workDir], held, options);
+    const key = Object.keys(library.bundles)[0];
+    if (key !== undefined) library.singleFiles = { [key]: file };
+    readAs.set(library, { file, n: readings.get(file) ?? 0 });
+    return library;
+  });
 }
 
-const pack = singleFilePacker(nodeFs, stampOf);
+const packer = singleFilePacker(nodeFs, stampOf);
+
+const savedListeners = new Set<(path: string) => void>();
+
+/**
+ * Hear of each `.table` a view here has saved, by its path (a single file's
+ * own, never its working folder's), once it's written: for an app that syncs
+ * it, whose watch on the folder can take the write for one of its own.
+ * Returns what stops it.
+ */
+export function onTableSaved(listener: (path: string) => void): () => void {
+  savedListeners.add(listener);
+  return () => void savedListeners.delete(listener);
+}
+const tellSaved = (path: string): void => {
+  for (const listener of [...savedListeners]) listener(path);
+};
+
+/** Pack `file` from its working folder, whose stamp then says when: what's written there later isn't in the file yet. */
+async function pack(workDir: string, file: string): Promise<void> {
+  const began = Date.now() + 1;
+  try {
+    await packer(workDir, file);
+  } catch (error) {
+    // Still to be packed: tried again when the file is next opened.
+    finished.delete(workDir);
+    throw error;
+  }
+  utimesSync(`${workDir}.stamp`, began / 1000, began / 1000);
+}
+
+/** One thing at a time to a file's working folder: never unpacked, read or packed while it's being written. */
+const turns = new Map<string, Promise<void>>();
+function inTurn<T>(file: string, step: () => Promise<T>): Promise<T> {
+  const done = (turns.get(file) ?? Promise.resolve()).then(step);
+  const last = done.then(() => {}, () => {});
+  turns.set(file, last);
+  void last.then(() => {
+    if (turns.get(file) === last) turns.delete(file);
+  });
+  return done;
+}
+
+/** Working folders whose last save is known to be in their file, since this app started or since a pack failed. */
+const finished = new Set<string>();
+
+/**
+ * Finish a save this app was closed in the middle of: written in the working
+ * folder, and not yet packed into the file. Packed now; or, where the file
+ * has changed since, kept as a copy beside it, as someone choosing would
+ * keep them. Without this, the file would go on without them, and the next
+ * change to it would let them go.
+ */
+async function finishLastSave(file: string, workDir: string): Promise<void> {
+  if (finished.has(workDir)) return;
+  const packedAt = statSync(`${workDir}.stamp`, { throwIfNoEntry: false })?.mtimeMs;
+  if (packedAt !== undefined && writtenSince(workDir, packedAt)) {
+    if (await unpackedFrom(nodeFs, workDir, stampOf(file))) await pack(workDir, file);
+    else await keepEditsAsCopy(nodeFs, workDir, file);
+  }
+  finished.add(workDir);
+}
+
+/** Whether anything of the document's in `dir` was written after `time`. Its index is written as it's read. */
+function writtenSince(dir: string, time: number): boolean {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.some((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return writtenSince(path, time);
+    return !/^index\.sqlite|\.tmp$|^\.gitignore$/.test(entry.name) && statSync(path).mtimeMs > time;
+  });
+}
+
+/**
+ * Which reading of its file each library is. Once the edits to a file are
+ * let go or kept as a copy, or its working folder is made afresh with no view
+ * of it open, a library read before writes nothing more.
+ */
+const readings = new Map<string, number>();
+const readAs = new WeakMap<Library, { file: string; n: number }>();
+const isLetGo = (library: Library): boolean => {
+  const read = readAs.get(library);
+  return read !== undefined && read.n !== (readings.get(read.file) ?? 0);
+};
+
+/** The single files on screen, by how many views show each. */
+const onScreen = new Map<string, number>();
+
+/** A view is showing the single file at `path`, until the returned function is called: the sync never makes its working folder afresh under it. */
+export function showsSingleFile(path: string): () => void {
+  const file = resolve(path);
+  onScreen.set(file, (onScreen.get(file) ?? 0) + 1);
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    const left = (onScreen.get(file) ?? 1) - 1;
+    if (left > 0) {
+      onScreen.set(file, left);
+      return;
+    }
+    onScreen.delete(file);
+    // What the sync left alone while it was open (changed elsewhere, and nothing chosen) is its to settle now.
+    tellSaved(file);
+  };
+}
+
+/**
+ * The single files a workspace holds, for the app's sync of it, in the
+ * working folders they're edited in here. `open` gives a file's folder, made
+ * from the file as it is now, and what tells that file from a later one:
+ * null only where there's no such file, as a table that's gone is deleted
+ * for everyone; one that can't be read just now throws. `edit` writes in the
+ * folder, then packs it back.
+ */
+export const syncedSingleFiles = {
+  open(path: string): Promise<{ dir: string; stamp: string } | null> {
+    const file = resolve(path);
+    return inTurn(file, async () => {
+      if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+      const dir = workDirFor(singleFilesHome(), file);
+      await finishLastSave(file, dir);
+      const stamp = stampOf(file);
+      if (await unpackedFrom(nodeFs, dir, stamp)) return { dir, stamp };
+      // Made afresh under a view, what it saves next would undo what changed the file: once it's closed.
+      if (onScreen.has(file)) throw new Error(`${basename(file)} was changed outside the app while it is open here`);
+      await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), dir, stamp);
+      // A view that has just closed holds the file as it was: nothing more of it is written.
+      readings.set(file, (readings.get(file) ?? 0) + 1);
+      return { dir, stamp };
+    });
+  },
+  edit(path: string, write: (dir: string) => Promise<void>): Promise<void> {
+    const file = resolve(path);
+    return inTurn(file, async () => {
+      const dir = workDirFor(singleFilesHome(), file);
+      await write(dir);
+      await pack(dir, file);
+    });
+  },
+};
 
 /** The working folder of a single file `path` is in (a table's folder, say), if it's one. */
 function workDirOf(path: string): string | undefined {
@@ -121,7 +273,18 @@ export function packSingleFile(path: string): Promise<void> {
   const dir = workDirOf(path);
   const held = dir === undefined ? undefined : singleFiles.get(dir);
   if (!held || dir === undefined) return Promise.resolve();
-  return pack(dir, held.target);
+  return inTurn(held.target, () => pack(dir, held.target)).then(() => tellSaved(held.target));
+}
+
+/** Write in `path`, and where it's in a single file's working folder, in that file's turn and packed back into it. */
+async function writeAt(path: string, write: () => Promise<void>): Promise<void> {
+  const dir = workDirOf(path);
+  const held = dir === undefined ? undefined : singleFiles.get(dir);
+  if (!held || dir === undefined) return write();
+  return inTurn(held.target, async () => {
+    await write();
+    await pack(dir, held.target);
+  });
 }
 
 /** The working folder held for the single file `file`, let go of here. */
@@ -129,6 +292,7 @@ function letGo(file: string): string | undefined {
   const target = resolve(file);
   const dir = [...singleFiles].find(([, held]) => held.target === target)?.[0];
   if (dir !== undefined) singleFiles.delete(dir);
+  readings.set(target, (readings.get(target) ?? 0) + 1);
   return dir;
 }
 
@@ -141,13 +305,13 @@ function letGo(file: string): string | undefined {
 export async function keepSingleFileEdits(file: string): Promise<string> {
   const dir = letGo(file);
   if (dir === undefined) throw new Error(`${file} isn't open here`);
-  return keepEditsAsCopy(nodeFs, dir, resolve(file));
+  return inTurn(resolve(file), () => keepEditsAsCopy(nodeFs, dir, resolve(file)));
 }
 
 /** After ChangedElsewhere: the edits to `file` let go, so opening it again shows it as it now is. */
 export async function discardSingleFileEdits(file: string): Promise<void> {
   const dir = letGo(file);
-  if (dir !== undefined) await takeFileAsItIs(nodeFs, dir);
+  if (dir !== undefined) await inTurn(resolve(file), () => takeFileAsItIs(nodeFs, dir));
 }
 
 /**
@@ -156,10 +320,12 @@ export async function discardSingleFileEdits(file: string): Promise<void> {
  * edits; which bundles changed, and when to write, are the app's to say.
  */
 export async function saveBundle(library: Library, tables: Record<string, ParsedTable>, bundles: Record<string, BundleMeta>, key: string): Promise<void> {
-  await writeLibraryBundle(nodeFs, library, tables, bundles, key);
-  // A single file's working folder: packed back into the file.
+  if (isLetGo(library)) return;
+  const write = () => writeLibraryBundle(nodeFs, library, tables, bundles, key);
   const path = library.paths[key];
-  if (path !== undefined) await packSingleFile(path);
+  if (path === undefined) return write();
+  await writeAt(path, write);
+  tellSaved(library.singleFiles?.[key] ?? path);
 }
 
 /**
@@ -169,6 +335,10 @@ export async function saveBundle(library: Library, tables: Record<string, Parsed
  */
 export async function appendHistory(tableDir: string, events: readonly EditEvent[]): Promise<void> {
   if (events.length === 0) return;
+  await writeAt(tableDir, () => appendEvents(tableDir, events));
+}
+
+async function appendEvents(tableDir: string, events: readonly EditEvent[]): Promise<void> {
   await mkdir(tableDir, { recursive: true });
   const path = join(tableDir, HISTORY_FILE);
   let unended = false;
@@ -188,8 +358,6 @@ export async function appendHistory(tableDir: string, events: readonly EditEvent
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   await appendFile(path, (unended ? "\n" : "") + serializeEditEvents(events), "utf8");
-  // A single file's: packed back into it.
-  await packSingleFile(tableDir);
 }
 
 /**
@@ -314,7 +482,7 @@ export async function readEmbed({ address, baseDir, within }: EmbedTarget): Prom
 /** An embedded table's files on disk, for `./react`'s useEmbeddedTable: edits written where the file was read from, and each to its table's history. */
 export const embedFiles: EmbeddedTableFiles = {
   write: saveBundle,
-  appendHistory: (library, key, events) => appendHistory(join(library.paths[bundleOf(key)]!, "tables", tableNameOf(key)), events),
+  appendHistory: async (library, key, events) => isLetGo(library) ? undefined : appendHistory(join(library.paths[bundleOf(key)]!, "tables", tableNameOf(key)), events),
 };
 
 /**
