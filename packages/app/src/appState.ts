@@ -10,7 +10,7 @@ import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck,
 import { agreedWording, type AgreedWording, coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
 import { columnToAdd, canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
-import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements } from "./arrangements.ts";
+import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements, showingAll } from "./arrangements.ts";
 import { tableBreadcrumb, type Breadcrumb } from "./breadcrumb.ts";
 import { addressTarget, applyTarget, bundleOf, bundleTables, tableNameOf, type AddressTarget } from "./bundles.ts";
 import { appCommands, type AppCommand } from "./commands.ts";
@@ -289,6 +289,8 @@ export type AppAction =
   | { type: "arrange"; patch: Partial<View> }
   | { type: "saveForEveryone" }
   | { type: "resetArrangement" }
+  /** The view on screen without its filter, for this viewer, or with it again. */
+  | { type: "showAllRows"; on: boolean }
   | { type: "display"; choice: DisplayChoice }
   | { type: "setFilesSide"; files: boolean }
   | { type: "toggleFile"; bundle: string }
@@ -1091,6 +1093,11 @@ function step(state: AppState, action: AppAction): AppState {
     case "resetArrangement": {
       const view = currentView(state);
       const arrangements = view ? resetArrangement(state.arrangements, state.active, view.id) : state.arrangements;
+      return arrangements === state.arrangements ? state : { ...state, arrangements };
+    }
+    case "showAllRows": {
+      const view = currentView(state);
+      const arrangements = view ? showingAll(state.arrangements, state.active, view.id, action.on) : state.arrangements;
       return arrangements === state.arrangements ? state : { ...state, arrangements };
     }
     case "display":
