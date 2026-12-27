@@ -79,6 +79,7 @@ import {
   type ShownFile,
   storedTableRows,
   sheetReaders,
+  formTables,
   asStored,
   readingText,
   ingestingText,
@@ -1238,6 +1239,7 @@ export function App() {
             onSaveForEveryone={() => dispatch({ type: "saveForEveryone" })}
             onReset={() => dispatch({ type: "resetArrangement" })}
             sheetReaders={sheetReaders(state.tables, state.active, view)}
+            answersIn={formTables(state, dispatch)}
             onDelete={table.views.length > 1 ? () => dispatch({ type: "deleteView" }) : undefined}
             onClose={() => dispatch({ type: "settings", open: false })}
             onCancel={() => dispatch({ type: "settings", open: false, revert: true })}

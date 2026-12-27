@@ -81,6 +81,7 @@ import {
   CHART_TYPE_LABELS,
   CHART_TYPES,
   chartBucket,
+  answersInChoice,
   chartFields,
   chartType,
   chartYPatch,
@@ -249,7 +250,7 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
   revision?: number;
 }
 
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, revision = 0 }: GtkViewSettingsProps) {
+export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, revision = 0 }: GtkViewSettingsProps) {
   const [draft, setDraft] = useState<QuestionDraft | null>(null);
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
@@ -307,6 +308,9 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                   <Choice title="Series From" options={fieldOptions(chartable.series)} value={chartSettings(view).series} none="Nothing" onChange={(f) => onChange(chartPatch(view, { series: f || undefined }, schema))} />
                 ) : null}
               </>
+            ) : null}
+            {view.layout === "form" && answersIn !== undefined ? (
+              <Choice title="Save Answers In" options={answersInChoice(answersIn).options} value={answersIn.table} onChange={(v) => v !== undefined && answersInChoice(answersIn).choose(v)} />
             ) : null}
             {view.layout === "gallery" ? (
               <Choice title="Cards Lead With" options={fieldOptions(choices.live)} value={view.gallery_field} none="Nothing" onChange={(f) => onChange({ gallery_field: f })} />

@@ -95,6 +95,8 @@ import {
   CHART_TYPE_LABELS,
   chartFields,
   chartYPatch,
+  ANSWERS_NOTE,
+  answersInChoice,
 } from "./viewEdit";
 import { CHART_BUCKETS, CHART_TYPES, chartBucket, chartType } from "./chart";
 
@@ -128,6 +130,7 @@ export function ViewSettings({
   sheetReaders,
   onAddField,
   askQuestion = 0,
+  answersIn,
 }: ViewSettingsProps) {
   // A question being added.
   const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
@@ -291,6 +294,11 @@ export function ViewSettings({
               none="Nothing"
               onChange={(f) => onChange({ gallery_field: f })}
             />
+          </FieldRow>
+        )}
+        {view.layout === "form" && answersIn !== undefined && (
+          <FieldRow label="Save answers in">
+            <Select value={answersIn.table} options={answersInChoice(answersIn).options} onChange={answersInChoice(answersIn).choose} style={styles.input} />
           </FieldRow>
         )}
         {view.layout === "table" && (
@@ -775,7 +783,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking })}
+          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking })}
         />
       </SheetControl>
     );
@@ -917,6 +925,7 @@ function viewSettingsSections({
   onSaveForEveryone,
   onReset,
   sheetReaders,
+  answersIn,
   lines,
   adding,
   editing,
@@ -927,7 +936,7 @@ function viewSettingsSections({
   linking,
   onLinking,
   reorderHint = "Touch and hold to reorder.",
-}: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders"> & {
+}: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders" | "answersIn"> & {
   arrange: ViewSettingsProps["onChange"];
   /** How the form's rows are reordered, said under the sorts: a phone's gesture unless the form says otherwise. */
   reorderHint?: string;
@@ -1042,7 +1051,12 @@ function viewSettingsSections({
     );
   }
 
-  const sections: SettingsSection[] = [{ id: "view", rows: viewRows }];
+  const answers = view.layout === "form" && answersIn !== undefined;
+  if (answers) {
+    const { options, choose } = answersInChoice(answersIn);
+    viewRows.push(choice("answers-table", "Save answers in", answersIn.table, options, choose));
+  }
+  const sections: SettingsSection[] = [{ id: "view", rows: viewRows, ...(answers ? { footer: ANSWERS_NOTE } : {}) }];
 
   // Which columns show (the view's `fields`). Absent, all do; one always stays.
   if (view.layout === "table" || view.layout === "list") {

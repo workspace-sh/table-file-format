@@ -26,6 +26,7 @@ import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
 import { linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { rowTitleFor, sheetReaders } from "./edits.ts";
+import { formTables } from "./moveForm.ts";
 import { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
 import type { Library } from "./library.ts";
 import { LayoutView } from "./layoutView.tsx";
@@ -582,6 +583,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           onAddField={(field) => dispatch({ type: "addField", field })}
           askQuestion={askQuestion}
           sheetReaders={sheetReaders(state.tables, state.active, view)}
+          answersIn={formTables(state, dispatch)}
           onDelete={table.views.length > 1 && !reviewing ? () => dispatch({ type: "deleteView" }) : undefined}
           onClose={() => {
             setAskQuestion(0);
