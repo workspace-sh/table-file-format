@@ -16,7 +16,7 @@ import { addressTarget, applyTarget, bundleOf, bundleTables, tableNameOf, type A
 import { appCommands, type AppCommand } from "./commands.ts";
 import { canClose, closePrompt, withClosed } from "./closing.ts";
 import { CANCEL, type Confirm } from "./confirm.ts";
-import { namedForLayout, creating, deletingTable, isDeletedWhole, namePrompt, newView, renamingTable, startedAs, startOf, type Making, type NamePrompt } from "./creating.ts";
+import { namedForLayout, creating, deletingTable, isDeletedWhole, namePrompt, newView, nextTableName, renamingTable, startedAs, startOf, type Making, type NamePrompt } from "./creating.ts";
 import { viewerLocale, viewerOrder, withDisplayChoice } from "./displaySettings.ts";
 import {
   bumpSchemaVersion,
@@ -57,6 +57,7 @@ import { leaving } from "./leaving.ts";
 import type { Library } from "./library.ts";
 import { afterReset, resetPrompt } from "./resetting.ts";
 import { sheetShown, showView, type ShownView } from "./showView.ts";
+import { formMoved } from "./moveForm.ts";
 import { flattenSidebar, sidebarTree, type SidebarBundle, type SidebarEntry } from "./sidebar.ts";
 import { withFileToggled, withFileUnfolded, type SidebarPrefs } from "./sidebarPrefs.ts";
 import { firstTableKey, firstViews, NO_TABLE } from "./starting.ts";
@@ -298,6 +299,8 @@ export type AppAction =
   // Files, and questions
   /** With a `name`, made at once under it; without, its name is asked for. */
   | { type: "create"; making: Making; name?: string }
+  /** The form on screen saves its answers in another table of its file: `to`, or null for a new one, named after the form. */
+  | { type: "moveForm"; to: string | null }
   /** The table on screen: its title asked for. */
   | { type: "renameTable" }
   /** The table on screen, once asked: never a file's last. */
@@ -1114,6 +1117,12 @@ function step(state: AppState, action: AppAction): AppState {
     case "create":
       if (action.name !== undefined) return created(state, action.making, action.name);
       return { ...state, asking: { kind: "name", prompt: namePrompt(action.making, state.bundles), on: { type: "create", making: action.making } } };
+    case "moveForm": {
+      const view = currentView(state);
+      if (view?.layout !== "form" || state.tables[state.active]?.indexed) return state;
+      if (action.to !== null) return withFormMoved(state, state.active, view.id, action.to);
+      return withFormInNewTable(state, state.active, view.id, nextTableName(state.tables, bundleOf(state.active), view.form?.title || view.name));
+    }
     case "renameTable": {
       const table = state.tables[state.active];
       if (!table || table.loading) return state;
@@ -1436,6 +1445,36 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
       return state.active === key ? show({ ...gone, openPage: null }, next) : gone;
     }
   }
+}
+
+/** A form saving its answers in table `to` from now on, and shown there; undone from there, with the table it left. */
+function withFormMoved(state: AppState, from: string, viewId: string, to: string): AppState {
+  const [a, b] = [state.tables[from], state.tables[to]];
+  if (!a || !b || from === to || bundleOf(from) !== bundleOf(to) || b.indexed || b.loading) return state;
+  const moved = formMoved(a, tableNameOf(from), b, viewId);
+  if (!moved) return state;
+  const made = edit(state, "Move Form", () => moved.to, to);
+  if (made === state) return state;
+  const stack = made.undo[to]!;
+  const past = [...stack.past.slice(0, -1), { ...stack.past.at(-1)!, others: { [from]: a } } as UndoStep];
+  return show(
+    { ...made, tables: { ...made.tables, [from]: moved.from }, viewIds: without(made.viewIds, [from]), undo: { ...made.undo, [to]: { ...stack, past } }, openPage: null, settingsOpen: false },
+    to,
+    viewId,
+  );
+}
+
+/** The same, into a table made for it: the form's questions are all its columns, and its answers are listed under it. */
+function withFormInNewTable(state: AppState, from: string, viewId: string, name: string): AppState {
+  const made = creating(state.tables, state.bundles, { kind: "table", bundle: bundleOf(from) }, name);
+  if (!made || !state.tables[from]) return state;
+  const fresh = made.tables[made.key]!;
+  const empty = { ...fresh, schema: { ...fresh.schema, fields: [] } };
+  const moved = withFormMoved({ ...state, tables: { ...made.tables, [made.key]: empty }, bundles: made.bundles }, from, viewId, made.key);
+  // Undone, the table made is one as any new one is.
+  const stack = moved.undo[made.key];
+  if (!stack) return state;
+  return { ...moved, undo: { ...moved.undo, [made.key]: { ...stack, past: stack.past.map((s) => ("table" in s ? { ...s, table: fresh } : s)) } } };
 }
 
 /** A table or a file made under a name, and shown. Nothing, for a name with nothing in it. */

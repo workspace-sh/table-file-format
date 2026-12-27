@@ -428,12 +428,26 @@ export interface ViewSettingsProps {
   onAddField?: (field: Field) => void;
   /** Raised to open with a question being added (a form's +); 0 for not. */
   askQuestion?: number;
-  /** The table's title: a form's settings say its answers are added there. Absent: not said. */
-  tableTitle?: string;
+  /**
+   * Where a form saves its answers: the file's tables, the one it is, and saving them in another from now on, or in
+   * a new one. Absent: not said.
+   */
+  answersIn?: { table: string; tables: { value: string; label: string }[]; move: (to: string) => void; moveToNew: () => void };
 }
 
-/** What "Answers go to" means, under it in a form's settings. */
-export const ANSWERS_NOTE = "Each answer is a row in that table. Its other forms add theirs there too.";
+/** The choice of a new table, among the tables a form can save its answers in: no table's key, which has a slash in it. */
+const NEW_TABLE = "new";
+
+/** The tables a form can save its answers in, a new one last, and choosing one. */
+export function answersInChoice(to: NonNullable<ViewSettingsProps["answersIn"]>): { options: { value: string; label: string }[]; choose: (value: string) => void } {
+  return {
+    options: [...to.tables, { value: NEW_TABLE, label: "New Table" }],
+    choose: (value) => (value === NEW_TABLE ? to.moveToNew() : value !== to.table ? to.move(value) : undefined),
+  };
+}
+
+/** What "Save answers in" means, under it in a form's settings. */
+export const ANSWERS_NOTE = "Each answer is a row in that table. If you change it, answers you already have stay where they are.";
 
 /** What the Sheet switch means, and, while formulas read this view by place, that they depend on it. */
 export function sheetNote(view: View, readers = 0): string {
