@@ -5,7 +5,7 @@ import type { EditChange, EditEvent, ParsedTable } from "@workspace.sh/table-cor
 
 import { initialAppState, tableApp, type AppAction } from "./appState.ts";
 import { NO_EDIT_LOG } from "./editLog.ts";
-import { flushNow, scheduleWrite, writeHistoryNow, writeNow, type SaveState } from "./react.ts";
+import { flushNow, oneAtATime, scheduleWrite, writeHistoryNow, writeNow, type SaveState } from "./react.ts";
 import { ChangedElsewhere } from "./singleFile.ts";
 
 const table = (title: string): ParsedTable => ({ path: "", schema: { fields: [] }, rows: [], views: [], meta: { title } });
@@ -138,6 +138,23 @@ function history(append?: (key: string, events: EditEvent[]) => Promise<void | f
   const adapter = { appendHistory: async (key: string, events: EditEvent[]) => (appended.push([key, events]), append?.(key, events)), editor };
   return { seen, appended, write: (state: ReturnType<typeof logged>) => writeHistoryNow(state, adapter, (a) => seen.push(a), sent) };
 }
+
+test("one save at a time, in order: the newer edit is what's left on disk, and a failed save doesn't stop the next", async () => {
+  let disk = "";
+  let running = 0;
+  const slowThenFast = [20, 1, 1];
+  const write = oneAtATime(async (_which, tables) => {
+    assert.equal(++running, 1, "none beside another");
+    await new Promise((r) => setTimeout(r, slowThenFast.shift()));
+    running--;
+    const title = tables["crm/deals"]!.meta.title!;
+    if (title === "Bad") throw new Error("disk full");
+    disk = title;
+  });
+  const save = (title: string) => writeNow({ ...state, tables: { "crm/deals": table(title) } }, { write }, () => {}, () => {});
+  assert.deepEqual(await Promise.all([save("First"), save("Bad"), save("Last")]), [true, false, true]);
+  assert.equal(disk, "Last");
+});
 
 test("history: each table's kept edits are appended as events, in order, and said written", async () => {
   const h = history(undefined, "leslie");
