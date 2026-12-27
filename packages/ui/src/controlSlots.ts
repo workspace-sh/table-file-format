@@ -87,6 +87,8 @@ export interface SelectProps {
    * select whose `opensFromTrigger` is true takes it.
    */
   trigger?: ReactElement;
+  /** As wide as its trigger, rather than filling a cell: a word in a heading that opens a menu. */
+  fit?: boolean;
 }
 
 /** What a ref to a Select can do on every platform: take focus (where it can, opening its menu). */

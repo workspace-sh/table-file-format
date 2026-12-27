@@ -26,7 +26,7 @@ export { datePickerClose, datePickerSet, datePickerShown, onContextMenu, pickDat
  * Given a `trigger` (a selected table cell's value), a click on that opens it.
  */
 const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
-  { value, options, onChange, onBlur, style, label, trigger },
+  { value, options, onChange, onBlur, style, label, trigger, fit },
   ref,
 ) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -51,7 +51,7 @@ const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
   }));
   if (trigger) {
     return (
-      <Pressable nativeID={anchorId} onPress={() => void choose(null)} style={{ alignSelf: "stretch", flexDirection: "row", flex: 1 }}>
+      <Pressable nativeID={anchorId} onPress={() => void choose(null)} style={fit ? { flexDirection: "row" } : { alignSelf: "stretch", flexDirection: "row", flex: 1 }}>
         {trigger}
       </Pressable>
     );
