@@ -1238,6 +1238,7 @@ export function App() {
             onSaveForEveryone={() => dispatch({ type: "saveForEveryone" })}
             onReset={() => dispatch({ type: "resetArrangement" })}
             sheetReaders={sheetReaders(state.tables, state.active, view)}
+            tableTitle={table.meta.title ?? tableNameOf(state.active)}
             onDelete={table.views.length > 1 ? () => dispatch({ type: "deleteView" }) : undefined}
             onClose={() => dispatch({ type: "settings", open: false })}
             onCancel={() => dispatch({ type: "settings", open: false, revert: true })}

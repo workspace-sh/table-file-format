@@ -400,6 +400,7 @@ function Opened({
           onSaveForEveryone={() => dispatch({ type: "saveForEveryone" })}
           onReset={() => dispatch({ type: "resetArrangement" })}
           sheetReaders={sheetReaders(state.tables, state.active, derived.shown.view)}
+          tableTitle={table.meta.title ?? tableNameOf(state.active)}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}

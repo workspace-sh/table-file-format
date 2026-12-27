@@ -428,7 +428,12 @@ export interface ViewSettingsProps {
   onAddField?: (field: Field) => void;
   /** Raised to open with a question being added (a form's +); 0 for not. */
   askQuestion?: number;
+  /** The table's title: a form's settings say its answers are added there. Absent: not said. */
+  tableTitle?: string;
 }
+
+/** What "Answers go to" means, under it in a form's settings. */
+export const ANSWERS_NOTE = "Each answer is a row in that table. Its other forms add theirs there too.";
 
 /** What the Sheet switch means, and, while formulas read this view by place, that they depend on it. */
 export function sheetNote(view: View, readers = 0): string {

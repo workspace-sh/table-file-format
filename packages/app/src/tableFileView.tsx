@@ -582,6 +582,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           onAddField={(field) => dispatch({ type: "addField", field })}
           askQuestion={askQuestion}
           sheetReaders={sheetReaders(state.tables, state.active, view)}
+          tableTitle={table.meta.title ?? tableNameOf(state.active)}
           onDelete={table.views.length > 1 && !reviewing ? () => dispatch({ type: "deleteView" }) : undefined}
           onClose={() => {
             setAskQuestion(0);
