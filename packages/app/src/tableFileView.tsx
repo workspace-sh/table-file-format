@@ -65,6 +65,11 @@ export interface TableFileChrome {
   showView: (id: string) => void;
   /** The rows shown, as a count says it ("8 of 8 rows"). */
   count: string;
+  /**
+   * While the view has a filter that hides rows: what to say of it, and showing them all, or the filter again. This
+   * viewer's own, until they put it back: the view is as it was for everyone. Absent while searching, and where nothing is hidden.
+   */
+  filtered?: { text: string; action: string; showingAll: boolean; toggle: () => void };
   /** The same as numbers: rows shown, out of how many (the search's while searching). */
   shown: number;
   total: number;
@@ -444,6 +449,13 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     return { key, title: state.tables[key]?.meta.title ?? tableNameOf(key) };
   });
   const started = optionsInBar && !editsOff && !reviewing ? startOf(table, tableNameOf(state.active)) : null;
+  const hides = (derived.view.filter?.length ?? 0) > 0 && !state.search.trim();
+  const showingAllRows = hides && derived.arrangement?.filter === null;
+  const filtered = showingAllRows
+    ? { text: `All ${derived.summary.total.toLocaleString(derived.locale)} rows`, action: "Filter Again", showingAll: true, toggle: () => dispatch({ type: "showAllRows", on: false }) }
+    : hides && derived.summary.shown < derived.summary.total
+      ? { text: derived.summary.count, action: "Show All", showingAll: false, toggle: () => dispatch({ type: "showAllRows", on: true }) }
+      : undefined;
   const file: TableFileChrome = {
     tables,
     address: viewAddress(state.active, view.id, state.openPage ?? undefined),
@@ -462,6 +474,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     view: view.id,
     showView: (id) => id !== view.id && dispatch({ type: "showView", key: state.active, viewId: id }),
     count: derived.summary.count,
+    ...(filtered ? { filtered } : {}),
     shown: derived.summary.shown,
     total: derived.summary.total,
     ...(indexed.building ? { reading: readingText(indexed.building) } : {}),
@@ -472,7 +485,11 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     lookOnly: editsOff,
     fromArchive,
     addView: () => dispatch({ type: "addView", id: newViewId() }),
-    openSettings: () => dispatch({ type: "settings", open: true }),
+    openSettings: () => {
+      // The settings are the view's own, its filter among them: shown as it is saved.
+      if (showingAllRows) dispatch({ type: "showAllRows", on: false });
+      dispatch({ type: "settings", open: true });
+    },
     canUndo: derived.canUndo,
     canRedo: derived.canRedo,
     undoName: derived.undoName,

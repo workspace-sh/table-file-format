@@ -139,6 +139,18 @@ export function reset(all: Arrangements, table: string, viewId: string): Arrange
   return out;
 }
 
+/**
+ * A view's rows all shown to this viewer, whatever its filter hides, or its filter theirs again: their sorts and
+ * grouping stay as they have them.
+ */
+export function showingAll(all: Arrangements, table: string, viewId: string, on: boolean): Arrangements {
+  if (on) return arrange(all, table, viewId, { filter: undefined });
+  const mine = all[table]?.[viewId];
+  if (!mine || !("filter" in mine)) return all;
+  const { filter: _, ...rest } = mine;
+  return isArranged(rest) ? { ...all, [table]: { ...all[table], [viewId]: rest } } : reset(all, table, viewId);
+}
+
 /** Only the arrangements of views that still exist. */
 export function forViews(all: Arrangements, tables: Record<string, { views: View[] }>): Arrangements {
   const out: Arrangements = {};

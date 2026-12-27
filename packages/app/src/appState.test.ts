@@ -1383,3 +1383,19 @@ test("a form given a new table has its questions as all the columns there, and g
   assert.equal(back.tables[base.active], base.tables[base.active]);
   assert.equal(back.tables[moved.active]!.schema.fields.length, 1);
 });
+
+test("showing all the rows a filter hides is this viewer's own, keeps their sort, and is put back", () => {
+  const base = run(start(), { type: "create", making: { kind: "file" }, name: "Rows" });
+  const t = base.tables[base.active]!;
+  const view = { ...t.views[0]!, filter: [{ field: "title", operator: "eq" as const, value: "a" }] };
+  const s: AppState = { ...base, tables: { ...base.tables, [base.active]: { ...t, rows: [{ id: "1", title: "a" }, { id: "2", title: "b" }], views: [view] } } };
+  assert.equal(derive(s).shown.rows.length, 1);
+  const all = run(s, { type: "showAllRows", on: true });
+  assert.equal(derive(all).shown.rows.length, 2);
+  assert.equal(all.tables, s.tables);
+  assert.deepEqual(all.dirty, s.dirty);
+  const sorted = run(all, { type: "arrange", patch: { sort: [{ field: "title", direction: "desc" }] } }, { type: "showAllRows", on: false });
+  assert.equal(derive(sorted).shown.rows.length, 1);
+  assert.deepEqual(derive(sorted).shown.view.sort, [{ field: "title", direction: "desc" }]);
+  assert.equal(run(all, { type: "showAllRows", on: false }).arrangements[s.active], undefined);
+});
