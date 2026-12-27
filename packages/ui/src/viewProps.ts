@@ -129,6 +129,8 @@ export interface ViewProps {
    */
   onSelectRows?: (rowIds: string[]) => void;
   onOpenBody?: (rowId: string) => void;
+  /** Opens a whole row to correct it, away from the table: a card, an event, an answer. Absent: opening one opens its page. */
+  onEditRow?: (rowId: string) => void;
   /**
    * An attachment cell is edited (SPEC section 6): the app's to answer in
    * its platform's way. With nothing in the cell it asks for a file, copies

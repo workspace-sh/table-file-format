@@ -398,7 +398,8 @@ export function deletingRow(table: ParsedTable, rowId: string, openBody: string 
   return {
     prompt: {
       heading: name === null ? "Delete this row?" : `Delete “${name}”?`,
-      body: `${hasBody ? "The row and its page are removed from the file." : "The row is removed from the file."}\nRow ID: ${rowId}`,
+      // Its id only where nothing else says which row it is.
+      body: `${hasBody ? "The row and its page are removed from the file." : "The row is removed from the file."}${name === null ? `\nRow ID: ${rowId}` : ""}`,
       responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
     },
     closeBody: openBody === rowId,

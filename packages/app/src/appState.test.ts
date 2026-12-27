@@ -1409,3 +1409,16 @@ test("showing all the rows a filter hides is this viewer's own, keeps their sort
   assert.deepEqual(sent, [{ type: "showAllRows", on: true }, { type: "showAllRows", on: false }]);
   assert.equal(said(run(s, { type: "search", text: "a" })), undefined);
 });
+
+test("several of a row's columns changed at once are one edit, undone together", () => {
+  const s = start({ start: "crm.table/tables/deals" });
+  const id = rowIds(s)[0]!;
+  const row = () => s.tables[s.active]!.rows[0]!;
+  const [a, b] = Object.keys(row()).filter((k) => k !== "id");
+  const next = run(s, { type: "editRow", rowId: id, values: { [a!]: "one", [b!]: undefined } });
+  assert.equal(next.tables[next.active]!.rows[0]![a!], "one");
+  assert.equal(next.tables[next.active]!.rows[0]![b!], undefined);
+  assert.equal(derive(next).undoName, "Edit Row");
+  assert.deepEqual(run(next, { type: "undo" }).tables[s.active]!.rows[0], row());
+  assert.equal(run(s, { type: "editRow", rowId: "nobody", values: { [a!]: "x" } }).tables, s.tables);
+});

@@ -17,7 +17,7 @@ import { Alert } from "react-native";
 import { css, html } from "react-strict-dom";
 import { addressedView, formQuestionList, newViewId, parseAddress, type ParsedTable, type Row, type View } from "@workspace.sh/table-core";
 import { joinPath } from "@workspace.sh/table-core/io";
-import { BodyEditor, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
+import { BodyEditor, EditRow, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
 import { viewAddress } from "./history.ts";
 import { OptionsInBar, remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
 import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -25,7 +25,7 @@ import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type ViewProps } from "@w
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
 import { linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
-import { rowTitleFor, sheetReaders } from "./edits.ts";
+import { rowNameFor, rowTitleFor, sheetReaders } from "./edits.ts";
 import { formTables } from "./moveForm.ts";
 import { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
 import type { Library } from "./library.ts";
@@ -246,6 +246,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   const [asked, setAsked] = useState({ add: 0, answers: 0 });
   // Raised by a form's +: its settings, with a question being added.
   const [askQuestion, setAskQuestion] = useState(0);
+  // The row open to be corrected, away from the table.
+  const [editing, setEditing] = useState<string | null>(null);
   // A large table's rows are saved from its index, after the rest of the file is written.
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>, later?: boolean) => Promise<boolean>) | null>(null);
   const flushIndexed = useRef<(() => Promise<void>) | null>(null);
@@ -450,6 +452,13 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     return { key, title: state.tables[key]?.meta.title ?? tableNameOf(key) };
   });
   const started = optionsInBar && !editsOff && !reviewing ? startOf(table, tableNameOf(state.active)) : null;
+  const opensRows = !editsOff && !reviewing && !table.indexed && view.layout !== "table";
+  // Gone once it's deleted, here or on another device.
+  const edited = editing === null ? undefined : table.rows.find((r) => r.id === editing);
+  // Closed for good then: the row put back by Undo doesn't open it again.
+  useEffect(() => {
+    if (editing !== null && (!edited || !opensRows)) setEditing(null);
+  }, [editing, edited, opensRows]);
   const filtered = filteredRows(state, derived, dispatch);
   const file: TableFileChrome = {
     tables,
@@ -578,6 +587,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(editsOff ? {} : reviewing ? reviewCallbacks(dispatch) : callbacks)}
         {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows } : {})}
         {...(attach && !editsOff && !reviewing ? { onAttachFile: attachFile } : {})}
+        // Away from the table, a row opens whole: a card, an event, a list's row, an answer.
+        {...(opensRows ? { onEditRow: setEditing, ...(view.layout !== "form" ? { onOpenBody: setEditing } : {}) } : {})}
         // Copying reads, so it's offered in a file to look at only too.
         {...(onCopyText ? { onCopyText } : {})}
         {...(remoteImages ? { remoteImages } : {})}
@@ -605,6 +616,25 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
             setAskQuestion(0);
             dispatch({ type: "settings", open: false, revert: true });
           }}
+        />
+      ) : null}
+      {edited && opensRows ? (
+        <EditRow
+          key={edited.id}
+          title={rowNameFor(table, edited.id) ?? (view.layout === "form" ? "Answer" : "Untitled")}
+          row={edited}
+          view={view}
+          schema={table.schema}
+          onSave={(values) => dispatch({ type: "editRow", rowId: edited.id, values })}
+          page={{
+            exists: table.bodies?.[edited.id] !== undefined,
+            open: () => {
+              setEditing(null);
+              dispatch({ type: "openPage", rowId: edited.id });
+            },
+          }}
+          onDelete={() => dispatch({ type: "deleteRow", rowId: edited.id })}
+          onClose={() => setEditing(null)}
         />
       ) : null}
       {state.openPage !== null ? (

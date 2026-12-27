@@ -75,6 +75,15 @@ export interface TableFormProps {
   onTyped?: (typed: boolean) => void;
   /** A row of its own above the form, in the form's style: its answers, which it opens. */
   lead?: FormLead;
+  /** What else can be done, under the questions: each a row that does it. */
+  tail?: FormAction[];
+}
+
+/** One thing to do, under a form's questions. */
+export interface FormAction {
+  label: string;
+  destructive?: boolean;
+  onPress: () => void;
 }
 
 /** A row above a form: a name, a value, and what opening it does. Without `onPress` it only says. */
@@ -182,6 +191,8 @@ export interface PictureSection {
 export interface FormPicture {
   /** A row above everything else; it opens when `opens`. */
   lead?: { label: string; value: string; opens: boolean };
+  /** Rows under the questions, each something to do. */
+  tail?: { label: string; destructive: boolean }[];
   title: string;
   /** The description, a paragraph each, as markdown. Absent once sent, closed or already answered. */
   description?: string[];
@@ -233,7 +244,9 @@ export type PictureAction =
   /** A folded section's title pressed. */
   | { type: "fold"; to: string }
   | { type: "another" }
-  | { type: "lead" };
+  | { type: "lead" }
+  /** The `n`th row of the tail pressed. */
+  | { type: "tail"; n: number };
 
 /** As on the web: what's wrong with a question is said a moment after it's left, so a press that follows lands where it was aimed. */
 const LEAVE_MS = 200;
@@ -248,7 +261,7 @@ export function draftNow(mode: "date" | "time" | "datetime", d: Date = new Date(
 }
 
 /** A form, filled in on a native platform: its picture and what to do with an action. */
-export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
+export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -340,6 +353,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
   trailRef.current = trail;
   const leadRef = useRef(lead);
   leadRef.current = lead;
+  const tailRef = useRef(tail);
+  tailRef.current = tail;
 
   const act = useCallback(
     (a: PictureAction) => {
@@ -417,6 +432,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
           });
         case "lead":
           return leadRef.current?.onPress?.();
+        case "tail":
+          return tailRef.current?.[a.n]?.onPress();
         case "another":
           tell({ type: "another" });
           setRound((n) => n + 1);
@@ -431,6 +448,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
 
   const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, trail, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
   if (autoFocus) markFocus(picture, firstTyped(form));
+  if (tail?.length) picture.tail = tail.map((t) => ({ label: t.label, destructive: t.destructive === true }));
   if (lead) picture.lead = { label: lead.label, value: lead.value, opens: !!lead.onPress };
   return { picture: bare ? questionsOnly(picture) : picture, act };
 }
