@@ -1331,3 +1331,55 @@ test("a file's only table can't be deleted; one with files attached says it can'
   const gone = run(asked, { type: "answer", response: "delete" });
   assert.equal(derive(gone).canUndo, false);
 });
+
+test("a form moved to another table asks there what it asked, under its own id, and leaves the answers it had", () => {
+  const field = (id: string, name: string, type: "string" | "integer", more = {}) => ({ id, name, type, ...more });
+  const base = run(start(), { type: "create", making: { kind: "file" }, name: "Survey" });
+  const from = base.active;
+  const form = { id: "ffffffffffffy", name: "Short", layout: "form" as const, fields: ["who", "score", "why"], form: { title: "Hello", questions: { who: { label: "Who?" }, why: { when: [{ field: "score", operator: "gt" as const, value: 3 }] } }, sections: [{ id: "s", text: "t", before: "score" }] } };
+  const answers: ParsedTable = {
+    ...base.tables[from]!,
+    schema: { ...base.tables[from]!.schema, fields: [field("a", "who", "string", { constraints: { required: true, maxLength: 9 } }), field("b", "score", "integer"), field("c", "why", "string"), field("d", "notes", "string")] },
+    rows: [{ id: "r1", who: "Ada", score: 5 }],
+    views: [form],
+  };
+  const made = run({ ...base, tables: { ...base.tables, [from]: answers } }, { type: "create", making: { kind: "table", bundle: "survey" }, name: "Testers" });
+  const to = made.active;
+  // It has a "score" of its own, which is text, and a row.
+  const other: ParsedTable = { ...made.tables[to]!, schema: { ...made.tables[to]!.schema, fields: [field("x", "title", "string"), field("y", "score", "string"), field("z", "why", "string")] }, rows: [{ id: "r2", title: "One" }] };
+  const s = run({ ...made, tables: { ...made.tables, [to]: other } }, { type: "showTable", key: from });
+  const moved = run(s, { type: "moveForm", to });
+  assert.equal(moved.active, to);
+  assert.equal(viewOf(moved), form.id);
+  const there = moved.tables[to]!;
+  assert.deepEqual(there.schema.fields.map((f) => [f.name, f.type]), [["title", "string"], ["score", "string"], ["why", "string"], ["who", "string"], ["score_2", "integer"]]);
+  // Not required of the row it had: of the form's answers.
+  assert.deepEqual(there.schema.fields.find((f) => f.name === "who")!.constraints, { maxLength: 9 });
+  const view = there.views.at(-1)!;
+  assert.deepEqual(view.fields, ["who", "score_2", "why"]);
+  assert.deepEqual(view.form!.questions, { who: { label: "Who?", required: true }, why: { when: [{ field: "score_2", operator: "gt", value: 3 }] } });
+  assert.equal(view.form!.sections![0]!.before, "score_2");
+  assert.deepEqual(there.rows, other.rows);
+  assert.deepEqual(moved.tables[from]!.rows, answers.rows);
+  assert.deepEqual(moved.tables[from]!.views.map((v) => v.layout), ["table"]);
+  const back = run(moved, { type: "undo" });
+  assert.equal(back.tables[to], s.tables[to]);
+  assert.equal(back.tables[from], s.tables[from]);
+});
+
+test("a form given a new table has its questions as all the columns there, and gives it its name", () => {
+  const base = run(start(), { type: "create", making: { kind: "file" }, name: "Survey" }, { type: "startAs", layout: "form" });
+  const id = viewOf(base);
+  const moved = run(base, { type: "moveForm", to: null });
+  assert.equal(moved.asking, null);
+  // The form is called Survey, and so is the table it leaves.
+  assert.equal(moved.tables[moved.active]!.meta.title, "Survey 2");
+  assert.equal(viewOf(moved), id);
+  const fields = moved.tables[moved.active]!.schema.fields.map((f) => f.name);
+  assert.deepEqual(fields, moved.tables[moved.active]!.views.at(-1)!.fields);
+  assert.ok(fields.length > 0);
+  assert.equal(moved.tables[base.active]!.views[0]!.layout, "table");
+  const back = run(moved, { type: "undo" });
+  assert.equal(back.tables[base.active], base.tables[base.active]);
+  assert.equal(back.tables[moved.active]!.schema.fields.length, 1);
+});

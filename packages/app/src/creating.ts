@@ -109,10 +109,17 @@ export function namePrompt(making: Making, bundles: Record<string, BundleMeta>):
   };
 }
 
-/** A new table's name where none is asked for: "Table 2", or the first after it not taken in its file. */
-export function nextTableName(tables: Record<string, ParsedTable>, bundle: string): string {
+/** A new table's name where none is asked for: `wanted`, or "Table 2", or the first numbered after it not taken in its file. */
+export function nextTableName(tables: Record<string, ParsedTable>, bundle: string, wanted = ""): string {
   const held = Object.entries(bundleTables(tables, bundle));
   const taken = new Set(held.map(([name, t]) => (t.meta.title ?? name).toLowerCase()));
+  const own = wanted.trim();
+  if (own) {
+    if (!taken.has(own.toLowerCase())) return own;
+    let n = 2;
+    while (taken.has(`${own} ${n}`.toLowerCase())) n++;
+    return `${own} ${n}`;
+  }
   let n = held.length + 1;
   while (taken.has(`table ${n}`)) n++;
   return `Table ${n}`;
@@ -191,4 +198,10 @@ export function startOf(table: ParsedTable, tableName: string): ViewLayout | nul
   // A column's id is its own; everything else is as starting made it.
   const said = (t: ParsedTable) => JSON.stringify([t.schema.fields.map(({ id: _id, ...f }) => f), Object.entries(t.views[0]!).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))]);
   return said(startedAs(view.layout, table, tableName)) === said(table) ? view.layout : null;
+}
+
+/** A new `.table` file that is a form from the start: its first question, and the table its answers go to, made with it. */
+export function newFormBundle(title: string, path: string, table: string): ReturnType<typeof newBundle> {
+  const made = newBundle(title, path, table);
+  return { ...made, tables: { ...made.tables, [table]: startedAs("form", made.tables[table]!, table) } };
 }
