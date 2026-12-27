@@ -27,6 +27,7 @@ import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
 import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
 import { TableDialogs } from "./TableDialogs.js";
+import { TablesMenu } from "./TablesMenu.js";
 import { styles } from "./theme.js";
 import { useSelected } from "./useSelected.js";
 import { ViewSettings } from "./ViewSettings.js";
@@ -207,7 +208,6 @@ function Opened({
   // The file's tables, and the views of the one on screen.
   const keys = Object.keys(bundleTables(state.tables, bundleOf(state.active))).map((name) => `${bundleOf(state.active)}/${name}`);
   const tableAt = Math.max(0, keys.indexOf(state.active));
-  const tablesPicker = useSelected<Gtk.DropDown>(tableAt, keys.join("\u0000"));
   // Its own views, and "To review" while answers wait for someone who can edit it (table-app's viewsOffered).
   const views = derived.views.filter((v) => !lookOnly || !isReview(v));
   const reviewing = isReview(view) && !lookOnly;
@@ -302,16 +302,20 @@ function Opened({
       <GtkBox ref={box} name="table-file" orientation={Gtk.Orientation.VERTICAL} vexpand hexpand controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
         {saving.kind !== "failed" ? null : saving.changedElsewhere ? <ChangedElsewhereBar file={saving.changedElsewhere} onAnswer={settleElsewhere} /> : <NotSavedBar message={saving.message} onTryAgain={() => void flush()} />}
         <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={6} marginBottom={6}>
-          {keys.length > 1 ? (
-            <GtkDropDown
-              ref={tablesPicker}
-              name="table-file-tables"
-              tooltipText="Table"
-              model={<StringList strings={keys.map((key) => state.tables[key]?.meta.title ?? tableNameOf(key))} />}
-              onNotifySelected={(index) => {
-                const key = index === null ? undefined : keys[index];
-                if (key && key !== state.active) dispatch({ type: "showTable", key });
-              }}
+          {keys.length > 1 || !lookOnly ? (
+            <TablesMenu
+              titles={keys.map((key) => state.tables[key]?.meta.title ?? tableNameOf(key))}
+              selected={tableAt}
+              onSelect={(index) => dispatch({ type: "showTable", key: keys[index]! })}
+              edits={
+                lookOnly
+                  ? undefined
+                  : {
+                      onNew: () => dispatch({ type: "create", making: { kind: "table", bundle: bundleOf(state.active) } }),
+                      onRename: () => dispatch({ type: "renameTable" }),
+                      ...(keys.length > 1 ? { onDelete: () => dispatch({ type: "deleteTable" }) } : {}),
+                    }
+              }
             />
           ) : null}
           {views.length > 1 ? (

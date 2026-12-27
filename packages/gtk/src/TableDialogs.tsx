@@ -4,10 +4,34 @@
 
 import * as Adw from "@gtkx/gi/adw";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
-import { rowTitleFor, type AppAction, type AppState } from "@workspace.sh/table-app";
+import { GtkEntry } from "@gtkx/jsx/gtk";
+import { rowTitleFor, type AppAction, type AppState, type NamePrompt } from "@workspace.sh/table-app";
 import type { ParsedTable } from "@workspace.sh/table-core";
+import { useState } from "react";
 
 import { RowPage } from "./RowPage.js";
+
+/** Ask for a name, worded by table-app's namePrompt; what's typed goes to `onName` as it is. */
+export function NameDialog({ prompt, onName, onClose }: { prompt: NamePrompt; onName: (typed: string) => void; onClose: () => void }) {
+  const [name, setName] = useState(prompt.value ?? "");
+  return (
+    <AdwAlertDialog
+      heading={prompt.heading}
+      closeResponse="cancel"
+      defaultResponse="create"
+      responses={[
+        { id: "cancel", label: "Cancel" },
+        { id: "create", label: prompt.action, appearance: Adw.ResponseAppearance.SUGGESTED },
+      ]}
+      onResponse={(response) => {
+        if (response === "create") onName(name);
+        onClose();
+      }}
+    >
+      <GtkEntry text={prompt.value ?? ""} placeholderText={prompt.placeholder} activatesDefault onChanged={(e) => setName(e.getText())} />
+    </AdwAlertDialog>
+  );
+}
 
 export function TableDialogs({ state, dispatch, table }: { state: AppState; dispatch: (action: AppAction) => void; table: ParsedTable }) {
   const asking = state.asking;
@@ -35,6 +59,13 @@ export function TableDialogs({ state, dispatch, table }: { state: AppState; disp
             ...(r.destructive ? { appearance: Adw.ResponseAppearance.DESTRUCTIVE } : {}),
           }))}
           onResponse={(response) => dispatch({ type: "answer", response })}
+        />
+      ) : null}
+      {asking?.kind === "name" ? (
+        <NameDialog
+          prompt={asking.prompt}
+          onName={(text) => dispatch({ type: "answer", response: "create", text })}
+          onClose={() => dispatch({ type: "answer", response: "cancel" })}
         />
       ) : null}
       {state.telling ? (
