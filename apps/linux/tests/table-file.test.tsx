@@ -1,4 +1,6 @@
+import * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
+import { getClassType } from "@gtkx/runtime";
 import { GtkWindow } from "@gtkx/jsx/gtk";
 import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { TableFile } from "@workspace.sh/table-gtk/embed";
@@ -8,7 +10,7 @@ import { filesOfFolder, readTableArchive } from "@workspace.sh/table-core";
 import { bundleToArchive } from "@workspace.sh/table-app";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -34,6 +36,22 @@ const open = (path: string) =>
     </GtkWindow>,
   );
 const picker = async (name: string) => (await screen.findAllByName(name))[0] as Gtk.DropDown;
+/** The Tables menu, and choosing one of its actions as its entries do. */
+const tablesMenu = async () => (await screen.findAllByName("table-file-tables"))[0] as Gtk.MenuButton;
+const choose = async (action: string) => {
+  const menu = await tablesMenu();
+  await act(() => {
+    menu.activateAction(`tables.${action}`, null);
+  });
+};
+/** What the menu holds, section by section. */
+const entries = async () => {
+  const model = ((await tablesMenu()).getPopover() as Gtk.PopoverMenu).getMenuModel()!;
+  return Array.from({ length: model.getNItems() }, (_, s) => {
+    const section = model.getItemLink(s, "section")!;
+    return Array.from({ length: section.getNItems() }, (_, i) => section.getItemAttributeValue(i, "label", null)!.getString()[0]);
+  });
+};
 const pick = (dropDown: Gtk.DropDown, index: number) =>
   act(() => {
     dropDown.setSelected(index);
@@ -56,17 +74,16 @@ describe("a .table opened as a document", () => {
     // projects is the first table of projects.table; its first view is a table of seventeen rows.
     expect(await screen.findByText("Workspace v1")).toBeDefined();
     await waitFor(async () => expect(await count()).toBe("17 of 17 rows"));
-    const tables = await picker("table-file-tables");
     const views = await picker("table-file-views");
-    expect(tables.getSelected()).toBe(0);
-    expect((tables.getModel() as Gtk.StringList).getNItems()).toBe(2);
+    expect((await tablesMenu()).getLabel()).toBe("Projects");
+    expect((await entries())[0]).toEqual(["Projects", "Tasks"]);
     expect((views.getModel() as Gtk.StringList).getString(0)).toBe("All projects · Table");
   });
 
   it("goes to another table, and another view, when they are chosen", async () => {
     await open(join(root, "projects.table"));
     await screen.findByText("Workspace v1");
-    await pick(await picker("table-file-tables"), 1);
+    await choose("show-1");
     expect(await screen.findByText("Land .table extension")).toBeDefined();
     await waitFor(async () => expect(await count()).toBe("8 of 8 rows"));
     expect(await screen.findByText("+ New row")).toBeDefined();
@@ -134,7 +151,7 @@ describe("a .table opened as a document", () => {
       </GtkWindow>,
     );
     await waitFor(async () => {
-      expect((await picker("table-file-tables")).getSelected()).toBe(1);
+      expect((await tablesMenu()).getLabel()).toBe("Tasks");
       expect((await picker("table-file-views")).getSelected()).toBe(1);
     });
   });
@@ -149,7 +166,7 @@ describe("a .table opened as a document", () => {
     );
     // A task's project is a linked row of the projects table: this one has a page.
     await userEvent.click(await cell("Table file format spike"));
-    await waitFor(async () => expect((await picker("table-file-tables")).getSelected()).toBe(0));
+    await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Projects"));
     expect(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Done" })).toBeDefined();
     // Not handed to the app: it was in this file.
     expect(opened).toEqual([]);
@@ -213,7 +230,7 @@ describe("a .table opened as a document", () => {
     await waitFor(() => expect(readFileSync(join(tasks, "rows", "0001.ndjson"), "utf8").split("\n")[0]).toContain("Edited through the index"), { timeout: 30_000 });
     expect(readFileSync(join(tasks, "rows", "0001.ndjson"), "utf8").trimEnd().split("\n")).toHaveLength(50_000);
     // The file's other table is held in memory as ever.
-    await pick(await picker("table-file-tables"), 0);
+    await choose("show-0");
     expect(await screen.findByText("Workspace v1")).toBeDefined();
   }, 60_000);
 
@@ -244,12 +261,97 @@ describe("a .table opened as a document", () => {
     await userEvent.click(await cell("Acme Supplies"));
     expect(opened).toEqual([`${join(root, "suppliers.table")}#table=suppliers&row=s1`]);
     // The file beside it is read, not shown as one of this file's tables.
-    expect(screen.queryAllByName("table-file-tables")).toHaveLength(0);
+    expect((await entries())[0]).toHaveLength(1);
   });
 
   it("says why when it can't be opened", async () => {
     await open(join(root, "nowhere.table"));
     expect(await screen.findByText("“nowhere.table” isn’t there any more.")).toBeDefined();
+  });
+});
+
+describe("a file's tables, from its Tables menu", () => {
+  const tablesOf = (path: string) => (JSON.parse(readFileSync(join(path, "meta.json"), "utf8")) as { tables?: string[] }).tables;
+  const answer = async (name: string) => userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name }));
+  const typeName = async (text: string) => {
+    const entry = (await screen.findAllByRole(Gtk.AccessibleRole.TEXT_BOX)).find((w) => w.getMapped() && w.getRoot() && w.getAncestor(getClassType(Adw.Dialog) as never)) as unknown as Gtk.Entry;
+    await userEvent.clear(entry as never);
+    await userEvent.type(entry as never, text);
+  };
+
+  it("is there for a file with one table, and makes, renames and deletes one, each in the file", async () => {
+    const path = join(root, "one.table");
+    const row = { id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada" };
+    mkdirSync(join(path, "tables", "people", "rows"), { recursive: true });
+    writeFileSync(join(path, "meta.json"), JSON.stringify({ title: "One", tables: ["people"] }));
+    writeFileSync(join(path, "tables", "people", "schema.json"), JSON.stringify({ fields: [{ id: "aaaaaaaaaaaaa", name: "name", type: "string" }] }));
+    writeFileSync(join(path, "tables", "people", "meta.json"), JSON.stringify({ title: "People_here" }));
+    writeFileSync(join(path, "tables", "people", "rows", "0001.ndjson"), `${JSON.stringify(row)}\n`);
+    await open(path);
+    await screen.findByText("Ada");
+    // Its only table can't be deleted. An underscore is drawn, not read as a mark.
+    expect((await tablesMenu()).getLabel()).toBe("People_here");
+    expect(await entries()).toEqual([["People__here"], ["New Table…", "Rename Table…"]]);
+
+    await choose("new");
+    await screen.findByText("New table in One");
+    await typeName("Sign-ups");
+    await answer("Create");
+    await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Sign-ups"));
+    await waitFor(() => expect(tablesOf(path)).toEqual(["people", "sign-ups"]), { timeout: 10_000 });
+    expect(await entries()).toEqual([["People__here", "Sign-ups"], ["New Table…", "Rename Table…", "Delete Table…"]]);
+
+    await choose("rename");
+    await screen.findByText("Rename Table");
+    await typeName("Testers");
+    await answer("Rename");
+    await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Testers"));
+    // Its title: the name addresses and relations go by stays.
+    await waitFor(() => expect(JSON.parse(readFileSync(join(path, "tables", "sign-ups", "meta.json"), "utf8")).title).toBe("Testers"), { timeout: 10_000 });
+
+    // Deleted once asked, with what goes said; cancelled, nothing is.
+    await choose("show-0");
+    await choose("delete");
+    await screen.findByText("Delete “People_here”?");
+    await screen.findByText("The table, with its 1 row, is removed from the file.");
+    await answer("Cancel");
+    expect((await tablesMenu()).getLabel()).toBe("People_here");
+    await choose("delete");
+    await answer("Delete");
+    await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Testers"));
+    await waitFor(() => expect(tablesOf(path)).toEqual(["sign-ups"]), { timeout: 10_000 });
+    await waitFor(() => expect(existsSync(join(path, "tables", "people"))).toBe(false), { timeout: 10_000 });
+    // And put back whole.
+    await userEvent.keyboard(await tablesMenu(), "{Control>}z{/Control}");
+    await waitFor(() => expect(readFileSync(join(path, "tables", "people", "rows", "0001.ndjson"), "utf8")).toContain("Ada"), { timeout: 10_000 });
+    expect((await entries())[0]).toHaveLength(2);
+  }, 60_000);
+
+  it("does the same in a single file", async () => {
+    const path = join(root, "single", "crm.table");
+    mkdirSync(join(root, "single"));
+    writeFileSync(path, await bundleToArchive("crm", { ...(await readBundle(nodeFs, join(root, "crm.table"))), files: await filesOfFolder(nodeFs, join(root, "crm.table")) }));
+    const before = Object.keys((await readTableArchive(new Uint8Array(readFileSync(path)))).tables);
+    await open(path);
+    await tablesMenu();
+    await choose("new");
+    await typeName("Testers");
+    await answer("Create");
+    await waitFor(async () => expect(Object.keys((await readTableArchive(new Uint8Array(readFileSync(path)))).tables).sort()).toEqual([...before, "testers"].sort()), { timeout: 10_000 });
+    await choose("delete");
+    await answer("Delete");
+    await waitFor(async () => expect(Object.keys((await readTableArchive(new Uint8Array(readFileSync(path)))).tables).sort()).toEqual([...before].sort()), { timeout: 10_000 });
+    expect(statSync(path).isFile()).toBe(true);
+  }, 60_000);
+
+  it("offers only the file's tables where it's to look at, and nothing for one table", async () => {
+    await render(
+      <GtkWindow defaultWidth={1000} defaultHeight={700}>
+        <TableFile path={join(root, "projects.table")} readOnly />
+      </GtkWindow>,
+    );
+    await cell("Workspace v1");
+    expect(await entries()).toEqual([["Projects", "Tasks"]]);
   });
 });
 

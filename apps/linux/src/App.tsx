@@ -25,7 +25,7 @@ import {
   AdwToolbarView,
   AdwWindowTitle,
 } from "@gtkx/jsx/adw";
-import { GtkBox, GtkButton, GtkEntry, GtkGestureClick, GtkLabel, GtkMenuButton, GtkOverlay, GtkPopoverMenu, GtkProgressBar, GtkToggleButton, GtkListBox, GtkListBoxRow, GtkScrolledWindow, GtkSearchEntry } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkGestureClick, GtkLabel, GtkMenuButton, GtkOverlay, GtkPopoverMenu, GtkProgressBar, GtkToggleButton, GtkListBox, GtkListBoxRow, GtkScrolledWindow, GtkSearchEntry } from "@gtkx/jsx/gtk";
 import { GMenu, GSimpleAction, GSimpleActionGroup } from "@gtkx/jsx/gio";
 import { quit } from "@gtkx/react";
 import {
@@ -69,7 +69,6 @@ import {
   tableNameOf,
   loadArrangements,
   type Confirm,
-  type NamePrompt,
   type Place,
   loadingViewRows,
   departedText,
@@ -94,6 +93,7 @@ import {
   DisplayControls,
   DisplaySettingsProvider,
   LayoutView,
+  NameDialog,
   RowPage,
   ViewSettings,
 } from "@workspace.sh/table-gtk";
@@ -535,28 +535,6 @@ function ConfirmDialog({ prompt, onResponse }: { prompt: Confirm; onResponse: (r
       }))}
       onResponse={onResponse}
     />
-  );
-}
-
-/** Ask for a name, worded by table-app's namePrompt; what's typed goes to `onName` as it is. */
-function NameDialog({ prompt, onName, onClose }: { prompt: NamePrompt; onName: (typed: string) => void; onClose: () => void }) {
-  const [name, setName] = useState(prompt.value ?? "");
-  return (
-    <AdwAlertDialog
-      heading={prompt.heading}
-      closeResponse="cancel"
-      defaultResponse="create"
-      responses={[
-        { id: "cancel", label: "Cancel" },
-        { id: "create", label: prompt.action, appearance: Adw.ResponseAppearance.SUGGESTED },
-      ]}
-      onResponse={(response) => {
-        if (response === "create") onName(name);
-        onClose();
-      }}
-    >
-      <GtkEntry text={prompt.value ?? ""} placeholderText={prompt.placeholder} activatesDefault onChanged={(e) => setName(e.getText())} />
-    </AdwAlertDialog>
   );
 }
 
