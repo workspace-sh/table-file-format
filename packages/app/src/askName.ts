@@ -14,8 +14,9 @@ export function askName(prompt: NamePrompt, onText: (text: string) => void, onCa
     prompt.heading,
     undefined,
     [
-      { text: "Cancel", style: "cancel", onPress: onCancel },
+      // First: on the Mac the first button is the one Return presses. iOS puts Cancel in its own place, whatever the order.
       { text: prompt.action, onPress: (text?: string) => onText(text ?? "") },
+      { text: "Cancel", style: "cancel", onPress: onCancel },
     ],
     "plain-text",
     prompt.value ?? "",
