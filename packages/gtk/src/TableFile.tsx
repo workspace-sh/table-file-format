@@ -8,9 +8,10 @@
 
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
+import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, filteredRows, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -296,6 +297,8 @@ function Opened({
     return true;
   };
 
+  const filtered = filteredRows(state, derived, dispatch);
+
   return (
     <DisplaySettingsProvider value={display}>
      <AttachmentsProvider value={cellFiles.urlOf}>
@@ -330,7 +333,7 @@ function Opened({
               }}
             />
           ) : null}
-          <GtkLabel name="table-file-count" label={derived.summary.count} hexpand xalign={0} cssClasses={["dim-label"]} />
+          {filtered ? <GtkBox hexpand /> : <GtkLabel name="table-file-count" label={derived.summary.count} hexpand xalign={0} cssClasses={["dim-label"]} />}
           {fromArchive ? <GtkLabel label="To look at only: there’s nowhere to save changes" cssClasses={["dim-label", "caption"]} /> : null}
           <ProblemsMark items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
           {/* A form view has no rows to search. */}
@@ -345,10 +348,22 @@ function Opened({
           {lookOnly ? null : (
             <>
               <GtkButton iconName="list-add-symbolic" tooltipText="New View" cssClasses={["flat"]} onClicked={() => dispatch({ type: "addView", id: newId() })} />
-              <GtkButton iconName="emblem-system-symbolic" tooltipText="View Settings" cssClasses={["flat"]} onClicked={() => setSettingsOpen(true)} />
+              <GtkButton iconName="emblem-system-symbolic" tooltipText="View Settings" cssClasses={["flat"]} onClicked={() => {
+                // The settings are the view's own, its filter among them: shown as it is saved.
+                if (filtered?.showingAll) filtered.toggle();
+                setSettingsOpen(true);
+              }} />
             </>
           )}
         </GtkBox>
+        {/* The rows the view's filter hides, shown for this reader only, and the filter again: a line of its own, so
+            what says why rows are missing is read whole. */}
+        {filtered ? (
+          <GtkBox spacing={4} marginStart={12} marginEnd={12} marginBottom={6}>
+            <GtkLabel name="table-file-count" label={filtered.text} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={["dim-label"]} />
+            <GtkButton name="table-file-show-all" label={filtered.action} cssClasses={["flat"]} onClicked={filtered.toggle} />
+          </GtkBox>
+        ) : null}
         <ProblemsNotice items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
         {cellItem ? <CellFixBar item={cellItem} onFix={fix} onOpen={(id) => setProblemsOpen({ focus: id })} /> : null}
         {table.indexed ? (

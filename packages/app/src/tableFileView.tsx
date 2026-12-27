@@ -36,6 +36,7 @@ import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
 import { nextTableName, startOf } from "./creating.ts";
+import { filteredRows, type FilteredRows } from "./filteredRows.ts";
 import { isReview, offeredName, waitingCount } from "./review.ts";
 import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
@@ -69,7 +70,7 @@ export interface TableFileChrome {
    * While the view has a filter that hides rows: what to say of it, and showing them all, or the filter again. This
    * viewer's own, until they put it back: the view is as it was for everyone. Absent while searching, and where nothing is hidden.
    */
-  filtered?: { text: string; action: string; showingAll: boolean; toggle: () => void };
+  filtered?: FilteredRows;
   /** The same as numbers: rows shown, out of how many (the search's while searching). */
   shown: number;
   total: number;
@@ -449,13 +450,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     return { key, title: state.tables[key]?.meta.title ?? tableNameOf(key) };
   });
   const started = optionsInBar && !editsOff && !reviewing ? startOf(table, tableNameOf(state.active)) : null;
-  const hides = (derived.view.filter?.length ?? 0) > 0 && !state.search.trim();
-  const showingAllRows = hides && derived.arrangement?.filter === null;
-  const filtered = showingAllRows
-    ? { text: `All ${derived.summary.total.toLocaleString(derived.locale)} rows`, action: "Filter Again", showingAll: true, toggle: () => dispatch({ type: "showAllRows", on: false }) }
-    : hides && derived.summary.shown < derived.summary.total
-      ? { text: derived.summary.count, action: "Show All", showingAll: false, toggle: () => dispatch({ type: "showAllRows", on: true }) }
-      : undefined;
+  const filtered = filteredRows(state, derived, dispatch);
   const file: TableFileChrome = {
     tables,
     address: viewAddress(state.active, view.id, state.openPage ?? undefined),
@@ -487,7 +482,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     addView: () => dispatch({ type: "addView", id: newViewId() }),
     openSettings: () => {
       // The settings are the view's own, its filter among them: shown as it is saved.
-      if (showingAllRows) dispatch({ type: "showAllRows", on: false });
+      if (filtered?.showingAll) filtered.toggle();
       dispatch({ type: "settings", open: true });
     },
     canUndo: derived.canUndo,

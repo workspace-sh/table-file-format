@@ -23,6 +23,7 @@ export * from "./sidebar.ts";
 export * from "./library.ts";
 export * from "./filesTree.ts";
 export * from "./viewSummary.ts";
+export * from "./filteredRows.ts";
 export * from "./confirm.ts";
 export * from "./commands.ts";
 export * from "./resetting.ts";

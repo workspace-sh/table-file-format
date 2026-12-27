@@ -6,6 +6,7 @@ import { bundles as fixtures } from "@workspace.sh/table-fixtures";
 
 import { derive, initialAppState, isEditable, tableApp, viewCallbacks, viewIdOf, type AppAction, type AppState } from "./appState.ts";
 import { fromBundle } from "./bundles.ts";
+import { filteredRows } from "./filteredRows.ts";
 import { namedForLayout, newView, withNewFile } from "./creating.ts";
 import { viewAddress } from "./history.ts";
 import type { Library } from "./library.ts";
@@ -1398,4 +1399,13 @@ test("showing all the rows a filter hides is this viewer's own, keeps their sort
   assert.equal(derive(sorted).shown.rows.length, 1);
   assert.deepEqual(derive(sorted).shown.view.sort, [{ field: "title", direction: "desc" }]);
   assert.equal(run(all, { type: "showAllRows", on: false }).arrangements[s.active], undefined);
+  // What's said of it, and the way there and back. Nothing while searching.
+  const sent: AppAction[] = [];
+  const said = (at: AppState) => filteredRows(at, derive(at), (a) => sent.push(a));
+  assert.deepEqual([said(s)?.text, said(s)?.action], ["1 of 2 rows · Filtered by title", "Show All"]);
+  assert.deepEqual([said(all)?.text, said(all)?.action], ["All 2 rows", "Filter Again"]);
+  said(s)!.toggle();
+  said(all)!.toggle();
+  assert.deepEqual(sent, [{ type: "showAllRows", on: true }, { type: "showAllRows", on: false }]);
+  assert.equal(said(run(s, { type: "search", text: "a" })), undefined);
 });
