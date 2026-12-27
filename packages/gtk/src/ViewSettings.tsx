@@ -81,6 +81,7 @@ import {
   CHART_TYPE_LABELS,
   CHART_TYPES,
   chartBucket,
+  ANSWERS_NOTE,
   answersInChoice,
   chartFields,
   chartType,
@@ -310,7 +311,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
               </>
             ) : null}
             {view.layout === "form" && answersIn !== undefined ? (
-              <Choice title="Save Answers In" options={answersInChoice(answersIn).options} value={answersIn.table} onChange={(v) => v !== undefined && answersInChoice(answersIn).choose(v)} />
+              <Choice title="Save Answers In" subtitle={ANSWERS_NOTE} options={answersInChoice(answersIn).options} value={answersIn.table} onChange={(v) => v !== undefined && answersInChoice(answersIn).choose(v)} />
             ) : null}
             {view.layout === "gallery" ? (
               <Choice title="Cards Lead With" options={fieldOptions(choices.live)} value={view.gallery_field} none="Nothing" onChange={(f) => onChange({ gallery_field: f })} />
