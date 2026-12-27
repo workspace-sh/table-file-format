@@ -8649,6 +8649,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
           // The Mac: the month's name and its year, each opening a menu of its own.
           <html.div style={styles.calendarJump}>
             <SelectControl
+              fit
               value={String(cursorDate.getMonth())}
               options={names.map((name, m) => ({ value: String(m), label: name }))}
               onChange={(m) => jumpMonth(cursorDate.getFullYear(), Number(m))}
@@ -8657,6 +8658,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
             />
             {range === "week" ? null : (
               <SelectControl
+                fit
                 value={String(cursorDate.getFullYear())}
                 options={pickYears.map((y) => ({ value: String(y), label: String(y) }))}
                 onChange={(y) => jumpMonth(Number(y), cursorDate.getMonth())}
