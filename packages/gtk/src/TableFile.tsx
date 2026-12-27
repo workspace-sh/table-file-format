@@ -10,7 +10,7 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -20,6 +20,7 @@ import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useCellFiles } from "./cellFiles.js";
+import { ChooseLayout } from "./ChooseLayout.js";
 
 import { LayoutView } from "./LayoutView.js";
 import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
@@ -296,6 +297,9 @@ function Opened({
     return true;
   };
 
+  // While nothing has been done with a new table, what it is to be is offered.
+  const startLayout = lookOnly || reviewing ? null : startOf(table, tableNameOf(state.active));
+
   return (
     <DisplaySettingsProvider value={display}>
      <AttachmentsProvider value={cellFiles.urlOf}>
@@ -330,6 +334,7 @@ function Opened({
               }}
             />
           ) : null}
+          {startLayout ? <ChooseLayout layout={startLayout} onChoose={(layout) => dispatch({ type: "startAs", layout })} /> : null}
           <GtkLabel name="table-file-count" label={derived.summary.count} hexpand xalign={0} cssClasses={["dim-label"]} />
           {fromArchive ? <GtkLabel label="To look at only: there’s nowhere to save changes" cssClasses={["dim-label", "caption"]} /> : null}
           <ProblemsMark items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />

@@ -327,6 +327,35 @@ describe("a file's tables, from its Tables menu", () => {
     expect((await entries())[0]).toHaveLength(2);
   }, 60_000);
 
+  it("offers a new table a layout until something is done with it", async () => {
+    const path = join(root, "projects.table");
+    await open(path);
+    await cell("Workspace v1");
+    const offered = () => screen.queryAllByName("table-file-choose-layout")[0] as Gtk.MenuButton | undefined;
+    const start = (layout: string) =>
+      act(() => {
+        offered()!.activateAction(`start.${layout}`, null);
+      });
+    // A table with rows in it is what it is.
+    expect(offered()).toBeUndefined();
+    await choose("new");
+    await typeName("Plans");
+    await answer("Create");
+    await waitFor(() => expect(offered()).toBeDefined());
+    const views = () => (JSON.parse(readFileSync(join(path, "tables", "plans", "views.json"), "utf8")) as { layout: string }[]).map((v) => v.layout);
+    const fields = () => (JSON.parse(readFileSync(join(path, "tables", "plans", "schema.json"), "utf8")) as { fields: unknown[] }).fields.length;
+    await start("calendar");
+    await waitFor(() => expect(views()).toEqual(["calendar"]), { timeout: 10_000 });
+    expect(fields()).toBe(2);
+    // Another can be chosen, and leaves nothing of the last behind.
+    await start("table");
+    await waitFor(() => expect(views()).toEqual(["table"]), { timeout: 10_000 });
+    expect(fields()).toBe(1);
+    // A row in it, and it isn't offered any more.
+    await userEvent.click(await cell("+ New row"));
+    await waitFor(() => expect(offered()).toBeUndefined());
+  }, 60_000);
+
   it("does the same in a single file", async () => {
     const path = join(root, "single", "crm.table");
     mkdirSync(join(root, "single"));
