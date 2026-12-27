@@ -7524,6 +7524,7 @@ export function GalleryView({
   schema,
   bodies,
   onOpenBody,
+  onEditRow,
   onAddRow,
   allRows,
   relatedTables,
@@ -7643,7 +7644,10 @@ export function GalleryView({
           {() => (
           <html.div
             ref={cards.cardRef(row.id)}
-            onClick={() => cards.setFocusId(row.id)}
+            onClick={() => {
+              cards.setFocusId(row.id);
+              onEditRow?.(row.id);
+            }}
             style={[
               styles.galleryCardLook,
               tintOf(colorsOf(row).row),

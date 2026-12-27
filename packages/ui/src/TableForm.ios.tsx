@@ -108,6 +108,13 @@ export function TableForm(props: TableFormProps) {
           {picture.lead ? <Lead lead={picture.lead} act={act} /> : null}
           <Heading picture={picture} act={act} />
           <Body picture={picture} act={act} hold={hold} />
+          {picture.tail ? (
+            <Section modifiers={CARD}>
+              {picture.tail.map((t, i) => (
+                <Button key={t.label} label={t.label} {...(t.destructive ? { role: "destructive" as const } : {})} onPress={() => act({ type: "tail", n: i })} />
+              ))}
+            </Section>
+          ) : null}
           {page ? (
             // Room to scroll the last of it clear of the screen's bottom bar.
             <Section>

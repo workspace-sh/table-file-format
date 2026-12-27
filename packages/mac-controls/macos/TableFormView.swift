@@ -36,6 +36,9 @@ struct FormPicture: Decodable {
   /// A row above the form, which may open something.
   struct Lead: Decodable { let label: String; let value: String; let opens: Bool }
   let lead: Lead?
+  /// Rows under the questions, each something to do.
+  struct Tail: Decodable { let label: String; let destructive: Bool }
+  let tail: [Tail]?
 
   struct Section: Decodable, Identifiable {
     struct Room: Decodable { let text: String; let over: Bool }
@@ -152,6 +155,15 @@ struct TableFormContent: View {
           }
         }
         content(picture)
+        if let tail = picture.tail {
+          SwiftUI.Section {
+            ForEach(Array(tail.enumerated()), id: \.offset) { n, item in
+              Button(item.label, role: item.destructive ? .destructive : nil) { model.act(["type": "tail", "n": n]) }
+                .buttonStyle(.plain)
+                .foregroundStyle(item.destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+            }
+          }
+        }
       }
       .formStyle(.grouped)
       // In a page that scrolls, the page does the scrolling, and the form tells React how tall it is,

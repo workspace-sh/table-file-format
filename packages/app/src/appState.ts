@@ -238,6 +238,8 @@ export type AppAction =
   | { type: "settings"; open: boolean; revert?: boolean }
   // Edits to the view on screen: ViewProps' callbacks, one to one
   | { type: "updateRow"; rowId: string; field: string; value: unknown }
+  /** Several of a row's columns, as one edit. */
+  | { type: "editRow"; rowId: string; values: Record<string, unknown> }
   /** Fixes a person chose for the table's problems (table-core's problemsOf), made as one edit called `name`. */
   | { type: "applyFixes"; fixes: Fix[]; name: string }
   /** A cell given its own formula (D52), in the stored form; null takes it away. */
@@ -538,7 +540,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
  * a file opened or read again, rows moved into the index, the examples
  * reset, a field's change and what it does to the rows.
  */
-const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["addHeld", "updateRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
+const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["addHeld", "updateRow", "editRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
 
 /** Where you are in the view on screen, all of it: what history keeps as it's left. */
 function placeOf(state: AppState): Place {
@@ -864,6 +866,9 @@ function step(state: AppState, action: AppAction): AppState {
         return queued(state, state.active, { kind: "cell", rowId: action.rowId, field: action.field, value: action.value }, { name: cellEditName(state, action.field), back: null });
       }
       return edit(state, cellEditName(state, action.field), (t) => withCell(t, action.rowId, action.field, action.value));
+    case "editRow":
+      if (state.tables[state.active]?.indexed) return Object.entries(action.values).reduce((s: AppState, [field, value]) => tableApp(s, { type: "updateRow", rowId: action.rowId, field, value }), state);
+      return edit(state, "Edit Row", (t) => (t.rows.some((r) => r.id === action.rowId) ? Object.entries(action.values).reduce((held, [field, value]) => withCell(held, action.rowId, field, value), t) : t));
     case "setCellFormula":
       // A column a form fills holds values only (SPEC section 9, "Forms"): a formula is taken out there, never put in.
       if (action.expr !== null && formQuestionList(state.tables[state.active]?.views).includes(action.field)) return state;

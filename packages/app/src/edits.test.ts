@@ -143,10 +143,10 @@ test("deleting a row names it, says whether its page goes, and closes that page 
   const projects = tables["projects"]!;
   const withDoc = deletingRow(projects, "1h38m5st7rwanz3hyjb6dy8igr", "1h38m5st7rwanz3hyjb6dy8igr");
   assert.equal(withDoc.prompt.heading, `Delete “${rowTitleFor(projects, "1h38m5st7rwanz3hyjb6dy8igr")}”?`);
-  assert.equal(withDoc.prompt.body, "The row and its page are removed from the file.\nRow ID: 1h38m5st7rwanz3hyjb6dy8igr");
+  assert.equal(withDoc.prompt.body, "The row and its page are removed from the file.");
   assert.equal(withDoc.closeBody, true);
   const plain = deletingRow(tasks, "ytjc8tj8w8ftnbf9h86s5k9jfk", "1h38m5st7rwanz3hyjb6dy8igr");
-  assert.equal(plain.prompt.body, "The row is removed from the file.\nRow ID: ytjc8tj8w8ftnbf9h86s5k9jfk");
+  assert.equal(plain.prompt.body, "The row is removed from the file.");
   // A row with no text to name it by: the heading doesn't name it by its id.
   const blank = { ...tasks, rows: [...tasks.rows, { id: "r_blank" }] };
   assert.equal(deletingRow(blank, "r_blank", null).prompt.heading, "Delete this row?");

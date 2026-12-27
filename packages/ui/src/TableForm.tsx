@@ -49,7 +49,7 @@ import {
   firstTyped,
   initialDrafts,
 } from "./formFill";
-import type { FormHandle, FormLead } from "./formPicture";
+import type { FormAction, FormHandle, FormLead } from "./formPicture";
 import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
 
@@ -94,6 +94,8 @@ export interface TableFormProps {
   onTyped?: (typed: boolean) => void;
   /** A row of its own above the form: its answers, which it opens. */
   lead?: FormLead;
+  /** What else can be done, under the questions: each a row that does it. */
+  tail?: FormAction[];
 }
 
 /**
@@ -105,7 +107,7 @@ const LEAVE_MS = 200;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- React Strict DOM types its events and refs as any. */
 
-export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead }: TableFormProps) {
+export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail }: TableFormProps) {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -514,6 +516,11 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         ) : null}
         {bare ? null : heading}
         {body}
+        {tail?.map((t) => (
+          <html.button key={t.label} type="button" style={[styles.lead, styles.tail, t.destructive && styles.tailDestructive]} onClick={t.onPress}>
+            <html.span>{t.label}</html.span>
+          </html.button>
+        ))}
       </html.div>
       <html.div role="status" style={styles.unseen}>
         {/* The same words again are said again only if they differ. */}
@@ -960,6 +967,8 @@ const styles = css.create({
     cursor: "pointer",
   },
   leadValue: { color: "#8e8e93" },
+  tail: { marginBottom: 8 },
+  tailDestructive: { color: { default: "#d70015", "@media (prefers-color-scheme: dark)": "#ff6961" } },
   previewColumn: {
     paddingTop: "2rem",
     paddingBottom: "2.5rem",

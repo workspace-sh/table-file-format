@@ -3,7 +3,7 @@
 // On a phone it's the system's list, in the sheet's own form; on the Mac the
 // inspector's, beside the form; elsewhere the same, drawn here.
 
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import type { Row, TableSchema, View } from "@workspace.sh/table-core";
@@ -21,13 +21,18 @@ import { OptionsInBar, useAskedFromBar } from "./viewMemory";
  * The form's row for its answers, and their sheet. `rows` is null where the
  * answers aren't held (a table read from its index), which has no row.
  */
-export function useAnswers({ view, schema, rows }: { view: View; schema: TableSchema; rows: readonly Row[] | null }): { lead: FormLead | undefined; sheet: ReactNode } {
+export function useAnswers({ view, schema, rows, onEdit, onDelete }: { view: View; schema: TableSchema; rows: readonly Row[] | null; /** Correcting one, or deleting it: absent where the table is to look at only. */ onEdit?: (id: string) => void; onDelete?: (id: string) => void }): { lead: FormLead | undefined; sheet: ReactNode } {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   // From the host's own bar, which then has the button, and the form no row for it.
   const inBar = useContext(OptionsInBar) !== null;
   useAskedFromBar("answers", () => setOpen(true));
+  // An answer deleted while it's open: back to the list, and not opened again if it's put back.
+  const gone = chosen !== null && !!rows && !rows.some((r) => r.id === chosen);
+  useEffect(() => {
+    if (gone) setChosen(null);
+  }, [gone]);
   if (!rows) return { lead: undefined, sheet: null };
   const lead: FormLead | undefined = inBar ? undefined : { label: "Answers", value: rows.length === 0 ? "None" : String(rows.length), ...(rows.length > 0 ? { onPress: () => setOpen(true) } : {}) };
   const close = () => {
@@ -35,7 +40,7 @@ export function useAnswers({ view, schema, rows }: { view: View; schema: TableSc
     setQuery("");
     setChosen(null);
   };
-  const sheet = open ? <AnswerSheet view={view} schema={schema} rows={rows} query={query} onQuery={setQuery} chosen={chosen} onChoose={setChosen} onClose={close} /> : null;
+  const sheet = open ? <AnswerSheet view={view} schema={schema} rows={rows} query={query} onQuery={setQuery} chosen={chosen} onChoose={setChosen} {...(onEdit ? { onEdit: (id: string) => { close(); onEdit(id); } } : {})} {...(onDelete ? { onDelete } : {})} onClose={close} /> : null;
   return { lead, sheet };
 }
 
@@ -48,10 +53,12 @@ interface AnswerSheetProps {
   /** The answer opened whole, by its row. */
   chosen: string | null;
   onChoose: (id: string | null) => void;
+  onEdit?: (id: string) => void;
+  onDelete?: (id: string) => void;
   onClose: () => void;
 }
 
-function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onClose }: AnswerSheetProps): ReactElement {
+function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onEdit, onDelete, onClose }: AnswerSheetProps): ReactElement {
   const { Sheet, SettingsForm } = usePlatformControls();
   const locale = useDisplaySettings().locale;
   const asked = (view.fields ?? []).flatMap((name) => schema.fields.find((f) => f.name === name) ?? []);
@@ -76,13 +83,24 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onC
             ...(timed && sentAt(one[timed], locale) ? { title: sentAt(one[timed], locale)! } : {}),
             rows: asked.map((f) => ({ kind: "info" as const, id: `answer-${f.name}`, label: questionLabel(view, f), value: answerText(f, one[f.name]) || "—" })),
           },
+          ...(onEdit || onDelete
+            ? [
+                {
+                  id: "answer-actions",
+                  rows: [
+                    ...(onEdit ? [{ kind: "action" as const, id: "answer-edit", label: "Edit Answer", onPress: () => onEdit(one.id) }] : []),
+                    ...(onDelete ? [{ kind: "action" as const, id: "answer-delete", label: "Delete Answer", role: "destructive" as const, onPress: () => onDelete(one.id) }] : []),
+                  ],
+                },
+              ]
+            : []),
         ]
       : [
           // Asked with Return to hand, so the field is the whole row.
           { id: "search", rows: [{ kind: "text", id: "answer-search", label: "Search", placeholder: "Search", value: query, onChange: onQuery, onSubmit: onQuery }] },
           {
             id: "answers",
-            ...(found.length === 0 ? { footer: "No matches." } : {}),
+            ...(found.length === 0 ? { footer: rows.length === 0 ? "No answers yet." : "No matches." } : {}),
             rows: found.map((row) => ({ kind: "link" as const, id: `answer-${row.id}`, label: summary(row).heading, value: summary(row).line, onPress: () => onChoose(row.id) })),
           },
         ];
@@ -106,11 +124,21 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onC
                 <html.span dir="auto" style={styles.said}>{answerText(f, one[f.name]) || "—"}</html.span>
               </html.div>
             ))}
+            {onEdit ? (
+              <html.button style={styles.answer} onClick={() => onEdit(one.id)}>
+                <html.span style={styles.said}>Edit Answer</html.span>
+              </html.button>
+            ) : null}
+            {onDelete ? (
+              <html.button style={styles.answer} onClick={() => onDelete(one.id)}>
+                <html.span style={[styles.said, styles.destroys]}>Delete Answer</html.span>
+              </html.button>
+            ) : null}
           </>
         ) : (
           <>
             <html.input type="search" aria-label="Search answers" placeholder="Search" value={query} onChange={(e: { target: { value: string } }) => onQuery(e.target.value)} style={styles.search} />
-            {found.length === 0 ? <html.span style={styles.line}>No matches.</html.span> : null}
+            {found.length === 0 ? <html.span style={styles.line}>{rows.length === 0 ? "No answers yet." : "No matches."}</html.span> : null}
             {found.map((row) => (
               <html.button key={row.id} style={styles.answer} onClick={() => onChoose(row.id)}>
                 <html.span dir="auto" style={styles.said}>{summary(row).heading}</html.span>
@@ -157,4 +185,5 @@ const styles = css.create({
   question: { display: "flex", flexDirection: "column", gap: 2, paddingBlock: 6 },
   said: { fontSize: 15, color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f2f2f7" } },
   line: { fontSize: 13, color: "#8e8e93" },
+  destroys: { color: { default: "#d70015", "@media (prefers-color-scheme: dark)": "#ff6961" } },
 });

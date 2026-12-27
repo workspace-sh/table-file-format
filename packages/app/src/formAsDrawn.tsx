@@ -13,7 +13,7 @@ import { TableForm } from "@workspace.sh/table-ui/form";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { addFormEntry } from "./formEntry.ts";
 
-export function FormView({ view, schema, allRows, source, onAddRow }: ViewProps) {
+export function FormView({ view, schema, allRows, source, onAddRow, onEditRow, onDeleteRow }: ViewProps) {
   const form = useMemo(() => formDefinition(schema, view), [schema, view]);
   const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
   // A table read from its index has its rows elsewhere, so its form has nothing to send.
@@ -22,7 +22,7 @@ export function FormView({ view, schema, allRows, source, onAddRow }: ViewProps)
   const Drawn = usePlatformControls().Form ?? TableForm;
   const inBar = useContext(OptionsInBar) !== null;
   // How many there are, in the form, and the list it opens.
-  const answers = useAnswers({ view, schema, rows: allRows && !source ? allRows : null });
+  const answers = useAnswers({ view, schema, rows: allRows && !source ? allRows : null, ...(onEditRow ? { onEdit: onEditRow } : {}), ...(onDeleteRow ? { onDelete: onDeleteRow } : {}) });
   return (
     <>
     <Drawn
