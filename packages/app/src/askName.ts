@@ -5,8 +5,11 @@
 import { Alert } from "react-native";
 import type { NamePrompt } from "./creating.ts";
 
+/** Whether this platform can ask for a name at all. */
+export const asksNames = typeof Alert.prompt === "function";
+
 export function askName(prompt: NamePrompt, onText: (text: string) => void, onCancel: () => void): void {
-  if (typeof Alert.prompt !== "function") return onCancel();
+  if (!asksNames) return onCancel();
   Alert.prompt(
     prompt.heading,
     undefined,

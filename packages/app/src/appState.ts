@@ -16,7 +16,7 @@ import { addressTarget, applyTarget, bundleOf, bundleTables, tableNameOf, type A
 import { appCommands, type AppCommand } from "./commands.ts";
 import { canClose, closePrompt, withClosed } from "./closing.ts";
 import { CANCEL, type Confirm } from "./confirm.ts";
-import { namedForLayout, creating, namePrompt, newView, startedAs, startOf, type Making, type NamePrompt } from "./creating.ts";
+import { namedForLayout, creating, deletingTable, isDeletedWhole, namePrompt, newView, renamingTable, startedAs, startOf, type Making, type NamePrompt } from "./creating.ts";
 import { viewerLocale, viewerOrder, withDisplayChoice } from "./displaySettings.ts";
 import {
   bumpSchemaVersion,
@@ -82,6 +82,8 @@ export type Pending =
   | { type: "updateView"; key: string; viewId: string; patch: Partial<View> }
   | { type: "reset"; fresh: Library }
   | { type: "create"; making: Making }
+  | { type: "renameTable"; key: string }
+  | { type: "deleteTable"; key: string }
   | { type: "close"; bundle: string }
   | { type: "note"; key: string; rowId: string; field: string }
   | { type: "merge"; key: string; viewId: string };
@@ -198,7 +200,8 @@ export interface AppState {
  */
 export type UndoStep = { name: string; run?: string } & (
   /** `others`: other tables the edit changed with it (a field renamed, and the formulas that read it), undone with it. */
-  | { table: ParsedTable; others?: Record<string, ParsedTable> }
+  /** `gone`: tables that weren't there before it, which taking it back takes away again (a table deleted, put back: redo deletes it). */
+  | { table: ParsedTable; others?: Record<string, ParsedTable>; gone?: string[] }
   | { rows: { n: number; back: IndexEdit | null; forth: IndexEdit; page?: string } }
 );
 
@@ -293,7 +296,12 @@ export type AppAction =
   | { type: "showFile"; file: ShownFile | null }
   | { type: "toggleDir"; id: string; open: boolean }
   // Files, and questions
-  | { type: "create"; making: Making }
+  /** With a `name`, made at once under it; without, its name is asked for. */
+  | { type: "create"; making: Making; name?: string }
+  /** The table on screen: its title asked for. */
+  | { type: "renameTable" }
+  /** The table on screen, once asked: never a file's last. */
+  | { type: "deleteTable" }
   | { type: "opened"; library: Library; skipped?: string[] }
   /**
    * Files read again in place of what's held of them: their tables are
@@ -660,13 +668,16 @@ function stepBack(state: AppState, from: "past" | "future"): AppState {
     ? { ...now, views: step.table.views, schema: step.table.schema, indexed: { count: now.indexed.count, version: now.indexed.version, ...(restore.length > 0 ? { restore } : {}), ...(now.indexed.checked ? { checked: now.indexed.checked } : {}) } }
     : step.table;
   // Other tables the edit changed with this one go back (or forward) with it, and are kept as they are now for the way back.
-  const others = step.others ? Object.fromEntries(Object.keys(step.others).flatMap((k) => (state.tables[k] ? [[k, state.tables[k]!]] : []))) : undefined;
+  const changed = [...Object.keys(step.others ?? {}), ...(step.gone ?? [])];
+  const others = changed.length > 0 ? Object.fromEntries(changed.flatMap((k) => (state.tables[k] ? [[k, state.tables[k]!]] : []))) : undefined;
+  // A table this puts back wasn't there: the way back takes it away.
+  const gone = Object.keys(step.others ?? {}).filter((k) => !state.tables[k]);
   const dirty = Object.keys(step.others ?? {}).reduce((d, k) => marked(d, bundleOf(k)), marked(state.dirty, bundleOf(key)));
   return {
     ...state,
-    tables: { ...state.tables, ...step.others, [key]: table },
+    tables: { ...without(state.tables, step.gone ?? []), ...step.others, [key]: table },
     dirty,
-    undo: moved({ name: step.name, table: now, ...run, ...(others ? { others } : {}) }),
+    undo: moved({ name: step.name, table: now, ...run, ...(others ? { others } : {}), ...(gone.length > 0 ? { gone } : {}) }),
   };
 }
 
@@ -1101,7 +1112,17 @@ function step(state: AppState, action: AppAction): AppState {
       return { ...state, openedDirs: { ...state.openedDirs, [action.id]: action.open } };
 
     case "create":
+      if (action.name !== undefined) return created(state, action.making, action.name);
       return { ...state, asking: { kind: "name", prompt: namePrompt(action.making, state.bundles), on: { type: "create", making: action.making } } };
+    case "renameTable": {
+      const table = state.tables[state.active];
+      if (!table || table.loading) return state;
+      return { ...state, asking: { kind: "name", prompt: renamingTable(table, tableNameOf(state.active)), on: { type: "renameTable", key: state.active } } };
+    }
+    case "deleteTable": {
+      const confirm = deletingTable(state.tables, state.active);
+      return confirm ? { ...state, asking: { kind: "confirm", confirm, on: { type: "deleteTable", key: state.active } } } : state;
+    }
     case "opened": {
       const { library } = action;
       const keys = Object.keys(library.bundles);
@@ -1385,16 +1406,43 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
       };
       return bundleOf(state.active) === bundle ? show({ ...next, openPage: null }, firstTableKey(tables)) : next;
     }
-    case "create": {
-      const made = creating(state.tables, state.bundles, on.making, action.text);
-      if (!made) return state;
-      return show(
-        { ...state, tables: made.tables, bundles: made.bundles, dirty: marked(state.dirty, bundleOf(made.key)) },
-        made.key,
-        made.viewId,
-      );
+    case "create":
+      return created(state, on.making, action.text);
+    case "renameTable": {
+      const title = action.text?.trim();
+      if (!title) return state;
+      return edit(state, "Rename Table", (t) => (t.meta.title === title ? t : { ...t, meta: { ...t.meta, title } }), on.key);
+    }
+    case "deleteTable": {
+      const { key } = on;
+      const table = state.tables[key];
+      const names = Object.keys(bundleTables(state.tables, bundleOf(key))).map((n) => `${bundleOf(key)}/${n}`);
+      const at = names.indexOf(key);
+      const next = names[at + 1] ?? names[at - 1];
+      if (!table || next === undefined) return state;
+      const stack = state.undo[next] ?? { past: [], future: [] };
+      const undo = without(state.undo, [key]);
+      const gone: AppState = {
+        ...state,
+        tables: without(state.tables, [key]),
+        viewIds: without(state.viewIds, [key]),
+        indexWork: state.indexWork.filter((w) => w.key !== key),
+        dirty: marked(state.dirty, bundleOf(key)),
+        // Taken back from the table then on screen, the one it could be asked from.
+        undo: isDeletedWhole(table)
+          ? { ...undo, [next]: { past: [...stack.past, { name: "Delete Table", table: state.tables[next]!, others: { [key]: table } }].slice(-UNDO_STEPS), future: [] } }
+          : undo,
+      };
+      return state.active === key ? show({ ...gone, openPage: null }, next) : gone;
     }
   }
+}
+
+/** A table or a file made under a name, and shown. Nothing, for a name with nothing in it. */
+function created(state: AppState, making: Making, name: string | null | undefined): AppState {
+  const made = creating(state.tables, state.bundles, making, name);
+  if (!made) return state;
+  return show({ ...state, tables: made.tables, bundles: made.bundles, dirty: marked(state.dirty, bundleOf(made.key)) }, made.key, made.viewId);
 }
 
 export interface DeriveOptions {

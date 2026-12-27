@@ -6,7 +6,9 @@ import { newBundle, newTable, newViewId } from "@workspace.sh/table-core";
 import { columnToAdd, FIRST_VIEW_NAME, LAYOUT_LABELS, layoutPatch } from "@workspace.sh/table-ui/shared";
 import type { BundleMeta, ParsedTable, View, ViewLayout } from "@workspace.sh/table-core";
 
-import { bundleTables, fromBundle } from "./bundles.ts";
+import { bundleOf, bundleTables, fromBundle, tableNameOf } from "./bundles.ts";
+import { CANCEL, type Confirm } from "./confirm.ts";
+import { attachedNames } from "./droppedAttachments.ts";
 import { tableKeyFor } from "./tableKey.ts";
 
 /** The app's tables and manifests with something made, and where to show it. */
@@ -104,6 +106,47 @@ export function namePrompt(making: Making, bundles: Record<string, BundleMeta>):
       making.kind === "table" ? `New table in ${bundles[making.bundle]?.title ?? making.bundle}` : "New .table file",
     action: "Create",
     placeholder: "Name",
+  };
+}
+
+/** A new table's name where none is asked for: "Table 2", or the first after it not taken in its file. */
+export function nextTableName(tables: Record<string, ParsedTable>, bundle: string): string {
+  const held = Object.entries(bundleTables(tables, bundle));
+  const taken = new Set(held.map(([name, t]) => (t.meta.title ?? name).toLowerCase()));
+  let n = held.length + 1;
+  while (taken.has(`table ${n}`)) n++;
+  return `Table ${n}`;
+}
+
+/** Renaming a table changes the title people see. The name relations and addresses use stays, so nothing that points to it breaks. */
+export function renamingTable(table: ParsedTable, name: string): NamePrompt {
+  return { heading: "Rename Table", action: "Rename", placeholder: "Name", value: table.meta.title ?? name };
+}
+
+/** Whether all of a deleted table is in memory to be put back: not a large one's rows, nor attached files, which go from the disk. */
+export function isDeletedWhole(table: ParsedTable): boolean {
+  return !table.indexed && !table.loading && attachedNames(table)?.size === 0;
+}
+
+/** Deleting a table: what goes with it. Null for the last in its file, which always has one. */
+export function deletingTable(tables: Record<string, ParsedTable>, key: string): Confirm | null {
+  const table = tables[key];
+  const others = Object.entries(bundleTables(tables, bundleOf(key))).filter(([name]) => name !== tableNameOf(key));
+  if (!table || others.length === 0) return null;
+  const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+  const rows = table.indexed?.count ?? table.rows.length;
+  const forms = table.views.filter((v) => v.layout === "form").length;
+  const linked = others.flatMap(([, t]) => t.schema.fields).filter((f) => f.relation?.table === tableNameOf(key)).length;
+  const goes = [...(rows > 0 ? [count(rows, "row", "rows")] : []), ...(forms > 0 ? [count(forms, "form", "forms")] : [])].join(" and ");
+  return {
+    heading: `Delete “${table.meta.title ?? tableNameOf(key)}”?`,
+    body: [
+      `The table${goes && `, with its ${goes},`} is removed from the file.`,
+      ...(forms > 0 ? ["Links to its forms stop working."] : []),
+      ...(linked > 0 ? [`${count(linked, "field", "fields")} in other tables ${linked === 1 ? "links" : "link"} to it.`] : []),
+      ...(isDeletedWhole(table) ? [] : ["This can’t be undone."]),
+    ].join(" "),
+    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
   };
 }
 

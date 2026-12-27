@@ -34,9 +34,9 @@ import type { IndexDatabase } from "./indexHost.ts";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
-import { startOf } from "./creating.ts";
+import { nextTableName, startOf } from "./creating.ts";
 import { isReview, offeredName, waitingCount } from "./review.ts";
-import { askName } from "./askName";
+import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
 
 /** What the host draws around the view: the file's tables and views, and what can be done to them. */
@@ -48,6 +48,12 @@ export interface TableFileChrome {
   /** The table on screen. */
   table: string;
   showTable: (key: string) => void;
+  /** A new table in the file, its name asked for (or "Table 2" where the platform has no prompt). Absent when it's to look at only. */
+  addTable?: () => void;
+  /** Changes the title of the table on screen, asked for. Absent when it can't be, or the platform has no prompt. */
+  renameTable?: () => void;
+  /** Deletes the table on screen, once asked. Absent for a file's only table. */
+  deleteTable?: () => void;
   /**
    * The table's views, with their names and layouts ("Board"), each layout's symbol (LAYOUT_SYMBOLS). `menuName` is how a views menu says it:
    * "To review (3)" for its held answers' view, which is offered while some wait (review.ts).
@@ -442,6 +448,13 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     address: viewAddress(state.active, view.id, state.openPage ?? undefined),
     table: state.active,
     showTable: (key) => key !== state.active && dispatch({ type: "showTable", key }),
+    ...(editsOff
+      ? {}
+      : {
+          addTable: () => dispatch({ type: "create", making: { kind: "table", bundle }, ...(asksNames ? {} : { name: nextTableName(state.tables, bundle) }) }),
+          ...(asksNames ? { renameTable: () => dispatch({ type: "renameTable" }) } : {}),
+          ...(tables.length > 1 ? { deleteTable: () => dispatch({ type: "deleteTable" }) } : {}),
+        }),
     views: derived.views
       .filter((v: View) => !lookOnly || !isReview(v))
       .map((v: View) => ({ id: v.id, name: v.name, menuName: offeredName(v, derived.stored), layout: LAYOUT_LABELS[v.layout], symbol: LAYOUT_SYMBOLS[v.layout], ...(isReview(v) ? { held: true } : {}) })),

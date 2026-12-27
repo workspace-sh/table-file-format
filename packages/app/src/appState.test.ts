@@ -1270,3 +1270,64 @@ test("a new table's one view made something else is called that", () => {
   assert.equal(namedForLayout(view, table, "events", { layout: "gallery" }).name, "Gallery");
   assert.equal(namedForLayout({ ...view, name: "Mine" }, table, "events", { layout: "board" }).name, undefined);
 });
+
+// A file's tables
+
+test("a table made in a file is shown, last in the file's order, and the file is to write", () => {
+  const s = run(start(), { type: "create", making: { kind: "table", bundle: "crm" } });
+  assert.equal(s.asking?.kind === "name" && s.asking.prompt.heading, "New table in CRM");
+  const made = run(s, { type: "answer", response: "create", text: " Testers " });
+  assert.equal(made.active, "crm/testers");
+  assert.equal(made.tables["crm/testers"]!.meta.title, "Testers");
+  assert.equal(made.bundles["crm"]!.tables!.at(-1), "testers");
+  assert.deepEqual(made.dirty, ["crm"]);
+  // Named by the app where there's no prompt: made at once.
+  const named = run(start(), { type: "create", making: { kind: "table", bundle: "crm" }, name: "Table 9" });
+  assert.equal(named.asking, null);
+  assert.equal(named.tables[named.active]!.meta.title, "Table 9");
+});
+
+test("renaming a table changes its title, never its key, and is undone", () => {
+  const s = start({ start: "crm.table/tables/deals" });
+  const before = s.tables[s.active]!.meta.title;
+  const asked = run(s, { type: "renameTable" });
+  assert.equal(asked.asking?.kind === "name" && asked.asking.prompt.value, before);
+  const renamed = run(asked, { type: "answer", response: "create", text: "Sales" });
+  assert.equal(renamed.active, s.active);
+  assert.equal(renamed.tables[s.active]!.meta.title, "Sales");
+  assert.equal(run(renamed, { type: "undo" }).tables[s.active]!.meta.title, before);
+  assert.equal(run(asked, { type: "answer", response: "create", text: "  " }).tables, asked.tables);
+});
+
+test("deleting a table asks, shows the next, and undo puts it back whole; redo deletes it again", () => {
+  const made = run(start(), { type: "create", making: { kind: "table", bundle: "crm" }, name: "Testers" });
+  const key = made.active;
+  const added = run(made, { type: "addView", id: "aaaaaaaaaaaay" });
+  const asked = run(added, { type: "deleteTable" });
+  assert.equal(asked.asking?.kind === "confirm" && asked.asking.confirm.body, "The table is removed from the file.");
+  assert.equal(run(asked, { type: "answer", response: "cancel" }).tables[key], added.tables[key]);
+  const gone = run(asked, { type: "answer", response: "delete" });
+  assert.equal(gone.tables[key], undefined);
+  assert.notEqual(gone.active, key);
+  assert.ok(gone.active.startsWith("crm/"));
+  assert.deepEqual(gone.dirty, ["crm"]);
+  const back = run(gone, { type: "undo" });
+  assert.equal(back.tables[key], added.tables[key]);
+  assert.equal(back.active, gone.active);
+  const again = run(back, { type: "redo" });
+  assert.equal(again.tables[key], undefined);
+  assert.equal(run(again, { type: "undo" }).tables[key], added.tables[key]);
+});
+
+test("a file's only table can't be deleted; one with files attached says it can't be undone", () => {
+  const only = run(start(), { type: "create", making: { kind: "file" }, name: "Alone" });
+  assert.equal(run(only, { type: "deleteTable" }).asking, null);
+  const made = run(start(), { type: "create", making: { kind: "table", bundle: "crm" }, name: "Files" });
+  const t = made.tables[made.active]!;
+  const held = { ...t, schema: { ...t.schema, fields: [...t.schema.fields, { name: "cv", type: "string" as const, attachment: true }] }, rows: [{ id: "r1", cv: "a.pdf" }] };
+  const s: AppState = { ...made, tables: { ...made.tables, [made.active]: held } };
+  const asked = run(s, { type: "deleteTable" });
+  assert.equal(asked.asking?.kind === "confirm" && asked.asking.confirm.body, "The table, with its 1 row, is removed from the file. This can’t be undone.");
+  const gone = run(asked, { type: "answer", response: "delete" });
+  assert.equal(derive(gone).canUndo, false);
+});
