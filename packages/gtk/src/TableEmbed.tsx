@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EmbeddedContext } from "./embedded.js";
 import { LayoutView } from "./LayoutView.js";
 import { TableDialogs } from "./TableDialogs.js";
+import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
 import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { IndexedView } from "./indexed/IndexedView.js";
 import { sharedIndexHosts } from "./indexed/sharedHosts.js";
@@ -233,6 +234,7 @@ function Shown({
     },
   };
   const { state, dispatch, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale);
+  useShowsSingleFiles(shown.library);
   // One index per folder, shared with every other view of this file (the file opened as a document, another embed).
   const sharedOpen = useMemo(() => sharedIndexHosts(openIndex), [openIndex]);
   const indexed = useIndexedTables({

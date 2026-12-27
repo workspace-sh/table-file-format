@@ -11,7 +11,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
 import { bundleOf, bundleTables, derive, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
-import { embedFiles, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
+import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
@@ -22,6 +22,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useCellFiles } from "./cellFiles.js";
 
 import { LayoutView } from "./LayoutView.js";
+import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
+import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
 import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
 import { TableDialogs } from "./TableDialogs.js";
@@ -106,8 +108,11 @@ function Opened({
   onNavigation,
   incoming,
   remoteImages,
+  onReadAgain,
 }: {
   shown: EmbedShown;
+  /** Read the file again, as it now is: what was held of it is let go. */
+  onReadAgain: () => void;
   incoming?: TableFileProps["incoming"];
   remoteImages?: TableFileProps["remoteImages"];
   store: KeyValueStore | null;
@@ -129,7 +134,14 @@ function Opened({
       await saveIndexed.current([bundle], tables);
     },
   };
-  const { state, dispatch, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
+  const { state, dispatch, saving, flush, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
+  useShowsSingleFiles(shown.library);
+  /** A single file changed elsewhere: the edits kept as a copy beside it or let go, and either way it's read again. */
+  const settleElsewhere = (file: string, how: "copy" | "discard") => {
+    void (how === "copy" ? keepSingleFileEdits(file) : discardSingleFileEdits(file)).then(onReadAgain, (error: unknown) =>
+      dispatch({ type: "tell", message: { heading: "Your edits couldn’t be kept as a copy", body: error instanceof Error ? error.message : String(error) } }),
+    );
+  };
   const appliedIncoming = useRef(incoming?.n);
   useEffect(() => {
     if (!incoming || incoming.n === appliedIncoming.current) return;
@@ -288,6 +300,7 @@ function Opened({
     <DisplaySettingsProvider value={display}>
      <AttachmentsProvider value={cellFiles.urlOf}>
       <GtkBox ref={box} name="table-file" orientation={Gtk.Orientation.VERTICAL} vexpand hexpand controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
+        {saving.kind !== "failed" ? null : saving.changedElsewhere ? <ChangedElsewhereBar file={saving.changedElsewhere} onAnswer={settleElsewhere} /> : <NotSavedBar message={saving.message} onTryAgain={() => void flush()} />}
         <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={6} marginBottom={6}>
           {keys.length > 1 ? (
             <GtkDropDown
@@ -414,6 +427,7 @@ function Opened({
 
 export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages }: TableFileProps) {
   const [read, setRead] = useState<EmbedRead | null>(null);
+  const [reading, setReading] = useState(0);
   useEffect(() => {
     let current = true;
     setRead(null);
@@ -423,8 +437,8 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
     return () => {
       current = false;
     };
-  }, [path]);
-  if (read?.kind === "shown") return <Opened key={path} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} />;
+  }, [path, reading]);
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (
