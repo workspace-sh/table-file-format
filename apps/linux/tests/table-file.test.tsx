@@ -301,6 +301,12 @@ describe("a .table opened as a document", () => {
 describe("a file's tables, from its Tables menu", () => {
   const tablesOf = (path: string) => (JSON.parse(readFileSync(join(path, "meta.json"), "utf8")) as { tables?: string[] }).tables;
   const answer = async (name: string) => userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name }));
+  /** Whether the keyboard is in a field of the dialog on screen. */
+  const typingInDialog = () => {
+    const dialog = screen.queryAllByRole(Gtk.AccessibleRole.TEXT_BOX).find((w) => w.getMapped() && w.getRoot() && w.getAncestor(getClassType(Adw.Dialog) as never)) as unknown as Gtk.Widget | undefined;
+    const focused = dialog?.getRoot()?.getFocus();
+    return !!dialog && !!focused && (focused === dialog || focused.isAncestor(dialog));
+  };
   const typeName = async (text: string) => {
     const entry = (await screen.findAllByRole(Gtk.AccessibleRole.TEXT_BOX)).find((w) => w.getMapped() && w.getRoot() && w.getAncestor(getClassType(Adw.Dialog) as never)) as unknown as Gtk.Entry;
     await userEvent.clear(entry as never);
@@ -323,6 +329,8 @@ describe("a file's tables, from its Tables menu", () => {
 
     await choose("new");
     await screen.findByText("New table in One");
+    // What's typed is its name at once: the keyboard is in the field, not on Cancel.
+    await waitFor(() => expect(typingInDialog()).toBe(true));
     await typeName("Sign-ups");
     await answer("Create");
     await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Sign-ups"));
@@ -331,6 +339,7 @@ describe("a file's tables, from its Tables menu", () => {
 
     await choose("rename");
     await screen.findByText("Rename Table");
+    await waitFor(() => expect(typingInDialog()).toBe(true));
     await typeName("Testers");
     await answer("Rename");
     await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Testers"));

@@ -3,17 +3,19 @@
 // .table opened as a document of its own).
 
 import * as Adw from "@gtkx/gi/adw";
+import type * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkEntry } from "@gtkx/jsx/gtk";
 import { rowTitleFor, type AppAction, type AppState, type NamePrompt } from "@workspace.sh/table-app";
 import type { ParsedTable } from "@workspace.sh/table-core";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { RowPage } from "./RowPage.js";
 
 /** Ask for a name, worded by table-app's namePrompt; what's typed goes to `onName` as it is. */
 export function NameDialog({ prompt, onName, onClose }: { prompt: NamePrompt; onName: (typed: string) => void; onClose: () => void }) {
   const [name, setName] = useState(prompt.value ?? "");
+  const entry = useRef<Gtk.Entry | null>(null);
   return (
     <AdwAlertDialog
       heading={prompt.heading}
@@ -28,7 +30,15 @@ export function NameDialog({ prompt, onName, onClose }: { prompt: NamePrompt; on
         onClose();
       }}
     >
-      <GtkEntry text={prompt.value ?? ""} placeholderText={prompt.placeholder} activatesDefault onChanged={(e) => setName(e.getText())} />
+      <GtkEntry
+        ref={entry}
+        // The keyboard starts in the field: an alert starts it on its first button, Cancel.
+        onMap={() => entry.current?.grabFocus()}
+        text={prompt.value ?? ""}
+        placeholderText={prompt.placeholder}
+        activatesDefault
+        onChanged={(e) => setName(e.getText())}
+      />
     </AdwAlertDialog>
   );
 }
