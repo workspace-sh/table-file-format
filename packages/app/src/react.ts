@@ -128,6 +128,21 @@ export async function writeNow(
 }
 
 /**
+ * `write`, one at a time and in the order asked: an edit made while a save is
+ * under way is saved after it. Two at once write the same files, so one can
+ * fail, or the older can finish last and leave the newer edit off the disk.
+ * One that fails doesn't stop the next.
+ */
+export function oneAtATime(write: TableAppAdapter["write"]): TableAppAdapter["write"] {
+  let last: Promise<unknown> = Promise.resolve();
+  return (...asked) => {
+    const done = last.then(() => write(...asked));
+    last = done.catch(() => {});
+    return done;
+  };
+}
+
+/**
  * Write what's dirty `delayMs` after now, then say it's written. Returns
  * what cancels it, for an edit that comes first. Plain, so it's tested
  * without a renderer; useTableApp runs it after every edit.
@@ -189,6 +204,7 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   // The latest adapter, so a write that fires later uses it.
   const latest = useRef(adapter);
   latest.current = adapter;
+  const [write] = useState(() => oneAtATime((...a) => latest.current.write(...a)));
   const latestState = useRef(state);
   latestState.current = state;
   // Each action is applied to the latest state at once as well as handed to React, so what is
@@ -207,7 +223,7 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   // Edited bundles, written a moment after the last edit.
   const [saving, setSaving] = useState<SaveState>({ kind: "saved" });
   useEffect(
-    () => scheduleWrite(state, { write: (...a) => latest.current.write(...a), delayMs: adapter.delayMs }, dispatch, setSaving),
+    () => scheduleWrite(state, { write, delayMs: adapter.delayMs }, dispatch, setSaving),
     // The state's parts a write reads; a new edit reschedules it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.dirty, state.tables, state.bundles, adapter.delayMs],
@@ -238,7 +254,7 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   const display = useMemo(() => ({ ...displayFor(state.display, state.active), direction }), [state.display, state.active, direction]);
   const flush = useCallback(() => {
     // After any history write under way, so nothing is written twice or out of order.
-    historyWrites.current = historyWrites.current.then(() => flushNow(latestState.current, latest.current, dispatch, setSaving, sent.current));
+    historyWrites.current = historyWrites.current.then(() => flushNow(latestState.current, { ...latest.current, write }, dispatch, setSaving, sent.current));
     return historyWrites.current;
   }, []);
   return { state, dispatch, display, saving, flush };
