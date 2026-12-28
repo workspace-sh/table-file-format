@@ -40,6 +40,11 @@ public struct SettingsRowData: Decodable, Equatable, Identifiable {
   /// An action's: "add" or "destructive".
   var role: String?
   var disabled: Bool?
+  /// A link's: what it's set to, before its chevron.
+  var detail: String?
+  /// One of the settings of the switch above it: set in from it. They come and go with
+  /// that switch, so the form opens and closes them in place.
+  var under: Bool?
   /// An info's buttons, at its trailing edge; given (even empty), its value goes under its label.
   var actions: [SettingsRowData]?
 }
@@ -219,6 +224,7 @@ private struct RowView: View {
           Text(row.label ?? "")
           if let value = row.value, !value.isEmpty { Text(value) }
         }
+        .disabled(row.disabled == true)
       }
     case "action":
       Button(role: row.role == "destructive" ? .destructive : nil) {
@@ -242,6 +248,7 @@ private struct RowView: View {
             if let value = row.value, !value.isEmpty { Text(value).font(.caption).foregroundStyle(.secondary) }
           }
           Spacer(minLength: 8)
+          if let detail = row.detail, !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
           Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
@@ -346,6 +353,7 @@ public struct TableSettingsFormView: View {
               }
               ForEach(section.rows.filter { $0.kind != "compound" }) { row in
                 RowView(row: row, send: model.send)
+                  .padding(.leading, row.under == true ? 16 : 0)
               }
             } header: {
               if let title = section.title { Text(title) }
@@ -355,6 +363,7 @@ public struct TableSettingsFormView: View {
           }
         }
         .formStyle(.grouped)
+        .animation(.default, value: data.sections.flatMap { $0.rows.filter { $0.under == true }.map(\.id) })
         .contentMargins(.horizontal, sideMargin, for: .scrollContent)
         // On the pane's own material, not a second background.
         .scrollContentBackground(.hidden)
