@@ -803,7 +803,11 @@ export function App({
     ...viewCallbacks(state, dispatch, newId),
     newFieldRequest,
     // Where you are in the view, kept with history: Back and Forward put the cell and the scroll place back.
-    onPlace: (place: { rowId?: string; field?: string }) => dispatch({ type: "place", place: { rowId: place.rowId, field: place.field } }),
+    onPlace: (place: { rowId?: string; field?: string }) => {
+      dispatch({ type: "place", place: { rowId: place.rowId, field: place.field } });
+      // A row just added stays last until another is chosen.
+      if (place.rowId !== undefined) dispatch({ type: "atRow", rowId: place.rowId });
+    },
     onScrollPlace: (top: NonNullable<Place["top"]>) => dispatch({ type: "place", place: { top } }),
     restorePlace: state.restoring ? { place: state.restoring.place, n: state.restoring.n } : null,
     // The file is copied into the table's attachments/ and the cell set to its name.

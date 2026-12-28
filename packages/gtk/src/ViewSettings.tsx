@@ -251,8 +251,8 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
   revision?: number;
 }
 
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, revision = 0 }: GtkViewSettingsProps) {
-  const [draft, setDraft] = useState<QuestionDraft | null>(null);
+export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
+  const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
     if (!madeField) return;

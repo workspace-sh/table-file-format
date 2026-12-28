@@ -26,6 +26,7 @@ import {
   GtkListBox,
   GtkListBoxRow,
   GtkDropDown,
+  GtkEventControllerMotion,
   GtkMenuButton,
   GtkPopover,
   GtkScrolledWindow,
@@ -73,6 +74,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { scrollerHeight, useEmbedded, viewMargins } from "./embedded.js";
 import { useRowColors } from "./rowColors.js";
 import { StringList } from "./StringList.js";
+import { AddEntry, AddRow, type Adding } from "./AddRow.js";
 import { useSelected } from "./useSelected.js";
 import { styles, tintClass, useDark } from "./theme.js";
 
@@ -145,7 +147,7 @@ function At({ column, row, span = 1, rows = 1, children }: { column: number; row
 
 const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow }: ViewProps) {
+export function CalendarView({ view, rows, allRows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow }: ViewProps) {
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -168,7 +170,10 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
     return d.getHours() * 60 + d.getMinutes();
   });
   const [listedDay, setListedDay] = useState<string | null>(null);
+  const [adding, setAdding] = useState<Adding | null>(null);
   const jump = useRef<Gtk.MenuButton | null>(null);
+  // Each day's "+", shown while its day is pointed at: by its class, with nothing drawn again.
+  const dayAdds = useRef(new Map<string, Gtk.Button>());
   // The heading's month and year pickers, asked for before the page that says there's no date field: choosing one there shows the calendar in its place.
   const cursorDate = localDay(cursor)!;
   const { start: minMonth, end: maxMonth } = calendarBounds(view);
@@ -238,9 +243,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
   const valueOn = (day: string) => (isDatetime ? `${day}T09:00:00` : day);
   const canAdd = !!onAddRow && !!onUpdateRow && !field?.computed;
   const addOn = (day: string) => {
-    if (!canAdd) return;
-    const id = onAddRow!();
-    if (typeof id === "string") onUpdateRow!(id, calField, valueOn(day));
+    if (canAdd) setAdding({ title: "New Event", initial: { [calField]: valueOn(day) } });
   };
   const drop = ({ id, end }: { id: string; end: boolean }, day: string, minutes?: number) => {
     if (!onUpdateRow || !canDrag(id, end)) return;
@@ -259,8 +262,32 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
     for (const [name, value] of Object.entries(patch)) onUpdateRow(id, name, value);
   };
   /** A day takes a drop, and a double click adds a row on it. */
+  const pointed = (day: string) =>
+    canAdd ? (
+      <GtkEventControllerMotion
+        onEnter={() => dayAdds.current.get(day)?.addCssClass("day-pointed")}
+        onLeave={() => dayAdds.current.get(day)?.removeCssClass("day-pointed")}
+      />
+    ) : null;
+  /** A day's "+", in the corner across from its number. */
+  const addButton = (day: string) =>
+    canAdd ? (
+      <GtkButton
+        ref={(widget: Gtk.Button | null) => {
+          if (widget) dayAdds.current.set(day, widget);
+          else dayAdds.current.delete(day);
+        }}
+        name="calendar-add"
+        iconName="list-add-symbolic"
+        tooltipText={`New event on ${longDay(day)}`}
+        valign={Gtk.Align.CENTER}
+        cssClasses={["flat", styles.calendarAdd]}
+        onClicked={() => addOn(day)}
+      />
+    ) : null;
   const dayControllers = (day: string) => (
     <>
+      {pointed(day)}
       {onUpdateRow ? dropOn((what) => drop(what, day)) : null}
       {canAdd ? (
         <GtkGestureClick
@@ -368,19 +395,20 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
               ))}
               {days.map((day, column) => (
                 <At key={`number-${day}`} column={column} row={0}>
-                  <GtkLabel
-                    label={String(Number(day.slice(8)))}
-                    xalign={0}
-                    marginStart={6}
-                    marginTop={4}
-                    marginBottom={2}
-                    halign={Gtk.Align.START}
-                    cssClasses={[
-                      styles.calendarNumber,
-                      ...(day === today ? [styles.calendarToday] : []),
-                      ...(day.slice(0, 7) === cursor.slice(0, 7) ? [] : [styles.calendarOther]),
-                    ]}
-                  />
+                  <GtkBox marginStart={6} marginTop={4} marginEnd={4} marginBottom={2} controllers={dayControllers(day)}>
+                    <GtkLabel
+                      label={String(Number(day.slice(8)))}
+                      xalign={0}
+                      hexpand
+                      halign={Gtk.Align.START}
+                      cssClasses={[
+                        styles.calendarNumber,
+                        ...(day === today ? [styles.calendarToday] : []),
+                        ...(day.slice(0, 7) === cursor.slice(0, 7) ? [] : [styles.calendarOther]),
+                      ]}
+                    />
+                    {addButton(day)}
+                  </GtkBox>
                 </At>
               ))}
               {bars(segments, days, 1, MONTH_LANES)}
@@ -410,9 +438,10 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
           <GtkGrid columnHomogeneous hexpand>
             {thisWeek.map((day, i) => (
               <At key={day} column={i} row={0}>
-                <GtkBox spacing={4} halign={Gtk.Align.CENTER} marginTop={6} marginBottom={6}>
+                <GtkBox spacing={4} halign={Gtk.Align.CENTER} marginTop={6} marginBottom={6} controllers={pointed(day)}>
                   <GtkLabel label={weekdayNames[i]!.toUpperCase()} cssClasses={["caption", "dim-label"]} />
                   <GtkLabel label={String(Number(day.slice(8)))} cssClasses={[styles.calendarNumber, ...(day === today ? [styles.calendarToday] : [])]} />
+                  {addButton(day)}
                 </GtkBox>
               </At>
             ))}
@@ -610,6 +639,8 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
     </AdwWrapBox>
   );
 
+  /** After an agenda's last day: on the day the calendar is at (today, in this month). */
+  const addAfter = (day: string) => (canAdd ? <AddEntry label="+ New event" what={`New event on ${longDay(day)}`} onPress={() => addOn(day)} /> : null);
   const listed = listedDay ? entriesOn(entries, listedDay) : [];
   const undatedLine = (row: Row) => (
     <GtkListBoxRow key={row.id} activatable={!!onOpenBody} onActivate={() => onOpenBody?.(row.id)}>
@@ -660,9 +691,15 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
         {searchQuery ? (
           searchResults()
         ) : range === "agenda" ? (
-          agenda(firstOfCursor, lastOfCursor)
+          <>
+            {agenda(firstOfCursor, lastOfCursor)}
+            {addAfter(cursor)}
+          </>
         ) : range === "week" && compact ? (
-          agenda(thisWeek[0]!, thisWeek[6]!)
+          <>
+            {agenda(thisWeek[0]!, thisWeek[6]!)}
+            {addAfter(cursor)}
+          </>
         ) : (
           // Keyed: an agenda in its place is a box too, and a class taken away isn't taken off a box kept.
           <GtkBox key="grid" cssClasses={["card", styles.calendar]} overflow={Gtk.Overflow.HIDDEN}>
@@ -709,12 +746,16 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
         {listedDay ? (
           <AdwDialog title={longDay(listedDay)} contentWidth={360} onClosed={() => setListedDay(null)}>
             <AdwToolbarView topBar={<AdwHeaderBar />}>
-              <GtkListBox cssClasses={["boxed-list"]} selectionMode={Gtk.SelectionMode.NONE} marginStart={12} marginEnd={12} marginBottom={12}>
-                {listed.map((e) => entryLine(e, listedDay))}
-              </GtkListBox>
+              <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6} marginStart={12} marginEnd={12} marginBottom={12}>
+                <GtkListBox cssClasses={["boxed-list"]} selectionMode={Gtk.SelectionMode.NONE}>
+                  {listed.map((e) => entryLine(e, listedDay))}
+                </GtkListBox>
+                {addAfter(listedDay)}
+              </GtkBox>
             </AdwToolbarView>
           </AdwDialog>
         ) : null}
+        {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
       </GtkBox>
     </GtkScrolledWindow>
     </AdwBreakpointBin>

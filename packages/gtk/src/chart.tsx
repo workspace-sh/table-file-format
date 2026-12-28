@@ -7,6 +7,7 @@ import { AdwStatusPage, AdwWrapBox } from "@gtkx/jsx/adw";
 import { GtkBox, GtkDrawingArea, GtkEventControllerMotion, GtkLabel } from "@gtkx/jsx/gtk";
 import { chartData, chartLegend, chartScene, chartColor, chartSummary, sliceAt, useDisplaySettings, type ChartScene, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AddEntry, AddRow, type Adding } from "./AddRow.js";
 import { useEmbedded, viewMargins } from "./embedded.js";
 import { swatchClass, styles, useDark } from "./theme.js";
 
@@ -96,7 +97,24 @@ function draw(cr: Cairo, scene: ChartScene, dark: boolean) {
   }
 }
 
-export function ChartView({ view, rows, schema, relatedTables }: ViewProps) {
+/** The chart, and adding a row from it: an empty chart is otherwise nowhere to start from. */
+export function ChartView(props: ViewProps) {
+  const { view, rows, schema, allRows, onAddRow } = props;
+  const embedded = useEmbedded();
+  const [adding, setAdding] = useState<Adding | null>(null);
+  if (!onAddRow || rows.length > 0) return <Drawing {...props} />;
+  return (
+    <GtkBox orientation={Gtk.Orientation.VERTICAL} vexpand={!embedded}>
+      <Drawing {...props} />
+      <GtkBox halign={Gtk.Align.CENTER} marginTop={6} marginBottom={12}>
+        <AddEntry label="+ New row" onPress={() => setAdding({ title: "New Row", initial: {} })} />
+      </GtkBox>
+      {adding ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
+    </GtkBox>
+  );
+}
+
+function Drawing({ view, rows, schema, relatedTables }: ViewProps) {
   const display = useDisplaySettings();
   const dark = useDark();
   const embedded = useEmbedded();
