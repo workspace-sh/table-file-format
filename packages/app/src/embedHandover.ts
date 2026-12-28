@@ -19,7 +19,10 @@ export interface Handover {
   /** The file at the table and view drawn, for Open; null for a file without a path. */
   openAt: string | null;
   /** The table is wanted (the host's `onWanted`); with `more`, with the rest past the link's count shown. */
-  want: (how?: { more?: boolean }) => void;
+  want: (how?: { more?: boolean; add?: boolean }) => void;
+  /** A row was asked for in the preview: the table adds it, once it has the preview's place, and says so (`added`). */
+  add: boolean;
+  added: () => void;
   /** The cell chosen in the preview. */
   onPlace: (at: Place) => void;
   /** A key typed on the preview's chosen cell (ViewProps' onTypeAhead): kept for the table's edit of it, which it wants (#914). */
@@ -39,6 +42,8 @@ export function usePreviewHandover(read: EmbedRead | null, preview: EmbedPreview
   const [restore, setRestore] = useState<Handover["restore"]>(null);
   // What was typed on the chosen cell; null when nothing was.
   const [typed] = useState<{ current: string | null }>(() => ({ current: null }));
+  const [adding] = useState<{ current: boolean }>(() => ({ current: false }));
+  const [add, setAdd] = useState(false);
   const wanted = useRef(onWanted);
   wanted.current = onWanted;
   // Changed by another view of the file while it's drawn from its preview: wanted, as the change is.
@@ -54,6 +59,7 @@ export function usePreviewHandover(read: EmbedRead | null, preview: EmbedPreview
           : null,
     want: (how = {}) => {
       if (how.more) setMore(true);
+      if (how.add) adding.current = true;
       wanted.current?.();
     },
     onPlace: (at) => {
@@ -65,11 +71,15 @@ export function usePreviewHandover(read: EmbedRead | null, preview: EmbedPreview
       wanted.current?.();
     },
     more,
+    add,
+    added: () => setAdd(false),
     restore,
     onSettled: preview
       ? () => {
           // Keys typed until now, the preview's, are all there are: the table has them from here.
           if (place.current?.rowId) setRestore({ place: place.current, n: 1, ...(typed.current !== null ? { edit: true, text: typed.current } : {}) });
+          if (adding.current) setAdd(true);
+          adding.current = false;
           setTaken(true);
         }
       : undefined,

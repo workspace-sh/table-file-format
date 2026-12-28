@@ -19,7 +19,7 @@ import { addressedView, formQuestionList, newViewId, parseAddress, type ParsedTa
 import { joinPath } from "@workspace.sh/table-core/io";
 import { BodyEditor, EditRow, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
 import { viewAddress } from "./history.ts";
-import { OptionsInBar, remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
+import { AskedOfViewContext, OptionsInBar, remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
 import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
@@ -131,7 +131,10 @@ export interface TableFileChrome {
    * making it that. For the host to offer beside the document, never in it.
    */
   start?: { layout: string; choices: { layout: string; label: string }[]; choose: (layout: string) => void };
-  /** With `optionsInBar`: what the view on screen adds ("New Event"), and adding it. A form's is a question. */
+  /**
+   * What the view on screen adds ("New Event"), and adding it: for a menu or a keyboard shortcut. The view offers
+   * it too, where the new thing will go, so a bar needs no button for it. A form's is a question.
+   */
   add?: { label: string; onPress: () => void };
   /** With `optionsInBar`, on a form view: how many answers it has, and opening them. */
   answers?: { count: number; open: () => void };
@@ -206,8 +209,8 @@ export interface TableFileViewProps {
   /** Cells copied (as shown, tab-separated), for the host to put on the system's clipboard. Absent, nothing offers Copy. */
   onCopyText?: (text: string) => void;
   /**
-   * The host's own bar offers what can be done in the view (`add` and `answers` of the chrome), so the view
-   * draws only what's in the file. Absent, the view offers them itself.
+   * The host's own bar offers the view's options (the chrome's `start` and a form's `answers`), so the view
+   * doesn't draw them. Adding isn't one: every view offers it where the new thing will go.
    */
   optionsInBar?: boolean;
   /** Pictures on the web, asked for by a gallery: the host's consent to load from a site, and its way to ask (ViewProps). */
@@ -222,7 +225,7 @@ export interface TableFileIndex {
   first?: Record<string, Row[]>;
 }
 
-/** What each layout's view adds, as the bar's button says it. */
+/** What each layout's view adds, as a menu says it. */
 const ADDS: Partial<Record<View["layout"], string>> = { table: "New Row", board: "New Card", calendar: "New Event", gallery: "New", list: "New", chart: "New Row", form: "Add Question" };
 
 const noIndex = (): IndexDatabase => {
@@ -460,6 +463,11 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     if (editing !== null && (!edited || !opensRows)) setEditing(null);
   }, [editing, edited, opensRows]);
   const filtered = filteredRows(state, derived, dispatch);
+  // A form's rows are its answers, which Send adds: what's added to the form itself is a question, in its settings.
+  const addQuestion = () => {
+    setAskQuestion((n) => n + 1);
+    dispatch({ type: "settings", open: true });
+  };
   const file: TableFileChrome = {
     tables,
     address: viewAddress(state.active, view.id, state.openPage ?? undefined),
@@ -538,18 +546,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           },
         }
       : {}),
-    ...(optionsInBar && !editsOff && !reviewing && ADDS[view.layout]
-      ? {
-          add: {
-            label: ADDS[view.layout]!,
-            // A form's rows are its answers, which Send adds: what's added to the form itself is a question, in its settings.
-            onPress: () => {
-              if (view.layout !== "form") return setAsked((was) => ({ ...was, add: was.add + 1 }));
-              setAskQuestion((n) => n + 1);
-              dispatch({ type: "settings", open: true });
-            },
-          },
-        }
+    ...(!editsOff && !reviewing && ADDS[view.layout]
+      ? { add: { label: ADDS[view.layout]!, onPress: () => (view.layout === "form" ? addQuestion() : setAsked((was) => ({ ...was, add: was.add + 1 }))) } }
       : {}),
     ...(optionsInBar && view.layout === "form" && !table.indexed
       ? { answers: { count: table.rows.length, open: () => setAsked((was) => ({ ...was, answers: was.answers + 1 })) } }
@@ -566,7 +564,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     <DisplaySettingsProvider value={shownDisplay}>
       {chrome?.(file)}
       {onChrome ? <ChromeUp chrome={file} onChrome={onChrome} /> : null}
-      <OptionsInBar.Provider value={optionsInBar ? asked : null}>
+      <AskedOfViewContext.Provider value={asked}>
+      <OptionsInBar.Provider value={optionsInBar === true}>
       <LayoutView
         key={`${state.active}\u0000${view.id}`}
         layout={view.layout}
@@ -586,6 +585,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(indexed.source ?? indexed.reading ? { source: (indexed.source ?? indexed.reading)! } : {})}
         {...(editsOff ? {} : reviewing ? reviewCallbacks(dispatch) : callbacks)}
         {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows } : {})}
+        {...(view.layout === "form" && !editsOff && !reviewing ? { onAddQuestion: addQuestion } : {})}
         {...(attach && !editsOff && !reviewing ? { onAttachFile: attachFile } : {})}
         // Away from the table, a row opens whole: a card, an event, a list's row, an answer.
         {...(opensRows ? { onEditRow: setEditing, ...(view.layout !== "form" ? { onOpenBody: setEditing } : {}) } : {})}
@@ -594,9 +594,11 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(remoteImages ? { remoteImages } : {})}
         onOpenRelation={followLink}
         restorePlace={select}
+        onPlace={({ rowId }) => dispatch({ type: "atRow", ...(rowId !== undefined ? { rowId } : {}) })}
         newFieldRequest={newFieldAsk}
       />
       </OptionsInBar.Provider>
+      </AskedOfViewContext.Provider>
       {state.settingsOpen && !editsOff ? (
         <ViewSettings
           key={view.id}

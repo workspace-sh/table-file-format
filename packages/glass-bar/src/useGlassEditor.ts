@@ -71,6 +71,11 @@ export interface GlassEditorOptions {
   /** Scroll the table by this much (positive: content moves up), to keep a cell in view. */
   onScrollBy?: (dy: number) => void;
   /**
+   * How much further down the screen a cell is than it measures: a table embedded in a document that scrolls
+   * itself (a native text view) is measured where it would be with the document unscrolled.
+   */
+  cellsLowerBy?: () => number;
+  /**
    * The bar takes formulas only; every other cell is edited in place, as
    * table-ui does with no bar (CellEditor's `formulasOnly`). Absent: it
    * takes every edit (a phone has no better place).
@@ -99,6 +104,9 @@ function editorHeight(s: CellEditSession): number {
   if (s.mode === "text") return 120;
   return 76;
 }
+/** How many times where the cell is is looked at as its editor opens, and how long after each. */
+const LOOKS = 3;
+const LOOK_AGAIN_MS = 180;
 /** Room between the edited cell and the editor below it. */
 const CLEARANCE = 28;
 /** Taller than this, the editor is expanded. */
@@ -106,7 +114,7 @@ const EXPANDED = 300;
 /** Under the navigation bar: a cell above this is hidden behind it. */
 const TOP = 112;
 
-export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScrollBy, formulasOnly, ownFormulas, noSearch, drafts, cellFix }: GlassEditorOptions) {
+export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScrollBy, cellsLowerBy, formulasOnly, ownFormulas, noSearch, drafts, cellFix }: GlassEditorOptions) {
   const [selection, setSelection] = useState<CellEditorSelection | null>(null);
   const [session, setSession] = useState<CellEditSession | null>(null);
   // The edit's removable prefix (a cell's own formula's "="), until the reader takes it away.
@@ -132,6 +140,8 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
   }, []);
   const scrollBy = useRef(onScrollBy);
   scrollBy.current = onScrollBy;
+  const lowerBy = useRef(cellsLowerBy);
+  lowerBy.current = cellsLowerBy;
   const bar = useRef<GlassBarHandle>(null);
   const commands = useRef<CellEditorCommands | null>(null);
   // What's typed, and the open session, for the table's taps, which come
@@ -174,18 +184,32 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
       },
       // Once the keyboard (if any) is up, scroll so the cell sits between
       // the navigation bar and the editor.
-      reveal: (rect) => {
+      reveal: (first, again) => {
         const s = open.current;
         if (!s) return;
-        const place = (keyboard: number) => {
+        let rect = first;
+        const place = (keyboard: number, looks = LOOKS) => {
+          if (open.current?.key !== s.key) return;
           const tall = barHeight.current > 60 ? barHeight.current : editorHeight(s);
           // Clear of the editor by more than the row grip that hangs below the cell;
           // expanded, the cell has only the row's worth of room above the editor.
           const clear = tall > EXPANDED ? 14 : CLEARANCE;
           const foot = Dimensions.get("window").height - (keyboard > 0 ? keyboard + 8 : 30) - tall - clear;
-          const bottom = rect.top + rect.height;
+          const top = rect.top + (lowerBy.current?.() ?? 0);
+          const bottom = top + rect.height;
           if (bottom > foot) scrollBy.current?.(bottom - foot);
-          else if (rect.top < TOP) scrollBy.current?.(rect.top - TOP);
+          else if (top < TOP) scrollBy.current?.(top - TOP);
+          // Looked at again once that has been done: the cell being edited is always in view.
+          if (!again || looks <= 1) return;
+          setTimeout(
+            () =>
+              void again().then((now) => {
+                if (!now) return;
+                rect = now;
+                place(keyboard, looks - 1);
+              }),
+            LOOK_AGAIN_MS,
+          );
         };
         if (s.choices || s.date) {
           setTimeout(() => place(0), 220);

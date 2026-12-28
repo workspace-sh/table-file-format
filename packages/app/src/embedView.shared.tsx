@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import { formQuestionList, textDirection, type BundleChange, type ParsedTable, type View } from "@workspace.sh/table-core";
-import { BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
+import { AskedOfViewContext, BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
 
 import { bundleOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
@@ -154,7 +154,7 @@ function Preview({
   readOnly: boolean;
   onOpenLink: ((address: string) => void) | undefined;
   Frame: EmbedFrame;
-  onWanted: (how?: { more?: boolean }) => void;
+  onWanted: (how?: { more?: boolean; add?: boolean }) => void;
   onPlace: (place: Place) => void;
   /** A key typed on its chosen cell: its cells have no editors, so what's typed is kept for the table (#914). */
   onTypeAhead: (key: string) => void;
@@ -173,7 +173,7 @@ function Preview({
     !cut && size.rows !== undefined && (view.layout === "table" || view.layout === "list") ? Math.min(maxHeight, ROW_HEIGHT + size.rows * (view.rowHeight ?? ROW_HEIGHT)) : maxHeight;
   const offered = readOnly
     ? {}
-    : { onTypeAhead, onAddField: nothing, onUpdateField: nothing, onAddEnumValue: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(left > 0 ? {} : { onAddRow: nothing }) };
+    : { onTypeAhead, onAddField: nothing, onUpdateField: nothing, onAddEnumValue: nothing, onMoveField: nothing, onUpdateView: nothing, onDeleteRow: nothing, onOpenBody: nothing, ...(left > 0 ? {} : { onAddRow: () => onWanted({ add: true }) }) };
   const follow = (address: string) => {
     const link = previewLinkAddress(path, address);
     if (link) onOpenLink?.(link);
@@ -224,6 +224,8 @@ function Shown({
   index,
   more = false,
   restorePlace = null,
+  add = false,
+  onAdded,
   onSettled,
   remoteImages,
   incoming,
@@ -237,6 +239,9 @@ function Shown({
   more?: boolean;
   /** The cell chosen in its preview, chosen here. */
   restorePlace?: { place: Place; n: number; edit?: boolean; text?: string } | null;
+  /** A row was asked for in the preview this took the place of: asked of the view, once, and said (`onAdded`). */
+  add?: boolean;
+  onAdded?: () => void;
   onSettled?: () => void;
   shown: EmbedShown;
   files: EmbeddedTableFiles;
@@ -329,14 +334,23 @@ function Shown({
     if (telling) ask({ heading: telling.heading, body: telling.body ?? "", responses: [{ id: "ok", label: "OK" }] }, () => dispatch({ type: "told" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [telling]);
+  const [asked, setAsked] = useState({ add: 0, answers: 0 });
+  useEffect(() => {
+    if (!add) return;
+    setAsked((was) => ({ ...was, add: was.add + 1 }));
+    onAdded?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [add]);
   return (
     <DisplaySettingsProvider value={display}>
       {/* In a document, a table comes into view as the page scrolls: it doesn't take the keyboard until it's clicked. */}
       <KeyboardOnShow.Provider value={false}>
       <Frame limit={limit} {...(onSettled ? { onSettled } : {})}>
+        <AskedOfViewContext.Provider value={asked}>
         <LayoutView
           key={view.id}
           {...(restorePlace ? { restorePlace } : {})}
+          onPlace={({ rowId }) => dispatch({ type: "atRow", ...(rowId !== undefined ? { rowId } : {}) })}
           layout={view.layout}
           view={derived.shown.view}
           rows={allShown}
@@ -368,6 +382,7 @@ function Shown({
               }
             : {})}
         />
+        </AskedOfViewContext.Provider>
       </Frame>
       </KeyboardOnShow.Provider>
       {leftOut > 0 ? (
@@ -396,7 +411,7 @@ export function TableEmbedWith(
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
   // Drawn from its preview until the table is wanted, read and settled under it (embedHandover.ts).
-  const { previewing, openAt: drawnAt, want, onPlace, typeAhead, more, restore, onSettled } = usePreviewHandover(read, preview, onWanted);
+  const { previewing, openAt: drawnAt, want, onPlace, typeAhead, more, add, added, restore, onSettled } = usePreviewHandover(read, preview, onWanted);
   const room = read === null && preview === null ? embedRoom(address, maxHeight, ROW_HEIGHT) : null;
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
   const openAt = onOpen ? drawnAt : null;
@@ -464,6 +479,8 @@ export function TableEmbedWith(
           index={index}
           more={more}
           restorePlace={restore}
+          add={add}
+          onAdded={added}
           {...(onSettled ? { onSettled } : {})}
           remoteImages={remoteImages}
         />
