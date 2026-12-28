@@ -24,6 +24,8 @@ export interface SnapHScrollProps {
   gap?: number;
   /** Native only: the web's drag scrolls the page itself (DragHandle.web). */
   pager?: RefObject<CarouselPager | null>;
+  /** Native only: the web's page has no foot to say it at. */
+  onStep?: (step: number) => void;
 }
 
 /** Pages a carousel one snap step back (-1) or forward (1). Native only; here for the shape both variants share. */

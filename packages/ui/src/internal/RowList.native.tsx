@@ -44,6 +44,8 @@ const MAX_LEAD = 4000;
  * waits, in milliseconds. The rows don't wait for it.
  */
 const MEASURE_AGAIN_MS = [50, 300, 1000, 3000];
+/** How far past the list's end the page may go to show its last rows: what's under them, and a bar over the screen's foot. */
+const PAST_END = 220;
 /** How long the page is given to answer before it's asked again. */
 const MEASURE_WAIT_MS = 250;
 
@@ -339,7 +341,8 @@ function WindowedRows<T>({
         if (more <= 0 && shown >= at && shown + size <= at + screen) return;
         // Where the page would be with the item in the middle of the screen, were the list its full height.
         const wanted = Math.max(0, itemTop - (screen - size) / 2);
-        const to = more <= 0 ? wanted : Math.min(range, wanted / (1 + more / range));
+        // Near the end, no further than the end is: a row centred there would leave the page scrolled past its rows.
+        const to = more <= 0 ? Math.min(wanted, Math.max(0, height - screen) + PAST_END) : Math.min(range, wanted / (1 + more / range));
         last.current.jump = true;
         const by = to - at;
         page.scrollBy(by);

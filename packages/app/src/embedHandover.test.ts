@@ -110,3 +110,20 @@ test("Backspace alone typed on the preview's cell starts the table's edit of it 
   assert.deepEqual(h.current().restore, { place: { rowId: "r3", field: "title" }, n: 1, edit: true, text: "" });
   await h.unmount();
 });
+
+test("a row asked for in the preview is asked of the table once it has taken the preview's place", async () => {
+  let wanted = 0;
+  const h = await renderHook(handover, { read: null, preview: previewed, onWanted: () => void wanted++ });
+  await act(async () => {
+    h.current().want();
+    h.current().want({ add: true });
+  });
+  assert.equal(wanted, 2);
+  await h.update({ read: shown, preview: previewed });
+  assert.equal(h.current().add, false, "not before it's there to add to");
+  await act(async () => h.current().onSettled!());
+  assert.equal(h.current().add, true);
+  await act(async () => h.current().added());
+  assert.equal(h.current().add, false, "once");
+  await h.unmount();
+});

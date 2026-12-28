@@ -13,20 +13,22 @@ import { TableForm } from "@workspace.sh/table-ui/form";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { addFormEntry } from "./formEntry.ts";
 
-export function FormView({ view, schema, allRows, source, onAddRow, onEditRow, onDeleteRow }: ViewProps) {
+export function FormView({ view, schema, allRows, source, onAddRow, onEditRow, onDeleteRow, onAddQuestion }: ViewProps) {
   const form = useMemo(() => formDefinition(schema, view), [schema, view]);
   const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
   // A table read from its index has its rows elsewhere, so its form has nothing to send.
   const canAdd = onAddRow && allRows && !source;
   // The platform's own grouped form where the host gives one (the Mac's), else TableForm.
   const Drawn = usePlatformControls().Form ?? TableForm;
-  const inBar = useContext(OptionsInBar) !== null;
+  const inBar = useContext(OptionsInBar);
   // How many there are, in the form, and the list it opens.
   const answers = useAnswers({ view, schema, rows: allRows && !source ? allRows : null, ...(onEditRow ? { onEdit: onEditRow } : {}), ...(onDeleteRow ? { onDelete: onDeleteRow } : {}) });
   return (
     <>
     <Drawn
       {...(answers.lead ? { lead: answers.lead } : {})}
+      // Under the questions, where the next one goes: for whoever makes the form, never for who answers it.
+      {...(onAddQuestion ? { tail: [{ label: "+ Add Question", onPress: onAddQuestion }] } : {})}
       // Where the host's bar has the options, the form is drawn as people get it, with no note about it.
       preview={!inBar}
       form={form}

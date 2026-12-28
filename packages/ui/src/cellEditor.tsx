@@ -155,7 +155,11 @@ export interface CellEditor {
    * Keep this cell in view while it's edited: where it is on screen
    * (window coordinates) as its edit begins.
    */
-  reveal?(rect: { top: number; left: number; width: number; height: number }): void;
+  /**
+   * `again` says where the cell is now: the page may still be on its way to it (a row just added), or go less far
+   * than it was asked to.
+   */
+  reveal?(rect: { top: number; left: number; width: number; height: number }, again?: () => Promise<{ top: number; left: number; width: number; height: number } | null>): void;
   /**
    * While a formula is being edited, a tap on a cell may add a reference
    * to it (`reference`: the column's name, or its coordinate in a sheet)

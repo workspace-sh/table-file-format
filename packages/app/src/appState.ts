@@ -116,6 +116,11 @@ export interface AppState {
   viewIds: Record<string, string>;
   /** The row whose page is open, in `active`. */
   openPage: string | null;
+  /**
+   * The row just added from a table view, kept at its end until the person leaves it: a filter would hide an
+   * empty row, and a sort move it, as it's typed into. `met` once it has been selected.
+   */
+  fresh?: { key: string; viewId: string; rowId: string; met: boolean };
   /** Each bundle opened from a folder, and where: opaque here, the app's to use. A reset keeps these. */
   opened: Record<string, string>;
   /**
@@ -229,6 +234,8 @@ export type AppAction =
   | { type: "back" }
   | { type: "forward" }
   | { type: "openPage"; rowId: string | null }
+  /** The row the selection is on now, or none: a row just added is let go of once it's left. */
+  | { type: "atRow"; rowId?: string }
   /** The view or the app reporting where you are in the view on screen. */
   | { type: "place"; place: Pick<Place, "rowId" | "field" | "top"> }
   | { type: "search"; text: string }
@@ -843,6 +850,12 @@ function step(state: AppState, action: AppAction): AppState {
     case "openPage":
       if (action.rowId !== null && !state.tables[state.active]?.rows.some((r) => r.id === action.rowId)) return state;
       return action.rowId === state.openPage ? state : { ...runEnded(state, state.active), openPage: action.rowId };
+    case "atRow": {
+      if (!state.fresh) return state;
+      const on = action.rowId === state.fresh.rowId;
+      if (on) return state.fresh.met ? state : { ...state, fresh: { ...state.fresh, met: true } };
+      return state.fresh.met ? { ...state, fresh: undefined } : state;
+    }
     case "search": {
       const text = viewSearches(viewOnScreen(state)) ? action.text : "";
       return text === state.search ? state : { ...state, search: text };
@@ -939,7 +952,7 @@ function step(state: AppState, action: AppAction): AppState {
         return Object.entries(action.values ?? {}).reduce((held: AppState, [field, value]) => tableApp(held, { type: "updateRow", rowId: action.id, field, value }), added);
       }
       // With what it holds, when it was filled in first: one step, so undo takes the row whole.
-      return edit(state, "Add Row", (t) => {
+      return edit({ ...state, fresh: { key: state.active, viewId: viewIdOf(state, state.active), rowId: action.id, met: false } }, "Add Row", (t) => {
         const added = Object.entries(action.values ?? {}).reduce((held, [field, value]) => withCell(held, action.id, field, value), withRow(t, action.id));
         // A form's entry that agreed keeps the words it agreed to, once.
         return action.agreed && !agreedWording(added, action.agreed.id) ? { ...added, agreed: [...(added.agreed ?? []), action.agreed] } : added;
@@ -1595,6 +1608,13 @@ function shownLast(tables: Record<string, ParsedTable>, key: string, view: View,
  */
 const INDEXED_ROWS: Row[] = [];
 
+/** The rows shown with the row just added last among them, whatever the view sorts by or leaves out. */
+const withFreshLast = lastAnswer((shown: ShownView, all: readonly Row[], rowId: string): ShownView => {
+  const row = all.find((r) => r.id === rowId);
+  if (!row || shown.rows.at(-1) === row) return shown;
+  return { ...shown, rows: [...shown.rows.filter((r) => r.id !== rowId), row] };
+});
+
 export function derive(state: AppState, options: DeriveOptions = {}): Derived {
   const stored = state.tables[state.active] ?? NO_TABLE;
   const viewId = viewIdOf(state, state.active);
@@ -1607,10 +1627,16 @@ export function derive(state: AppState, options: DeriveOptions = {}): Derived {
   const locale = viewerLocale(state.display, options.locale);
   const held = state.tables[state.active] !== undefined;
   // An indexed table's rows aren't here: the app reads them through the index (indexedViewRows).
-  const shown: ShownView =
+  const arranged: ShownView =
     held && !table.indexed
       ? shownLast(reviewing ? { ...state.tables, [state.active]: table } : state.tables, state.active, view, arrangement, state.search, locale)
       : { view: arrangedView(view, arrangement), rows: INDEXED_ROWS, inView: options.indexedShown?.inView ?? table.indexed?.count ?? 0 };
+  const { fresh } = state;
+  // Not a sheet: its rows' places are what its formulas read.
+  const shown =
+    fresh && fresh.key === state.active && fresh.viewId === view.id && view.layout === "table" && !isSheet(view) && !table.indexed && !reviewing
+      ? withFreshLast(arranged, table.rows, fresh.rowId)
+      : arranged;
   const live = (a: string) => addressLive(a, state.tables, state.bundles);
   const canGoBack = goBack(state.history, live) !== null;
   const canGoForward = goForward(state.history, live) !== null;

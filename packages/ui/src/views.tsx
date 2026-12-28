@@ -104,7 +104,7 @@ import {
 } from "./calendar";
 import { CalendarJump } from "./internal/CalendarJump";
 import { monthNames } from "./formWords";
-import { CalendarRangeInBar, OptionsInBar, setCalendarRange, useAskedFromBar, useCalendarRange } from "./viewMemory";
+import { CalendarRangeInBar, setCalendarRange, useAskedOfView, useCalendarRange } from "./viewMemory";
 import type { CellCheck } from "./cellCheck";
 import { useDirection, useDisplaySettings } from "./DisplaySettings";
 import { useHaptics } from "./Haptics";
@@ -170,6 +170,7 @@ import { HScroll } from "./internal/HScroll";
 import { FollowsMonth, MonthPager } from "./internal/MonthPager";
 import { SnapHScroll, type CarouselPager } from "./internal/SnapHScroll";
 import { PageScrollContext } from "./pageScroll";
+import { usePinnedAdd } from "./pinnedAdd";
 import { animateNextLayout } from "./internal/animateNextLayout";
 import { HOVERS, RESIZE_BY_LINES } from "./internal/hovers";
 import { GridKeys, type GridKeysHandle } from "./internal/GridKeys";
@@ -272,8 +273,16 @@ function hasWindowSize(): boolean {
   return typeof window !== "undefined" && typeof window.innerWidth === "number";
 }
 
+/** "+ New row" and its like: a place something could go, quieter than what's in the file and still read (4.5:1). */
+const ADD_COLOR = { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8e8e93" };
 /** A group's heading band, above its first row (the row list adds it, with its border, to that row's height). */
 const GROUP_ROW_HEIGHT = 32;
+/** How soon a row just added is drawn, to open for typing: one drawn again later than that isn't new. */
+const OPENS_WITHIN_MS = 1500;
+/** How long after a new row is drawn its first cell opens, on native: the page is on its way to it. */
+const OPENS_AFTER_MS = 120;
+/** "+ New row": the band under the last row, and under a group's last, where it's part of that row's item in the list. */
+const NEW_ROW_HEIGHT = 44;
 /** The line under each row (tableRow's borderBottomWidth). */
 const ROW_BORDER = 1;
 /** The colour of a row's rule and a column's line (tableRow, tableCellSeparator), for what's drawn outside StyleX. */
@@ -378,10 +387,20 @@ const styles = css.create({
     borderRadius: 8,
     borderWidth: 0,
     backgroundColor: { default: "transparent", ":hover": "rgba(128, 128, 128, 0.12)" },
-    color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" },
-    fontSize: 15,
+    color: ADD_COLOR,
+    fontSize: 14,
     textAlign: "start",
     cursor: "pointer",
+  },
+  // A gallery's: the next card's place, outlined, never filled as a card is.
+  addCard: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#3a3a3c" },
+    borderRadius: 12,
+    paddingBlock: 22,
+    textAlign: "center",
   },
   addFieldBelow: {
     display: "flex",
@@ -1650,7 +1669,7 @@ const styles = css.create({
   },
   newRow: {
     display: "flex",
-    height: 36,
+    height: NEW_ROW_HEIGHT,
     // On the band, not the label: native drops a text span's inline padding.
     paddingInline: 16,
     alignItems: "center",
@@ -1660,11 +1679,11 @@ const styles = css.create({
     backgroundColor: { default: "#f5f5f7", "@media (prefers-color-scheme: dark)": "#17171a" },
   },
   // A place a row could go, not a row: faint until the pointer is on it.
-  // Where nothing hovers (a touch screen) it stays faint and still reads.
+  // Where nothing hovers (a touch screen) it stays faint, and still reads.
   newRowLabel: {
-    fontSize: 13,
+    fontSize: 14,
     whiteSpace: "nowrap",
-    color: { default: "#aeaeb2", "@media (prefers-color-scheme: dark)": "#5a5a60" },
+    color: ADD_COLOR,
   },
   newRowLabelHot: {
     color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
@@ -2777,7 +2796,11 @@ function EditableCell({
   };
 
   useEffect(() => {
-    if (autoEdit && !readOnly) startEdit();
+    if (!autoEdit || readOnly) return;
+    if (PLATFORM_OS === "web") return startEdit();
+    // Native: once the page has gone to the row, so what keeps a cell clear of the keyboard finds it where it is.
+    const t = setTimeout(() => startEdit(), OPENS_AFTER_MS);
+    return () => clearTimeout(t);
     // Only as the cell first appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -3862,6 +3885,13 @@ export function TableView({
   // The row just added from "+ New row": its first cell opens for typing
   // as it appears, then this clears (the cell's effect runs first).
   const [focusRowId, setFocusRowId] = useState<string | null>(null);
+  // Added from the page's foot, it isn't drawn until the list has gone to it: it opens as it's drawn, soon after.
+  const [openRowId, setOpenRowId] = useState<string | null>(null);
+  useEffect(() => {
+    if (openRowId === null) return;
+    const t = setTimeout(() => setOpenRowId(null), OPENS_WITHIN_MS);
+    return () => clearTimeout(t);
+  }, [openRowId]);
   // The selected cell, as a spreadsheet has one: arrows move it, Enter or
   // typing edits it (#85). Cleared when focus leaves the table.
   const [sel, setSelOnly] = useState<{ rowId: string; name: string } | null>(null);
@@ -3956,12 +3986,14 @@ export function TableView({
       })(),
     });
   });
+  /** Where a cell is, each time it's asked. */
+  const whereIs = (rowId: string, name: string) => () => measureAnchor(cellRefs.current[`${rowId}\u0000${name}`]);
   useEffect(() => {
     if (!editor) return;
     editor.attach({
       deselect: () => setSel(null),
       editSelected: () => void (sel && openCell(sel.rowId, sel.name)),
-      revealSelected: () => void (sel && measureAnchor(cellRefs.current[`${sel.rowId}\u0000${sel.name}`]).then((rect) => rect && editor.reveal?.(rect))),
+      revealSelected: () => void (sel && measureAnchor(cellRefs.current[`${sel.rowId}\u0000${sel.name}`]).then((rect) => rect && editor.reveal?.(rect, whereIs(sel.rowId, sel.name)))),
       // As clicking the heading does; a sheet ignores where the heading is,
       // but the editor waits for a place, so a heading scrolled away still opens it.
       ...(schemaEditable
@@ -3996,20 +4028,25 @@ export function TableView({
   useEffect(() => {
     // A row in the index is selected by its id whether or not it's on screen: the list goes to it.
     if (focusRowId && (indexed || rows.some((r) => r.id === focusRowId))) {
+      // Straight there, not seen as it moves: one move, before the cell is asked about.
+      const at = placeOfId(focusRowId);
+      if (at >= 0) paneRows.current?.scrollIndexIntoView(at);
       setSel({ rowId: focusRowId, name: fields[0]! });
       setFocusRowId(null);
     }
   }, [rows, focusRowId, given?.version]);
-  const [newRowHot, setNewRowHot] = useState(false);
+  // Which "+ New row" the pointer is on: a group's, by its last row's place, or the table's.
+  const [newRowHot, setNewRowHot] = useState<number | "end" | null>(null);
   const addRow = onAddRow
-    ? () => {
-        const id = onAddRow();
-        if (typeof id === "string") setFocusRowId(id);
+    ? (values?: Record<string, unknown>) => {
+        const id = values ? onAddRow(values) : onAddRow();
+        if (typeof id !== "string") return;
+        setFocusRowId(id);
+        setOpenRowId(id);
       }
     : undefined;
-  // The host's bar adds a row where it has one; else the table does, under its last.
-  const newRowShown = useContext(OptionsInBar) === null && !!addRow;
-  useAskedFromBar("add", () => addRow?.());
+  const newRowShown = !!addRow;
+  useAskedOfView("add", () => addRow?.());
   const totals = view.totals ?? {};
   // Where totals are chosen in the view's settings (a phone's settings
   // form), an empty footer is only noise: it shows once a column has a total.
@@ -4050,6 +4087,11 @@ export function TableView({
     ? new Map(facts.groups.map((g) => [g.start, { label: groupLabel(g.key, view.group?.field ?? "", schema), count: g.count }] as const))
     : null;
   const startsAt = (place: number) => (groupStarts ? groupStarts.get(place) : inMemory[place]?.starts);
+  // Each group ends with a "+ New row" of its own, which gives the row the group's value, so it stays there.
+  // Not where that value is worked out: then only the table's end has one.
+  const groupAdds = newRowShown && total > 0 && !!view.group && !!fieldMap.get(view.group.field) && !fieldMap.get(view.group.field)!.computed;
+  const newRowAfter = (place: number) => groupAdds && (place === total - 1 || !!startsAt(place + 1));
+  const newRowHeight = (place: number) => NEW_ROW_HEIGHT + (place === total - 1 && !showTotals ? 0 : ROW_BORDER);
   const entryAt = (place: number): RowEntry | undefined => {
     if (!groupStarts) return inMemory[place];
     const row = windowRows[place - windowStart];
@@ -4095,7 +4137,8 @@ export function TableView({
   const rowItemHeight = (place: number) =>
     (tallAt.get(place) ?? defaultHeight) +
     (place === total - 1 && !newRowShown ? 0 : ROW_BORDER) +
-    (startsAt(place) ? GROUP_ROW_HEIGHT + ROW_BORDER : 0);
+    (startsAt(place) ? GROUP_ROW_HEIGHT + ROW_BORDER : 0) +
+    (newRowAfter(place) ? newRowHeight(place) : 0);
   const rowsVersion = `${view.rowHeight ?? ""}|${JSON.stringify(view.rowHeights ?? {})}|${liveRow?.rowId ?? ""}:${liveRow?.h ?? ""}|${
     // Not the source's own version: an edit changes that, and no row's height.
     indexed
@@ -4105,7 +4148,7 @@ export function TableView({
   }|${
     // The last row has no rule under it when nothing follows it.
     newRowShown ? 1 : 0
-  }`;
+  }${groupAdds ? 1 : 0}${showTotals ? 1 : 0}`;
   // The selected row's grip hangs below it, over the next row.
   const rowRaised = (place: number) => !!sel && idAt(place) === sel.rowId;
   // Every place's top, without drawing any: for going to a row and for saying where one is.
@@ -4114,10 +4157,64 @@ export function TableView({
     if (groupStarts) for (const place of groupStarts.keys()) marks.push({ place, before: GROUP_ROW_HEIGHT + ROW_BORDER });
     else inMemory.forEach((d, place) => d.starts && marks.push({ place, before: GROUP_ROW_HEIGHT + ROW_BORDER }));
     for (const [place, height] of tallAt) marks.push({ place, taller: height - defaultHeight });
+    // A group ends where the next one starts, and the last with the table.
+    if (groupAdds) {
+      const ends = groupStarts ? [...groupStarts.keys()] : inMemory.flatMap((d, place) => (d.starts ? [place] : []));
+      for (const start of [...ends, total]) if (start > 0 && start <= total) marks.push({ place: start - 1, taller: newRowHeight(start - 1) });
+    }
     // The last row has no rule under it when nothing follows it (rowItemHeight).
     if (total > 0 && !newRowShown) marks.push({ place: total - 1, taller: -ROW_BORDER });
     return rowLayout(total, defaultHeight + ROW_BORDER, marks);
   };
+  // The page's foot has "+ New row" while the table's end is further down. Grouped, it's the group there it adds to.
+  const page = useContext(PageScrollContext);
+  const footPlace = (y: number): number | null => {
+    const top = page?.windowTop() ?? null;
+    const from = paneRows.current?.top() ?? null;
+    if (top === null || from === null || total === 0 || y + top < from) return null;
+    return Math.min(total - 1, laid().layout.at(y + top - from));
+  };
+  // Asked at every scroll of a grouped table: worked out once for the rows as they are.
+  const laidLast = useRef<{ of: string; layout: ReturnType<typeof layoutOf>; starts: number[] } | null>(null);
+  const laid = () => {
+    if (laidLast.current?.of !== rowsVersion) {
+      const starts = groupStarts ? [...groupStarts.keys()] : inMemory.flatMap((d, place) => (d.starts ? [place] : []));
+      laidLast.current = { of: rowsVersion, layout: layoutOf(), starts: starts.sort((a, b) => a - b) };
+    }
+    return laidLast.current;
+  };
+  const groupAt = (place: number) => {
+    const { starts } = laid();
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid]! <= place) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo === 0 ? undefined : startsAt(starts[lo - 1]!);
+  };
+  const tableEnd = usePinnedAdd(
+    addRow && total > 0
+      ? {
+          labelAt: (y) => {
+            if (!groupAdds) return "New row";
+            const place = footPlace(y);
+            const value = place === null ? undefined : entryAt(place)?.row[view.group!.field];
+            const label = place === null || value === undefined || value === null || value === "" ? undefined : groupAt(place)?.label;
+            return label ? `New row in ${label}` : "New row";
+          },
+          add: (y) => {
+            const place = groupAdds ? footPlace(y) : null;
+            const value = place === null ? undefined : entryAt(place)?.row[view.group!.field];
+            addRow(value === undefined || value === null ? undefined : { [view.group!.field]: value });
+          },
+          away: PLATFORM_OS !== "macos" && sel !== null,
+          // Grouped, each group ends with its own: the foot's goes as the last one arrives.
+          settles: !groupAdds,
+        }
+      : null,
+  );
   /**
    * A place's item: its row as `draw` draws it, or, while it's on its way
    * from the index, an empty row of its height in `pane`'s columns: the
@@ -5202,7 +5299,7 @@ export function TableView({
             onOpenRelation={onOpenRelation}
             lines={linesFor(asBlock?.height ?? heightOf(row.id))}
             align={align}
-            autoEdit={row.id === focusRowId && name === fields[0]}
+            autoEdit={(row.id === focusRowId || row.id === openRowId) && name === fields[0]}
             selected={isSelected}
             onSelect={select}
             clicksFromCell={cellClicks}
@@ -5683,7 +5780,7 @@ export function TableView({
     barSession.current = session;
     setSel({ rowId, name });
     // Keep it in view above the editor (and the keyboard).
-    void measureAnchor(cellRefs.current[`${rowId}\u0000${name}`]).then((rect) => rect && editor.reveal?.(rect));
+    void measureAnchor(cellRefs.current[`${rowId}\u0000${name}`]).then((rect) => rect && editor.reveal?.(rect, whereIs(rowId, name)));
     return true;
   };
 
@@ -5845,13 +5942,19 @@ export function TableView({
   // "+ New row", in the table under the last row, as Notion and Airtable
   // have it. It spans both panes at one height so they stay level; the
   // pane with the first column carries the label, and either half adds.
-  const newRowBand = (labelled: boolean) => (
+  const newRowBand = (labelled: boolean, group?: { place: number; row: Row }) => {
+    const at = group?.place ?? "end";
+    const hot = newRowHot === at;
+    const field = view.group?.field;
+    const value = group && field ? group.row[field] : undefined;
+    return (
     <html.div
       role="button"
-      onClick={addRow}
-      onPointerEnter={() => setNewRowHot(true)}
-      onPointerLeave={() => setNewRowHot(false)}
-      style={[styles.tableRow, styles.newRow, newRowHot && styles.newRowHot, !showTotals && styles.tableRowLast]}
+      aria-label={group && field ? `New row in ${groupLabel(String(value ?? ""), field, schema) || "this group"}` : "New row"}
+      onClick={() => addRow?.(field && value !== undefined && value !== null ? { [field]: value } : undefined)}
+      onPointerEnter={() => setNewRowHot(at)}
+      onPointerLeave={() => setNewRowHot(null)}
+      style={[styles.tableRow, styles.newRow, hot && styles.newRowHot, !showTotals && (!group || group.place === total - 1) && styles.tableRowLast]}
     >
       {labelled && (
         <Hinted
@@ -5860,11 +5963,12 @@ export function TableView({
             (onDeleteRow && RowActions.gesture ? `\n${RowActions.gesture} to delete it.` : "")
           }
         >
-          <html.span style={[styles.newRowLabel, newRowHot && styles.newRowLabelHot]}>+ New row</html.span>
+          <html.span style={[styles.newRowLabel, hot && styles.newRowLabelHot]}>+ New row</html.span>
         </Hinted>
       )}
     </html.div>
-  );
+    );
+  };
 
   // An app makes some of the table's props afresh each time it draws (an
   // inline callback, the bundle's tables gathered again), and draws again on
@@ -5895,6 +5999,7 @@ export function TableView({
     formulaCell,
     totalsMenu,
     focusRowId,
+    openRowId,
     editReq,
     barDraft,
     barFormula,
@@ -5933,7 +6038,7 @@ export function TableView({
     // The range selected, in a row it reaches: its menu offers Merge Cells (D58).
     const r = entry ? rowAtId.get(entry.row.id) : undefined;
     const ranged = range && r !== undefined && r >= range.row && r < range.row + range.rows ? `${range.row},${range.col},${range.rows},${range.cols},${rangeMerges},${selWhole}` : null;
-    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged, flashing, ranged];
+    return [entry?.row, entry?.starts?.label, entry?.starts?.count, selected, dragged, flashing, ranged, newRowAfter(place)];
   };
 
   // The header and the view's frozen rows (D58), over the top of whatever scrolls the page once the
@@ -6672,10 +6777,11 @@ export function TableView({
                       {columnGrip(sel.name, cellStartIn(frozenNames, sel.name, !!coords) + colWidth(sel.name), heightOf(row.id))}
                     </html.div>
                   )}
+                  {newRowAfter(i) && newRowBand(true, { place: i, row })}
                 </>
               ), "frozen")}
             />
-            {newRowShown && newRowBand(true)}
+            {newRowShown && !groupAdds && newRowBand(true)}
             {showTotals && (
               <html.div style={[styles.tableRow, styles.totalsRow, quietTotals && styles.totalsRowQuiet, !quietTotals && styles.frozenEdge, styles.tableRowLast]}>
                 {coords && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), styles.rowNumberCorner]} />}
@@ -6757,10 +6863,12 @@ export function TableView({
                         {columnGrip(sel.name, cellStartIn(restNames, sel.name, !!coords && !frozenOn) + colWidth(sel.name), heightOf(row.id))}
                       </html.div>
                     )}
+                    {newRowAfter(i) && newRowBand(!frozenOn, { place: i, row })}
                   </>
                 ), "rest")}
               />
-              {newRowShown && newRowBand(!frozenOn)}
+              {newRowShown && !groupAdds && newRowBand(!frozenOn)}
+              <html.div ref={tableEnd as never} />
               {showTotals && (
                 <html.div style={[styles.tableRow, styles.totalsRow, quietTotals && styles.totalsRowQuiet, restRowWidth(), styles.tableRowLast]}>
                   {coords && !frozenOn && <html.div style={[styles.rowNumber, styles.rowNumberWide(numberWidth), styles.rowNumberCorner]} />}
@@ -6965,11 +7073,7 @@ export function BoardView({
 }: ViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
   // From the bar, into the first column; the form asks which.
-  useAskedFromBar("add", () => {
-    const [first] = board.keys;
-    const value = first === undefined ? null : columnValue(first);
-    setAdding({ title: "New Card", initial: value === null ? {} : { [groupField]: value } });
-  });
+  useAskedOfView("add", () => addCard(board.keys[0]));
   const colorsOf = useRowColors(view, schema);
   const board = boardColumns(view, rows, schema);
   const groupField = board.field;
@@ -7247,6 +7351,21 @@ export function BoardView({
   const groups = board.groups;
   const columnKeys = board.keys;
 
+  // A phone's page foot adds to the column it shows, while that column's own "+ New card" is further down.
+  const [footColumn, setFootColumn] = useState(0);
+  const footKey = columnKeys[Math.min(footColumn, columnKeys.length - 1)];
+  const canAddCard = !!onAddRow && !schema.fields.find((f) => f.name === groupField)?.computed;
+  const addCard = (key: string | undefined) => {
+    const value = key === undefined ? undefined : columnValue(key);
+    setAdding({ title: "New Card", initial: value === null || value === undefined ? {} : { [groupField]: value } });
+  };
+  const columnEnd = usePinnedAdd(
+    canAddCard && isTouchViewport && footKey !== undefined
+      ? { labelAt: () => `New card in ${groupLabel(footKey, groupField, schema)}`, add: () => addCard(footKey), away: draggedRowId !== null, settles: false }
+      : null,
+    footKey,
+  );
+
   // The cards drawn in a column: all of them, or its first few when the board is cut (`cut`).
   const drawnIn = (key: string): Row[] => {
     const members = groups[key] ?? [];
@@ -7287,7 +7406,8 @@ export function BoardView({
     return ref;
   };
 
-  const columnsContent = columnKeys.map((key) => {
+  // With no column to add to (nothing to group by yet), the board itself offers the first card.
+  const columnsContent = columnKeys.length === 0 && canAddCard ? <AddEntry label="+ New card" onPress={() => addCard(undefined)} /> : columnKeys.map((key) => {
     const groupRows = groups[key] ?? [];
     const dropReg = canDrag ? registerColumn(key) : undefined;
     return (
@@ -7398,15 +7518,8 @@ export function BoardView({
         {groupRows.length > drawnIn(key).length ? (
           <html.span style={styles.boardMore}>{`+${groupRows.length - drawnIn(key).length} more`}</html.span>
         ) : null}
-        {onAddRow && !schema.fields.find((f) => f.name === groupField)?.computed ? (
-          <AddEntry
-            label="+ New card"
-            onPress={() => {
-              const value = columnValue(key);
-              setAdding({ title: "New Card", initial: value === null || value === undefined ? {} : { [groupField]: value } });
-            }}
-          />
-        ) : null}
+        {canAddCard ? <AddEntry label="+ New card" onPress={() => addCard(key)} /> : null}
+        {key === footKey ? <html.div key="end" ref={columnEnd as never} /> : null}
       </html.div>
     );
   });
@@ -7443,7 +7556,7 @@ export function BoardView({
       <>
         <html.div {...cards.containerProps}>
           <Bleed>
-            <SnapHScroll snapInterval={carouselSnapInterval} gap={BOARD_GAP} pager={carousel}>
+            <SnapHScroll snapInterval={carouselSnapInterval} gap={BOARD_GAP} pager={carousel} onStep={setFootColumn}>
               {columnsContent}
             </SnapHScroll>
           </Bleed>
@@ -7533,7 +7646,8 @@ export function GalleryView({
   remoteImages,
 }: ViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
-  useAskedFromBar("add", () => setAdding({ title: "New", initial: {} }));
+  useAskedOfView("add", () => setAdding({ title: "New", initial: {} }));
+  const end = usePinnedAdd(onAddRow ? { labelAt: () => "New", add: () => setAdding({ title: "New", initial: {} }), away: false, settles: false } : null);
   const colorsOf = useRowColors(view, schema);
   const galleryField = view.gallery_field;
   // A picture on the web, asked for as the card's: drawn again once the reader has said yes.
@@ -7767,11 +7881,14 @@ export function GalleryView({
           </html.div>
         );
       })}
+      {onAddRow && drawn.length === all.length ? (
+        <html.div style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
+          <AddEntry card label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} />
+        </html.div>
+      ) : null}
       <EaseNextUpdate pending={easeNext} />
     </html.div>
-    {onAddRow ? (
-      <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} />
-    ) : null}
+    <html.div ref={end as never} />
     {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
     </>
   );
@@ -7791,7 +7908,8 @@ export function ListView({
   onOpenRelation,
 }: ViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
-  useAskedFromBar("add", () => setAdding({ title: "New", initial: {} }));
+  useAskedOfView("add", () => setAdding({ title: "New", initial: {} }));
+  const end = usePinnedAdd(onAddRow ? { labelAt: () => "New", add: () => setAdding({ title: "New", initial: {} }), away: false, settles: false } : null);
   const colorsOf = useRowColors(view, schema);
   const fields = visibleFields(view, schema);
   const titleField = fields[0] ?? schema.fields[0]?.name;
@@ -7957,6 +8075,7 @@ export function ListView({
     {onAddRow ? (
       <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} />
     ) : null}
+    <html.div ref={end as never} />
     {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
     </>
   );
@@ -7989,11 +8108,10 @@ const CALENDAR_HOUR = 44;
  * drags to change its length, and a double click adds a row on a day.
  */
 /** Adds a row from a view that isn't a table: what it's filled with is the view's to say. */
-/** "+ New" in the view, where the host's own bar doesn't offer it: what a view draws is what's in the file. */
-function AddEntry({ label, onPress }: { label: string; onPress: () => void }) {
-  if (useContext(OptionsInBar) !== null) return null;
+/** "+ New" where the new entry will go: quieter than what's in the file, as the table's own band is. `card`: a gallery's place. */
+function AddEntry({ label, card, onPress }: { label: string; card?: boolean; onPress: () => void }) {
   return (
-    <html.button style={styles.addEntry} onClick={onPress}>
+    <html.button style={[styles.addEntry, card && styles.addCard]} onClick={onPress}>
       {label}
     </html.button>
   );
@@ -8155,7 +8273,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
       },
     });
   };
-  useAskedFromBar("add", () => addOn(chosenInView));
+  useAskedOfView("add", () => addOn(chosenInView));
   const newOn = (day: string, label: string) => (canAdd ? <AddEntry label={label} onPress={() => addOn(day)} /> : null);
   const drop = (id: string, end: boolean, day: string, minutes?: number) => {
     if (!onUpdateRow) return;

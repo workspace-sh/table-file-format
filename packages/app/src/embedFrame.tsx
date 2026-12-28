@@ -10,8 +10,8 @@
 // hold still too (PageScroll.lock), and fades in once it has its size.
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type ComponentRef } from "react";
-import { Alert, Animated, Platform, ScrollView, type GestureResponderEvent } from "react-native";
-import { LayoutChannel, PageGutter, PageScrollContext, layoutChannel, pageScrollOver } from "@workspace.sh/table-ui";
+import { Alert, Animated, Platform, ScrollView, View, type GestureResponderEvent } from "react-native";
+import { LayoutChannel, PageFoot, PageGutter, PageScrollContext, layoutChannel, pageScrollOver } from "@workspace.sh/table-ui";
 
 import type { Confirm } from "./confirm.ts";
 import { EMBED_MAX_HEIGHT, TableEmbedWith, type EmbedFrameProps as FrameProps, type EmbedIndex, type TableEmbedProps } from "./embedView.shared.tsx";
@@ -92,9 +92,10 @@ function Frame({ limit, children, onTouched, onSettled }: FrameProps) {
   const gutter = useContext(PageGutter);
   const height = settled ? Math.min(held || limit, limit) : limit;
   return (
+    <View style={{ height, marginHorizontal: -gutter }}>
     <ScrollView
       ref={scroller}
-      style={{ height, marginHorizontal: -gutter }}
+      style={{ flex: 1 }}
       contentContainerStyle={{ paddingHorizontal: gutter }}
       nestedScrollEnabled
       // It scrolls only when it holds more than it shows; held still while
@@ -139,6 +140,9 @@ function Frame({ limit, children, onTouched, onSettled }: FrameProps) {
         </LayoutChannel.Provider>
       </PageScrollContext.Provider>
     </ScrollView>
+    {/* A table taller than its frame is added to from the frame's own foot, never the screen's. */}
+    {settled ? <PageFoot page={page.pageScroll} scroller={scroller} {...(onTouched ? { onTouched } : {})} /> : null}
+    </View>
   );
 }
 

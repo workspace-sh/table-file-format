@@ -24,6 +24,8 @@ export interface SnapHScrollProps {
   gap?: number;
   /** Filled with a way to page the scroll a snap step at a time: a card dragged to an edge pages the board toward it. */
   pager?: RefObject<CarouselPager | null>;
+  /** Told which step is shown, as it changes. */
+  onStep?: (step: number) => void;
 }
 
 /** Pages a carousel one snap step back (-1) or forward (1), animated, and stops at its ends. */
@@ -40,7 +42,9 @@ export function SnapHScroll({
   paddingLeft,
   gap,
   pager,
+  onStep,
 }: SnapHScrollProps) {
+  const step = useRef(0);
   // Bled over the page's margins (Bleed): the first column rests on the
   // margin, and each snap lines one up there.
   const gutter = useContext(PageGutter);
@@ -87,6 +91,11 @@ export function SnapHScroll({
       onScroll={(e) => {
         const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
         offset.current = contentOffset.x;
+        const at = Math.max(0, Math.round(contentOffset.x / snapInterval));
+        if (at !== step.current) {
+          step.current = at;
+          onStep?.(at);
+        }
         if (!settles) return;
         if (settle.current) clearTimeout(settle.current);
         settle.current = setTimeout(() => {
