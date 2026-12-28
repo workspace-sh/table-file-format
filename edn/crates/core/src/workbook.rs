@@ -465,6 +465,15 @@ impl Workbook {
         }
     }
 
+    /// What `values`, `related` and `linked` read of a row: a field, or its system `id`, which
+    /// isn't one (SPEC section 3), is never empty and so counts the rows.
+    fn read_across(&self, t: usize, i: usize, name: &str) -> Value {
+        if name == "id" {
+            return Value::Str(self.tables[t].ids[i].as_str().into());
+        }
+        self.value_by_name(t, i, name)
+    }
+
     fn value(&self, t: usize, i: usize, f: usize) -> Value {
         // Unwinding to the top (a chain too deep): nothing more is worked out on the way.
         if self.deep.borrow().is_some() {
@@ -547,6 +556,9 @@ impl Workbook {
     }
 
     fn values(&self, t: usize, name: &str) -> Value {
+        if name == "id" {
+            return Value::List(Rc::new((0..self.tables[t].ids.len()).map(|i| self.read_across(t, i, name)).collect()));
+        }
         let Some(&f) = self.fields[t].get(name) else {
             return Value::Error(ErrorCode::Name, format!("no field named {name}"));
         };
@@ -567,7 +579,7 @@ impl Workbook {
         let index = self.backlinks_of(there, relation);
         let id = &self.tables[t].ids[i];
         let rows: &[usize] = index.get(id).map_or(&[], |v| v.as_slice());
-        Value::List(Rc::new(rows.iter().map(|&j| self.value_by_name(there, j, name)).collect()))
+        Value::List(Rc::new(rows.iter().map(|&j| self.read_across(there, j, name)).collect()))
     }
 
     fn backlinks_of(&self, there: usize, relation: &str) -> Rc<HashMap<String, Vec<usize>>> {
@@ -624,7 +636,7 @@ impl Workbook {
                 }
             };
             match by_id.get(key) {
-                Some(&target) => self.value_by_name(there, target, name),
+                Some(&target) => self.read_across(there, target, name),
                 None => Value::Error(ErrorCode::Ref, format!("no row {key} in {table}")),
             }
         };
