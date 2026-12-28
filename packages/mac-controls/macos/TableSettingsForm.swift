@@ -243,13 +243,15 @@ private struct RowView: View {
         send(["what": "press", "id": row.id])
       } label: {
         HStack {
+          // The way back to the page before: its chevron is in front and points there.
+          if row.id == "back" { Image(systemName: "chevron.left").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
           VStack(alignment: .leading, spacing: 2) {
             Text(row.label ?? "").foregroundStyle(.primary)
             if let value = row.value, !value.isEmpty { Text(value).font(.caption).foregroundStyle(.secondary) }
           }
           Spacer(minLength: 8)
           if let detail = row.detail, !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
-          Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+          if row.id != "back" { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }
         }
         .contentShape(Rectangle())
       }
