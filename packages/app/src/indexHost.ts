@@ -146,6 +146,8 @@ export interface IndexDatabase {
    * safe to ask when there's nothing to do.
    */
   fill(name: string, schema: TableSchema): Promise<void>;
+  /** Whether its index holds edits its files don't: made before the app was last ended, and never saved. */
+  unsaved?(name: string): Promise<boolean>;
   /**
    * Every row of a table just read from an archive and not yet in the
    * index, inflated into memory: for holding the table there when no index
@@ -864,6 +866,17 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     await db.exec(FROM);
     return ((await db.all("select stamp from _fromarchive where tbl = ?", [table]))[0]?.stamp as string | undefined) ?? null;
   }
+/**
+   * Whether a table's index is the archive `stamp`'s rows, or those and edits made here that no save
+   * has written: an app ended before it saved leaves them there, and reading the archive again would
+   * lose them. A half-built index has no key, and one saved over isn't said to be made from it.
+   */
+  async function holdsArchive(db: SqlDriver, table: string, stamp: string): Promise<boolean> {
+    if ((await madeFrom(db, table)) !== stamp) return false;
+    const key = await indexKey(db, table);
+    return key === "saved" || (key !== null && (await unsaved(db, table)));
+  }
+
   async function setMadeFrom(db: SqlDriver, table: string, stamp: string | null): Promise<void> {
     await db.exec(FROM);
     await db.run("delete from _fromarchive where tbl = ?", [table]);
@@ -939,7 +952,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       for (const name of [...large.keys()]) {
         const schema = opened.bundle.tables[name]!.schema;
         const count = await inTurn(async () => {
-          if ((await madeFrom(driver, name)) !== stamp || (await indexKey(driver, name)) !== "saved") return null;
+          if (!(await holdsArchive(driver, name, stamp))) return null;
           const before = await queryIndex(driver, { name, schema });
           return before && (await keptRows(driver, opened.key, name)) !== null ? before.count : null;
         });
@@ -992,8 +1005,9 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
   ): Promise<number> {
     if (places.has(bundle)) return ensureInPlace(bundle, db, name, schema, again, onProgress);
     const fresh = again ? undefined : waiting.get(`${bundle}/${name}`);
-    // The same file opened again: its index, made from it and not saved over since, is taken as it is.
-    if (fresh && fresh.stamp !== null && (await madeFrom(db, name)) === fresh.stamp && (await indexKey(db, name)) === "saved") {
+    // The same file opened again: its index, made from it and not saved over since, is taken as it is,
+    // with any edits it holds that the app was ended before saving (`unsaved` says so).
+    if (fresh && fresh.stamp !== null && (await holdsArchive(db, name, fresh.stamp))) {
       const before = await queryIndex(db, { name, schema });
       if (before && (await keptRows(db, bundle, name)) !== null) {
         waiting.delete(`${bundle}/${name}`);
@@ -1417,6 +1431,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       // One transaction, in one turn, after a build of its bundle.
       alter: (name, from, to, options = {}) => afterBuild(bundle, () => asked(({ driver }) => alterIndex(driver, name, from, to, options))),
       fill: (name, schema) => inSteps(bundle, (driver) => fillIndex(driver, name, schema, SEARCH_STEP)),
+      unsaved: (name) => asked(({ driver }) => unsaved(driver, name)),
       changedElsewhere: (name) => elsewhere.has(`${bundle}/${name}`),
       heldRows: (name) => {
         const entry = waiting.get(`${bundle}/${name}`);
