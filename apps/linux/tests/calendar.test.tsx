@@ -151,13 +151,21 @@ describe("a calendar on GTK", () => {
     expect(onUpdateRow).toHaveBeenCalledWith(dentist.id, "end", at(first * 60 + 75));
   });
 
-  it("adds a row on a day double-clicked", async () => {
-    const onUpdateRow = vi.fn();
+  it("adds a row on a day double-clicked, or by the day's own +, asked for with its date filled in", async () => {
     const onAddRow = vi.fn(() => "new-row");
-    await calendar("calendars/milestones", TIMELINE, { onUpdateRow, onAddRow });
+    await calendar("calendars/milestones", TIMELINE, { onUpdateRow: vi.fn(), onAddRow });
     await userEvent.dblClick(await dayIn(4, 3));
-    expect(onAddRow).toHaveBeenCalledTimes(1);
-    expect(onUpdateRow).toHaveBeenCalledWith("new-row", "from", "2026-11-26");
+    // Nothing is added until Add.
+    await screen.findByText("New Event");
+    expect(onAddRow).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByText("Cancel"));
+    await waitFor(() => expect(screen.queryByText("New Event")).toBeNull());
+
+    const day = (await screen.findAllByName("calendar-add")).find((w) => (w as Gtk.Button).getTooltipText()?.includes("26 November"))!;
+    expect(day).toBeDefined();
+    await userEvent.click(day);
+    await screen.findByText("New Event");
+    expect(((await screen.findAllByName("add-row-confirm"))[0] as Gtk.Button).getSensitive()).toBe(true);
   });
 
   it("can't be dragged where the table can't be changed", async () => {

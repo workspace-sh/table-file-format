@@ -59,6 +59,23 @@ export const styles = {
     "& > label": { opacity: 0.45 },
     "&:hover > label, &:focus-visible > label": { opacity: 0.8 },
   }),
+  /** A group's own "+ New row", under its last: ruled off from the next group as a row is. */
+  groupAddRow: css({ borderBottom: `1px solid ${RULE}` }),
+  /** "+ New row" at the window's foot, while its place is further down: the table's ground, so no row shows through. */
+  addRowFoot: css({ backgroundColor: "@view_bg_color", border: `1px solid ${RULE}`, borderTop: `1px solid ${RULE}` }),
+  /** "+ New" after a view's last card, row or question: quieter than what's in the file. */
+  addEntry: css({
+    borderRadius: "8px",
+    padding: "8px 12px",
+    fontSize: "13px",
+    fontWeight: "400",
+    "& > label": { opacity: 0.6 },
+    "&:hover > label, &:focus-visible > label": { opacity: 0.9 },
+  }),
+  /** A gallery's: the next card's place, outlined, never filled as a card is. */
+  addCard: css({ border: "1px dashed alpha(currentColor, 0.25)", minHeight: "64px" }),
+  /** A calendar day's "+": there when the day is pointed at (`day-pointed`) or the keyboard is on it. */
+  calendarAdd: css({ minHeight: "14px", minWidth: "18px", padding: "0", opacity: 0, "& > image": { "-gtk-icon-size": "12px" }, "&.day-pointed": { opacity: 0.6 }, "&:hover, &:focus-visible": { opacity: 1 } }),
   /** A row's page, marked beside its title: the same small badge everywhere. */
   pageBadge: css({
     minHeight: "0",

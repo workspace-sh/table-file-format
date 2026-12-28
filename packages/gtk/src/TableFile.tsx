@@ -289,7 +289,7 @@ function Opened({
 
   // The view's own settings: its layout and fields for everyone who opens the file; sorts, filters and
   // grouping this reader's own until saved for everyone.
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | "view" | "question">(false);
   const undoKeys = (keyval: number, mods: Gdk.ModifierType): boolean => {
     if (lookOnly || !(mods & Gdk.ModifierType.CONTROL_MASK)) return false;
     const key = Gdk.keyvalToLower(keyval);
@@ -357,7 +357,7 @@ function Opened({
               <GtkButton iconName="emblem-system-symbolic" tooltipText="View Settings" cssClasses={["flat"]} onClicked={() => {
                 // The settings are the view's own, its filter among them: shown as it is saved.
                 if (filtered?.showingAll) filtered.toggle();
-                setSettingsOpen(true);
+                setSettingsOpen("view");
               }} />
             </>
           )}
@@ -402,6 +402,7 @@ function Opened({
             sheet={derived.shown.sheet}
             grid={derived.shown.grid}
             {...(lookOnly ? readNote : reviewing ? reviewCallbacks(dispatch) : callbacks)}
+            {...(view.layout === "form" && !lookOnly && !reviewing ? { onAddQuestion: () => setSettingsOpen("question") } : {})}
             {...(cellFiles.onAttachFile && !reviewing ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}
             restorePlace={select}
@@ -409,7 +410,12 @@ function Opened({
             problemCells={problemCells}
             // The last cell chosen keeps its fix shown: pressing the fix takes the keyboard from the cell, and the
             // fix must still be there to be pressed.
-            onFocusCell={(cell) => cell && setFocusedCell(cell)}
+            onFocusCell={(cell) => {
+              if (!cell) return;
+              setFocusedCell(cell);
+              // A row just added stays last until another is chosen (table-app's `fresh`).
+              dispatch({ type: "atRow", rowId: cell.rowId });
+            }}
           />
         )}
       </GtkBox>
@@ -418,6 +424,8 @@ function Opened({
           view={derived.shown.view}
           schema={table.schema}
           onChange={callbacks.onUpdateView}
+          onAddField={callbacks.onAddField}
+          askQuestion={settingsOpen === "question" ? 1 : 0}
           {...(views.length > 1 && !reviewing ? { onDelete: () => dispatch({ type: "deleteView" }) } : {})}
           // Sorts, filters and grouping are this reader's own until saved for everyone (D4).
           onArrange={(patch) => dispatch({ type: "arrange", patch })}

@@ -31,6 +31,7 @@ import {
   orderSwapped,
 } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AddEntry, AddRow, type Adding } from "./AddRow.js";
 import { gridKeyOf } from "./gridKeys.js";
 import { AttachmentPicture, isWebPicture, useAttachmentPaintable, useWebPicture } from "./AttachmentImage.js";
 import { CellValue } from "./CellValue.js";
@@ -188,7 +189,7 @@ function useCardKeys({ move, onAltKey }: { move: (id: string, key: string) => st
   };
 }
 
-export function BoardView({ view, rows, schema, bodies, onOpenBody, onUpdateRow, onUpdateView, relatedTables, onOpenRelation }: ViewProps) {
+export function BoardView({ view, rows, allRows, schema, bodies, onOpenBody, onUpdateRow, onUpdateView, onAddRow, relatedTables, onOpenRelation }: ViewProps) {
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -211,6 +212,13 @@ export function BoardView({ view, rows, schema, bodies, onOpenBody, onUpdateRow,
     return members.slice(0, drawnOf(embedded, embedded?.cards, members.length));
   };
   const columns = board.keys.map((key) => drawn(key).map((r) => r.id));
+  // A column ends with "+ New card", which gives the card the column's value; not where that value is worked out.
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const canAdd = !!onAddRow && !groupField?.computed;
+  const addCard = (key?: string) => {
+    const value = key === undefined ? undefined : columnValue(key);
+    setAdding({ title: "New Card", initial: value === null || value === undefined ? {} : { [board.field]: value } });
+  };
   const keys = useCardKeys({
     move: (id, key) => moveInColumns(columns, id, key),
     // Option/Alt+← → to the next column, ↑ ↓ within it: what dragging does.
@@ -300,10 +308,14 @@ export function BoardView({ view, rows, schema, bodies, onOpenBody, onUpdateRow,
               {members.length > drawn(key).length ? (
                 <GtkLabel name="board-column-more" label={`+${members.length - drawn(key).length} more`} xalign={0} marginStart={4} cssClasses={["caption", "dim-label"]} />
               ) : null}
+              {canAdd ? <AddEntry label="+ New card" what={key === "(empty)" ? "New card" : `New card in ${pill.label}`} onPress={() => addCard(key)} /> : null}
             </GtkBox>
           );
         })}
+        {/* With no column to add to (nothing to group by yet), the board itself offers the first card. */}
+        {canAdd && board.keys.length === 0 ? <AddEntry label="+ New card" onPress={() => addCard()} /> : null}
       </GtkBox>
+      {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
     </GtkScrolledWindow>
   );
 }
@@ -388,7 +400,7 @@ function WebHero({ url, name, remoteImages, all }: { url: string; name: string; 
   });
 }
 
-export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTables, onOpenRelation, remoteImages }: ViewProps) {
+export function GalleryView({ view, rows, allRows, schema, bodies, onOpenBody, onAddRow, relatedTables, onOpenRelation, remoteImages }: ViewProps) {
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -404,6 +416,11 @@ export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTab
   const drawn = rows.slice(0, drawnOf(embedded, embedded?.cards, rows.length));
   const lines: Row[][] = [];
   for (let i = 0; i < drawn.length; i += perRow) lines.push(drawn.slice(i, i + perRow));
+  // The next card's place, after the last: a line of its own when that one is full.
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const canAdd = !!onAddRow && drawn.length === rows.length;
+  if (canAdd && drawn.length % perRow === 0) lines.push([]);
+  const nextCard = <AddEntry key="add" card label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} />;
   const ids = drawn.map((r) => r.id);
   const keys = useCardKeys({ move: (id, key) => moveInGrid(ids, perRow, id, key) });
 
@@ -432,10 +449,10 @@ export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTab
       hadjustment={<GtkAdjustment onNotifyPageSize={(size) => setWidth(Math.floor(size ?? 0))} />}
     >
       <GtkBox ref={linesBox} orientation={Gtk.Orientation.VERTICAL} spacing={GALLERY_GAP} {...viewMargins(embedded)}>
-        {lines.map((line) => (
+        {lines.map((line, at) => (
           // Homogeneous, and a short last line padded with empty slots, so
           // every card is the same width and lines up with the one above.
-          <GtkBox key={line[0]!.id} spacing={GALLERY_GAP} homogeneous>
+          <GtkBox key={line[0]?.id ?? "add"} spacing={GALLERY_GAP} homogeneous>
             {line.map((row) => {
               const excerpt = bodyExcerpt(bodies?.[row.id], fields[0] ? rowTitle(row, fields[0]) : undefined);
               return (
@@ -466,17 +483,19 @@ export function GalleryView({ view, rows, schema, bodies, onOpenBody, relatedTab
                 </CardButton>
               );
             })}
-            {Array.from({ length: perRow - line.length }, (_, i) => (
+            {canAdd && at === lines.length - 1 ? nextCard : null}
+            {Array.from({ length: perRow - line.length - (canAdd && at === lines.length - 1 ? 1 : 0) }, (_, i) => (
               <GtkBox key={`pad${i}`} />
             ))}
           </GtkBox>
         ))}
       </GtkBox>
+      {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
     </GtkScrolledWindow>
   );
 }
 
-export function ListView({ view, rows, schema, bodies, onOpenBody, onUpdateView, relatedTables, onOpenRelation }: ViewProps) {
+export function ListView({ view, rows, allRows, schema, bodies, onOpenBody, onUpdateView, onAddRow, relatedTables, onOpenRelation }: ViewProps) {
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -488,6 +507,7 @@ export function ListView({ view, rows, schema, bodies, onOpenBody, onUpdateView,
   const everyRow = groupedRows(view, rows, schema);
   // Embedded and cut to a count, only the first rows are drawn.
   const listed = everyRow.slice(0, drawnOf(embedded, embedded?.rows, everyRow.length));
+  const [adding, setAdding] = useState<Adding | null>(null);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
   const keys = useCardKeys({
     move: (id, key) => moveInColumns([listed.map((d) => d.row.id)], id, key),
@@ -553,7 +573,9 @@ export function ListView({ view, rows, schema, bodies, onOpenBody, onUpdateView,
             </CardButton>
           </GtkBox>
         ))}
+        {onAddRow ? <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} /> : null}
       </GtkBox>
+      {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
     </GtkScrolledWindow>
   );
 }

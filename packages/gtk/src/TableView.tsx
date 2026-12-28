@@ -106,6 +106,8 @@ const HEADER_HEIGHT = 36;
 const ROW_RULE = 1;
 /** A group's heading above its first row, rule included. */
 const GROUP_ROW_HEIGHT = 33;
+/** "+ New row": the band under the last row, and under each group's last. */
+const ADD_ROW_HEIGHT = 36;
 
 /**
  * The slot of each place from `first` on, `count` of them: a place built
@@ -679,6 +681,11 @@ export function TableView({
   const facts = useViewFacts(source, ownHeights);
   const defaultHeight = view.rowHeight ?? DEFAULT_ROW_HEIGHT;
   const marks: RowMark[] = facts.groups.filter((g) => g.start < count).map((g) => ({ place: g.start, before: GROUP_ROW_HEIGHT }));
+  // Each group ends with a "+ New row" of its own, which gives the row the group's value, so it stays there.
+  // Not where that value is worked out: then only the table's end has one.
+  const groupAdds = !!onAddRow && count > 0 && groupField !== undefined && !!fieldMap.get(groupField) && !fieldMap.get(groupField)!.computed;
+  const groupEnds = new Set(groupAdds ? [...facts.groups.filter((g) => g.start > 0 && g.start < count).map((g) => g.start - 1), count - 1] : []);
+  for (const place of groupEnds) marks.push({ place, taller: ADD_ROW_HEIGHT + ROW_RULE });
   for (const [id, place] of facts.places) if (place < count) marks.push({ place, taller: heightOf(id) - defaultHeight });
   const layout = rowLayout(count, defaultHeight + ROW_RULE, marks);
   const bodyHeight = layout.height;
@@ -746,8 +753,29 @@ export function TableView({
     if (!across || !bandAcross || !bandRef.current?.getVisible()) return;
     if (Math.abs(bandAcross.getValue() - across.getValue()) >= 0.5) bandAcross.setValue(across.getValue());
   };
+  // "+ New row" at the window's foot (or an embed's own), while the place it belongs in is further down than is
+  // seen; grouped, it's the group at the foot that it adds to. It goes as its own place arrives, in the same spot.
+  const foot = useRef<Gtk.Widget | null>(null);
+  const totalsRow = useRef<Gtk.Widget | null>(null);
+  const [footGroup, setFootGroup] = useState<number | null>(null);
+  const placeFoot = () => {
+    const down = scroller.current?.getVadjustment();
+    if (!foot.current || !down) return;
+    const page = down.getPageSize();
+    const seenTo = down.getValue() + page;
+    // Under the line's own place: the totals, the frame's line and its margin.
+    const under = (totalsRow.current?.getHeight() ?? 0) + ROW_RULE + frameMargin;
+    const away = page > 0 && count > 0 && down.getUpper() - under > seenTo + 0.5;
+    if (foot.current.getVisible() !== away) foot.current.setVisible(away);
+    if (!away || !groupAdds) return;
+    const at = layout.at(Math.max(0, seenTo + built.shift - frameMargin - HEADER_HEIGHT - ROW_RULE - ADD_ROW_HEIGHT));
+    let start: number | null = null;
+    for (const g of facts.groups) if (g.start <= at && (start === null || g.start > start)) start = g.start;
+    setFootGroup(start);
+  };
   const follow = () => {
     placeBand();
+    placeFoot();
     const adjustment = scroller.current?.getVadjustment();
     if (!adjustment) return;
     placeSoon();
@@ -821,6 +849,8 @@ export function TableView({
   // The built rows: one that hasn't arrived from the index yet is undefined, and drawn empty.
   const builtRows = useViewWindow(source, firstBuilt, lastBuilt + 1);
   const slotOf = useRef(new Map<number, number>());
+  // Each built row's slot at the last render.
+  const slotOfRow = useRef(new Map<string, number>());
   // The view's first rows that stay at the top with the header (D58), read wherever the window is.
   const frozenRowCount = Math.max(0, Math.min(view.frozen?.rows ?? 0, count));
   const topRows = useViewWindow(source, 0, frozenRowCount);
@@ -1319,6 +1349,21 @@ export function TableView({
 
   const editable = !!onUpdateRow;
 
+  /** Add a row and open it for typing: into the group of the row given, or at the table's end. */
+  const addTo = (beside?: Row) => {
+    const value = beside && groupAdds ? beside[groupField!] : undefined;
+    const id = value === undefined || value === null || value === "" ? onAddRow?.() : onAddRow?.({ [groupField!]: value });
+    if (typeof id !== "string") return;
+    setJustAdded(id);
+    reveal.current = id;
+  };
+  const groupStartAt = (place: number) => facts.groups.reduce((at, g) => (g.start <= place && g.start > at ? g.start : at), -1);
+  const groupNameAt = (place: number) => {
+    const group = groupStarts.get(groupStartAt(place));
+    return group && group.key !== "(empty)" ? groupLabel(group.key, groupField!, schema) : "";
+  };
+  const newRowIn = (name: string) => (name ? `New row in ${name}` : "New row");
+
   // The keyboard in the grid: the focused cell is the one it's on, and
   // what each key does is table-ui/shared's gridKey, as the web's is.
   const cells = useRef(new Map<string, Gtk.Box>());
@@ -1597,6 +1642,21 @@ export function TableView({
   // What a cell holds is its own row's, made again for each: an editor open
   // in it stays with the row it edits.
   const slots = slotsFor(slotOf, firstBuilt, builtRows.length);
+  // The row the keyboard is in keeps its own when the order changes (a new row sorted into place once
+  // another is chosen): the cell stays the one it is in, and an editor open there stays open.
+  const heldRow = focusedCell?.slice(0, focusedCell.indexOf("\u0000"));
+  const itsSlot = heldRow === undefined ? undefined : slotOfRow.current.get(heldRow);
+  const itsAt = itsSlot === undefined ? -1 : builtRows.findIndex((r) => r?.id === heldRow);
+  if (itsSlot !== undefined && itsAt >= 0 && slots[itsAt] !== itsSlot) {
+    const other = slots.indexOf(itsSlot);
+    if (other >= 0) {
+      slots[other] = slots[itsAt]!;
+      slotOf.current.set(firstBuilt + other, slots[itsAt]!);
+    }
+    slots[itsAt] = itsSlot;
+    slotOf.current.set(firstBuilt + itsAt, itsSlot);
+  }
+  slotOfRow.current = new Map(builtRows.flatMap((r, i) => (r ? [[r.id, slots[i]!] as const] : [])));
   // A row the same as at the last render, its handlers aside, is the element it was: React passes over
   // it, and its widgets aren't given their props again (an edit redraws its own row, not every row).
   const steadyHeld = useRef<Steady | null>(null);
@@ -1627,7 +1687,7 @@ export function TableView({
     // row with values is, so that when they come it's the same widgets, given them.
     const awaited = !row;
     if (!row) row = { id: "" };
-    const rowHeight = awaited ? layout.heightOf(index) - ROW_RULE : heightOf(row.id);
+    const rowHeight = awaited ? layout.heightOf(index) - ROW_RULE - (groupEnds.has(index) ? ADD_ROW_HEIGHT + ROW_RULE : 0) : heightOf(row.id);
     const lines = linesFor(rowHeight);
     const colors = colorsOf(row);
     const bodyCell = (name: string, i: number) => {
@@ -1657,6 +1717,8 @@ export function TableView({
               onFocused={(focused) => {
                 if (awaited) return;
                 if (focused) revealCell(index, cells.current.get(cellKey(row.id, name)));
+                // The new row's first cell has opened: once is enough, or it would again wherever the row goes next.
+                if (focused) setJustAdded(null);
                 setFocusedCell((was) => (focused ? cellKey(row.id, name) : was === cellKey(row.id, name) ? null : was));
               }}
             >
@@ -1729,6 +1791,24 @@ export function TableView({
             </Cell>
           );
     };
+    // The group's own "+ New row", after its last row.
+    const adds = groupEnds.has(index) ? (
+      <GtkBox name="group-add-row" heightRequest={ADD_ROW_HEIGHT + ROW_RULE}>
+        <GtkBox hexpand cssClasses={index === count - 1 && !showTotals ? [] : [styles.groupAddRow]}>
+          <GtkButton
+            hexpand
+            // Its row still on its way from the index: whose group it is isn't known yet.
+            sensitive={!awaited}
+            accessibleLabel={newRowIn(groupNameAt(index))}
+            cssClasses={["flat", styles.addRowBand]}
+            onClicked={() => addTo(built)}
+          >
+            <GtkLabel ref={pin(`group-add:${index}`)} label="+ New row" xalign={0} halign={Gtk.Align.START} />
+          </GtkButton>
+        </GtkBox>
+        {trailing}
+      </GtkBox>
+    ) : null;
     // The frozen start covers the row's own background: it takes the row's colour too.
     const start = rowStart(awaited ? `awaited:${index}` : `row:${row.id}`, rowHeight, [styles.frozen, ...tintClass(colors.row, dark)], awaited ? "" : String(numberOf(row, index)), freeze ? frozenNames.map((name, i) => bodyCell(name, i)) : null);
     return steadyRows.take(`slot:${slots[i]}`, (
@@ -1781,30 +1861,26 @@ export function TableView({
       </BodyRow>
       )}
       </GtkOverlay>
+      {adds}
     </GtkBox>
     ), index);
   });
 
   // "New Row" is open space under the last row: a band as wide as the real
   // columns with no lines through it, faint until pointed at.
-  const addRow = onAddRow ? (
+  const addRow = onAddRow && !groupAdds ? (
     <GtkBox>
-      <GtkButton
-        hexpand
-        cssClasses={["flat", styles.addRowBand]}
-        onClicked={() => {
-          const id = onAddRow();
-          if (typeof id === "string") {
-            setJustAdded(id);
-            reveal.current = id;
-          }
-        }}
-      >
+      <GtkButton hexpand cssClasses={["flat", styles.addRowBand]} onClicked={() => addTo()}>
         <GtkLabel ref={pin("new-row")} label="+ New row" xalign={0} halign={Gtk.Align.START} />
       </GtkButton>
       {trailing}
     </GtkBox>
   ) : null;
+
+  /** A built row of the group that starts at `start`: any of them has the group's value. */
+  const groupRowBuilt = (start: number) => builtRows.find((row, i) => row && groupStartAt(firstBuilt + i) === start);
+  // The table drawn again (a row added, a filter) can move its end without a scroll.
+  useEffect(() => placeFoot());
 
   const totalCell = (name: string) => {
         const kind = totals[name];
@@ -1879,7 +1955,7 @@ export function TableView({
   };
   const footerStart = rowStart("footer", HEADER_HEIGHT, [styles.frozen], "", freeze && showTotals ? frozenNames.map((name) => totalCell(name)) : null, Gtk.Align.END);
   const footer = showTotals ? (
-    <GtkOverlay overlays={footerStart.frozen}>
+    <GtkOverlay ref={(widget: Gtk.Overlay | null) => void (totalsRow.current = widget)} overlays={footerStart.frozen}>
     <GtkBox cssClasses={[quietTotals ? styles.totalsRowQuiet : styles.totalsRow]}>
       {footerStart.inLine}
       {scrolling.map((name) => totalCell(name))}
@@ -2107,6 +2183,30 @@ export function TableView({
       ) : null}
     </GtkScrolledWindow>
   );
+  const footBand = onAddRow && count > 0 ? (
+    <GtkBox
+      ref={(widget: Gtk.Box | null) => void (foot.current = widget)}
+      name="add-row-foot"
+      visible={false}
+      valign={Gtk.Align.END}
+      // As wide as the table's own band, or as much of it as the window shows.
+      halign={Gtk.Align.START}
+      marginStart={sideMargin}
+      widthRequest={Math.max(0, Math.min(numberWidth + fields.reduce((sum, field) => sum + colWidth(field), 0) + (onAddField ? ADD_FIELD_WIDTH : 0) + 2, containerWidth - sideMargin))}
+      cssClasses={[styles.addRowFoot]}
+    >
+      <GtkButton
+        hexpand
+        cssClasses={["flat", styles.addRowBand]}
+        onClicked={() => {
+          const at = footGroup === null ? undefined : (builtRows[footGroup - firstBuilt] ?? groupRowBuilt(footGroup));
+          addTo(at);
+        }}
+      >
+        <GtkLabel label={`+ ${newRowIn(groupAdds && footGroup !== null ? groupNameAt(footGroup) : "")}`} xalign={0} halign={Gtk.Align.START} />
+      </GtkButton>
+    </GtkBox>
+  ) : null;
   // An embed shows a cut of the table, in a document that scrolls: it has no band.
-  return embedded ? table : <GtkOverlay overlays={band}>{table}</GtkOverlay>;
+  return <GtkOverlay overlays={<>{embedded ? null : band}{footBand}</>}>{table}</GtkOverlay>;
 }

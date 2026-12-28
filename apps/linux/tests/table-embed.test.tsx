@@ -39,6 +39,12 @@ const problemOf = async (address: string, within?: string) => {
   return result.kind === "problem" ? result.text : `shown: ${result.key}`;
 };
 
+/** A view's scroller: a table's has its add line over it, in an overlay. */
+const scrollerIn = (box: Gtk.Widget | null) => {
+  const first = box?.getFirstChild() ?? null;
+  return first instanceof Gtk.Overlay ? first.getChild() : first;
+};
+
 describe("what an embed's address names", () => {
   it("is the table and the view the link names", async () => {
     const result = await read("../tables/projects.table#table=tasks&view=mufe9nmjruiq5&embed=1");
@@ -121,7 +127,7 @@ describe("a table drawn in a document", () => {
     const foot = caption.getParent()!;
     expect(foot.getName()).toBe("table-embed-foot");
     expect(foot.getParent()!.getName()).toBe("table-embed");
-    expect(foot.getPrevSibling()!.getFirstChild()).toBeInstanceOf(Gtk.ScrolledWindow);
+    expect(scrollerIn(foot.getPrevSibling()!)).toBeInstanceOf(Gtk.ScrolledWindow);
   });
 
   it("is as tall as its rows when they are few, and no taller than the limit when they are many", async () => {
@@ -139,7 +145,7 @@ describe("a table drawn in a document", () => {
     );
     const [few, many] = await Promise.all(["few", "many"].map(async (name) => (await screen.findAllByName(name))[0]!));
     // The table's own scroller: inside the embed, inside the box that takes its keys.
-    const scroller = (box: Gtk.Widget) => box.getFirstChild()!.getFirstChild()!.getFirstChild() as Gtk.ScrolledWindow;
+    const scroller = (box: Gtk.Widget) => scrollerIn(box.getFirstChild()!.getFirstChild()!) as Gtk.ScrolledWindow;
     await waitFor(() => {
       // Six rows: all of them shown, with nothing to scroll.
       const fewDown = scroller(few).getVadjustment();
@@ -215,8 +221,8 @@ describe("an embed asked for so many rows or cards", () => {
   // The view's own scroller: inside the embed, inside the box that takes its keys.
   const scrollerOf = async () => {
     const embed = (await screen.findAllByName("table-embed"))[0]!;
-    await waitFor(() => expect(embed.getFirstChild()?.getFirstChild()).toBeInstanceOf(Gtk.ScrolledWindow));
-    return embed.getFirstChild()!.getFirstChild() as Gtk.ScrolledWindow;
+    await waitFor(() => expect(scrollerIn(embed.getFirstChild())).toBeInstanceOf(Gtk.ScrolledWindow));
+    return scrollerIn(embed.getFirstChild()) as Gtk.ScrolledWindow;
   };
   const shown = (scroller: Gtk.ScrolledWindow) => scroller.getVadjustment().getPageSize();
   const all = (scroller: Gtk.ScrolledWindow) => scroller.getVadjustment().getUpper();
@@ -331,8 +337,8 @@ describe("an embed cut to its count", () => {
   const draw = (fragment: string) => render(inDocument(<TableEmbed address={`../tables/projects.table#${fragment}&embed=1`} baseDir={docs} within={root} />));
   const scrollerOf = async () => {
     const embed = (await screen.findAllByName("table-embed"))[0]!;
-    await waitFor(() => expect(embed.getFirstChild()?.getFirstChild()).toBeInstanceOf(Gtk.ScrolledWindow));
-    return embed.getFirstChild()!.getFirstChild() as Gtk.ScrolledWindow;
+    await waitFor(() => expect(scrollerIn(embed.getFirstChild())).toBeInstanceOf(Gtk.ScrolledWindow));
+    return scrollerIn(embed.getFirstChild()) as Gtk.ScrolledWindow;
   };
   const nothingToScroll = (scroller: Gtk.ScrolledWindow) => expect(scroller.getVadjustment().getUpper()).toBe(scroller.getVadjustment().getPageSize());
 
@@ -467,8 +473,8 @@ describe("an embed in a page with margins", () => {
   );
   const parts = async () => {
     const embed = (await screen.findAllByName("table-embed"))[0]!;
-    await waitFor(() => expect(embed.getFirstChild()?.getFirstChild()).toBeInstanceOf(Gtk.ScrolledWindow));
-    const scroller = embed.getFirstChild()!.getFirstChild() as Gtk.ScrolledWindow;
+    await waitFor(() => expect(scrollerIn(embed.getFirstChild())).toBeInstanceOf(Gtk.ScrolledWindow));
+    const scroller = scrollerIn(embed.getFirstChild()) as Gtk.ScrolledWindow;
     // What the scroller holds: the table's frame, or the board's columns.
     const held = scroller.getFirstChild()!.getFirstChild()!;
     /** A widget's left and right, measured from the text's left edge (the embed's own). */

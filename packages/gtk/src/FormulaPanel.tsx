@@ -128,13 +128,15 @@ export function FormulaPanel({ field, row, fields, relatedTables, onSave, onClos
 
           {explained.loops && onSetIteration ? (
             <AdwPreferencesGroup title="Loops">
-              <AdwActionRow title={loopNote(explained.loops)} titleLines={0} activatable={false}>
-                <GtkButton
-                  label={explained.loops === "stuck" ? "Repeat Until It Settles" : "Stop Repeating"}
-                  valign={Gtk.Align.CENTER}
-                  onClicked={() => onSetIteration(explained.loops === "stuck" ? LOOP_ITERATION : null)}
-                />
-              </AdwActionRow>
+              <AdwActionRow title={loopNote(explained.loops)} titleLines={0} activatable={false}
+                suffix={
+                  <GtkButton
+                    label={explained.loops === "stuck" ? "Repeat Until It Settles" : "Stop Repeating"}
+                    valign={Gtk.Align.CENTER}
+                    onClicked={() => onSetIteration(explained.loops === "stuck" ? LOOP_ITERATION : null)}
+                  />
+                }
+              />
             </AdwPreferencesGroup>
           ) : null}
 

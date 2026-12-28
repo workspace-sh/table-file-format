@@ -321,6 +321,8 @@ function Shown({
               grid={derived.shown.grid}
               restorePlace={restorePlace}
               {...(readOnly ? {} : callbacks)}
+              // A row just added stays last until another is chosen (table-app's `fresh`).
+              onFocusCell={(cell) => cell && dispatch({ type: "atRow", rowId: cell.rowId })}
               // With rows left out there is nowhere to add one: it would go after rows that aren't shown.
               {...(leftOut > 0 ? { onAddRow: undefined } : {})}
               // A linked row, said as the file's address, for the app to open there.

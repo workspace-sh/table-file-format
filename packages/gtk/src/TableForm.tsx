@@ -10,8 +10,9 @@ import type * as Adw from "@gtkx/gi/adw";
 import { AdwActionRow, AdwButtonRow, AdwClamp, AdwComboRow, AdwEntryRow, AdwPreferencesGroup, AdwSwitchRow } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkEventControllerFocus, GtkImage, GtkLabel, GtkListBoxRow, GtkScrolledWindow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
 import { useFormPicture, type FormPicture, type PictureAction, type PictureRow, type PictureSection, type TableFormProps } from "@workspace.sh/table-ui/shared";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { startAt } from "./startAt.js";
 import { StringList } from "./StringList.js";
 import { useSelected } from "./useSelected.js";
 
@@ -19,7 +20,8 @@ type Act = (action: PictureAction) => void;
 /** Where each question's first control is, for the picture's focus. */
 type Hold = (at: string, widget: Gtk.Widget | null) => void;
 
-export function TableForm(props: TableFormProps) {
+/** `foot`: what the app has under the form, for whoever can edit it. */
+export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNode }) {
   const { picture, act } = useFormPicture(props);
 
   const widgets = useRef(new Map<string, Gtk.Widget>());
@@ -40,8 +42,9 @@ export function TableForm(props: TableFormProps) {
     <GtkScrolledWindow vexpand hexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
       <AdwClamp maximumSize={640} tighteningThreshold={480}>
         <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={24} marginTop={24} marginBottom={32} marginStart={12} marginEnd={12}>
-          <Heading picture={picture} />
+          {props.bare ? null : <Heading picture={picture} />}
           <Body picture={picture} act={act} hold={hold} />
+          {foot}
         </GtkBox>
       </AdwClamp>
     </GtkScrolledWindow>
@@ -212,9 +215,18 @@ function Typed({ row, wrong, act, hold }: { row: Extract<PictureRow, { kind: "te
   // Part of a two-part answer (a year, an amount): its own kind of change.
   const part = row.label !== undefined;
   const { returns } = row;
+  // The question to start at: the dialog's own choice would be its first button.
+  // As it's first shown: before that, the form isn't in its dialog yet.
+  const started = useRef(false);
+  const start = (w: Adw.EntryRow) => {
+    if (started.current || !row.autoFocus) return;
+    started.current = true;
+    startAt(w);
+  };
   return (
     <AdwEntryRow
       ref={(w: Adw.EntryRow | null) => hold(row.at, w)}
+      onMap={start}
       useMarkup={false}
       title={row.placeholder}
       text={seed}

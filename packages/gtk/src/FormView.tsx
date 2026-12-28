@@ -10,15 +10,17 @@ import { addFormEntry } from "@workspace.sh/table-app";
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 import { useMemo } from "react";
 
+import { AddEntry } from "./AddRow.js";
 import { TableForm } from "./TableForm.js";
 
-export function FormView({ view, schema, allRows, source, onAddRow }: ViewProps) {
+export function FormView({ view, schema, allRows, source, onAddRow, onAddQuestion }: ViewProps) {
   const form = useMemo(() => formDefinition(schema, view), [schema, view]);
   const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
   const canAdd = onAddRow && allRows && !source;
   return (
     <TableForm
       preview
+      {...(onAddQuestion ? { foot: <AddEntry label="+ Add Question" onPress={onAddQuestion} /> } : {})}
       form={form}
       check={(values, given) => checkEntry(form, values, given)}
       closed={closed}

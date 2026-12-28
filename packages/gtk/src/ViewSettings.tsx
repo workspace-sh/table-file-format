@@ -9,6 +9,7 @@ import type * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
 import {
   AdwActionRow,
+  AdwButtonRow,
   AdwComboRow,
   AdwDialog,
   AdwEntryRow,
@@ -88,6 +89,7 @@ import {
   chartYPatch,
 } from "@workspace.sh/table-ui/shared";
 import { StringList } from "./StringList.js";
+import { startAt } from "./startAt.js";
 import { useSelected } from "./useSelected.js";
 import { useState } from "react";
 
@@ -156,51 +158,53 @@ function FilterRow({ filter, fields, onChange, onRemove }: { filter: ViewFilter;
   const [draft, setDraft] = useState(() => filterValueText(filter.value));
   const choices = enumOptions(field);
   return (
-    <AdwActionRow title="Where" activatable={false}>
-      <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
-        <Pick
-          tooltip="Field"
-          options={fields.map((f) => ({ value: f.name, label: label(f) }))}
-          value={filter.field}
-          onChange={(name) => {
-            const next = fields.find((f) => f.name === name);
-            if (!next) return;
-            setDraft("");
-            onChange(filterOnField(filter, next));
-          }}
-        />
-        <Pick
-          tooltip="Condition"
-          options={operatorsFor(field).map((op) => ({ value: op, label: OPERATOR_LABELS[op] }))}
-          value={filter.operator}
-          onChange={(op) => onChange(filterWithOperator(filter, field, op as FilterOperator, draft))}
-        />
-        {takesValue(filter.operator) ? (
-          picksChoice(field, filter.operator) ? (
-            <Pick
-              tooltip="Value"
-              options={[{ value: "", label: "Choose…" }, ...choices.map((c) => ({ value: c.value, label: c.label ?? c.value }))]}
-              value={String(filter.value ?? "")}
-              onChange={(v) => onChange({ ...filter, value: v })}
-            />
-          ) : (
-            <GtkEntry
-              text={draft}
-              widthChars={10}
-              valign={Gtk.Align.CENTER}
-              placeholderText={filter.operator === "in" || filter.operator === "not_in" ? "a, b, c" : "Value"}
-              onChanged={(e) => {
-                const text = e.getText();
-                if (text === draft) return;
-                setDraft(text);
-                onChange({ ...filter, value: filterValueFrom(field, filter.operator, text) });
-              }}
-            />
-          )
-        ) : null}
-        <GtkButton iconName="list-remove-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Remove Filter" onClicked={onRemove} />
-      </GtkBox>
-    </AdwActionRow>
+    <AdwActionRow title="Where" activatable={false}
+      suffix={
+        <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
+          <Pick
+            tooltip="Field"
+            options={fields.map((f) => ({ value: f.name, label: label(f) }))}
+            value={filter.field}
+            onChange={(name) => {
+              const next = fields.find((f) => f.name === name);
+              if (!next) return;
+              setDraft("");
+              onChange(filterOnField(filter, next));
+            }}
+          />
+          <Pick
+            tooltip="Condition"
+            options={operatorsFor(field).map((op) => ({ value: op, label: OPERATOR_LABELS[op] }))}
+            value={filter.operator}
+            onChange={(op) => onChange(filterWithOperator(filter, field, op as FilterOperator, draft))}
+          />
+          {takesValue(filter.operator) ? (
+            picksChoice(field, filter.operator) ? (
+              <Pick
+                tooltip="Value"
+                options={[{ value: "", label: "Choose…" }, ...choices.map((c) => ({ value: c.value, label: c.label ?? c.value }))]}
+                value={String(filter.value ?? "")}
+                onChange={(v) => onChange({ ...filter, value: v })}
+              />
+            ) : (
+              <GtkEntry
+                text={draft}
+                widthChars={10}
+                valign={Gtk.Align.CENTER}
+                placeholderText={filter.operator === "in" || filter.operator === "not_in" ? "a, b, c" : "Value"}
+                onChanged={(e) => {
+                  const text = e.getText();
+                  if (text === draft) return;
+                  setDraft(text);
+                  onChange({ ...filter, value: filterValueFrom(field, filter.operator, text) });
+                }}
+              />
+            )
+          ) : null}
+          <GtkButton iconName="list-remove-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Remove Filter" onClicked={onRemove} />
+        </GtkBox>
+      }
+    />
   );
 }
 
@@ -222,23 +226,25 @@ function SortRow({
   onLater?: () => void;
 }) {
   return (
-    <AdwActionRow title="By" activatable={false}>
-      <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
-        <Pick tooltip="Field" options={fields.map((f) => ({ value: f.name, label: label(f) }))} value={sort.field} onChange={(name) => onChange({ ...sort, field: name })} />
-        <Pick
-          tooltip="Direction"
-          options={[
-            { value: "asc", label: "Ascending" },
-            { value: "desc", label: "Descending" },
-          ]}
-          value={sort.direction}
-          onChange={(d) => onChange({ ...sort, direction: d as "asc" | "desc" })}
-        />
-        <GtkButton iconName="go-up-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Sort Earlier" sensitive={!!onEarlier} onClicked={() => onEarlier?.()} />
-        <GtkButton iconName="go-down-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Sort Later" sensitive={!!onLater} onClicked={() => onLater?.()} />
-        <GtkButton iconName="list-remove-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Remove Sort" onClicked={onRemove} />
-      </GtkBox>
-    </AdwActionRow>
+    <AdwActionRow title="By" activatable={false}
+      suffix={
+        <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
+          <Pick tooltip="Field" options={fields.map((f) => ({ value: f.name, label: label(f) }))} value={sort.field} onChange={(name) => onChange({ ...sort, field: name })} />
+          <Pick
+            tooltip="Direction"
+            options={[
+              { value: "asc", label: "Ascending" },
+              { value: "desc", label: "Descending" },
+            ]}
+            value={sort.direction}
+            onChange={(d) => onChange({ ...sort, direction: d as "asc" | "desc" })}
+          />
+          <GtkButton iconName="go-up-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Sort Earlier" sensitive={!!onEarlier} onClicked={() => onEarlier?.()} />
+          <GtkButton iconName="go-down-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Sort Later" sensitive={!!onLater} onClicked={() => onLater?.()} />
+          <GtkButton iconName="list-remove-symbolic" cssClasses={["flat", "circular"]} valign={Gtk.Align.CENTER} tooltipText="Remove Sort" onClicked={onRemove} />
+        </GtkBox>
+      }
+    />
   );
 }
 
@@ -251,8 +257,8 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
   revision?: number;
 }
 
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, revision = 0 }: GtkViewSettingsProps) {
-  const [draft, setDraft] = useState<QuestionDraft | null>(null);
+export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
+  const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
     if (!madeField) return;
@@ -411,6 +417,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                 return (
                   <AdwSwitchRow
                     key={`${q.field.name}:${q.asked}:${refused}`}
+                    useMarkup={false}
                     title={q.cannot ? `${words} (can't be asked)` : words}
                     subtitle={q.locked ? "Always asked" : undefined}
                     active={q.asked}
@@ -422,29 +429,52 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                       if (patch) onChange(patch);
                       else setRefused((n) => n + 1);
                     }}
-                  >
-                    {q.asked && asked > 1 ? <GtkButton iconName="go-up-symbolic" cssClasses={["flat"]} tooltipText="Ask earlier" valign={Gtk.Align.CENTER} sensitive={i > 0} onClicked={() => move(i - 1)} /> : null}
-                    {q.asked && asked > 1 ? <GtkButton iconName="go-down-symbolic" cssClasses={["flat"]} tooltipText="Ask later" valign={Gtk.Align.CENTER} sensitive={i < asked - 1} onClicked={() => move(i + 1)} /> : null}
-                  </AdwSwitchRow>
+                    suffix={
+                      q.asked && asked > 1 ? (
+                        <GtkBox valign={Gtk.Align.CENTER}>
+                          <GtkButton iconName="go-up-symbolic" cssClasses={["flat"]} tooltipText="Ask earlier" sensitive={i > 0} onClicked={() => move(i - 1)} />
+                          <GtkButton iconName="go-down-symbolic" cssClasses={["flat"]} tooltipText="Ask later" sensitive={i < asked - 1} onClicked={() => move(i + 1)} />
+                        </GtkBox>
+                      ) : undefined
+                    }
+                  />
                 );
               })}
-              {onAddField && !draft ? <AdwActionRow title="Add Question" activatable={false}><GtkButton iconName="list-add-symbolic" cssClasses={["flat"]} tooltipText="Add Question" valign={Gtk.Align.CENTER} onClicked={() => setDraft(NEW_QUESTION)} /></AdwActionRow> : null}
+              {onAddField && !draft ? <AdwButtonRow title="Add Question" startIconName="list-add-symbolic" onActivated={() => setDraft(NEW_QUESTION)} /> : null}
               {draft ? <Choice title="Answer" options={QUESTION_KINDS} value={draft.kind} onChange={(kind) => kind && setDraft({ ...draft, kind: kind as QuestionKind })} /> : null}
               {draft ? (
-                <AdwActionRow title="Question" activatable={false}>
-                  <GtkEntry text={draft.words} valign={Gtk.Align.CENTER} onChanged={(e) => { const words = e.getText(); if (words !== draft.words) setDraft({ ...draft, words }); }} />
-                </AdwActionRow>
+                <AdwEntryRow
+                  name="new-question"
+                  title="Question"
+                  text={draft.words}
+                  // The cursor starts here, and the settings scroll to it.
+                  onMap={startAt}
+                  onChanged={(e) => {
+                    const words = e.getText();
+                    if (words !== draft.words) setDraft({ ...draft, words });
+                  }}
+                />
               ) : null}
               {draft?.kind === "choice" ? (
-                <AdwActionRow title="Choices" activatable={false}>
-                  <GtkEntry text={draft.choices} placeholderText="Yes, No, Maybe" valign={Gtk.Align.CENTER} onChanged={(e) => { const choices = e.getText(); if (choices !== draft.choices) setDraft({ ...draft, choices }); }} />
-                </AdwActionRow>
+                <AdwEntryRow
+                  title="Choices, with commas between"
+                  text={draft.choices}
+                  onChanged={(e) => {
+                    const choices = e.getText();
+                    if (choices !== draft.choices) setDraft({ ...draft, choices });
+                  }}
+                />
               ) : null}
               {draft ? (
-                <AdwActionRow title="" activatable={false}>
-                  <GtkButton label="Cancel" valign={Gtk.Align.CENTER} onClicked={() => setDraft(null)} />
-                  <GtkButton label="Add" cssClasses={["suggested-action"]} valign={Gtk.Align.CENTER} sensitive={!!madeField} onClicked={addQuestion} />
-                </AdwActionRow>
+                <AdwActionRow
+                  activatable={false}
+                  suffix={
+                    <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
+                      <GtkButton label="Cancel" onClicked={() => setDraft(null)} />
+                      <GtkButton name="add-question" label="Add" cssClasses={["suggested-action"]} sensitive={!!madeField} onClicked={addQuestion} />
+                    </GtkBox>
+                  }
+                />
               ) : null}
             </AdwPreferencesGroup>
           ) : null}
@@ -471,14 +501,16 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                 const open = conditionalQuestions(view, schema).filter((f) => f.name === c.question || !asked.some((o) => o.question === f.name));
                 const [first, ...rest] = c.when;
                 return [
-                  <AdwActionRow key={`ask-${c.question}`} title="Ask" subtitle={rest.length > 0 ? `And ${rest.length} more condition${rest.length === 1 ? "" : "s"}` : undefined} activatable={false}>
-                    <Pick
-                      tooltip="Question"
-                      options={open.map((f) => ({ value: f.name, label: questionLabel(view, f) }))}
-                      value={c.question}
-                      onChange={(to) => onChange(moveCondition(view, schema, c.question, to))}
-                    />
-                  </AdwActionRow>,
+                  <AdwActionRow key={`ask-${c.question}`} title="Ask" subtitle={rest.length > 0 ? `And ${rest.length} more condition${rest.length === 1 ? "" : "s"}` : undefined} activatable={false}
+                    suffix={
+                      <Pick
+                        tooltip="Question"
+                        options={open.map((f) => ({ value: f.name, label: questionLabel(view, f) }))}
+                        value={c.question}
+                        onChange={(to) => onChange(moveCondition(view, schema, c.question, to))}
+                      />
+                    }
+                  />,
                   <FilterRow
                     key={`when-${c.question}`}
                     filter={first!}
@@ -521,9 +553,11 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
 
           {hiddenRowsText(view) ? (
             <AdwPreferencesGroup>
-              <AdwActionRow title={hiddenRowsText(view)!} activatable={false}>
-                <GtkButton label="Show All" valign={Gtk.Align.CENTER} onClicked={() => onChange({ hidden: undefined })} />
-              </AdwActionRow>
+              <AdwActionRow title={hiddenRowsText(view)!} activatable={false}
+                suffix={
+                  <GtkButton label="Show All" valign={Gtk.Align.CENTER} onClicked={() => onChange({ hidden: undefined })} />
+                }
+              />
             </AdwPreferencesGroup>
           ) : null}
 
@@ -547,22 +581,24 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
               const first = rule.filter[0] ?? newFilter(choices.live);
               return [
                 first ? <FilterRow key={`where-${i}`} filter={first} fields={choices.live} onChange={(next) => set(withFirstCondition(rule, next))} onRemove={() => set(null)} /> : null,
-                <AdwActionRow key={`color-${i}`} title="Colour" subtitle={rule.filter.length > 1 ? `And ${rule.filter.length - 1} more condition${rule.filter.length === 2 ? "" : "s"}` : undefined} activatable={false}>
-                  <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
-                    <Pick
-                      tooltip="Colour"
-                      options={RULE_COLORS.map((c) => ({ value: c, label: colorLabel(c) }))}
-                      value={RULE_COLORS.includes(rule.color as never) ? rule.color : "gray"}
-                      onChange={(c) => set({ ...rule, color: c })}
-                    />
-                    <Pick
-                      tooltip="What it colours"
-                      options={[{ value: "", label: "Whole row" }, ...choices.live.map((f) => ({ value: f.name, label: `${label(f)} only` }))]}
-                      value={rule.field ?? ""}
-                      onChange={(t) => set(colorTargetPatch(rule, t))}
-                    />
-                  </GtkBox>
-                </AdwActionRow>,
+                <AdwActionRow key={`color-${i}`} title="Colour" subtitle={rule.filter.length > 1 ? `And ${rule.filter.length - 1} more condition${rule.filter.length === 2 ? "" : "s"}` : undefined} activatable={false}
+                  suffix={
+                    <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
+                      <Pick
+                        tooltip="Colour"
+                        options={RULE_COLORS.map((c) => ({ value: c, label: colorLabel(c) }))}
+                        value={RULE_COLORS.includes(rule.color as never) ? rule.color : "gray"}
+                        onChange={(c) => set({ ...rule, color: c })}
+                      />
+                      <Pick
+                        tooltip="What it colours"
+                        options={[{ value: "", label: "Whole row" }, ...choices.live.map((f) => ({ value: f.name, label: `${label(f)} only` }))]}
+                        value={rule.field ?? ""}
+                        onChange={(t) => set(colorTargetPatch(rule, t))}
+                      />
+                    </GtkBox>
+                  }
+                />,
               ];
             })}
           </AdwPreferencesGroup>
