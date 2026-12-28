@@ -1647,7 +1647,8 @@ export function TableView({
                 ...(ownNote(cellFormulas, row.id, name, row) !== undefined ? [styles.noted] : []),
               ]}
               tooltip={ownNote(cellFormulas, row.id, name, row)}
-              choosesOnPress={!editable && !!onTypeAhead}
+              // A held answer's too: Add to Table and Delete in the bar act on the row chosen.
+              choosesOnPress={!editable && (!!onTypeAhead || !!onAddToTable)}
               cellRef={(widget) => {
                 if (awaited) return;
                 if (widget) cells.current.set(cellKey(row.id, name), widget);
@@ -1736,8 +1737,8 @@ export function TableView({
       <GtkOverlay
         overlays={
           <>
-            {rowLine(row)}
-            {awaited ? null : rowGrip(row)}
+            {sizesRows ? rowLine(row) : null}
+            {awaited || !sizesRows ? null : rowGrip(row)}
           </>
         }
       >

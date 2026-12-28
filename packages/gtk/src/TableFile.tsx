@@ -219,7 +219,9 @@ function Opened({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookOnly, view.id]);
   const viewAt = Math.max(0, views.findIndex((v) => v.id === view.id));
-  const viewsPicker = useSelected<Gtk.DropDown>(viewAt, views.map((v) => v.id).join("\u0000"));
+  const viewNames = views.map((v) => `${offeredName(v, derived.stored)} · ${LAYOUT_LABELS[v.layout]}`);
+  // Told again as the names change too ("To review" counts down, a view is renamed): new names are a new list, which starts at its first.
+  const viewsPicker = useSelected<Gtk.DropDown>(viewAt, [...views.map((v) => v.id), ...viewNames].join("\u0000"));
   useEffect(() => {
     if (!restoredView.current) {
       restoredView.current = true;
@@ -329,7 +331,7 @@ function Opened({
               ref={viewsPicker}
               name="table-file-views"
               tooltipText="View"
-              model={<StringList strings={views.map((v) => `${offeredName(v, derived.stored)} · ${LAYOUT_LABELS[v.layout]}`)} />}
+              model={<StringList strings={viewNames} />}
               onNotifySelected={(index) => {
                 const chosen = index === null ? undefined : views[index];
                 if (chosen && chosen.id !== view.id) dispatch({ type: "showView", key: state.active, viewId: chosen.id });
