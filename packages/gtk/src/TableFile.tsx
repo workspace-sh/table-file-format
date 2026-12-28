@@ -10,8 +10,8 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
-import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, filteredRows, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
+import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -85,6 +85,11 @@ export interface TableFileProps {
    * how to ask (table-ui's ViewProps). Absent, they're shown as their addresses and never fetched.
    */
   remoteImages?: ViewProps["remoteImages"];
+  /**
+   * What the app calls its stronger check on answers through a form's link (`extra_check`). Given, a switch for it is
+   * shown in To review while answers wait there because too many came at once. Absent, none is.
+   */
+  extraCheckName?: string;
 }
 
 /** The table's own Back and Forward: whether each can go, and going. */
@@ -111,6 +116,7 @@ function Opened({
   onNavigation,
   incoming,
   remoteImages,
+  extraCheckName,
   onReadAgain,
 }: {
   shown: EmbedShown;
@@ -118,6 +124,7 @@ function Opened({
   onReadAgain: () => void;
   incoming?: TableFileProps["incoming"];
   remoteImages?: TableFileProps["remoteImages"];
+  extraCheckName: string | undefined;
   store: KeyValueStore | null;
   openIndex: (bundleDir: string) => IndexHost;
   readOnly: boolean;
@@ -264,6 +271,8 @@ function Opened({
   // table held in its index.
   const problems = derived.summary.problems;
   const items = useMemo(() => problemItems(table, problems), [table, problems]);
+  // Answers here because too many came at once: their form's stronger check is offered beside them.
+  const flooded = reviewing && extraCheckName !== undefined ? floodedForm(derived.stored) : null;
   const canFix = !lookOnly && !table.indexed && !reviewing;
   const problemCells = useMemo(() => new Set(items.flatMap((i) => (i.cell ? [`${i.cell.row}\u0000${i.cell.field}`] : []))), [items]);
   const [focusedCell, setFocusedCell] = useState<{ rowId: string; field: string } | null>(null);
@@ -370,6 +379,20 @@ function Opened({
             <GtkButton name="table-file-show-all" label={filtered.action} cssClasses={["flat"]} onClicked={filtered.toggle} />
           </GtkBox>
         ) : null}
+        {flooded ? (
+          <GtkBox spacing={8} marginStart={12} marginEnd={12} marginBottom={6}>
+            <GtkLabel label={extraCheckName!} xalign={0} />
+            <GtkSwitch
+              name="table-file-extra-check"
+              accessibleLabel={extraCheckName!}
+              valign={Gtk.Align.CENTER}
+              active={flooded.extraCheck}
+              onNotifyActive={(on) => {
+                if (!!on !== flooded.extraCheck) dispatch({ type: "extraCheck", form: flooded.form, on: !!on });
+              }}
+            />
+          </GtkBox>
+        ) : null}
         <ProblemsNotice items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
         {cellItem ? <CellFixBar item={cellItem} onFix={fix} onOpen={(id) => setProblemsOpen({ focus: id })} /> : null}
         {table.indexed ? (
@@ -459,7 +482,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
   const [read, setRead] = useState<EmbedRead | null>(null);
   const [reading, setReading] = useState(0);
   useEffect(() => {
@@ -472,7 +495,7 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path, reading]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (

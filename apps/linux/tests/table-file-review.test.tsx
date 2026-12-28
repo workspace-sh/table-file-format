@@ -32,10 +32,10 @@ const held = () => (existsSync(join(table, "held.ndjson")) ? readFileSync(join(t
 const rows = () => readdirSync(join(table, "rows")).map((f) => readFileSync(join(table, "rows", f), "utf8")).join("");
 const button = async (name: string) => (await screen.findAllByName(name))[0] as Gtk.Button;
 
-async function review() {
+async function review(extraCheckName?: string) {
   await render(
     <GtkWindow defaultWidth={1000} defaultHeight={700}>
-      <TableFile path={join(root, "signups.table")} />
+      <TableFile path={join(root, "signups.table")} {...(extraCheckName !== undefined ? { extraCheckName } : {})} />
     </GtkWindow>,
   );
   const views = (await screen.findAllByName("table-file-views"))[0] as Gtk.DropDown;
@@ -78,5 +78,24 @@ describe("answers held for review", () => {
     await waitFor(() => expect(held()).not.toContain("Held One"));
     expect(held()).toContain("Held Two");
     expect(rows()).not.toContain("Held One");
+  });
+
+  it("offers the form's stronger check beside answers that came too many at once, by the app's name for it", async () => {
+    const views = () => readFileSync(join(table, "views.json"), "utf8");
+    await review("Extra Spam Protection");
+    await screen.findByText("Extra Spam Protection");
+    const check = (await screen.findAllByName("table-file-extra-check"))[0] as Gtk.Switch;
+    expect(check.getActive()).toBe(false);
+    await act(() => check.setActive(true));
+    await waitFor(() => expect(views()).toContain('"extra_check": true'));
+    // Turning it on is about what comes next: these still wait.
+    expect(held()).toContain("Held One");
+    await act(() => check.setActive(false));
+    await waitFor(() => expect(views()).not.toContain("extra_check"));
+  });
+
+  it("offers no such check where the app has no name for one", async () => {
+    await review();
+    expect(screen.queryAllByName("table-file-extra-check")).toHaveLength(0);
   });
 });
