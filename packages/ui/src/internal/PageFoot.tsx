@@ -6,8 +6,8 @@
  * from the point where its own place reaches the foot, so it lands on that
  * place exactly and the two are never seen apart.
  */
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Animated, Keyboard, Platform, Pressable, StyleSheet, Text, useColorScheme } from "react-native";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Animated, Keyboard, PanResponder, Platform, Pressable, StyleSheet, Text, useColorScheme } from "react-native";
 
 import { PageGutter } from "../pageGutter";
 import type { PageScroll } from "../pageScroll";
@@ -22,6 +22,10 @@ const LINGERS = Platform.OS === "ios" ? 300 : 0;
 const REST_MS = 160;
 /** Whatever is on the page changes size many times over as it's laid out: asked after the last. */
 const SETTLE_MS = 60;
+/** How far a finger goes before it's dragging the page, not pressing the line. */
+const DRAGS_AT = 6;
+/** How far a flick carries for its speed, as a scroll view's own does at its normal rate (1 / (1 - 0.998)). */
+const CARRIES_MS = 500;
 
 export interface PageFootProps {
   page: PageScroll;
@@ -111,6 +115,19 @@ export function PageFoot({ page, scroller, inset = 0, background, onTouched }: P
     return () => attached.detach();
   }, [pinned, page, scroller, offset]);
 
+  // The line lies over the page, so a drag that starts on it never reaches the scroll view: it moves the page itself. Not a Mac's: a mouse's drag scrolls nothing there, and its wheel reaches the page.
+  const drag = useMemo(() => {
+    let from = 0;
+    const to = (y: number, animated: boolean) => (scroller.current as { scrollTo?: (at: { y: number; animated: boolean }) => void } | null)?.scrollTo?.({ y: Math.max(0, y), animated });
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) => Platform.OS !== "macos" && Math.abs(g.dy) > DRAGS_AT && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderGrant: (_e, g) => (from = page.now().offset + g.dy),
+      onPanResponderMove: (_e, g) => to(from - g.dy, false),
+      onPanResponderRelease: (_e, g) => Math.abs(g.vy) > 0.1 && to(from - g.dy - g.vy * CARRIES_MS, true),
+      onPanResponderTerminationRequest: () => false,
+    });
+  }, [page, scroller]);
+
   if (!shown || !line || line.away || typing) return null;
   const settles = footSettlesAt(shown.end, shown.height, inset);
   const move =
@@ -123,7 +140,7 @@ export function PageFoot({ page, scroller, inset = 0, background, onTouched }: P
     line.add(now.offset + now.height - inset - FOOT_LINE_HEIGHT);
   };
   return (
-    <Animated.View style={[styles.foot, { bottom: inset, backgroundColor: background ?? screenBackground ?? (dark ? "#1c1c1e" : "#ffffff"), borderTopColor: dark ? "#26262b" : "#e5e5ea" }, move]}>
+    <Animated.View {...drag.panHandlers} style={[styles.foot, { bottom: inset, backgroundColor: background ?? screenBackground ?? (dark ? "#1c1c1e" : "#ffffff"), borderTopColor: dark ? "#26262b" : "#e5e5ea" }, move]}>
       <Pressable accessibilityRole="button" accessibilityLabel={shown.label} onPress={press} style={[styles.line, { paddingHorizontal: gutter + 16 }]}>
         <Text numberOfLines={1} style={[styles.label, { color: dark ? "#8e8e93" : "#6e6e73" }]}>{`+ ${shown.label}`}</Text>
       </Pressable>
