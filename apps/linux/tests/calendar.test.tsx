@@ -56,6 +56,22 @@ describe("a calendar on GTK", () => {
     expect((await screen.findAllByText(/^\+\d+ more$/)).length).toBeGreaterThan(0);
   });
 
+  it("is drawn in place of the page that asks for a date field, once one is chosen", async () => {
+    const table = held["calendars/milestones"]!;
+    const { view, rows } = showView(held, "calendars/milestones", table.views.find((v) => v.id === TIMELINE)!);
+    const { calendar_field: _none, ...without } = view;
+    const drawn = (v: typeof view) => (
+      <DisplaySettingsProvider value={{ locale: "en-GB" }}>
+        <CalendarView view={v} rows={rows} schema={table.schema} bodies={table.bodies} />
+      </DisplaySettingsProvider>
+    );
+    const { rerender } = await render(drawn(without as typeof view));
+    await screen.findByText("No Date Field");
+    await rerender(drawn(view));
+    await screen.findByText("November 2026");
+    expect(await screen.findAllByText("Sprint 24")).toHaveLength(2);
+  });
+
   it("moves a month at a time, goes to today, and jumps to a date", async () => {
     await calendar("calendars/milestones", TIMELINE);
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Next month" }));
