@@ -487,6 +487,10 @@ empty and reports it.
   - `(linked "deals" "company" "value")` is the `value` of every row in
     `deals` whose `company` field points at this row, as a list: a
     rollup's input.
+  - Any of the three MUST read `id` as the row's system `id` (section 3),
+    though it isn't a field: `(count (linked "deals" "company" "id"))`
+    is how many deals point at this row. An `id` is never empty, so it
+    counts rows where any other field counts only those that fill it.
   - A list is not a cell value on its own terms: `sum`, `min`, `max`,
     `average` and `count` take lists, as spreadsheet functions take
     ranges; arithmetic on a list is `#VALUE!`. A formula whose result is

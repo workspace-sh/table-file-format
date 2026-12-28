@@ -195,3 +195,44 @@ test("a three-table chain computes, each value once", () => {
     [22, 22, 22],
   );
 });
+
+test("a row's id is read across rows and tables, so counting it counts the rows", () => {
+  const people = (ids: string[]) =>
+    table(
+      "people",
+      [
+        { name: "name", type: "string" },
+        { name: "tasks", type: "integer", ...f('(count (linked "tasks" "owner" "id"))') },
+        { name: "everyone", type: "integer", ...f('(count (values "id"))') },
+      ],
+      ids.map((id) => ({ id, name: id })),
+    );
+  const tasks = (owners: (string | null)[]) =>
+    table(
+      "tasks",
+      [
+        // Never filled in: counting it counts nothing, which is why the id is what's counted.
+        { name: "title", type: "string" },
+        { name: "owner", type: "string", relation: { table: "people", field: "id" } },
+        { name: "owner_id", type: "string", ...f('(related "owner" "id")') },
+      ],
+      owners.map((owner, i) => ({ id: `t${i}`, ...(owner ? { owner } : {}) })),
+    );
+  const count = (owners: (string | null)[]) => {
+    const [p, t] = [people(["ada", "bo", "cy"]), tasks(owners)];
+    const tables = { people: p, tasks: t };
+    const found = computeRows(p.schema, p.rows, { tables, self: "people" }).rows;
+    assert.deepEqual(found.map((r) => r.everyone), [3, 3, 3]);
+    assert.deepEqual(computeRows(t.schema, t.rows, { tables, self: "tasks" }).rows.map((r) => r.owner_id ?? null), owners);
+    return found.map((r) => r.tasks);
+  };
+  assert.deepEqual(count(["ada", "bo", "ada", null]), [2, 1, 0]);
+  // Linked, and unlinked.
+  assert.deepEqual(count(["ada", "cy", "ada", "cy"]), [2, 0, 2]);
+  assert.deepEqual(count([null]), [0, 0, 0]);
+});
+
+test("a formula that reads its own row's id by name is still no field", () => {
+  const t = table("t", [{ name: "own", type: "string", ...f('(field "id")') }], [{ id: "a" }]);
+  assert.equal(String(computeRows(t.schema, t.rows, { tables: { t }, self: "t" }).rows[0]!.own), "#NAME?");
+});
