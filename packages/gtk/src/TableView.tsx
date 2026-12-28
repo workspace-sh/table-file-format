@@ -849,6 +849,8 @@ export function TableView({
   // The built rows: one that hasn't arrived from the index yet is undefined, and drawn empty.
   const builtRows = useViewWindow(source, firstBuilt, lastBuilt + 1);
   const slotOf = useRef(new Map<number, number>());
+  // Each built row's slot at the last render.
+  const slotOfRow = useRef(new Map<string, number>());
   // The view's first rows that stay at the top with the header (D58), read wherever the window is.
   const frozenRowCount = Math.max(0, Math.min(view.frozen?.rows ?? 0, count));
   const topRows = useViewWindow(source, 0, frozenRowCount);
@@ -1640,6 +1642,21 @@ export function TableView({
   // What a cell holds is its own row's, made again for each: an editor open
   // in it stays with the row it edits.
   const slots = slotsFor(slotOf, firstBuilt, builtRows.length);
+  // The row the keyboard is in keeps its own when the order changes (a new row sorted into place once
+  // another is chosen): the cell stays the one it is in, and an editor open there stays open.
+  const heldRow = focusedCell?.slice(0, focusedCell.indexOf("\u0000"));
+  const itsSlot = heldRow === undefined ? undefined : slotOfRow.current.get(heldRow);
+  const itsAt = itsSlot === undefined ? -1 : builtRows.findIndex((r) => r.id === heldRow);
+  if (itsSlot !== undefined && itsAt >= 0 && slots[itsAt] !== itsSlot) {
+    const other = slots.indexOf(itsSlot);
+    if (other >= 0) {
+      slots[other] = slots[itsAt]!;
+      slotOf.current.set(firstBuilt + other, slots[itsAt]!);
+    }
+    slots[itsAt] = itsSlot;
+    slotOf.current.set(firstBuilt + itsAt, itsSlot);
+  }
+  slotOfRow.current = new Map(builtRows.map((r, i) => [r.id, slots[i]!]));
   // A row the same as at the last render, its handlers aside, is the element it was: React passes over
   // it, and its widgets aren't given their props again (an edit redraws its own row, not every row).
   const steadyHeld = useRef<Steady | null>(null);
