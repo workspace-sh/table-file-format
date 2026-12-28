@@ -1342,7 +1342,10 @@ A form view asks for a new row, and shows none:
   Past it, the link answers as if the form had closed. Absent: an app's own
   default (500 in Workspace), so a link shared publicly can't fill every
   member's device without end. An app counts in a way every device taking
-  entries agrees on (Workspace marks each such change in its log).
+  entries agrees on (Workspace marks each such change in its log). It guards
+  against a flood rather than counting exactly: devices taking entries at
+  the same time, before each other's have reached them, can take a few more
+  than the number.
 - `closes`: a `datetime` with an offset, after which the form takes no
   entries.
 - `consent`: what a person agrees to by sending an entry. When it's there,
