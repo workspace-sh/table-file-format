@@ -256,22 +256,53 @@ private struct RowView: View {
       .buttonStyle(.plain)
       .disabled(row.disabled == true)
     case "qr":
-      // A link as a code for someone with you to scan: black on white whatever the theme, as cameras read it.
-      if let image = QRImage.of(row.value ?? "") {
-        HStack {
-          Spacer()
-          Image(nsImage: image)
-            .interpolation(.none)
-            .resizable()
-            .frame(width: 220, height: 220)
-            .padding(12)
-            .background(Color.white)
-            .accessibilityLabel(row.label ?? "QR code")
-          Spacer()
-        }
-      }
+      QRRow(row: row, send: send)
     default:
       EmptyView()
+    }
+  }
+}
+
+/// A link as a code for someone with you to scan, dark on light or light on
+/// dark with the appearance, its clear border in its own ground. A right-click
+/// offers to copy it: `copy-qr`, with the `code` and which `look` ("light" or
+/// "dark"), for the host to put on the pasteboard.
+private struct QRRow: View {
+  let row: SettingsRowData
+  let send: ([String: Any]) -> Void
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    if let code = row.value, let image = QRImage.of(code) {
+      let dark = scheme == .dark
+      HStack {
+        Spacer()
+        Image(nsImage: image)
+          .interpolation(.none)
+          .resizable()
+          .frame(width: 220, height: 220)
+          .padding(20)
+          .background(Color.white)
+          .modifier(Inverted(on: dark))
+          .clipShape(RoundedRectangle(cornerRadius: 8))
+          .contextMenu {
+            Button("Copy QR Code", systemImage: "qrcode") { copy(code, "light") }
+            Button("Copy Dark QR Code", systemImage: "moon") { copy(code, "dark") }
+          }
+          .accessibilityLabel(row.label ?? "QR code")
+        Spacer()
+      }
+    }
+  }
+
+  private func copy(_ code: String, _ look: String) {
+    send(["what": "copy-qr", "id": row.id, "code": code, "look": look])
+  }
+
+  private struct Inverted: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+      if on { content.colorInvert() } else { content }
     }
   }
 }
