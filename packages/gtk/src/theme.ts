@@ -75,7 +75,7 @@ export const styles = {
   /** A gallery's: the next card's place, outlined, never filled as a card is. */
   addCard: css({ border: "1px dashed alpha(currentColor, 0.25)", minHeight: "64px" }),
   /** A calendar day's "+": there when the day is pointed at (`day-pointed`) or the keyboard is on it. */
-  calendarAdd: css({ minHeight: "18px", minWidth: "18px", padding: "0", opacity: 0, "&.day-pointed": { opacity: 0.6 }, "&:hover, &:focus-visible": { opacity: 1 } }),
+  calendarAdd: css({ minHeight: "14px", minWidth: "18px", padding: "0", opacity: 0, "& > image": { "-gtk-icon-size": "12px" }, "&.day-pointed": { opacity: 0.6 }, "&:hover, &:focus-visible": { opacity: 1 } }),
   /** A row's page, marked beside its title: the same small badge everywhere. */
   pageBadge: css({
     minHeight: "0",

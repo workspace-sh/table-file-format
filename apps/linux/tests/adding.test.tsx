@@ -1,8 +1,9 @@
+import type * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkWindow } from "@gtkx/jsx/gtk";
+import { AdwWindow } from "@gtkx/jsx/adw";
 import { act, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import type { Row, TableSchema, View } from "@workspace.sh/table-core";
-import { LayoutView } from "@workspace.sh/table-gtk";
+import { LayoutView, ViewSettings } from "@workspace.sh/table-gtk";
 import { describe, expect, it, vi } from "vitest";
 
 // Adding is offered where the new thing will go, in every view (#1077): under each group, at the foot of a
@@ -20,10 +21,11 @@ const long = Array.from({ length: 200 }, (_, i) => row(i, i < 100 ? "Leeds" : "Y
 const table: View = { id: "v", name: "V", layout: "table" } as View;
 
 const draw = (view: View, rows: Row[], onAddRow?: (values?: Record<string, unknown>) => string | void, more: object = {}) =>
+  // An Adwaita window, as the app's: dialogs open inside it.
   render(
-    <GtkWindow defaultWidth={900} defaultHeight={600}>
+    <AdwWindow defaultWidth={900} defaultHeight={600}>
       <LayoutView layout={view.layout} view={view} rows={rows} allRows={rows} schema={schema} {...(onAddRow ? { onAddRow } : {})} {...more} />
-    </GtkWindow>,
+    </AdwWindow>,
   );
 const foot = async () => (await screen.findAllByName("add-row-foot"))[0] as Gtk.Box;
 const words = (widget: Gtk.Widget): string => (widget instanceof Gtk.Label ? widget.getLabel() : words(widget.getFirstChild()!));
@@ -101,6 +103,9 @@ describe("adding, where the new thing will go", () => {
     expect(entries).toHaveLength(2);
     await userEvent.click(entries[1]!);
     await screen.findByText("New Card");
+    // The cursor is in the first question, so a space typed is a space and not a press of Cancel.
+    const holds = (w: Gtk.Widget | null): boolean => !!w && (w instanceof Gtk.Text || holds(w.getParent()));
+    await waitFor(() => expect(holds((entries[1]!.getRoot() as Gtk.Window).getFocus())).toBe(true));
     expect(add).not.toHaveBeenCalled();
     await userEvent.click((await screen.findAllByName("add-row-confirm"))[0]!);
     await waitFor(() => expect(add).toHaveBeenCalledWith(expect.objectContaining({ city: "York" })));
@@ -134,5 +139,17 @@ describe("adding, where the new thing will go", () => {
     await draw({ id: "f", name: "F", layout: "form", fields: ["name"] } as View, [], () => "new", { onAddQuestion: ask });
     await userEvent.click(await screen.findByText("+ Add Question"));
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("its settings open at a new question, with every question named", async () => {
+    const onAddField = vi.fn();
+    await render(
+      <AdwWindow defaultWidth={900} defaultHeight={600}>
+        <ViewSettings view={{ id: "f", name: "F", layout: "form", fields: ["name", "city"] } as View} schema={schema} onChange={vi.fn()} onAddField={onAddField} onClose={vi.fn()} askQuestion={1} />
+      </AdwWindow>,
+    );
+    for (const asked of ["Name", "City"]) expect((await screen.findAllByText(asked)).some((w) => w.getMapped())).toBe(true);
+    const question = (await screen.findAllByName("new-question"))[0] as Adw.EntryRow;
+    await waitFor(() => expect((question.getRoot() as Gtk.Window).getFocus()).toBe(question.getDelegate()));
   });
 });

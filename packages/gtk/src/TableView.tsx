@@ -2170,8 +2170,10 @@ export function TableView({
       name="add-row-foot"
       visible={false}
       valign={Gtk.Align.END}
+      // As wide as the table's own band, or as much of it as the window shows.
+      halign={Gtk.Align.START}
       marginStart={sideMargin}
-      marginEnd={sideMargin}
+      widthRequest={Math.max(0, Math.min(numberWidth + fields.reduce((sum, field) => sum + colWidth(field), 0) + (onAddField ? ADD_FIELD_WIDTH : 0) + 2, containerWidth - sideMargin))}
       cssClasses={[styles.addRowFoot]}
     >
       <GtkButton

@@ -40,39 +40,37 @@ export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRow
   // Told at once, not as its closing animation ends: by then another may have been asked for.
   const leave = () => (typed ? setLeaving(true) : onClose());
   return (
-    <>
-      <AdwDialog title={adding.title} contentWidth={480} contentHeight={560} canClose={!typed} onCloseAttempt={leave} onClosed={onClose}>
-        <AdwToolbarView
-          topBar={
-            <AdwHeaderBar
-              showStartTitleButtons={false}
-              showEndTitleButtons={false}
-              start={<GtkButton label="Cancel" onClicked={leave} />}
-              // Nothing known and nothing typed: there's nothing to add yet.
-              end={<GtkButton name="add-row-confirm" label="Add" cssClasses={["suggested-action"]} sensitive={typed || Object.keys(adding.initial).length > 0} onClicked={() => handle.current?.send()} />}
-            />
-          }
-        >
-          <TableForm
-            bare
-            autoFocus
-            form={form}
-            initial={adding.initial}
-            handle={handle}
-            onTyped={setTyped}
-            check={(values, given) => checkEntry(form, values, given)}
-            onSubmit={async (values, given) => {
-              const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-              const answer = acceptEntry({ schema, rows: [...rows] }, asked, makeEntry(form, values, { at: now, consent: given.consent }), { receivedAt: now });
-              if (answer.answer !== "row") return answer.answer === "already-there" ? { ok: true } : { ok: false, problems: answer.problems };
-              const { id: _entry, ...row } = answer.row;
-              onAddRow(row);
-              onClose();
-              return { ok: true };
-            }}
+    <AdwDialog title={adding.title} contentWidth={480} contentHeight={560} canClose={!typed} onCloseAttempt={leave} onClosed={onClose}>
+      <AdwToolbarView
+        topBar={
+          <AdwHeaderBar
+            showStartTitleButtons={false}
+            showEndTitleButtons={false}
+            start={<GtkButton label="Cancel" onClicked={leave} />}
+            // Nothing known and nothing typed: there's nothing to add yet.
+            end={<GtkButton name="add-row-confirm" label="Add" cssClasses={["suggested-action"]} sensitive={typed || Object.keys(adding.initial).length > 0} onClicked={() => handle.current?.send()} />}
           />
-        </AdwToolbarView>
-      </AdwDialog>
+        }
+      >
+        <TableForm
+          bare
+          autoFocus
+          form={form}
+          initial={adding.initial}
+          handle={handle}
+          onTyped={setTyped}
+          check={(values, given) => checkEntry(form, values, given)}
+          onSubmit={async (values, given) => {
+            const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+            const answer = acceptEntry({ schema, rows: [...rows] }, asked, makeEntry(form, values, { at: now, consent: given.consent }), { receivedAt: now });
+            if (answer.answer !== "row") return answer.answer === "already-there" ? { ok: true } : { ok: false, problems: answer.problems };
+            const { id: _entry, ...row } = answer.row;
+            onAddRow(row);
+            onClose();
+            return { ok: true };
+          }}
+        />
+      </AdwToolbarView>
       {leaving ? (
         <AdwAlertDialog
           heading="Discard what you typed?"
@@ -89,7 +87,7 @@ export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRow
           }}
         />
       ) : null}
-    </>
+    </AdwDialog>
   );
 }
 

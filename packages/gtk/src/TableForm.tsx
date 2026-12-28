@@ -12,6 +12,7 @@ import { GtkBox, GtkButton, GtkEventControllerFocus, GtkImage, GtkLabel, GtkList
 import { useFormPicture, type FormPicture, type PictureAction, type PictureRow, type PictureSection, type TableFormProps } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { startAt } from "./startAt.js";
 import { StringList } from "./StringList.js";
 import { useSelected } from "./useSelected.js";
 
@@ -214,9 +215,18 @@ function Typed({ row, wrong, act, hold }: { row: Extract<PictureRow, { kind: "te
   // Part of a two-part answer (a year, an amount): its own kind of change.
   const part = row.label !== undefined;
   const { returns } = row;
+  // The question to start at: the dialog's own choice would be its first button.
+  // As it's first shown: before that, the form isn't in its dialog yet.
+  const started = useRef(false);
+  const start = (w: Adw.EntryRow) => {
+    if (started.current || !row.autoFocus) return;
+    started.current = true;
+    startAt(w);
+  };
   return (
     <AdwEntryRow
       ref={(w: Adw.EntryRow | null) => hold(row.at, w)}
+      onMap={start}
       useMarkup={false}
       title={row.placeholder}
       text={seed}
