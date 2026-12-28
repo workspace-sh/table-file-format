@@ -1646,7 +1646,7 @@ export function TableView({
   // another is chosen): the cell stays the one it is in, and an editor open there stays open.
   const heldRow = focusedCell?.slice(0, focusedCell.indexOf("\u0000"));
   const itsSlot = heldRow === undefined ? undefined : slotOfRow.current.get(heldRow);
-  const itsAt = itsSlot === undefined ? -1 : builtRows.findIndex((r) => r.id === heldRow);
+  const itsAt = itsSlot === undefined ? -1 : builtRows.findIndex((r) => r?.id === heldRow);
   if (itsSlot !== undefined && itsAt >= 0 && slots[itsAt] !== itsSlot) {
     const other = slots.indexOf(itsSlot);
     if (other >= 0) {
@@ -1656,7 +1656,7 @@ export function TableView({
     slots[itsAt] = itsSlot;
     slotOf.current.set(firstBuilt + itsAt, itsSlot);
   }
-  slotOfRow.current = new Map(builtRows.map((r, i) => [r.id, slots[i]!]));
+  slotOfRow.current = new Map(builtRows.flatMap((r, i) => (r ? [[r.id, slots[i]!] as const] : [])));
   // A row the same as at the last render, its handlers aside, is the element it was: React passes over
   // it, and its widgets aren't given their props again (an edit redraws its own row, not every row).
   const steadyHeld = useRef<Steady | null>(null);
@@ -1717,6 +1717,8 @@ export function TableView({
               onFocused={(focused) => {
                 if (awaited) return;
                 if (focused) revealCell(index, cells.current.get(cellKey(row.id, name)));
+                // The new row's first cell has opened: once is enough, or it would again wherever the row goes next.
+                if (focused) setJustAdded(null);
                 setFocusedCell((was) => (focused ? cellKey(row.id, name) : was === cellKey(row.id, name) ? null : was));
               }}
             >
