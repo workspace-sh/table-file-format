@@ -405,3 +405,40 @@ test("a large table's rows are checked from its index after it's made, kept for 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an edit the app was ended before saving is still there when the same file is opened again, and is saved then", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-index-host-"));
+  try {
+    const source = join(dir, "source.table");
+    cpSync(join(fixtures, "projects.table"), source, { recursive: true });
+    const bundle = await readBundle(nodeFs, source);
+    bundle.tables.tasks!.rows = Array.from({ length: 3000 }, (_, i) => ({ id: `r${i}`, title: `Row ${i} ${"x".repeat(400)}`, priority: i % 7 }));
+    const schema = bundle.tables.tasks!.schema;
+    const archive = await bundleToArchive("projects", bundle);
+    const open = async (home: string) => {
+      const host = createIndexHost(nodePlatform(home));
+      const { opened } = await host.openZip(archive, [], 1000);
+      const db = host.openIndexDatabase(opened.key);
+      const count = await db.ensure("tasks", schema);
+      return { db, count, rows: join(host.bundleDir(opened.key), "tables", "tasks", "rows", "0001.ndjson") };
+    };
+    const first = await open(join(dir, "home"));
+    assert.equal(await first.db.unsaved!("tasks"), false);
+    await first.db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r7", field: "title", value: "Not saved yet" }, { kind: "add", rowId: "r-new" }] });
+    // Ended here: what's on the disk is all there is.
+    cpSync(join(dir, "home"), join(dir, "left"), { recursive: true });
+
+    const again = await open(join(dir, "left"));
+    assert.equal(again.count, 3001);
+    assert.equal(await again.db.unsaved!("tasks"), true);
+    assert.equal(await again.db.save("tasks", schema, true), true);
+    const rows = parseRowsText(readFileSync(again.rows, "utf8"), []);
+    assert.equal(rows.find((r) => r.id === "r7")!.title, "Not saved yet");
+    assert.equal(rows.at(-1)!.id, "r-new");
+    assert.equal(await again.db.unsaved!("tasks"), false);
+    await again.db.close();
+    await first.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

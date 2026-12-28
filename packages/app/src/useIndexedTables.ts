@@ -245,7 +245,15 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
         .then((host) => {
           // Something to look at meanwhile: the head of its rows.
           if (!table.indexed?.kept) readFirst(key, schema, host);
-          return host.ensure(tableNameOf(key), schema, (done, total) => setProgress((was) => ({ ...was, [key]: { done, total } }))).then((count) => !gone.current && ready(key, schema, count, host));
+          return host.ensure(tableNameOf(key), schema, (done, total) => setProgress((was) => ({ ...was, [key]: { done, total } }))).then(async (count) => {
+            // Edits from before the app was last ended, in the index and never saved: written with the next save, or as the table is left.
+            const left = (await host.unsaved?.(tableNameOf(key)).catch(() => false)) ?? false;
+            if (gone.current) return;
+            ready(key, schema, count, host);
+            if (!left) return;
+            unsaved.current.add(key);
+            waitingSave.current = { ...(waitingSave.current ?? {}), [key]: table };
+          });
         })
         .catch(async (error: unknown) => {
           // The screen has gone (its file closed) while the index was made: nothing is waiting for it.

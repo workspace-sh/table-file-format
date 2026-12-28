@@ -716,3 +716,112 @@ test("a large table's rows are checked after its index is made, a step at a time
     s.done();
   }
 });
+
+/** An app killed: its index is left as it is on the disk, with nothing said or finished. */
+const killed = (bundle: string): string => {
+  const copy = `${bundle}.left`;
+  cpSync(bundle, copy, { recursive: true });
+  return copy;
+};
+const ID = "ytjc8tj8w8ftnbf9h86s5k9jfk";
+const titleIn = (tableDir: string) => rowsOnDisk(tableDir).find((r) => r.id === ID)!.title;
+
+async function edited(): Promise<{ s: ReturnType<typeof scratch>; host: ReturnType<typeof openIndexHost>; edit(value: string): Promise<unknown> }> {
+  const s = scratch();
+  const held = (await readBundle(nodeFs, s.bundle, { rowsElsewhere: (dir) => dir === s.tasks })).tables.tasks!;
+  const host = openIndexHost(s.bundle, { saveBatch: 2 });
+  await host.ensure("tasks", s.tasks);
+  const edit = (value: string) => host.rows({ ask: "edits", name: "tasks", table: { schema: held.schema }, edits: [{ kind: "cell", rowId: ID, field: "title", value }] });
+  await edit("Not saved yet");
+  return { s, host, edit };
+}
+
+test("an edit whose save never began, because the app was ended, is in the files once the table is opened again", async () => {
+  const { s, host } = await edited();
+  try {
+    const left = killed(s.bundle);
+    const tasks = join(left, "tables", "tasks");
+    assert.notEqual(titleIn(tasks), "Not saved yet");
+    const again = openIndexHost(left);
+    const count = await again.ensure("tasks", tasks);
+    assert.equal(titleIn(tasks), "Not saved yet");
+    assert.equal(count, rowsOnDisk(tasks).length);
+    assert.equal(await isIndexStale(again, "tasks", await tableContentKey(tasks)), false);
+    await again.close();
+    await host.close();
+  } finally {
+    s.done();
+  }
+});
+
+test("files changed by something else since are the truth, whatever the index held", async () => {
+  const { s, host } = await edited();
+  try {
+    const left = killed(s.bundle);
+    const tasks = join(left, "tables", "tasks");
+    const file = join(tasks, "rows", "0001.ndjson");
+    writeFileSync(file, readFileSync(file, "utf8").replace(/"title":"[^"]*"/, '"title":"From elsewhere"'));
+    const theirs = readFileSync(file, "utf8");
+    const again = openIndexHost(left);
+    await again.ensure("tasks", tasks);
+    assert.equal(readFileSync(file, "utf8"), theirs);
+    await again.close();
+    await host.close();
+  } finally {
+    s.done();
+  }
+});
+
+test("a save cut short while its files were being put in place is finished when the table is opened again", async () => {
+  const { s, host } = await edited();
+  try {
+    // As the save leaves it before the first file is moved: written beside itself, and said.
+    const file = join(s.tasks, "rows", "0001.ndjson");
+    const before = readFileSync(file, "utf8");
+    await host.save("tasks", s.tasks, true);
+    const saved = readFileSync(file, "utf8");
+    assert.notEqual(saved, before);
+    await host.run("insert or replace into _saving(tbl, files, at) values(?, ?, ?)", ["tasks", JSON.stringify(["0001.ndjson"]), Date.now()]);
+    const left = killed(s.bundle);
+    const tasks = join(left, "tables", "tasks");
+    renameSync(join(tasks, "rows", "0001.ndjson"), join(tasks, "rows", "0001.ndjson.tmp"));
+    const again = openIndexHost(left);
+    await again.ensure("tasks", tasks);
+    assert.equal(readFileSync(join(tasks, "rows", "0001.ndjson"), "utf8"), saved);
+    assert.deepEqual(readdirSync(join(tasks, "rows")), ["0001.ndjson"]);
+    await again.close();
+    await host.close();
+  } finally {
+    s.done();
+  }
+});
+
+test("closing while a save is under way waits for it", async () => {
+  const { s, host } = await edited();
+  try {
+    const saving = host.save("tasks", s.tasks, true);
+    await host.close();
+    assert.equal(await saving, true);
+    assert.equal(titleIn(s.tasks), "Not saved yet");
+  } finally {
+    s.done();
+  }
+});
+
+test("a folder taken away while it's being saved fails the save, and nothing else", async () => {
+  const { s, host } = await edited();
+  const thrown: unknown[] = [];
+  const note = (error: unknown) => void thrown.push(error);
+  process.on("uncaughtException", note);
+  try {
+    const saving = host.save("tasks", s.tasks, true);
+    rmSync(join(s.tasks, "rows"), { recursive: true, force: true });
+    await assert.rejects(saving);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(thrown, []);
+    await host.close();
+  } finally {
+    process.off("uncaughtException", note);
+    s.done();
+  }
+});
