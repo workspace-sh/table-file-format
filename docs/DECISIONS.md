@@ -879,6 +879,12 @@ name what they read, plus lists:
 - `(linked "deals" "company" "value")` is the `value` of every `deals`
   row whose `company` points at this row: the input of a rollup.
 
+All three also read `id`, the row's system id (decided 28 Dec 2026). It
+isn't a field, and was refused as one, which left no dependable way to
+count the rows that point here: counting a field counts only the rows
+that fill it. `(field "id")` is still an error: a row has no use for its
+own id in a formula.
+
 `sum`, `min`, `max`, `average` and `count` take lists, as spreadsheet
 functions take ranges, so a column total is `(sum (values "value"))` and
 a rollup is `(sum (linked "deals" "company" "open_value"))`. Arithmetic
