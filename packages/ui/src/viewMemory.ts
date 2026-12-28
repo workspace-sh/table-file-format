@@ -91,20 +91,25 @@ export function useCalendarRange(viewId: string | undefined): CalendarRangeName 
 export const CalendarRangeInBar = createContext(false);
 
 /**
- * What the host's own bar offers for the view on screen, so the view draws
- * only what's in the file: adding ("+ New"), a form's answers. Null where a
- * host has no such bar, and the view offers them itself. Each count goes up
- * when the bar's button is pressed.
+ * True where the host's own bar has the view's options (a form's answers), so
+ * the view doesn't draw them. Adding isn't one: every view offers it itself,
+ * where the new thing will go.
  */
-export interface OptionsAsked {
+export const OptionsInBar = createContext(false);
+
+/**
+ * What the host has asked of the view on screen, from a menu, a keyboard
+ * shortcut or its bar: each count goes up as it's asked.
+ */
+export interface AskedOfView {
   add: number;
   answers: number;
 }
-export const OptionsInBar = createContext<OptionsAsked | null>(null);
+export const AskedOfViewContext = createContext<AskedOfView | null>(null);
 
-/** Runs `then` each time the bar asks for `what`, never for asks made before this was drawn. */
-export function useAskedFromBar(what: keyof OptionsAsked, then: () => void): void {
-  const asked = useContext(OptionsInBar)?.[what] ?? 0;
+/** Runs `then` each time the host asks for `what`, never for asks made before this was drawn. */
+export function useAskedOfView(what: keyof AskedOfView, then: () => void): void {
+  const asked = useContext(AskedOfViewContext)?.[what] ?? 0;
   const seen = useRef(asked);
   const latest = useRef(then);
   latest.current = then;

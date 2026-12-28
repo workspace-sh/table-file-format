@@ -13,7 +13,7 @@ export {
 export { BodyEditor } from "./BodyEditor";
 export { DisplaySettingsProvider, useDirection, useDisplaySettings } from "./DisplaySettings";
 export type { DisplaySettings } from "./DisplaySettings";
-export { CalendarRangeInBar, OptionsInBar, useAskedFromBar, type OptionsAsked, calendarRange, remember, remembered, setCalendarRange, setViewMemory, tableViewKey, useCalendarRange, type CalendarRangeName, type ViewMemory } from "./viewMemory";
+export { CalendarRangeInBar, OptionsInBar, AskedOfViewContext, useAskedOfView, type AskedOfView, calendarRange, remember, remembered, setCalendarRange, setViewMemory, tableViewKey, useCalendarRange, type CalendarRangeName, type ViewMemory } from "./viewMemory";
 export { Hinted } from "./FieldHint";
 export { AttachmentsProvider, isImageFile, type AttachmentUrl } from "./Attachments";
 export { PortalHost } from "./internal/PortalHost";
@@ -28,6 +28,7 @@ export { KeyboardOnShow } from "./keyboardOnShow";
 export { notifyLayoutChanged, layoutChannel, LayoutChannel } from "./internal/relayout";
 export { PageReveal, type PageRevealRect } from "./pageReveal";
 export { PageScrollContext, pageScrollOver, type PageScroll } from "./pageScroll";
+export { PageFoot } from "./internal/PageFoot";
 export { gridLook, type GridLook, type GridColor } from "./gridLook";
 export { PanelSurface, type PanelSurfaceComponent } from "./panelSurface";
 export { ViewSettings, type ViewSettingsProps } from "./ViewSettings";

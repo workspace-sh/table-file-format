@@ -11,7 +11,7 @@ import { ChartImage } from "./internal/ChartImage";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { useContainerWidth } from "./internal/useContainerWidth";
 import { useDark } from "./internal/useDark";
-import { OptionsInBar, useAskedFromBar } from "./viewMemory";
+import { useAskedOfView } from "./viewMemory";
 import type { ViewProps } from "./viewProps";
 
 const LINE = 16;
@@ -71,12 +71,11 @@ export function ChartView(props: ViewProps) {
   const { view, rows, schema, allRows, onAddRow } = props;
   const [adding, setAdding] = useState<Adding | null>(null);
   const add = () => setAdding({ title: "New Row", initial: {} });
-  const inBar = useContext(OptionsInBar) !== null;
-  useAskedFromBar("add", add);
+  useAskedOfView("add", add);
   return (
     <>
       <Drawing {...props} />
-      {onAddRow && !inBar && rows.length === 0 ? (
+      {onAddRow && rows.length === 0 ? (
         <html.button style={styles.addEntry} onClick={add}>
           + New row
         </html.button>

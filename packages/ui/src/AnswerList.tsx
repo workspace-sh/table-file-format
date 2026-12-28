@@ -15,7 +15,7 @@ import type { FormLead } from "./formPicture";
 import { usePlatformControls } from "./PlatformControls";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { questionLabel } from "./viewEdit";
-import { OptionsInBar, useAskedFromBar } from "./viewMemory";
+import { OptionsInBar, useAskedOfView } from "./viewMemory";
 
 /**
  * The form's row for its answers, and their sheet. `rows` is null where the
@@ -26,8 +26,8 @@ export function useAnswers({ view, schema, rows, onEdit, onDelete }: { view: Vie
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   // From the host's own bar, which then has the button, and the form no row for it.
-  const inBar = useContext(OptionsInBar) !== null;
-  useAskedFromBar("answers", () => setOpen(true));
+  const inBar = useContext(OptionsInBar);
+  useAskedOfView("answers", () => setOpen(true));
   // An answer deleted while it's open: back to the list, and not opened again if it's put back.
   const gone = chosen !== null && !!rows && !rows.some((r) => r.id === chosen);
   useEffect(() => {

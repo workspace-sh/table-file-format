@@ -7,6 +7,8 @@
 
 import { createContext } from "react";
 
+import { pageFootStore, type PageFootStore } from "./pageFoot";
+
 export interface PageScroll {
   /**
    * How far down the page is scrolled, how tall the part of it on screen is,
@@ -32,6 +34,8 @@ export interface PageScroll {
    * Absent: the page can't be held, and isn't.
    */
   lock?(on: boolean): void;
+  /** Where a view on the page puts its "+ New" while the end of the view is off screen, for the app to draw at the page's foot (PageFoot). */
+  foot?: PageFootStore;
 }
 
 export const PageScrollContext = createContext<PageScroll | null>(null);
@@ -79,6 +83,7 @@ export function pageScrollOver(
         );
       }),
     windowTop: () => at.top - at.offset,
+    foot: pageFootStore(),
     ...(options.lock ? { lock: options.lock } : {}),
   };
   return {

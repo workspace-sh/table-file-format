@@ -99,6 +99,8 @@ export interface ViewProps {
    * table then opens that row's first cell for typing.
    */
   onAddRow?: (values?: Record<string, unknown>, agreed?: AgreedWording) => string | void;
+  /** On a form view: add a question to it, asked for from under its questions. Absent, the form offers none. */
+  onAddQuestion?: () => void;
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
   /**

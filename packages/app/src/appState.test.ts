@@ -1422,3 +1422,24 @@ test("several of a row's columns changed at once are one edit, undone together",
   assert.deepEqual(run(next, { type: "undo" }).tables[s.active]!.rows[0], row());
   assert.equal(run(s, { type: "editRow", rowId: "nobody", values: { [a!]: "x" } }).tables, s.tables);
 });
+
+test("a row just added stays last in a view that sorts or filters it away, until it's left", () => {
+  const s = start();
+  const key = s.active;
+  const view = s.tables[key]!.views[0]!;
+  const field = s.tables[key]!.schema.fields[0]!.name;
+  const sifted = { ...view, layout: "table", filter: [{ field, operator: "not_empty" }], sort: [{ field, direction: "asc" }] } as typeof view;
+  const arranged: AppState = { ...s, tables: { ...s.tables, [key]: { ...s.tables[key]!, views: [sifted, ...s.tables[key]!.views.slice(1)] } } };
+  const before = derive(arranged).shown.rows.length;
+  const added = run(arranged, { type: "addRow", id: "r-new" });
+  assert.equal(derive(added).shown.rows.at(-1)!.id, "r-new");
+  assert.equal(derive(added).shown.rows.length, before + 1);
+  // Typed into, it sorts first: still where it was put, while it's the row being worked on.
+  const typed = run(added, { type: "atRow", rowId: "r-new" }, { type: "updateRow", rowId: "r-new", field, value: "! first" });
+  assert.equal(derive(typed).shown.rows.at(-1)!.id, "r-new");
+  // Left, it goes where the view has it; left empty, the filter hides it.
+  assert.notEqual(derive(run(typed, { type: "atRow" })).shown.rows.at(-1)!.id, "r-new");
+  assert.equal(derive(run(added, { type: "atRow", rowId: "r-new" }, { type: "atRow", rowId: "other" })).shown.rows.length, before);
+  // Undone, it's gone.
+  assert.ok(!derive(run(added, { type: "undo" })).shown.rows.some((r) => r.id === "r-new"));
+});
