@@ -169,6 +169,12 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
   });
   const [listedDay, setListedDay] = useState<string | null>(null);
   const jump = useRef<Gtk.MenuButton | null>(null);
+  // The heading's month and year pickers, asked for before the page that says there's no date field: choosing one there shows the calendar in its place.
+  const cursorDate = localDay(cursor)!;
+  const { start: minMonth, end: maxMonth } = calendarBounds(view);
+  const pickYears = pickerYears(cursorDate.getFullYear(), minMonth, maxMonth);
+  const monthPicker = useSelected<Gtk.DropDown>(cursorDate.getMonth(), "months");
+  const yearPicker = useSelected<Gtk.DropDown>(pickYears.indexOf(cursorDate.getFullYear()), pickYears.join(","));
 
   if (!calField) {
     return (
@@ -185,13 +191,11 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
   const weekStart = firstDayOfWeek(locale);
   const offDay = (column: number) => (column + weekStart) % 7 === 0 || (column + weekStart) % 7 === 6;
   const weekdayNames = rotateWeekdays(weekdayNamesShort(locale), weekStart);
-  const cursorDate = localDay(cursor)!;
   const firstOfCursor = `${cursor.slice(0, 7)}-01`;
   const lastOfCursor = dateKey(calendarDate(cursorDate.getFullYear(), cursorDate.getMonth() + 1, 0));
   const thisWeek = weekDays(cursor, weekStart);
 
   // Moving about: a month or a week at a time, inside the view's range when it has one.
-  const { start: minMonth, end: maxMonth } = calendarBounds(view);
   const inBounds = (key: string) => {
     const month = localDay(`${key.slice(0, 7)}-01`)!;
     return (!minMonth || month >= minMonth) && (!maxMonth || month <= maxMonth);
@@ -210,9 +214,6 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
   };
   // The heading's popover: the month and the year as choices, then the days. A month chosen goes to its first day.
   const names = monthNames(locale);
-  const pickYears = pickerYears(cursorDate.getFullYear(), minMonth, maxMonth);
-  const monthPicker = useSelected<Gtk.DropDown>(cursorDate.getMonth(), "months");
-  const yearPicker = useSelected<Gtk.DropDown>(pickYears.indexOf(cursorDate.getFullYear()), pickYears.join(","));
   const unit = range === "week" ? "week" : "month";
   const heading =
     range === "week"
