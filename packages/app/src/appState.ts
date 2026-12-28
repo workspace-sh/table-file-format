@@ -270,6 +270,8 @@ export type AppAction =
   | { type: "deleteRows"; rowIds: string[] }
   // Held answers, from "To review" (review.ts): added as rows, or deleted (asked first). Each undone as one.
   | { type: "addHeld"; rowIds: string[] }
+  /** Whether a form's links ask for the app's stronger check against spam (`extra_check`). */
+  | { type: "extraCheck"; form: string; on: boolean }
   | { type: "deleteHeld"; rowIds: string[] }
   // `table`: the table it's in, when that may no longer be the one on
   // screen (a page saved as it's typed, its last save landing after a move).
@@ -977,6 +979,12 @@ function step(state: AppState, action: AppAction): AppState {
       if (rowIds.length === 0) return state;
       return { ...state, asking: { kind: "confirm", confirm: deletingRows(table, rowIds), on: { type: "deleteRows", key: state.active, rowIds } } };
     }
+    case "extraCheck":
+      return edit(state, "Change Form", (t) => {
+        const form = t.views.find((v) => v.id === action.form && v.layout === "form")?.form ?? {};
+        const { extra_check: _was, ...rest } = form;
+        return withViewPatch(t, action.form, { form: action.on ? { ...rest, extra_check: true } : rest });
+      });
     case "addHeld": {
       const table = state.tables[state.active];
       if (!table || table.indexed) return state;

@@ -71,6 +71,8 @@ export interface FormDefinition {
   /** The send button's words, trimmed; the app's own when absent. */
   send_label?: string;
   retain?: string;
+  /** An entry through a link needs the app's stronger check against spam: a page asks the person for it. */
+  extra_check?: true;
   "schema-version"?: number;
 }
 
@@ -264,7 +266,8 @@ export function formProblems(schema: TableSchema, view: View): FormProblem[] {
  * asks, and nothing else of the table. Throws when the view isn't a form.
  */
 export function formDefinition(schema: TableSchema, view: View): FormDefinition {
-  return call("forms.definition", { schema: withFieldIds(schema), view });
+  const definition = call<FormDefinition>("forms.definition", { schema: withFieldIds(schema), view });
+  return view.form?.extra_check === true ? { ...definition, extra_check: true } : definition;
 }
 
 /**

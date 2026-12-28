@@ -7,7 +7,7 @@ import { HELD_FIELDS, type HeldEntry, type ParsedTable } from "@workspace.sh/tab
 
 import { derive, initialAppState, reviewCallbacks, tableApp, viewIdOf, type AppAction, type AppState } from "./appState.ts";
 import { viewsMenu } from "./commands.ts";
-import { offeredName, reasonWords, REVIEW_VIEW_ID, reviewTable, viewsOffered, waitingCount, withHeldAdded, withoutHeld } from "./review.ts";
+import { floodedForm, offeredName, reasonWords, REVIEW_VIEW_ID, reviewTable, viewsOffered, waitingCount, withHeldAdded, withoutHeld } from "./review.ts";
 
 const held = (id: string, code: string, email: string, received: string): HeldEntry => ({
   id,
@@ -165,4 +165,16 @@ test("adding and deleting are the table's edits: rows after the last, held entri
   assert.equal(withHeldAdded(t, ["nobody"]), t);
   assert.equal(withoutHeld(t, ["nobody"]), t);
   assert.deepEqual(withHeldAdded(t, ["h2", "h2"]).rows.map((r) => r.id), ["r1", "h2"]);
+});
+
+test("answers held for coming too many at once offer their form's stronger check, which is one edit to undo", () => {
+  const flooded = table([held("h1", "email.repeated", "a@example.org", "2026-12-13T10:00:00Z"), held("h2", "entry.many", "b@example.org", "2026-12-13T09:00:00Z")]);
+  assert.equal(floodedForm(table([held("h1", "email.repeated", "a@example.org", "2026-12-13T10:00:00Z")])), null);
+  assert.deepEqual(floodedForm(flooded), { form: "v2", extraCheck: false });
+  const at = "signups/people";
+  const on = run(start(flooded), { type: "extraCheck", form: "v2", on: true });
+  assert.deepEqual(floodedForm(on.tables[at]!), { form: "v2", extraCheck: true });
+  const off = run(on, { type: "extraCheck", form: "v2", on: false });
+  assert.equal("extra_check" in (off.tables[at]!.views.find((v) => v.id === "v2")!.form ?? {}), false);
+  assert.deepEqual(floodedForm(run(on, { type: "undo" }).tables[at]!), { form: "v2", extraCheck: false });
 });

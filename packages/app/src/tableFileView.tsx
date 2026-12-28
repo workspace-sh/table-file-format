@@ -37,7 +37,7 @@ import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
 import { nextTableName, startOf } from "./creating.ts";
 import { filteredRows, type FilteredRows } from "./filteredRows.ts";
-import { isReview, offeredName, waitingCount } from "./review.ts";
+import { floodedForm, isReview, offeredName, waitingCount } from "./review.ts";
 import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
 
@@ -123,7 +123,14 @@ export interface TableFileChrome {
    * rows are selected, and what's done to them, for the host's own bar (a Mac's toolbar, a phone's
    * bottom bar). Delete asks first, as deleting rows does; both are undone as any edit.
    */
-  review?: { waiting: number; selected: number; addToTable: () => void; delete: () => void };
+  review?: {
+    waiting: number;
+    selected: number;
+    addToTable: () => void;
+    delete: () => void;
+    /** Some wait because too many came at once: that form's stronger check against spam (`extra_check`), for the host to offer by its own name. */
+    extraCheck?: { on: boolean; set: (on: boolean) => void };
+  };
   /** A new row; a new field, in a table layout only (from its header). Neither when it's to look at only. */
   canAddRow: boolean;
   /**
@@ -323,6 +330,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   const shownDisplay = useMemo(() => (formulaSyntax ? { ...display, formulaSyntax } : display), [display, formulaSyntax]);
   const { table, view } = derived;
   const reviewing = isReview(view);
+  const flooded = reviewing ? floodedForm(derived.stored) : null;
   // The rows selected in "To review", for the host's bar.
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
   const fromArchive = shown.library.paths[bundleOf(shown.key)] === undefined;
@@ -531,6 +539,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
             selected: selectedRows.length,
             addToTable: () => selectedRows.length > 0 && dispatch({ type: "addHeld", rowIds: selectedRows }),
             delete: () => selectedRows.length > 0 && dispatch({ type: "deleteHeld", rowIds: selectedRows }),
+            ...(flooded ? { extraCheck: { on: flooded.extraCheck, set: (on: boolean) => dispatch({ type: "extraCheck", form: flooded.form, on }) } } : {}),
           },
         }
       : {}),

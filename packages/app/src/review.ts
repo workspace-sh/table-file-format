@@ -25,6 +25,20 @@ export function waitingCount(table: ParsedTable | undefined): number {
   return heldEntries(table).length;
 }
 
+/**
+ * The form whose answers wait because too many came at once, if any do: the
+ * one with most of them. Its stronger check against spam (`extra_check`) is
+ * offered beside them, and whether it's on.
+ */
+export function floodedForm(table: ParsedTable): { form: string; extraCheck: boolean } | null {
+  if (table.indexed) return null;
+  const counts = new Map<string, number>();
+  for (const e of heldEntries(table)) if (e.reasons.some((r) => r.code === "entry.many")) counts.set(e.form, (counts.get(e.form) ?? 0) + 1);
+  const [most] = [...counts].sort((a, b) => b[1] - a[1]);
+  const view = most && table.views.find((v) => v.id === most[0] && v.layout === "form");
+  return view ? { form: view.id, extraCheck: view.form?.extra_check === true } : null;
+}
+
 /** A reason's code in a person's words, as its pill and its group say it. */
 export function reasonWords(code: string): string {
   switch (code) {

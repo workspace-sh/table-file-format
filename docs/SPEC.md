@@ -1350,6 +1350,12 @@ A form view asks for a new row, and shows none:
   against a flood rather than counting exactly: devices taking entries at
   the same time, before each other's have reached them, can take a few more
   than the number.
+- `extra_check`: `true` when an entry through the form's links has to come
+  with an app's stronger check against spam, on top of whatever check every
+  entry has. What either check is, is the app's; the one it asks more of is
+  whoever sends the entry, who may be asked to tick a box and wait a moment.
+  An app that has only one check takes entries as it would otherwise.
+  Absent or `false`: no more than usual.
 - `closes`: a `datetime` with an offset, after which the form takes no
   entries.
 - `consent`: what a person agrees to by sending an entry. When it's there,

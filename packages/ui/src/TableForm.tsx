@@ -96,6 +96,10 @@ export interface TableFormProps {
   lead?: FormLead;
   /** What else can be done, under the questions: each a row that does it. */
   tail?: FormAction[];
+  /** The host's own, between the introduction and the first question, while it can be filled in. On the web only. */
+  underIntro?: ReactNode;
+  /** The host's own, just above Send, while it can be filled in. On the web only. */
+  aboveSend?: ReactNode;
 }
 
 /**
@@ -107,7 +111,7 @@ const LEAVE_MS = 200;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- React Strict DOM types its events and refs as any. */
 
-export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail }: TableFormProps) {
+export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail, underIntro, aboveSend }: TableFormProps) {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -387,6 +391,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
     const consentTrouble = wordsFor(CONSENT);
     body = (
       <html.form ref={formElement} aria-busy={sending} style={styles.form}>
+        {underIntro}
         {blocked ? <html.p style={[styles.notice, styles.noticeQuiet]}>{words.cannotSend}</html.p> : null}
         {note && !bare ? <html.p style={styles.note}>{note === "all" ? words.answerAll : words.skipOptional}</html.p> : null}
         {pieces.map((piece) =>
@@ -471,6 +476,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
             {failure}
           </html.p>
         ) : null}
+        {aboveSend}
         {blocked || bare ? null : (
           <html.button
             type="submit"

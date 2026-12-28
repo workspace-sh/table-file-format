@@ -397,6 +397,8 @@ export interface ViewForm {
   anonymous?: boolean;
   /** The most entries taken through the form's links in all (1 to 1,000,000); other rows never count. Absent: the app's default. */
   max_answers?: number;
+  /** An entry through the form's links needs the app's stronger check against spam too. */
+  extra_check?: boolean;
   /** A datetime with an offset, after which the form takes no entries. */
   closes?: string;
   /** Markdown: what a person agrees to by sending an entry. */

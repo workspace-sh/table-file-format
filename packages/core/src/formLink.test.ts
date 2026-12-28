@@ -222,3 +222,8 @@ test("a member's entry to a form for members becomes a row, where a link's is tu
   const missing = makeEntry(questions(bundleOf()), { email: "grace@example.org" }, { at: NOW, consent: true });
   assert.deepEqual(takeMemberEntry(bundle, "f1", JSON.stringify(missing), { id: missing.id, receivedAt: LATER }), { answer: "invalid" });
 });
+
+test("a form that asks for the stronger check says so in its questions, and one that doesn't says nothing of it", () => {
+  assert.equal(questions(bundleOf({ form: { ...signUp.form, extra_check: true } })).extra_check, true);
+  assert.equal("extra_check" in questions(bundleOf()), false);
+});
