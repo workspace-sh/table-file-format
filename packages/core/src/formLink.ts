@@ -34,7 +34,7 @@ export type TakenEntry =
    * the same words as for `added`.
    */
   | { answer: "held"; changes: BundleChange[] }
-  /** It was added before. */
+  /** It was added or held before, whether or not it has been deleted since: which isn't said. */
   | { answer: "already" }
   | { answer: "closed" }
   /** It doesn't answer the form. */
@@ -107,8 +107,11 @@ export function formLinkQuestions(bundle: Tables, view: string, given: { now: st
  * taken more than that many through the form's links in the last minute,
  * which holds it too. With `mostHeld` (`MOST_HELD` unless given) held
  * already, the link answers as closed.
+ *
+ * `log` is every change the table's log holds: an entry it has had is never
+ * added again, though it has been edited or deleted since (`already`).
  */
-export function takeLinkedEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string; many?: number; mostHeld?: number }): TakenEntry | null {
+export function takeLinkedEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }): TakenEntry | null {
   const at = formIn(bundle, view);
   if (at === null) return null;
   if (!isForLinks(at.table, at.view)) return { answer: "closed" };
@@ -122,7 +125,7 @@ export function takeLinkedEntry(bundle: Tables, view: string, entry: string, giv
  * whoever its link audience is. Who could send it was the workspace's to
  * decide, before it reached here.
  */
-export function takeMemberEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string }): TakenEntry | null {
+export function takeMemberEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[] }): TakenEntry | null {
   const at = formIn(bundle, view);
   if (at === null) return null;
   return taken(at, entry, given, false);
@@ -136,10 +139,20 @@ function keeping(name: string, table: ParsedTable, wording: AgreedWording | unde
   return wording && !agreedWording(table, wording.id) ? [agreedChange(name, wording)] : [];
 }
 
-function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
+/**
+ * Whether the log has had entry `id`, as a row or held, or has deleted it. By
+ * the id alone, which a deletion names too: what was deleted needn't be kept
+ * to know it by.
+ */
+function hasHad(log: readonly BundleChange[], id: string): boolean {
+  return log.some((c) => ((c.op === "insert" || c.op === "delete") && c.row === id) || (c.op === "held" && c.id === id));
+}
+
+function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
   const { name, table } = at;
-  const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) });
   if (idOf(entry) !== given.id) return { answer: "invalid" };
+  if (hasHad(given.log, given.id)) return { answer: "already" };
+  const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) });
   switch (result.answer) {
     case "already-there":
       return { answer: "already" };

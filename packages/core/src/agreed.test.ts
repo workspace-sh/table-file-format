@@ -35,7 +35,7 @@ const receivedAt = "2026-12-24T19:05:00Z";
 function take(t: ParsedTable, at = receivedAt) {
   const form = formDefinition(t.schema, view);
   const entry = makeEntry(form, { name: "Ada" }, { at, consent: true });
-  const taken = takeLinkedEntry(bundle(t), "v1", JSON.stringify(entry), { id: entry.id, receivedAt: at });
+  const taken = takeLinkedEntry(bundle(t), "v1", JSON.stringify(entry), { id: entry.id, receivedAt: at, log: [] });
   assert.equal(taken?.answer, "added");
   return { entry, form, changes: taken.changes };
 }
