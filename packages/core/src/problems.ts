@@ -156,9 +156,9 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "form.question-not-asked": "warning",
   "form.schema-required-not-asked": "warning",
   "form.time-field": "warning",
-  "form.retain-without-time": "warning",
   "form.closes": "warning",
   "form.retain": "warning",
+  "form.about": "warning",
   "form.hold-rule": "warning",
   "form.send-label": "warning",
   // The form still works: what can't be shown is left out or shown plainly.
@@ -335,7 +335,7 @@ export function problemsOf(table: ParsedTable, name: string, context: ProblemCon
     for (const view of table.views) {
       if (view?.layout !== "form") continue;
       for (const p of formProblems(schema, view)) {
-        push(p.code, { kind: "view", view: String(view.id) }, `${view.name}: ${p.message}`, { view: String(view.name), ...(p.field !== undefined ? { field: p.field } : {}), ...(p.key !== undefined ? { key: p.key } : {}) });
+        push(p.code, { kind: "view", view: String(view.id) }, `${view.name}: ${p.message}`, { view: String(view.name), ...(p.field !== undefined ? { field: p.field } : {}), ...(p.key !== undefined ? { key: p.key } : {}), ...(p.part !== undefined ? { part: p.part } : {}) });
       }
     }
   }

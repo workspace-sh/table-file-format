@@ -11,6 +11,7 @@ export { sheetDirectory, sheetDependents, canInsertAt, insertRowAt, placeCells, 
 export { DisplaySettingsProvider, useDirection, useDisplaySettings } from "./DisplaySettings";
 export type { DisplayChoiceRow, DisplaySettingKind, DisplaySettings } from "./DisplaySettings";
 export * from "./viewEdit";
+export * from "./aboutEdit";
 export type { PlaceMeasure, ViewProps } from "./viewProps";
 export * from "./cards";
 export * from "./chart";
@@ -33,5 +34,6 @@ export { isImmediate, useViewFacts, useViewWindow, VIEW_PAGE, type ViewFacts } f
 export { addDays, agendaDays, calendarEntries, daysBetween, dayTimeline, entriesOn, hiddenOnDay, hourWindow, isTimed, monthStart, moveEntry, pickerYears, resizeEntry, retimeEntry, stepRange, weekDays, weekSegments, type CalendarEntry, type TimedEntry, type WeekSegment } from "./calendar";
 export * from "./formFill";
 export { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormFormat, type FormRun, type FormWords } from "./formWords";
+export { formInformation, INFORMATION, nameInWords, personalDetails, rowWords, type AnswerFacts, type AnswerFactsOf, type Asker, type FormInformation, type InformationRow } from "./formInformation";
 // A form as a platform draws it with its own controls (SwiftUI, AppKit, GTK): what's on screen, and what is done in it.
 export { draftNow, formPictureOf, useFormPicture, type FormPicture, type PictureAction, type PictureLink, type PictureRow, type PictureSection, type TableFormProps, type FormAnswer } from "./formPicture";

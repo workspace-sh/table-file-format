@@ -114,6 +114,9 @@ const TYPE_WORDS: Record<string, string> = {
 const whatDiffers = (fields: string[]) => (fields.length === 0 ? "" : `Differs in ${fields.length < 2 ? fields[0] : `${fields.slice(0, -1).join(", ")} and ${fields.at(-1)}`}`);
 const list = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
 
+/** The parts of what a form tells people, as its settings call them. */
+const ABOUT_PARTS: Record<string, string> = { who: "who’s asking", contact: "its contact", why: "why it’s asking", law: "the reason in law", must_answer: "whether people have to answer", passed_on: "who else gets answers", complain: "where to complain", links: "one of its links" };
+
 /** The table's problems as a person reads them, in the order they're listed. */
 export function problemItems(table: ParsedTable, problems: readonly Problem[]): ProblemItem[] {
   // An indexed table's rows aren't here: the rows its check's problems are of are, with their places (#867).
@@ -347,9 +350,9 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
       case "form.question-not-asked":
       case "form.schema-required-not-asked":
       case "form.time-field":
-      case "form.retain-without-time":
       case "form.closes":
       case "form.retain":
+      case "form.about":
       case "form.hold-rule":
         group = "notes";
         title = {
@@ -359,9 +362,9 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
           "form.question-not-asked": `${field} has a question, but isn’t asked for`,
           "form.schema-required-not-asked": `The form doesn’t ask for ${field}`,
           "form.time-field": "The form can’t keep the time of an entry",
-          "form.retain-without-time": "The form can’t tell how old an entry is",
           "form.closes": "The form never closes",
-          "form.retain": "The form doesn’t say how long entries are kept",
+          "form.retain": "The form doesn’t say how long answers are kept",
+          "form.about": `The form can’t show ${ABOUT_PARTS[String(d["part"])] ?? "part of what it tells people"}`,
           "form.hold-rule": "The form holds every entry",
         }[p.code];
         where = String(d["view"] ?? "");
@@ -372,9 +375,9 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
           "form.question-not-asked": `The form says how to ask for ${field}, but ${field} isn’t among the fields it asks for.`,
           "form.schema-required-not-asked": `Every row needs a ${field}, so each entry is held until someone fills it in.`,
           "form.time-field": field === undefined ? "Its time field isn’t the name of a field." : `${field} isn’t a date and time that the form can fill in.`,
-          "form.retain-without-time": "Entries are kept for a set time, counted from when they were made, and the form has no field for that.",
           "form.closes": "The time it closes isn’t a date and time with a time zone, so it takes entries for good.",
-          "form.retain": "How long entries are kept isn’t a duration, so none is deleted.",
+          "form.retain": "How long answers are kept isn’t a length of time, so people aren’t told.",
+          "form.about": "It’s too long, isn’t words, or is a link without words or a web address, so people aren’t shown it. Change it in the form’s settings.",
           "form.hold-rule": "One of its rules for holding entries can’t be worked out, so every entry waits for someone to look at it.",
         }[p.code];
         break;
@@ -427,7 +430,7 @@ export function problemItems(table: ParsedTable, problems: readonly Problem[]): 
     const quick = fixes.find((f) => !f.rule && !f.removes);
     items.push({
       // A form's problems are all of one view: told apart by what they're about.
-      id: `${p.code}:${JSON.stringify(at)}:${d["value"] ?? (at.kind === "view" ? `${d["field"] ?? ""}:${d["key"] ?? ""}` : "")}`,
+      id: `${p.code}:${JSON.stringify(at)}:${d["value"] ?? (at.kind === "view" ? `${d["field"] ?? ""}:${d["key"] ?? ""}:${d["part"] ?? ""}` : "")}`,
       severity: p.severity,
       group,
       title,

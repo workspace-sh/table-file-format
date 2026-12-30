@@ -460,8 +460,8 @@ question. `autocomplete` is
 [HTML's](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill),
 exactly.
 
-**Ours, because none has one**: `audience`, `max_per_person`, `retain` and
-`hold`.
+**Ours, because none has one**: `audience`, `max_per_person`, `about`,
+`retain` and `hold`.
 
 **Answers held for review** (checked 2026-12-23). Gravity Forms and WPForms
 keep spam in the entries table with a status (`spam`, `trash`), with "Not

@@ -11,6 +11,7 @@
 
 import { agreedChange, agreedWording } from "./agreed.js";
 import type { BundleChange } from "./changes.js";
+import { missingForPublic, type PublicPart } from "./formAbout.js";
 import { acceptEntry, checkEntry, formDefinition, formProblems, type FormDefinition, type FormProblem } from "./forms.js";
 import { heldEntries, holdChange, MOST_HELD } from "./held.js";
 import { audienceOf, type AgreedWording, type ParsedBundle, type ParsedTable, type View } from "./types.js";
@@ -20,8 +21,11 @@ export interface FormLinkProblem {
   code:
     | FormProblem["code"]
     /** Its `audience` isn't `link`: nobody said strangers may fill it in. */
-    | "link.audience";
+    | "link.audience"
+    /** It doesn't say all that a form open to anyone has to (SPEC section 4, "Who's asking"): what's `missing`. */
+    | "link.about";
   field?: string;
+  missing?: PublicPart[];
   message: string;
 }
 
@@ -52,8 +56,8 @@ function formIn(bundle: Tables, view: string): { name: string; table: ParsedTabl
   return found.length === 1 ? found[0]! : null;
 }
 
-/** A form's problems that change only how it looks, never whether it can be shared or answered: the app's own words stand in. */
-const COSMETIC: ReadonlySet<FormProblem["code"]> = new Set(["form.send-label"]);
+/** A form's problems that change only how it looks, never whether it can be shared or answered: the app's own words stand in, or what a link needs is asked for (`link.about`). */
+const COSMETIC: ReadonlySet<FormProblem["code"]> = new Set(["form.send-label", "form.about", "form.retain"]);
 
 function problemsOf(table: ParsedTable, view: View): FormLinkProblem[] {
   const out: FormLinkProblem[] = formProblems(table.schema, view).filter((p) => !COSMETIC.has(p.code));
@@ -71,7 +75,10 @@ export function formsForLinks(bundle: Tables): { view: string; title: string }[]
 /** Why a form can't be given a link: nothing when it can. Null when the bundle has no such form. */
 export function formLinkProblems(bundle: Tables, view: string): FormLinkProblem[] | null {
   const at = formIn(bundle, view);
-  return at === null ? null : problemsOf(at.table, at.view);
+  if (at === null) return null;
+  const missing = missingForPublic(formDefinition(at.table.schema, at.view));
+  // Asked as a link is made, and only then: one people have already been given goes on working.
+  return [...problemsOf(at.table, at.view), ...(missing.length > 0 ? [{ code: "link.about" as const, missing, message: `the form doesn't say ${missing.join(", ")}` }] : [])];
 }
 
 const isClosed = (form: FormDefinition, now: string): boolean => checkEntry(form, {}, { now }).some((p) => p.code === "entry.closed");

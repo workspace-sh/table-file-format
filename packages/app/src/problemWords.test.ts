@@ -93,12 +93,13 @@ test("a form that can't work says so in words, each problem its own item, and ha
     path: "people",
     schema: { fields: [{ name: "name", type: "string", constraints: { required: true } }, { name: "size", type: "integer" }] },
     rows: [],
-    views: [{ id: "v1", name: "Sign up", layout: "form", fields: ["gone", "lost"], form: { time_field: "size", closes: "soon", retain: "a year", questions: { size: {} }, hold: [{}] } }],
+    views: [{ id: "v1", name: "Sign up", layout: "form", fields: ["gone", "lost"], form: { time_field: "size", closes: "soon", retain: "a year", about: { who: 7, links: [{ title: "Terms" }] }, questions: { size: {} }, hold: [{}] } }],
   } as unknown as ParsedTable;
   const problems = problemsOf(t, "people").filter((p) => p.code.startsWith("form."));
   const items = problemItems(t, problems);
   assert.equal(new Set(items.map((i) => i.id)).size, problems.length);
   assert.equal(new Set(problems.map((p) => p.code)).size, 9);
+  assert.ok(items.some((i) => i.title === "The form can’t show who’s asking"));
   for (const i of items) {
     assert.deepEqual([i.group, i.severity, i.where, i.fixes.length], ["notes", "warning", "Sign up", 0], i.title);
     assert.ok(!`${i.title} ${i.explain}`.includes("undefined") && i.explain.endsWith("."), i.title);
