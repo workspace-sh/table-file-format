@@ -16,7 +16,8 @@ import { initialAppState, tableApp, type AppAction, type AppState } from "./appS
 import { withCellFormula, withCellNote } from "./edits.ts";
 import { createIndexHost, type IndexHostPlatform } from "./indexHost.ts";
 import { makeIndexEdits } from "./indexed.ts";
-import { firstRows, openIndexHost } from "./nodeIndex.ts";
+import { removeIndexesOf } from "./node.ts";
+import { firstRows, openIndexHost, removeIndexBeside } from "./nodeIndex.ts";
 
 const schema: TableSchema = { fields: [{ id: "f1", name: "name", type: "string" }, { id: "f2", name: "phone", type: "string" }, { id: "f3", name: "met", type: "boolean" }] };
 const ON = { on: "2027-01-04", reason: "chosen" } as const;
@@ -300,6 +301,24 @@ test("the app's own folders of large tables forget it: one that is closed goes, 
     await after.forgetErased(erased);
     assert.deepEqual(readdirSync(home), [second]);
     await after.forgetErased(erased);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an index beside a table's files is removed when nothing has it open, and left when something does", async () => {
+  const { dir, bundle, tasks } = await onDisk();
+  try {
+    const host = openIndexHost(bundle);
+    await host.ensure("t", tasks);
+    const indexes = () => readdirSync(bundle).filter((n) => n.startsWith("index.sqlite"));
+    assert.equal(await removeIndexBeside(bundle), false);
+    await assert.rejects(removeIndexesOf(bundle), /index is open/);
+    assert.equal(await host.ensure("t", tasks), 402, "still as it was");
+    await host.close();
+    await removeIndexesOf(bundle);
+    assert.deepEqual(indexes(), []);
+    await removeIndexesOf(bundle);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

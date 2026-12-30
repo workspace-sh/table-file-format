@@ -20,7 +20,7 @@ import type { PreviewStore } from "./embedPreview.ts";
 import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
-import { largeTables } from "./nodeIndex.ts";
+import { largeTables, removeIndexBeside } from "./nodeIndex.ts";
 import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 
@@ -257,7 +257,25 @@ export const syncedSingleFiles = {
       await pack(dir, file);
     });
   },
+  /** Remove a file's working folder, the file being gone: something in it was erased. */
+  forget(path: string): Promise<void> {
+    const file = resolve(path);
+    return inTurn(file, async () => {
+      if (!onScreen.has(file)) await nodeFs.remove(workDirFor(singleFilesHome(), file));
+    });
+  },
 };
+
+/**
+ * Remove the indexes of the `.table` at `path`, folder or single file: something was erased from it. Throws while one of
+ * them is open: it forgets when its table is next made ready, or this is asked again.
+ */
+export async function removeIndexesOf(path: string): Promise<void> {
+  const file = resolve(path);
+  for (const dir of [file, workDirFor(singleFilesHome(), file)]) {
+    if (statSync(dir, { throwIfNoEntry: false })?.isDirectory() && !(await removeIndexBeside(dir))) throw new Error(`${basename(file)}’s index is open`);
+  }
+}
 
 /** The working folder of a single file `path` is in (a table's folder, say), if it's one. */
 function workDirOf(path: string): string | undefined {

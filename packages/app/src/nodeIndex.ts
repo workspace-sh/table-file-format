@@ -486,6 +486,28 @@ function ignoreIndex(bundleDir: string): void {
   else appendFileSync(path, `${have.endsWith("\n") ? "" : "\n"}index.sqlite*\n`);
 }
 
+/**
+ * Remove the index beside a `.table` folder's files, to be made again: something was erased from the table. False, and
+ * nothing done, while something has it open: it forgets when it next makes the table ready.
+ */
+export async function removeIndexBeside(bundleDir: string): Promise<boolean> {
+  const path = join(bundleDir, "index.sqlite");
+  if (existsSync(path)) {
+    const db = openNodeDatabase(path);
+    try {
+      // Only the one connection there is may leave the write-ahead log.
+      const [mode] = await db.all("pragma journal_mode = delete");
+      if (mode?.journal_mode !== "delete") return false;
+    } catch {
+      return false;
+    } finally {
+      db.close();
+    }
+  }
+  for (const name of readdirSync(bundleDir)) if (name.startsWith("index.sqlite")) rmSync(join(bundleDir, name), { force: true });
+  return true;
+}
+
 /** The bundle at `bundleDir`'s index, opened (or made) in this thread. */
 export interface IndexHostOptions {
   /**
