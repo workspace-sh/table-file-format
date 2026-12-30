@@ -4,3 +4,4 @@
 
 export * from "./TableForm";
 export { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureContent, type PictureRow, type PictureSection } from "./formPicture";
+export type { AnswerFacts, AnswerFactsOf, Asker } from "./formInformation";

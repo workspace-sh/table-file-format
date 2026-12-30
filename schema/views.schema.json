@@ -504,10 +504,81 @@
         "time_field": {
           "$ref": "#/$defs/fieldName"
         },
+        "about": {
+          "description": "Who's asking, and what people are told of their answers (SPEC section 4, Who's asking).",
+          "type": "object",
+          "properties": {
+            "who": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "The person or organisation asking."
+            },
+            "contact": {
+              "type": "string",
+              "maxLength": 254,
+              "description": "How to reach them: an email address, a phone number or a web address."
+            },
+            "why": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Why they're asking."
+            },
+            "law": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "The reason in law they may ask."
+            },
+            "must_answer": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Whether an answer has to be given, and what happens if it isn't."
+            },
+            "passed_on": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Whether answers are passed on, or leave the country."
+            },
+            "complain": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Who can be complained to."
+            },
+            "links": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "address"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^\\s/?#@\\\\]+\\.[^\\s/?#@\\\\]+([/?#][^\\s\\\\]*)?$"
+                  }
+                }
+              }
+            }
+          }
+        },
         "retain": {
+          "description": "How long an answer is kept, from when it's received: until_deleted, or an ISO 8601 duration.",
           "type": "string",
-          "description": "An ISO 8601 duration.",
-          "pattern": "^P(([0-9]+([.,][0-9]+)?Y([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?W([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?D)(T([0-9]+([.,][0-9]+)?H([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?S))?|T([0-9]+([.,][0-9]+)?H([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?S))$"
+          "anyOf": [
+            {
+              "const": "until_deleted"
+            },
+            {
+              "pattern": "^P(([0-9]+([.,][0-9]+)?Y([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?W)?([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?W([0-9]+([.,][0-9]+)?D)?|[0-9]+([.,][0-9]+)?D)(T([0-9]+([.,][0-9]+)?H([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?S))?|T([0-9]+([.,][0-9]+)?H([0-9]+([.,][0-9]+)?M)?([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?M([0-9]+([.,][0-9]+)?S)?|[0-9]+([.,][0-9]+)?S))$"
+            }
+          ]
         },
         "hold": {
           "type": "array",
@@ -527,11 +598,6 @@
             }
           }
         }
-      },
-      "dependentRequired": {
-        "retain": [
-          "time_field"
-        ]
       }
     }
   }

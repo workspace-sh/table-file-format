@@ -50,7 +50,9 @@ import {
   initialDrafts,
 } from "./formFill";
 import type { FormAction, FormHandle, FormLead } from "./formPicture";
+import { formInformation, INFORMATION, type AnswerFactsOf, type FormInformation, type InformationRow } from "./formInformation";
 import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
+import { Away } from "./internal/Away";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
 
 export type { FormAnswer, FormCheck, FormWords };
@@ -96,6 +98,8 @@ export interface TableFormProps {
   lead?: FormLead;
   /** What else can be done, under the questions: each a row that does it. */
   tail?: FormAction[];
+  /** Where the answers go and what the person can do about them, as the host knows it (formInformation.ts). Absent: nothing is claimed. */
+  facts?: AnswerFactsOf;
   /** The host's own, between the introduction and the first question, while it can be filled in. On the web only. */
   underIntro?: ReactNode;
   /** The host's own, just above Send, while it can be filled in. On the web only. */
@@ -111,7 +115,7 @@ const LEAVE_MS = 200;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- React Strict DOM types its events and refs as any. */
 
-export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail, underIntro, aboveSend }: TableFormProps) {
+export function TableForm({ form, check, onSubmit, renderMarkdown, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail, facts, underIntro, aboveSend }: TableFormProps) {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -314,6 +318,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
     const title = form.sections?.find((s) => `#${s.id}` === came.from)?.title;
     return title ? words.backTo(title) : words.back;
   };
+  const told = useMemo(() => formInformation(form, { words, format, facts, preview }), [form, words, format, facts, preview]);
   // Beside the box, the consent's own words: what they link to is in the form, to be read there.
   const consent = bare ? form.consent : (form.consent_words ?? form.consent);
 
@@ -365,8 +370,46 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         </html.h1>
       )}
       {state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description ? markdown(form.description, styles.description) : null}
+      {state.phase !== "sent" && !(closed && !begun) && !alreadySent && !bare && (told.start.length > 0 || told.groups.length > 0) ? (
+        <html.div style={styles.start}>
+          {told.start.map((row, i) => (
+            <html.p key={i}>
+              {row.label ? <html.span style={styles.startLabel}>{row.label}: </html.span> : null}
+              <html.bdi>{row.text}</html.bdi>
+            </html.p>
+          ))}
+          {told.groups.length > 0 ? (
+            <html.button type="button" onClick={() => goToSection(INFORMATION, TOP)} style={[styles.back, styles.startLink]}>
+              {told.title}
+            </html.button>
+          ) : null}
+        </html.div>
+      ) : null}
     </html.div>
   );
+
+  // Just above Send, and still there once it's sent: that's when someone may want the contact.
+  const information =
+    bare || told.groups.length === 0 ? null : (
+      <html.div ref={hold(places, `#${INFORMATION}`)} tabIndex={-1} style={[styles.question, styles.information]}>
+        <Information
+          told={told}
+          open={opened.has(INFORMATION)}
+          toggle={() =>
+            setOpened((was) => {
+              const next = new Set(was);
+              if (!next.delete(INFORMATION)) next.add(INFORMATION);
+              return next;
+            })
+          }
+        />
+        {backFrom(INFORMATION) && opened.has(INFORMATION) && state.phase !== "sent" ? (
+          <html.button type="button" onClick={goBack} style={styles.back}>
+            ↩ {backFrom(INFORMATION)}
+          </html.button>
+        ) : null}
+      </html.div>
+    );
 
   let body: ReactNode;
   if (state.phase === "sent") {
@@ -458,6 +501,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
             <Trouble id={idOf(CONSENT, "t")} text={consentTrouble} />
           </html.div>
         ) : null}
+        {information}
         {said.length > 0 && tries > 0 ? (
           <html.div style={[styles.notice, styles.noticeWrong]}>
             <html.p style={styles.noticeTitle}>{words.summary(said.length)}</html.p>
@@ -522,6 +566,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         ) : null}
         {bare ? null : heading}
         {body}
+        {state.phase === "sent" || (closed && !begun) || alreadySent ? information : null}
         {tail?.map((t) => (
           <html.button key={t.label} type="button" style={[styles.lead, styles.tail, t.destructive && styles.tailDestructive]} onClick={t.onPress}>
             <html.span>{t.label}</html.span>
@@ -558,6 +603,52 @@ function Section({ section, open, toggle, markdown }: { section: FormSection; op
       ) : null}
       {section.text && (!folds || open) ? markdown(section.text, styles.sectionText) : null}
     </>
+  );
+}
+
+/** Who's asking and what happens to the answers, folded until it's asked for: what they wrote, then what the app says, each said to be whose it is. */
+function Information({ told, open, toggle }: { told: FormInformation; open: boolean; toggle: () => void }) {
+  return (
+    <>
+      <html.button type="button" aria-expanded={open} onClick={toggle} style={styles.sectionFold}>
+        <html.span>{told.title}</html.span>
+        <html.span aria-hidden={true} style={styles.sectionMark}>
+          {open ? "▾" : "▸"}
+        </html.span>
+      </html.button>
+      {open
+        ? told.groups.map((group) => (
+            <html.div key={group.title} style={styles.informationGroup}>
+              <html.h3 dir="auto" style={styles.informationTitle}>
+                {group.title}
+              </html.h3>
+              {group.note ? <html.p style={styles.informationNote}>{group.note}</html.p> : null}
+              <html.ul style={styles.informationRows}>
+                {group.rows.map((row, i) => (
+                  <InformationItem key={i} row={row} />
+                ))}
+              </html.ul>
+            </html.div>
+          ))
+        : null}
+    </>
+  );
+}
+
+function InformationItem({ row }: { row: InformationRow }) {
+  return (
+    <html.li>
+      {row.label ? <html.div style={styles.informationLabel}>{row.label}</html.div> : null}
+      {row.opens ? (
+        <Away to={row.opens} style={styles.away}>
+          <html.span dir="auto">{row.text}</html.span>
+          {/* Where it goes, said before it's pressed. */}
+          {row.goesTo && row.goesTo !== row.text ? <html.span style={styles.goesTo}> {row.goesTo}</html.span> : null}
+        </Away>
+      ) : (
+        <html.div dir="auto">{row.text}</html.div>
+      )}
+    </html.li>
   );
 }
 
@@ -996,6 +1087,57 @@ const styles = css.create({
   description: {
     color: { default: "#55555c", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
   },
+  start: {
+    display: "flex",
+    flexDirection: "column",
+    rowGap: "0.25rem",
+    fontSize: "0.9375rem",
+    color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
+  },
+  startLabel: { color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  startLink: { textAlign: "start" },
+  // Set apart from the form's own text, so nothing written there passes for it.
+  information: {
+    paddingInline: 16,
+    paddingBlock: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#48484a" },
+  },
+  informationGroup: {
+    paddingTop: "0.875rem",
+    paddingBottom: "1rem",
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#3a3a3f" },
+  },
+  informationTitle: { fontSize: "1.0625rem", lineHeight: 1.3, fontWeight: "600" },
+  informationNote: { fontSize: "0.875rem", marginTop: 2, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  informationRows: {
+    display: "flex",
+    flexDirection: "column",
+    rowGap: "0.75rem",
+    marginTop: "0.75rem",
+    marginBottom: 0,
+    paddingInlineStart: 0,
+    listStyleType: "none",
+  },
+  informationLabel: { fontSize: "0.875rem", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  away: {
+    display: "inline-block",
+    minHeight: 28,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    textAlign: "start",
+    textDecorationLine: "underline",
+    color: { default: "#0a66d8", "@media (prefers-color-scheme: dark)": "#4c9bff" },
+  },
+  goesTo: { fontSize: "0.875rem", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
   paragraphs: {
     display: "flex",
     flexDirection: "column",

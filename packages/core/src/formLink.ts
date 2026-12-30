@@ -12,7 +12,8 @@
 import { agreedChange, agreedWording } from "./agreed.js";
 import { answerChange, lastDay, sooner } from "./answers.js";
 import type { BundleChange } from "./changes.js";
-import { acceptEntry, checkEntry, formDefinition, formProblems, type FormDefinition, type FormProblem } from "./forms.js";
+import { missingForPublic, type PublicPart } from "./formAbout.js";
+import { acceptEntry, checkEntry, formDefinition, formProblems, informationText, wordingId, type FormDefinition, type FormProblem } from "./forms.js";
 import { heldEntries, holdChange, MOST_HELD } from "./held.js";
 import { audienceOf, type AgreedWording, type ParsedBundle, type ParsedTable, type View } from "./types.js";
 
@@ -21,8 +22,11 @@ export interface FormLinkProblem {
   code:
     | FormProblem["code"]
     /** Its `audience` isn't `link`: nobody said strangers may fill it in. */
-    | "link.audience";
+    | "link.audience"
+    /** It doesn't say all that a form open to anyone has to (SPEC section 4, "Who's asking"): what's `missing`. */
+    | "link.about";
   field?: string;
+  missing?: PublicPart[];
   message: string;
 }
 
@@ -53,8 +57,8 @@ function formIn(bundle: Tables, view: string): { name: string; table: ParsedTabl
   return found.length === 1 ? found[0]! : null;
 }
 
-/** A form's problems that change only how it looks, never whether it can be shared or answered: the app's own words stand in. */
-const COSMETIC: ReadonlySet<FormProblem["code"]> = new Set(["form.send-label"]);
+/** A form's problems that change only how it looks, never whether it can be shared or answered: the app's own words stand in, or what a link needs is asked for (`link.about`). */
+const COSMETIC: ReadonlySet<FormProblem["code"]> = new Set(["form.send-label", "form.about", "form.retain"]);
 
 function problemsOf(table: ParsedTable, view: View): FormLinkProblem[] {
   const out: FormLinkProblem[] = formProblems(table.schema, view).filter((p) => !COSMETIC.has(p.code));
@@ -72,7 +76,10 @@ export function formsForLinks(bundle: Tables): { view: string; title: string }[]
 /** Why a form can't be given a link: nothing when it can. Null when the bundle has no such form. */
 export function formLinkProblems(bundle: Tables, view: string): FormLinkProblem[] | null {
   const at = formIn(bundle, view);
-  return at === null ? null : problemsOf(at.table, at.view);
+  if (at === null) return null;
+  const missing = missingForPublic(formDefinition(at.table.schema, at.view));
+  // Asked as a link is made, and only then: one people have already been given goes on working.
+  return [...problemsOf(at.table, at.view), ...(missing.length > 0 ? [{ code: "link.about" as const, missing, message: `the form doesn't say ${missing.join(", ")}` }] : [])];
 }
 
 const isClosed = (form: FormDefinition, now: string): boolean => checkEntry(form, {}, { now }).some((p) => p.code === "entry.closed");
@@ -157,11 +164,15 @@ const VERSION = /^[\w-]{1,128}$/;
  * held. Its last day is counted from the day it was received, for as long as its sender was told, or
  * as the form says now where that's shorter.
  */
-function kept(name: string, view: View, id: string, entry: string, receivedAt: string): BundleChange {
+function kept({ name, table, view }: { name: string; table: ParsedTable; view: View }, id: string, entry: string, receivedAt: string): BundleChange[] {
   const received = new Date(receivedAt).toISOString().slice(0, 10);
   const { information, retain } = JSON.parse(entry) as { information?: unknown; retain?: unknown };
   const until = [view.form?.retain, retain].map((d) => (typeof d === "string" ? lastDay(received, d) : undefined)).reduce(sooner);
-  return answerChange(name, { id, form: view.id, received, ...(until !== undefined ? { until } : {}), ...(typeof information === "string" && VERSION.test(information) ? { information } : {}) });
+  const version = typeof information === "string" && VERSION.test(information) ? information : undefined;
+  // What it says is kept once, under that id, while the form still says it.
+  const text = version === undefined ? undefined : informationText(formDefinition(table.schema, view));
+  const now = text !== undefined && wordingId(text) === version ? { id: version!, text, since: receivedAt } : undefined;
+  return [...keeping(name, table, now), answerChange(name, { id, form: view.id, received, ...(until !== undefined ? { until } : {}), ...(version !== undefined ? { information: version } : {}) })];
 }
 
 function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
@@ -195,7 +206,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
               row: result.row,
               ...(result.earlier.length > 0 ? { earlier: result.earlier } : {}),
             }),
-            kept(name, at.view, id, entry, given.receivedAt),
+            ...kept(at, id, entry, given.receivedAt),
           ],
         };
       }
@@ -203,7 +214,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
     }
     case "row": {
       const { row } = result;
-      return { answer: "added", changes: [...keeping(name, table, result.wording), { op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }, kept(name, at.view, row.id, entry, given.receivedAt)] };
+      return { answer: "added", changes: [...keeping(name, table, result.wording), { op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }, ...kept(at, row.id, entry, given.receivedAt)] };
     }
   }
 }

@@ -9,7 +9,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import type * as Adw from "@gtkx/gi/adw";
 import { AdwActionRow, AdwButtonRow, AdwClamp, AdwComboRow, AdwEntryRow, AdwPreferencesGroup, AdwSwitchRow } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkEventControllerFocus, GtkImage, GtkLabel, GtkListBoxRow, GtkScrolledWindow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
-import { useFormPicture, type FormPicture, type PictureAction, type PictureRow, type PictureSection, type TableFormProps } from "@workspace.sh/table-ui/shared";
+import { rowWords, TOP, useFormPicture, type FormPicture, type PictureAction, type PictureRow, type PictureSection, type TableFormProps } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { startAt } from "./startAt.js";
@@ -20,9 +20,12 @@ type Act = (action: PictureAction) => void;
 /** Where each question's first control is, for the picture's focus. */
 type Hold = (at: string, widget: Gtk.Widget | null) => void;
 
+/** A contact or a link pressed: the system opens it. */
+const openAway = (address: string) => void Gtk.UriLauncher.new(address).launch(null).catch(() => undefined);
+
 /** `foot`: what the app has under the form, for whoever can edit it. */
 export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNode }) {
-  const { picture, act } = useFormPicture(props);
+  const { picture, act } = useFormPicture({ onOpen: openAway, ...props });
 
   const widgets = useRef(new Map<string, Gtk.Widget>());
   const hold: Hold = (at, widget) => {
@@ -30,19 +33,27 @@ export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNod
       if (!widgets.current.has(at)) widgets.current.set(at, widget);
     } else widgets.current.delete(at);
   };
+  const scroller = useRef<Gtk.ScrolledWindow | null>(null);
+  const page = useRef<Gtk.Box | null>(null);
   const n = picture.focus?.n;
   useEffect(() => {
-    // The scrolled window brings the focused row into view.
-    if (picture.focus) widgets.current.get(picture.focus.at)?.grabFocus();
+    const { focus } = picture;
+    const widget = focus && widgets.current.get(focus.at);
+    if (!widget) return;
+    // The scrolled window brings the focused row into view: a question is that row, but a piece of text is all under it.
+    widget.grabFocus();
+    // And the start is its title and all, not only its link.
+    const whole = focus.at === TOP ? page.current?.getFirstChild() : focus.at.startsWith("#") ? widget : null;
+    if (whole && scroller.current && page.current) return showFromTop(scroller.current, page.current, whole);
     // Asked for afresh each time its count changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n]);
 
   return (
-    <GtkScrolledWindow vexpand hexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
+    <GtkScrolledWindow ref={scroller} vexpand hexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
       <AdwClamp maximumSize={640} tighteningThreshold={480}>
-        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={24} marginTop={24} marginBottom={32} marginStart={12} marginEnd={12}>
-          {props.bare ? null : <Heading picture={picture} />}
+        <GtkBox ref={page} orientation={Gtk.Orientation.VERTICAL} spacing={24} marginTop={24} marginBottom={32} marginStart={12} marginEnd={12}>
+          {props.bare ? null : <Heading picture={picture} act={act} hold={hold} />}
           <Body picture={picture} act={act} hold={hold} />
           {foot}
         </GtkBox>
@@ -51,11 +62,53 @@ export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNod
   );
 }
 
-function Heading({ picture }: { picture: FormPicture }) {
+/**
+ * Scroll so that `widget` is at the top of what's seen, and keep it there while what it has just opened gets its place,
+ * which takes more than one layout. It ends once anything else scrolls the form.
+ */
+function showFromTop(scroller: Gtk.ScrolledWindow, page: Gtk.Widget, widget: Gtk.Widget): () => void {
+  const down = scroller.getVadjustment();
+  let put: number | null = null;
+  let soon: ReturnType<typeof setTimeout> | null = null;
+  const end = () => {
+    if (soon) clearTimeout(soon);
+    down.off("changed", changed);
+  };
+  const place = () => {
+    soon = null;
+    if (put !== null && Math.abs(down.getValue() - put) > 1) return end();
+    const [known, bounds] = widget.computeBounds(page);
+    if (!known) return;
+    down.setValue(page.getMarginTop() + bounds.getY() - ABOVE);
+    put = down.getValue();
+  };
+  // Said in the middle of a layout, when the widgets are still where they were: so after it.
+  const changed = () => {
+    soon ??= setTimeout(place, 0);
+  };
+  down.on("changed", changed);
+  changed();
+  return end;
+}
+/** The room left above it. */
+const ABOVE = 12;
+
+function Heading({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Hold }) {
+  const { start } = picture;
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8}>
       <GtkLabel label={picture.title} xalign={0} wrap cssClasses={["title-1"]} />
       {picture.description?.map((p, i) => <GtkLabel key={i} label={p} xalign={0} wrap cssClasses={["dim-label"]} />)}
+      {start?.lines.map((line, i) => <GtkLabel key={`start-${i}`} label={rowWords(line)} xalign={0} wrap />)}
+      {start?.link ? (
+        <GtkButton
+          ref={(w: Gtk.Button | null) => hold(TOP, w)}
+          label={start.link.label}
+          halign={Gtk.Align.START}
+          cssClasses={["flat", "accent"]}
+          onClicked={() => act({ type: "within", to: start.link!.to, from: TOP })}
+        />
+      ) : null}
       {picture.preview ? <GtkLabel label={picture.preview} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
       {picture.note && !picture.sent && !picture.message ? <GtkLabel label={picture.note} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
     </GtkBox>
@@ -76,10 +129,17 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
           </GtkBox>
         </GtkBox>
         {another ? <GtkButton label={another} halign={Gtk.Align.START} onClicked={() => act({ type: "another" })} /> : null}
+        <Information picture={picture} act={act} hold={hold} />
       </GtkBox>
     );
   }
-  if (picture.message) return <GtkLabel label={picture.message} xalign={0} wrap cssClasses={["dim-label"]} />;
+  if (picture.message)
+    return (
+      <>
+        <GtkLabel label={picture.message} xalign={0} wrap cssClasses={["dim-label"]} />
+        <Information picture={picture} act={act} hold={hold} />
+      </>
+    );
   const { consent, send } = picture;
   return (
     <>
@@ -94,6 +154,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
           {consent.wrong ? <Wrong text={consent.wrong} /> : null}
         </GtkBox>
       ) : null}
+      <Information picture={picture} act={act} hold={hold} />
       {send ? (
         <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12}>
           <GtkButton label={send.label} sensitive={send.enabled} halign={Gtk.Align.CENTER} cssClasses={["suggested-action", "pill"]} onClicked={() => act({ type: "send" })} />
@@ -102,6 +163,52 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
         </GtkBox>
       ) : null}
     </>
+  );
+}
+
+/** A folded piece's title, which opens and closes it. */
+function Fold({ title, open, toggle, hold }: { title: string; open: boolean; toggle: () => void; hold?: (w: Adw.ActionRow | null) => void }) {
+  return <AdwActionRow ref={hold} useMarkup={false} title={title} titleLines={0} activatable onActivated={toggle} suffix={<GtkImage iconName={open ? "pan-down-symbolic" : "pan-end-symbolic"} />} />;
+}
+
+/** Who is asking and what happens to the answers, folded: what they wrote, then what the app says, each under whose it is. */
+function Information({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Hold }) {
+  const { information } = picture;
+  if (!information) return null;
+  const { at, title, open, groups, back } = information;
+  return (
+    <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12}>
+      <AdwPreferencesGroup>
+        <Fold title={title} open={open} toggle={() => act({ type: "fold", to: at.slice(1) })} hold={(w) => hold(at, w)} />
+        {open && back ? <AdwButtonRow useMarkup={false} title={back.label} onActivated={() => act({ type: "back" })} /> : null}
+      </AdwPreferencesGroup>
+      {open
+        ? groups.map((group) => (
+            <GtkBox key={group.title} orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+              {/* Labels of its own: a preferences group reads its title as markup, and these have someone else's words in them. */}
+              <GtkLabel label={group.title} xalign={0} wrap cssClasses={["heading"]} />
+              {group.note ? <GtkLabel label={group.note} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
+              <AdwPreferencesGroup>
+                {group.rows.map((row, i) => {
+                  const { opens } = row;
+                  const under = opens ? row.goesTo : undefined;
+                  return (
+                    <AdwActionRow
+                      key={i}
+                      useMarkup={false}
+                      title={row.label ?? row.text}
+                      titleLines={0}
+                      subtitleLines={0}
+                      {...(row.label ? { subtitle: row.text, cssClasses: ["property"] } : under && under !== row.text ? { subtitle: under } : {})}
+                      {...(opens ? { activatable: true, onActivated: () => act({ type: "open", address: opens }), suffix: <GtkImage iconName="go-next-symbolic" /> } : {})}
+                    />
+                  );
+                })}
+              </AdwPreferencesGroup>
+            </GtkBox>
+          ))
+        : null}
+    </GtkBox>
   );
 }
 
@@ -117,11 +224,14 @@ function Wrong({ text, center = false }: { text: string; center?: boolean }) {
 
 function Question({ section, act, hold }: { section: PictureSection; act: Act; hold: Hold }) {
   const wrong = section.wrong !== undefined;
+  const { fold } = section;
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-      {section.header ? <GtkLabel label={section.header} xalign={0} wrap cssClasses={["heading"]} /> : null}
+      {/* A folded section's title is its first row, so there's no heading to say it twice. */}
+      {section.header && !fold ? <GtkLabel label={section.header} xalign={0} wrap cssClasses={["heading"]} /> : null}
       <AdwPreferencesGroup>
-        {section.rows.map((row, i) => (
+        {fold ? <Fold title={fold.title} open={fold.open} toggle={() => act({ type: "fold", to: section.at.slice(1) })} /> : null}
+        {(fold && !fold.open ? [] : section.rows).map((row, i) => (
           <Row key={i} row={row} wrong={wrong} act={act} hold={hold} />
         ))}
       </AdwPreferencesGroup>

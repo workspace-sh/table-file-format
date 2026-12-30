@@ -413,10 +413,38 @@ export interface ViewForm {
   send_label?: string;
   /** The `datetime` field given the time an entry was made. Never asked for. */
   time_field?: string;
-  /** How long an entry is kept, an ISO 8601 duration from its `time_field`. */
+  /** Who's asking, and what people are told of their answers. */
+  about?: ViewFormAbout;
+  /** How long an answer is kept, from when it's received: an ISO 8601 duration, or `until_deleted`. */
   retain?: string;
   /** What holds an entry back for an owner to look at. Never given to anyone filling in the form. */
   hold?: ViewFormRule[];
+  [key: string]: unknown;
+}
+
+/** What a form says of whoever is asking (SPEC section 4, "Who's asking"): plain text, as they wrote it. */
+export interface ViewFormAbout {
+  /** The person or organisation asking. */
+  who?: string;
+  /** How to reach them without the form: an email address, a phone number or a web address. */
+  contact?: string;
+  why?: string;
+  /** The reason in law they may ask. */
+  law?: string;
+  /** Whether an answer has to be given, and what happens if it isn't. */
+  must_answer?: string;
+  /** Whether answers are passed on, or leave the country. */
+  passed_on?: string;
+  /** Who can be complained to. */
+  complain?: string;
+  links?: ViewFormLink[];
+  [key: string]: unknown;
+}
+
+/** A page a form names: its `title`, and its https `address`, opened only when someone asks for it. */
+export interface ViewFormLink {
+  title?: string;
+  address?: string;
   [key: string]: unknown;
 }
 
@@ -446,6 +474,8 @@ export interface ViewFormSection {
   before?: string;
   /** Only its title shows until it's opened. */
   folded?: boolean;
+  /** Where `text` was copied from: a file in the same folder as the `.table`, by its name, and the id of its words then (`wordingId`). */
+  from?: { file: string; id: string; [key: string]: unknown };
   /** Shown only when the answers to the form's questions meet every one of these. */
   when?: ViewFilter[];
   [key: string]: unknown;

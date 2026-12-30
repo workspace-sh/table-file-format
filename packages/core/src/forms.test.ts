@@ -9,6 +9,7 @@ import { loadEdn } from "../../../edn/js/src/index.js";
 import { RowsNotLoadedError } from "./changes.js";
 import { formulaEngine, setFormulaEngine } from "./engine.js";
 import { acceptEntry, checkEntry, formDefinition, formProblems, makeEntry, shownFields, type FormDefinition } from "./forms.js";
+import { addressOf, missingForPublic, oneLine } from "./formAbout.js";
 import { newId } from "./id.js";
 import { problemsOf } from "./problems.js";
 import type { HeldEntry, ParsedTable, Row, TableSchema, View } from "./types.js";
@@ -16,7 +17,7 @@ import type { HeldEntry, ParsedTable, Row, TableSchema, View } from "./types.js"
 type Said = { message?: string; code: string; field?: string };
 interface Cases {
   schema: TableSchema;
-  forms: { name: string; view: View; definition: FormDefinition; problems: Said[] }[];
+  forms: { name: string; view: View; definition: FormDefinition; missing: string[]; problems: Said[] }[];
   checks: { description: string; form: string; values: Record<string, unknown>; consent?: boolean; now?: string; problems: Said[] }[];
   entries: { description: string; form: string; rows?: Row[]; held?: HeldEntry[]; many?: number; entry: unknown; receivedAt: string; answer: Record<string, unknown> }[];
 }
@@ -47,8 +48,9 @@ for (const binding of ["wasm", "native"] as const) {
     });
 
   through("conformance/forms: what each form asks for, and why it can't work", () => {
-    for (const { name, view, definition, problems } of forms) {
+    for (const { name, view, definition, missing, problems } of forms) {
       assert.deepEqual(formDefinition(schema, view), definition, name);
+      assert.deepEqual(missingForPublic(formDefinition(schema, view)), missing, name);
       assert.deepEqual(unworded(formProblems(schema, view)), problems, name);
     }
   });
@@ -185,4 +187,23 @@ test("before the engine has loaded, a question that waits on an answer waits for
   } finally {
     setFormulaEngine(before);
   }
+});
+
+test("a contact and a link open only what they seem to: an email address, a phone number or a web page", () => {
+  assert.equal(addressOf("hello@example.org"), "mailto:hello@example.org");
+  assert.equal(addressOf(" +44 (0)20 7946 0000 "), "tel:+4402079460000");
+  assert.equal(addressOf("https://example.org/contact?a=1#b"), "https://example.org/contact?a=1#b");
+  assert.equal(addressOf("example.org/contact"), "https://example.org/contact");
+  for (const not of ["", "ask at the desk", "javascript:alert(1)", "http://example.org", "data:text/html,x", "https://example.org@example.net/", "https://example.org\\@example.net", "https://ex\u0430mple.org", "a@b", "a@example.org?bcc=c@example.org", "12"])
+    assert.equal(addressOf(not), null, not);
+});
+
+test("a contact nobody could use is one a public form still has to give", () => {
+  const { definition } = form("sign-up");
+  assert.deepEqual(missingForPublic({ ...definition, about: { ...definition.about, contact: "ask at the desk" } }), ["contact"]);
+});
+
+test("someone else's words are one line, with nothing that turns round what's beside them", () => {
+  assert.equal(oneLine(" Example\n\n Studio\u202e ", 80), "Example Studio");
+  assert.equal(oneLine("x".repeat(100), 10), `${"x".repeat(9)}…`);
 });

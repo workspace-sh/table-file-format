@@ -28,6 +28,27 @@ struct FormPicture: Decodable {
   let preview: String?
   let message: String?
   let note: String?
+  /// Who is asking and why, by the start, and the way to the rest (`information`). Someone else's words: drawn as they are, never as markdown.
+  struct Start: Decodable {
+    struct Line: Decodable { let label: String?; let text: String }
+    struct Link: Decodable { let to: String; let label: String }
+    let lines: [Line]
+    let link: Link?
+  }
+  let start: Start?
+  /// What someone is told of who is asking and of their answers, folded, just above Send.
+  struct Information: Decodable {
+    struct Item: Decodable { let label: String?; let text: String; let opens: String?; let goesTo: String? }
+    struct Group: Decodable { let title: String; let note: String?; let rows: [Item] }
+    let at: String
+    let title: String
+    let open: Bool
+    let groups: [Group]
+    let back: Back?
+  }
+  let information: Information?
+  /// The way back to where a link was followed from.
+  struct Back: Decodable { let label: String }
   let sections: [Section]
   let consent: Consent?
   let send: Send?
@@ -42,7 +63,10 @@ struct FormPicture: Decodable {
 
   struct Section: Decodable, Identifiable {
     struct Room: Decodable { let text: String; let over: Bool }
+    /// A folded piece of text: only its title until it's opened.
+    struct Fold: Decodable { let title: String; let open: Bool }
     let id: String
+    let fold: Fold?
     let header: String?
     let rows: [Row]
     let help: String?
@@ -115,6 +139,9 @@ final class FormModel: ObservableObject {
 
 // MARK: - The form
 
+/// The form's heading among its places (table-ui's TOP).
+private let top = "#top"
+
 /// Which question's text field has the keyboard: its question's name.
 private struct FieldFocus: Hashable { let at: String }
 
@@ -124,56 +151,95 @@ struct TableFormContent: View {
 
   var body: some View {
     if let picture = model.picture {
-      Form {
-        if let lead = picture.lead {
-          SwiftUI.Section {
-            Button { model.act(["type": "lead"]) } label: {
-              HStack {
-                SwiftUI.Text(lead.label)
-                Spacer()
-                SwiftUI.Text(lead.value).foregroundStyle(.secondary)
-                if lead.opens { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
-              }
-              .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!lead.opens)
-          }
-        }
+      ScrollViewReader { reader in form(picture, reader) }
+    }
+  }
+
+  private func form(_ picture: FormPicture, _ reader: ScrollViewProxy) -> some View {
+    Form {
+      if let lead = picture.lead {
         SwiftUI.Section {
-          // Nothing where it has neither (a new event's sheet has its own title): an empty row is an empty box.
-          if !picture.title.isEmpty || picture.description != nil {
-            VStack(alignment: .leading, spacing: 8) {
-              if !picture.title.isEmpty { SwiftUI.Text(picture.title).font(.title.bold()) }
-              if let description = picture.description { Paragraphs(paragraphs: description, quiet: true) }
+          Button { model.act(["type": "lead"]) } label: {
+            HStack {
+              SwiftUI.Text(lead.label)
+              Spacer()
+              SwiftUI.Text(lead.value).foregroundStyle(.secondary)
+              if lead.opens { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
             }
+            .contentShape(Rectangle())
           }
-        } footer: {
-          VStack(alignment: .leading, spacing: 6) {
-            if let preview = picture.preview { SwiftUI.Text(preview) }
-            if let note = picture.note, picture.sent == nil, picture.message == nil { SwiftUI.Text(note) }
+          .buttonStyle(.plain)
+          .disabled(!lead.opens)
+        }
+      }
+      SwiftUI.Section {
+        // Nothing where it has neither (a new event's sheet has its own title): an empty row is an empty box.
+        if !picture.title.isEmpty || picture.description != nil {
+          VStack(alignment: .leading, spacing: 8) {
+            if !picture.title.isEmpty { SwiftUI.Text(picture.title).font(.title.bold()) }
+            if let description = picture.description { Paragraphs(paragraphs: description, quiet: true) }
           }
         }
-        content(picture)
-        if let tail = picture.tail {
+        if let start = picture.start {
+          StartView(start: start, act: model.act)
+            .background(Reveal(n: picture.focus?.at == top ? picture.focus?.n : nil))
+            .id(top)
+        }
+      } footer: {
+        VStack(alignment: .leading, spacing: 6) {
+          if let preview = picture.preview { SwiftUI.Text(preview) }
+          if let note = picture.note, picture.sent == nil, picture.message == nil { SwiftUI.Text(note) }
+        }
+      }
+      content(picture)
+      if let tail = picture.tail {
+        SwiftUI.Section {
+          ForEach(Array(tail.enumerated()), id: \.offset) { n, item in
+            Button(item.label, role: item.destructive ? .destructive : nil) { model.act(["type": "tail", "n": n]) }
+              .buttonStyle(.plain)
+              .foregroundStyle(item.destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+          }
+        }
+      }
+    }
+    .formStyle(.grouped)
+    // In a page that scrolls, the page does the scrolling, and the form tells React how tall it is,
+    // since React sizes it: a view that fills (flex 1) in a scroll view's content is no height at all.
+    .scrollDisabled(model.paged)
+    .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, height in
+      model.heightChanged(height)
+    }
+    .onChange(of: picture.focus) { _, focus in
+      guard let focus else { return }
+      focused = FieldFocus(at: focus.at)
+      // Text has no field to focus: it's brought into view, by the form or by the page that scrolls it (`Reveal`).
+      if focus.at == top || focus.at == picture.information?.at { withAnimation { reader.scrollTo(focus.at, anchor: .top) } }
+    }
+  }
+
+  /// Who is asking and what happens to the answers, folded: what they wrote, then what the app says, each under whose it is.
+  @ViewBuilder private func information(_ picture: FormPicture) -> some View {
+    if let told = picture.information {
+      SwiftUI.Section {
+        FoldRow(title: told.title, open: told.open) { model.act(["type": "fold", "to": String(told.at.dropFirst())]) }
+          .background(Reveal(n: picture.focus?.at == told.at ? picture.focus?.n : nil))
+        if told.open, let back = told.back {
+          Button { model.act(["type": "back"]) } label: { Label(back.label, systemImage: "arrow.uturn.backward") }.buttonStyle(.link)
+        }
+      }
+      .id(told.at)
+      if told.open {
+        ForEach(Array(told.groups.enumerated()), id: \.offset) { _, group in
           SwiftUI.Section {
-            ForEach(Array(tail.enumerated()), id: \.offset) { n, item in
-              Button(item.label, role: item.destructive ? .destructive : nil) { model.act(["type": "tail", "n": n]) }
-                .buttonStyle(.plain)
-                .foregroundStyle(item.destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+            ForEach(Array(group.rows.enumerated()), id: \.offset) { _, item in InformationItem(item: item, act: model.act) }
+          } header: {
+            // Whose words these are, before them. Not a footer: one that's only sometimes there takes the last row's place.
+            VStack(alignment: .leading, spacing: 2) {
+              SwiftUI.Text(verbatim: group.title)
+              if let note = group.note { SwiftUI.Text(verbatim: note).font(.callout).fontWeight(.regular).foregroundStyle(.secondary) }
             }
           }
         }
-      }
-      .formStyle(.grouped)
-      // In a page that scrolls, the page does the scrolling, and the form tells React how tall it is,
-      // since React sizes it: a view that fills (flex 1) in a scroll view's content is no height at all.
-      .scrollDisabled(model.paged)
-      .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, height in
-        model.heightChanged(height)
-      }
-      .onChange(of: picture.focus) { _, focus in
-        if let focus { focused = FieldFocus(at: focus.at) }
       }
     }
   }
@@ -187,14 +253,20 @@ struct TableFormContent: View {
         }
         if let another = sent.another { Button(another) { model.act(["type": "another"]) } }
       }
+      information(picture)
     } else if let message = picture.message {
       SwiftUI.Section { SwiftUI.Text(message).foregroundStyle(.secondary) }
+      information(picture)
     } else {
       ForEach(picture.sections) { section in
         SwiftUI.Section {
-          ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in RowView(row: row, act: model.act, focused: $focused) }
+          if let fold = section.fold { FoldRow(title: fold.title, open: fold.open) { model.act(["type": "fold", "to": String(section.id.dropFirst())]) } }
+          if section.fold?.open != false {
+            ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in RowView(row: row, act: model.act, focused: $focused) }
+          }
         } header: {
-          if let header = section.header { SwiftUI.Text(header) }
+          // A folded section's title is its first row, so there's no header to say it twice.
+          if let header = section.header, section.fold == nil { SwiftUI.Text(header) }
         } footer: {
           VStack(alignment: .leading, spacing: 4) {
             if let help = section.help { SwiftUI.Text(help).foregroundStyle(.secondary) }
@@ -212,6 +284,7 @@ struct TableFormContent: View {
           if let wrong = consent.wrong { Wrong(text: wrong) }
         }
       }
+      information(picture)
       if let send = picture.send {
         SwiftUI.Section {
           HStack {
@@ -227,6 +300,76 @@ struct TableFormContent: View {
         }
       }
     }
+  }
+}
+
+/// By the start of a form: who is asking, why, what it asks for, and the way to the rest.
+private struct StartView: View {
+  let start: FormPicture.Start
+  let act: ([String: Any]) -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      ForEach(Array(start.lines.enumerated()), id: \.offset) { _, line in
+        SwiftUI.Text(verbatim: line.label.map { "\($0): \(line.text)" } ?? line.text)
+      }
+      if let link = start.link {
+        Button(link.label) { act(["type": "within", "to": link.to, "from": top]) }.buttonStyle(.link)
+      }
+    }
+  }
+}
+
+/// The title of something folded, which opens and closes it.
+private struct FoldRow: View {
+  let title: String
+  let open: Bool
+  let toggle: () -> Void
+  var body: some View {
+    Button(action: toggle) {
+      HStack {
+        SwiftUI.Text(verbatim: title)
+        Spacer()
+        Image(systemName: open ? "chevron.down" : "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(open ? "open" : "closed")
+  }
+}
+
+/// One thing someone is told: its label, its words, and, where it goes somewhere, a link that says where.
+private struct InformationItem: View {
+  let item: FormPicture.Information.Item
+  let act: ([String: Any]) -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      if let label = item.label { SwiftUI.Text(verbatim: label).font(.callout).foregroundStyle(.secondary) }
+      if let address = item.opens {
+        Button { act(["type": "open", "address": address]) } label: { SwiftUI.Text(verbatim: item.text) }.buttonStyle(.link).help(item.goesTo ?? item.text)
+        if let goesTo = item.goesTo, goesTo != item.text { SwiftUI.Text(verbatim: goesTo).font(.callout).foregroundStyle(.secondary) }
+      } else {
+        SwiftUI.Text(verbatim: item.text).textSelection(.enabled)
+      }
+    }
+  }
+}
+
+/// Brings itself into view when asked: the scroll view around it does it, whether that's the form's own or the page's.
+private struct Reveal: NSViewRepresentable {
+  /// Changes each time it's asked for; nil until it is.
+  let n: Int?
+  func makeCoordinator() -> Asked { Asked(n: n) }
+  func makeNSView(context: Context) -> NSView { NSView() }
+  func updateNSView(_ view: NSView, context: Context) {
+    guard let n, n != context.coordinator.n else { return }
+    context.coordinator.n = n
+    // Once what it opened has been laid out.
+    DispatchQueue.main.async { view.scrollToVisible(view.bounds) }
+  }
+  final class Asked {
+    var n: Int?
+    init(n: Int?) { self.n = n }
   }
 }
 

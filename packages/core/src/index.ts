@@ -38,6 +38,8 @@ export {
   checkEntry,
   shownFields,
   shownSections,
+  informationId,
+  informationText,
   wordingId,
   makeEntry,
   acceptEntry,
@@ -48,7 +50,10 @@ export {
   type EntryProblem,
   type FormProblem,
   type EntryAnswer,
+  type FormAbout,
+  type PersonalDetail,
 } from "./forms.js";
+export { addressOf, missingForPublic, oneLine, type PublicPart } from "./formAbout.js";
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
 export { ANSWERS_FILE, answerChange, answerOf, answers, answersText, lastDay, parseAnswersText } from "./answers.js";
 export { AFTER_ERASING, afterErasing, ERASED_FILE, Erased, eraseChanges, erasedText, eraseInBundle, eraseRows, erasureOf, erasures, newErasures, parseErasedText, rowWith, withoutErased, type ToErase } from "./erase.js";

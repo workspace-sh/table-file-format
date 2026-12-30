@@ -5,7 +5,7 @@
 // problem says what to do, never which rule was broken. Free of any renderer,
 // as shared.ts.
 
-import type { FormDefinition, FormField } from "@workspace.sh/table-core";
+import type { FormDefinition, FormField, PersonalDetail } from "@workspace.sh/table-core";
 
 import { formControl, type FormTrouble } from "./formFill";
 
@@ -54,7 +54,7 @@ export interface FormWords {
   preview: string;
   previewAdds: string;
   previewLooks: string;
-  /** Under Send, where this form can't be sent: the table can be looked at here, not added to. */
+  /** Under Send, where this form can't be sent: its answers can be looked at here, not added to. */
   viewOnly: string;
   /** In a preview: one of the form's `hold` rules kept the entry out of the table. */
   previewHeld: string;
@@ -74,6 +74,37 @@ export interface FormWords {
   giveDate: Record<"date" | "time" | "datetime", string>;
   charactersLeft(left: number): string;
   charactersOver(over: number): string;
+
+  /** What someone is told before they send (formInformation.ts). A name or a detail in these is already written as it goes in a sentence. */
+  information: {
+    /** Its title while it's folded, and the link to it by the start. */
+    title: string;
+    who: string;
+    why: string;
+    contact: string;
+    kept: string;
+    /** "1 year after you send them", from the length in words. */
+    keptFor(length: string): string;
+    untilDeleted: string;
+    law: string;
+    mustAnswer: string;
+    passedOn: string;
+    complain: string;
+    /** Over what whoever is asking wrote, with their name, and without one. */
+    saysWho(who: string): string;
+    saysMaker: string;
+    /** Over what the app says of the answers, and that it's the app that says it. */
+    answers: string;
+    notWrittenBy(who: string): string;
+    notWrittenByMaker: string;
+    where: string;
+    can: string;
+    personal: string;
+    details: Record<PersonalDetail, string>;
+    asksFor(details: readonly string[]): string;
+    /** In a preview, where the app doesn't know yet who will be asked. */
+    addedWhenShared: string;
+  };
 
   /** Above the send button: how many answers have a problem, with each listed under it. */
   summary(count: number): string;
@@ -139,7 +170,7 @@ export const FORM_WORDS: FormWords = {
   previewAdds: "This is what people see. What you send here is added to the table.",
   previewHeld: "One of this form’s rules holds an answer like this one back for you to look at, so it wasn’t added to the table.",
   previewLooks: "This is what people see. Nothing can be sent from here.",
-  viewOnly: "You can only view this table, so this form can’t be sent from here.",
+  viewOnly: "This form can’t be sent from here.",
 
   chooseOne: "Choose one",
   clearAnswer: "Clear answer",
@@ -155,6 +186,31 @@ export const FORM_WORDS: FormWords = {
   giveDate: { date: "Choose a date", time: "Choose a time", datetime: "Choose a date and time" },
   charactersLeft: (n) => (n === 1 ? "1 character left" : `${n} characters left`),
   charactersOver: (n) => (n === 1 ? "1 character too many" : `${n} characters too many`),
+
+  information: {
+    title: "About this form and your answers",
+    who: "Who’s asking",
+    why: "Why",
+    contact: "Contact",
+    kept: "How long answers are kept",
+    keptFor: (length) => `${length} after you send them`,
+    untilDeleted: "Until they’re deleted",
+    law: "The reason in law",
+    mustAnswer: "Do you have to answer?",
+    passedOn: "Who else gets your answers",
+    complain: "If you want to complain",
+    saysWho: (who) => `What ${who} says`,
+    saysMaker: "What whoever made this form says",
+    answers: "What happens to your answers",
+    notWrittenBy: (who) => `Added to every form automatically, not written by ${who}.`,
+    notWrittenByMaker: "Added to every form automatically, not written by whoever made it.",
+    where: "Where they go",
+    can: "What you can do",
+    personal: "Personal details",
+    details: { name: "name", email: "email address", phone: "phone number", address: "address", birthday: "date of birth" },
+    asksFor: (details) => `This form asks for your ${details.length > 1 ? `${details.slice(0, -1).join(", ")} and ` : ""}${details.at(-1)}.`,
+    addedWhenShared: "When this form is shared, people are also told here where their answers go and what they can do about them.",
+  },
 
   summary: (n) => `${answers(n)} another look`,
   required: (field) => {

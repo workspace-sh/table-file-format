@@ -1291,8 +1291,14 @@ A form view asks for a new row, and shows none:
     "consent": "I agree to be written to about the alpha.",
     "confirmation": "Thank you. You're on the list.",
     "send_label": "Join the waitlist",
-    "time_field": "signed_up_at",
+    "about": {
+      "who": "Example Studio",
+      "contact": "hello@example.org",
+      "why": "To choose who to invite first, and to write to them.",
+      "links": [{ "title": "Privacy policy", "address": "https://example.org/privacy" }]
+    },
     "retain": "P1Y",
+    "time_field": "signed_up_at",
     "hold": [{ "filter": [{ "field": "uses_today", "operator": "contains", "value": "://" }] }]
   }
 }
@@ -1380,9 +1386,13 @@ A form view asks for a new row, and shows none:
   as if absent too, and an app says the form has a problem, a warning that
   never stops the form being shared or filled in.
 - `time_field`: the `datetime` field given the time an entry was made.
-- `retain`: an ISO 8601 `duration` an entry is kept for, counted from when
-  it was received ("What is kept of an answer", below). A form that has it
-  MUST name a `time_field`.
+- `about`: who is asking, and what people are told before they send
+  ("Who's asking", below).
+- `retain`: how long an entry is kept, counted from when it was received: an
+  ISO 8601 `duration` longer than nothing, or `until_deleted` for one kept
+  until someone deletes it. It needs no field of the table's: an app that
+  carries it out knows when an entry came from its own record of it ("What is
+  kept of an answer", below).
 - `hold`: what holds an entry back for an owner to look at, as a list of
   rules, each with a `filter` written as a colour rule's is ("Colour rules"
   above): an entry that meets every condition of one rule is held. A rule
@@ -1479,6 +1489,62 @@ row holds can be read as words after the form has changed:
 - A reader that doesn't know it ignores the file and keeps it, as any it
   doesn't know.
 
+**Text copied from a file.** A section's `text` may have been copied from a
+Markdown file in the same folder as the `.table`. `from` then says which:
+`{"file": "privacy.md", "id": "…"}`, the file's name, and the id of its words
+as they were copied, made as a wording's is ("What a row keeps", above).
+
+- The text in the form is the text: nothing reads the file to show the form,
+  and a form is whole without it.
+- An app may offer to copy it again when the file's words have another id. It
+  never does by itself, and it reads only a file of that folder, whatever
+  `file` says. `from` isn't given to whoever fills in the form.
+
+**Who's asking.** `about` says who is asking, for someone deciding whether
+to answer. Each member is optional and is plain text on one line, written by
+whoever makes the form:
+
+| Member | What it says | At most |
+|---|---|---|
+| `who` | The person or organisation asking | 80 characters |
+| `contact` | How to reach them without the form: an email address, a phone number or a web address | 254 |
+| `why` | Why they're asking | 500 |
+| `law` | The reason in law they may ask | 500 |
+| `must_answer` | Whether an answer has to be given, and what happens if it isn't | 500 |
+| `passed_on` | Whether answers are passed on, or leave the country | 500 |
+| `complain` | Who can be complained to | 500 |
+| `links` | Pages to read: a list of at most 10, each with a `title` (80 characters) and an `address` that starts `https://` | |
+
+- Anything longer than that is a section's, folded.
+- A member that's too long or isn't text, and a link with no words or no such
+  address (one with a name before its host, `https://example.org@example.net`,
+  among them), is left out of the definition, and is a problem of the view's
+  that stops nothing.
+- **A form open to anyone needs four**: `who`, a `contact` that is one of the
+  three kinds, `why`, and `retain`. An app MUST NOT give a form a link until
+  it has them, and says which are missing. On any other form it offers them.
+- An app shows `who` and `why` by the start of the form, and all of it folded
+  just above the send button. It travels in the definition, so a person has
+  both the questions and this, or neither.
+- **An entry says which version it saw** ("What is kept of an answer",
+  below), so whoever is asked later can say what was told.
+- **It's a stranger's text.** An app draws it as text and never as markdown,
+  behind labels of its own, and opens an address only when the person presses
+  it, having shown where it goes.
+- **What becomes of an answer is the app's to say**, from what is so: where
+  it goes, who can read it, and what the person can do about it. Nothing in
+  the file says it, since whoever makes the form could write anything there.
+  An app says it apart from `about`, and that it's the app that says it.
+
+**Personal details.** A definition says of a question which personal detail
+it asks for, as `personal`: `name`, `email`, `phone`, `address` or
+`birthday`. It's worked out: from the field (`format: email`, `display:
+phone`), from the question's `autocomplete`, or from words that can only mean
+one ("Your name", "Date of birth"), in English for now. An app tells whoever
+fills the form in, and whoever makes it. A question without one may still
+ask for something personal, and an app never says that a form asks for
+nothing personal.
+
 A definition is at most 64 KiB; a longer one is a problem of the view's.
 
 **What an entry has to be**
@@ -1545,10 +1611,12 @@ or multiple-choice questions can never take a large entry:
 - **`closes` is kept by whoever receives entries, by their own clock.** The
   time an entry says it was made is its sender's word. An entry that
   arrives after the form closed, saying it was made before, is held.
-- **`retain` erases from the table**, its history included (section 15),
-  and reaches no copy made before: a backup, an export, another person's
-  device. An app MUST NOT tell the person filling in a form that more than
-  that happens.
+- **`retain` is a promise of whoever is asking**, and an app says it as
+  theirs. An app that carries it out erases from the table, its history
+  included (section 15), and reaches no copy made before: a backup, an
+  export, another person's device. One that doesn't tells the people who can
+  edit the table that it's theirs to do. Neither tells the person filling in
+  a form that more than that happens.
 
 **An entry**, as it travels from the person who made it to the table, is:
 
@@ -1621,7 +1689,7 @@ table.
   - `id`: the entry's, which its row will have.
   - `form`: the form view's `id`.
   - `received`: when it was received, by the receiver's clock: a datetime
-    with an offset. `retain` counts from it while an entry is held.
+    with an offset. `retain` counts from it.
   - `at`: when its sender says it was made (optional).
   - `reasons`: why it's held, at least one, each with a `code`, the `field`
     it's about when it's about one, and `details`, as an entry's problems
@@ -1733,12 +1801,17 @@ keeps one line for each answer its forms took, in `answers.ndjson`:
 - `until` (optional): the last day it's kept: `received` and the form's
   `retain`, as the form said it to whoever sent the entry. It's fixed when
   the entry is received, so changing the form can't lengthen it. Where the
-  entry and the form say different times, the shorter counts. A year or a
+  entry and the form say different times, the shorter counts;
+  `until_deleted` is no last day. A year or a
   month on is the same day of that month, or its last. After that
   day the answer is erased (section 15, `expired`).
-- `information` (optional): which version of the form's information its
-  sender was shown, by an id made from its text (at most 128 letters,
-  digits, `-` and `_`).
+- `information` (optional): which version of what the form tells people its
+  sender was shown, by the id of its text, made as a consent's wording's is.
+  The text is JSON with no spaces: `about` (its members in the table's order
+  above), `retain`, and `sections`, each its `title` and `text`; a member the
+  form hasn't is left out. A form with neither `about` nor `retain` has none.
+  While the form still says it, whoever takes the entry keeps the text in
+  `agreed.ndjson`, once, so it can be read after the form has changed.
 - Nothing in it is what the sender wrote, nor which questions they answered.
 - Where there are two lines for an `id` (a merge), the first is the answer's,
   with the **earliest** `until` either gives: a shorter promise already made
@@ -2196,8 +2269,8 @@ field whose `pattern` they can't check (section 2, "Field constraints"), and
 a form that can't work as it's written (section 4, "Forms"): it asks for a
 field the table hasn't or that nobody can fill in, it has a question about
 one it doesn't ask for, it leaves out one the schema requires, its
-`time_field` can't hold a time, it has `retain` and no `time_field`, its
-`closes` or `retain` can't be read, or a rule of its `hold` can't be worked
+`time_field` can't hold a time, its `closes` or `retain` can't be read, part
+of its `about` can't be shown, or a rule of its `hold` can't be worked
 out. None of these block validity. The cases in
 [`conformance/forms/`](../conformance/forms/) say what a form asks for, what
 is wrong with an answer, and what an entry comes to.

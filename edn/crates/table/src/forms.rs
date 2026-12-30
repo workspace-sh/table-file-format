@@ -124,7 +124,15 @@ mod key {
     pub const FOLDED: &str = "folded";
     /// A definition's, beside `consent` when that takes in sections: the words written beside the box.
     pub const CONSENT_WORDS: &str = "consent_words";
+    /// Who's asking, and what people are told of their answers: plain text by the names in `ABOUT_SAYS`, and `LINKS`.
+    pub const ABOUT: &str = "about";
+    pub const LINKS: &str = "links";
+    pub const ADDRESS: &str = "address";
+    /// How long an answer is kept, from when it's received: a duration, or `UNTIL_DELETED`.
     pub const RETAIN: &str = "retain";
+    pub const UNTIL_DELETED: &str = "until_deleted";
+    /// A definition's: which personal detail a question asks for.
+    pub const PERSONAL: &str = "personal";
     /// The rules that hold an entry back: a list of `{FILTER: conditions}`.
     pub const HOLD: &str = "hold";
     pub const FILTER: &str = "filter";
@@ -146,6 +154,118 @@ mod key {
 /// Text that says something.
 fn said(v: Option<&J>) -> Option<&str> {
     v.and_then(J::as_str).filter(|s| !s.is_empty())
+}
+
+/// What a form's `about` says in words of its own, and the most characters of each. A name goes into an app's
+/// own sentences, so it's short.
+const ABOUT_SAYS: &[(&str, usize)] = &[("who", 80), ("contact", 254), ("why", 500), ("law", 500), ("must_answer", 500), ("passed_on", 500), ("complain", 500)];
+/// The most links of an `about`, and the most characters of one's words.
+const MOST_LINKS: usize = 10;
+const MOST_LINK_TITLE: usize = 80;
+
+/// Plain text on one line: nothing that breaks it, hides, or turns round what's drawn beside it.
+fn line(v: Option<&J>, most: usize) -> Option<String> {
+    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}' | '\u{feff}');
+    let text = v?.as_str()?.split(|c: char| c.is_whitespace() || c.is_control()).map(|w| w.replace(turns, "")).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    (!text.is_empty() && text.chars().count() <= most).then_some(text)
+}
+
+/// A page someone may be sent to: a web address, over a connection nobody between can read or change, that goes
+/// where it seems to (`https://example.org@example.net` doesn't).
+fn is_web_address(s: &str) -> bool {
+    let Some(rest) = s.get(..8).filter(|scheme| scheme.eq_ignore_ascii_case("https://")).and(s.get(8..)) else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host.contains('.') && !host.contains('@') && !s.contains('\\') && s.is_ascii() && is_uri(s)
+}
+
+/// One of an `about`'s links: its words, and where they go.
+fn about_link(link: &J) -> Option<(String, &str)> {
+    let address = said(link.get(key::ADDRESS)).filter(|a| is_web_address(a) && a.len() <= 2048)?;
+    Some((line(link.get(key::TITLE), MOST_LINK_TITLE)?, address))
+}
+
+/// What a form's `about` says, as whoever fills it in is given it, and the parts written but not said: too long,
+/// not text, or a link that isn't one.
+fn about(form: Option<&J>) -> (Option<J>, Vec<&'static str>) {
+    let (mut out, mut not) = (Map::new(), Vec::new());
+    let Some(about) = form.and_then(|f| f.get(key::ABOUT)).filter(|a| !a.is_null()) else { return (None, not) };
+    let nothing = |v: Option<&J>| v.is_none_or(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()));
+    for (k, most) in ABOUT_SAYS {
+        match line(about.get(*k), *most) {
+            Some(text) => put(&mut out, k, text),
+            None if nothing(about.get(*k)) => {}
+            None => not.push(*k),
+        }
+    }
+    if let Some(links) = about.get(key::LINKS).filter(|l| !l.is_null()) {
+        let all = links.as_array().map(Vec::as_slice).unwrap_or_default();
+        let given: Vec<J> = all
+            .iter()
+            .filter_map(about_link)
+            .take(MOST_LINKS)
+            .map(|(title, address)| {
+                let mut l = Map::new();
+                put(&mut l, key::TITLE, title);
+                put(&mut l, key::ADDRESS, address);
+                J::Object(l)
+            })
+            .collect();
+        if !links.is_array() || given.len() < all.len() {
+            not.push(key::LINKS);
+        }
+        if !given.is_empty() {
+            put(&mut out, key::LINKS, given);
+        }
+    }
+    ((!out.is_empty()).then_some(J::Object(out)), not)
+}
+
+/// How long answers are kept, when the form says it in a way that means something: until they're deleted, or a
+/// duration of some length.
+fn retain(form: Option<&J>) -> Option<&str> {
+    said(form?.get(key::RETAIN)).filter(|r| *r == key::UNTIL_DELETED || (is_duration(r) && r.bytes().any(|b| matches!(b, b'1'..=b'9'))))
+}
+
+/// The words of a question that ask for a personal detail and nothing else, in English: a form made in an app has
+/// no `autocomplete` to say so.
+const PERSONAL_WORDS: &[(&str, &[&str])] = &[
+    ("name", &["name", "full name", "first name", "last name", "given name", "family name", "surname", "first and last name", "name and surname"]),
+    ("email", &["email", "e-mail", "email address", "e-mail address"]),
+    ("phone", &["phone", "phone number", "telephone", "telephone number", "mobile", "mobile number", "mobile phone", "cell phone", "whatsapp number"]),
+    ("address", &["address", "home address", "postal address", "street address", "postcode", "postal code", "zip code"]),
+    ("birthday", &["birthday", "date of birth", "birth date", "birthdate"]),
+];
+
+/// Which personal detail a question asks for: what its field or its `autocomplete` says it holds, else what its
+/// words can only mean. None is not a promise that it asks for none.
+fn personal(field: &J, autocomplete: Option<&str>, label: &str) -> Option<&'static str> {
+    if unsupported(field).is_some() || choices(field).next().is_some() {
+        return None;
+    }
+    let said_so = match autocomplete {
+        _ if format(field) == Some("email") => Some("email"),
+        _ if said(field.get("display")) == Some("phone") => Some("phone"),
+        Some("name" | "given-name" | "additional-name" | "family-name" | "nickname") => Some("name"),
+        Some("email") => Some("email"),
+        Some(a) if a.starts_with("tel") => Some("phone"),
+        Some(a) if a == "street-address" || a == "postal-code" || a.starts_with("address-") => Some("address"),
+        Some(a) if a.starts_with("bday") => Some("birthday"),
+        _ => None,
+    };
+    if said_so.is_some() || format(field).is_some() {
+        return said_so;
+    }
+    let holds = match said(field.get("type")).unwrap_or("string") {
+        "string" => true,
+        "date" => false,
+        _ => return None,
+    };
+    let words = label.to_lowercase().replace('\u{2019}', "'");
+    let mut words = words.trim().trim_end_matches(['?', ':', '.', '*', ' ']);
+    for opening in ["what is ", "what's ", "your "] {
+        words = words.strip_prefix(opening).unwrap_or(words);
+    }
+    PERSONAL_WORDS.iter().filter(|(what, _)| holds || *what == "birthday").find(|(_, all)| all.contains(&words)).map(|(what, _)| *what)
 }
 
 fn names(v: Option<&J>) -> impl Iterator<Item = &str> {
@@ -457,13 +577,15 @@ fn problems(schema: &J, view: &J) -> Result<J, String> {
     if of(key::SEND_LABEL).is_some_and(|l| !l.is_null() && !l.as_str().is_some_and(|t| t.trim().is_empty()) && send_label(Some(l)).is_none()) {
         say("form.send-label", None, None);
     }
-    if let Some(r) = of(key::RETAIN).filter(|r| !r.is_null()) {
-        if !r.as_str().is_some_and(is_duration) {
-            say("form.retain", None, None);
-        }
-        if time.is_none() {
-            say("form.retain-without-time", None, None);
-        }
+    if of(key::RETAIN).is_some_and(|r| !r.is_null()) && retain(form).is_none() {
+        say("form.retain", None, None);
+    }
+    for part in about(form).1 {
+        let mut m = Map::new();
+        put(&mut m, "code", "form.about");
+        put(&mut m, "key", key::ABOUT);
+        put(&mut m, "part", part);
+        in_sections.push(J::Object(m));
     }
     for (at, field) in asks.iter().enumerate() {
         let Some(name) = said(field.get("name")) else { continue };
@@ -598,6 +720,9 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
     if let Some(d) = said(of(key::DESCRIPTION)) {
         put(&mut out, key::DESCRIPTION, d);
     }
+    if let Some(a) = about(form).0 {
+        put(&mut out, key::ABOUT, a);
+    }
     let mut fields = Vec::new();
     let asks = asked(&table, view);
     for (at, field) in asks.iter().copied().enumerate() {
@@ -610,7 +735,7 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
             put(&mut f, key::FORMAT, how);
         }
         let question = |k: &str| of(key::QUESTIONS).and_then(|q| q.get(name)).and_then(|q| q.get(k));
-        put(&mut f, key::LABEL, said(question(key::LABEL)).or(said(field.get("title"))).map(str::to_string).unwrap_or_else(|| words(name)));
+        let label = said(question(key::LABEL)).or(said(field.get("title"))).map(str::to_string).unwrap_or_else(|| words(name));
         if let Some(h) = said(question(key::HELP)) {
             put(&mut f, key::HELP, h);
         }
@@ -619,6 +744,10 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
         if let Some(a) = autocomplete {
             put(&mut f, key::AUTOCOMPLETE, a);
         }
+        if let Some(what) = personal(field, autocomplete, &label) {
+            put(&mut f, key::PERSONAL, what);
+        }
+        put(&mut f, key::LABEL, label);
         let c = field.get("constraints");
         // A question with a `when` that can't be worked out is asked of everyone, and required from no one.
         let condition = when(field, of(key::QUESTIONS).and_then(|q| q.get(name)), &asks[..at]);
@@ -725,7 +854,7 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
     if let Some(words) = send_label(of(key::SEND_LABEL)) {
         put(&mut out, key::SEND_LABEL, words);
     }
-    if let Some(r) = said(of(key::RETAIN)).filter(|r| is_duration(r)) {
+    if let Some(r) = retain(form) {
         put(&mut out, key::RETAIN, r);
     }
     if let Some(v) = schema.get(key::SCHEMA_VERSION).filter(|v| v.is_number()) {
@@ -1797,7 +1926,7 @@ mod tests {
         s["fields"][0]["constraints"] = json!({"required": true});
         s["fields"][5]["deprecated"] = json!(true);
         let v = json!({"id": "v", "name": "F", "layout": "form", "fields": ["gone", "twice", "notes", "cv", "made", 7], "form": {
-            "questions": {"size": {"required": true}, "lost": {}, "twice": {"label": "x"}}, "time_field": "size", "retain": "a year", "closes": "2027-01-31T23:59:59"
+            "questions": {"size": {"required": true}, "lost": {}, "twice": {"label": "x"}}, "time_field": "size", "retain": "a year", "about": {"contact": 7}, "closes": "2027-01-31T23:59:59"
         }});
         let said: Vec<String> = problems(&s, &v).unwrap().as_array().unwrap().iter().map(|p| format!("{} {} {}", p["code"].as_str().unwrap(), p["field"].as_str().unwrap_or("-"), p["key"].as_str().unwrap_or("-"))).collect();
         assert_eq!(
@@ -1805,11 +1934,71 @@ mod tests {
             [
                 "form.no-field gone fields", "form.cannot-ask twice fields", "form.cannot-ask notes fields", "form.cannot-ask cv fields", "form.question-not-asked size questions", "form.no-field lost questions",
                 "form.time-field size time_field", "form.schema-required-not-asked status fields", "form.schema-required-not-asked email fields", "form.closes - -", "form.retain - -",
-                "form.retain-without-time - -"
+                "form.about - about"
             ]
         );
         let none = problems(&schema(), &json!({"id": "v", "name": "F", "layout": "form", "form": 5})).unwrap();
         assert_eq!(none[0], json!({"code": "form.no-fields", "key": "fields"}));
+    }
+
+    #[test]
+    fn a_form_says_whos_asking() {
+        let about = |a: J| {
+            let mut v = view();
+            v["form"]["about"] = a;
+            let said: Vec<String> = problems(&schema(), &v).unwrap().as_array().unwrap().iter().filter(|p| p["code"] == "form.about").map(|p| p["part"].as_str().unwrap().to_string()).collect();
+            (definition(&schema(), &v).unwrap().get("about").cloned().unwrap_or_default(), said)
+        };
+        // What it knows, on one line each; what it doesn't stays the owners'.
+        let all = json!({"who": " Example\n Studio ", "contact": "hello@example.org", "why": "To choose.", "law": "You agree to it.", "links": [{"title": "Privacy", "address": "https://example.org/privacy", "note": "ours"}], "note": "ours"});
+        assert_eq!(about(all), (json!({"who": "Example Studio", "contact": "hello@example.org", "why": "To choose.", "law": "You agree to it.", "links": [{"title": "Privacy", "address": "https://example.org/privacy"}]}), vec![]));
+        // Nothing that turns round the words beside it.
+        assert_eq!(about(json!({"who": "Ex\u{202e}ample"})).0, json!({"who": "Example"}));
+        // Too long, or not text: not said, and it's a problem. Empty is only empty.
+        assert_eq!(about(json!({"who": "x".repeat(81), "why": 7, "law": "  ", "contact": null})), (J::Null, vec!["who".into(), "why".into()]));
+        // A link goes to a web page, and where it seems to.
+        for not in ["http://example.org", "javascript:alert(1)", "https://", "example.org", "https://example.org@example.net/", "https://example.org\\@example.net", "https://ex\u{430}mple.org"] {
+            assert_eq!(about(json!({"links": [{"title": "Read", "address": not}]})), (J::Null, vec!["links".into()]), "{not}");
+        }
+        assert_eq!(about(json!("words")), (J::Null, vec![]));
+    }
+
+    #[test]
+    fn how_long_answers_are_kept_needs_no_field_for_when_they_came() {
+        let kept = |r: &str| {
+            let mut v = view();
+            v["form"]["retain"] = json!(r);
+            v["form"].as_object_mut().unwrap().remove("time_field");
+            let wrong = problems(&schema(), &v).unwrap().as_array().unwrap().iter().any(|p| p["code"] == "form.retain");
+            (definition(&schema(), &v).unwrap().get("retain").cloned().unwrap_or_default(), wrong)
+        };
+        for r in ["P1Y", "P30D", "until_deleted"] {
+            assert_eq!(kept(r), (json!(r), false));
+        }
+        for r in ["P0D", "a year", "until deleted"] {
+            assert_eq!(kept(r), (J::Null, true), "{r}");
+        }
+    }
+
+    #[test]
+    fn a_question_says_which_personal_detail_it_asks_for() {
+        let schema = json!({"fields": [
+            {"id": "a1", "name": "contact", "type": "string", "format": "email"},
+            {"id": "a2", "name": "ring", "type": "string", "display": "phone"},
+            {"id": "a3", "name": "your_name", "type": "string"},
+            {"id": "a4", "name": "called", "type": "string"},
+            {"id": "a5", "name": "home", "type": "string"},
+            {"id": "a6", "name": "pet_name", "type": "string"},
+            {"id": "a7", "name": "name", "type": "string", "attachment": true},
+            {"id": "a8", "name": "born", "type": "date", "title": "What\u{2019}s your date of birth?"},
+            {"id": "a9", "name": "mobile", "type": "integer"},
+            {"id": "b1", "name": "address", "type": "string", "format": "uri"}
+        ]});
+        let names: Vec<J> = schema["fields"].as_array().unwrap().iter().map(|f| f["name"].clone()).collect();
+        let view = json!({"id": "f", "name": "F", "layout": "form", "fields": names, "form": {"questions": {"called": {"autocomplete": "given-name"}, "home": {"autocomplete": "address-line1"}}}});
+        let d = definition(&schema, &view).unwrap();
+        let said: Vec<Option<&str>> = d["fields"].as_array().unwrap().iter().map(|f| f.get("personal").and_then(J::as_str)).collect();
+        assert_eq!(said, [Some("email"), Some("phone"), Some("name"), Some("name"), Some("address"), None, None, Some("birthday"), None, None]);
     }
 
     #[test]
@@ -1827,7 +2016,7 @@ mod tests {
                 s["fields"][1][k] = shape.clone();
                 let _ = answered(&ops, &s, &view(), shape);
             }
-            for k in ["questions", "consent", "closes", "time_field", "hold", "max_per_person", "confirmation", "send_label", "retain"] {
+            for k in ["questions", "consent", "closes", "time_field", "hold", "max_per_person", "confirmation", "send_label", "about", "retain"] {
                 let mut v = view();
                 v["form"][k] = shape.clone();
                 let _ = answered(&ops, &schema(), &v, shape);

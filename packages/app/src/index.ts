@@ -13,6 +13,7 @@ export * from "./tableFiles.ts";
 export * from "./singleFile.ts";
 export { holdsLargeTable, readLargeTableFile, type LargeDocument } from "./largeDocument.ts";
 export * from "./tableKey.ts";
+export { textFilesBeside } from "./textFiles.ts";
 export * from "./showView.ts";
 export * from "./edits.ts";
 export type { EditLogState } from "./editLog.ts";

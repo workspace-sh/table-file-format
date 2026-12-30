@@ -30,6 +30,11 @@ export interface FormField {
   when?: { field: string; operator: string; value?: unknown }[];
   /** A question with `when` that has to be answered whenever it is asked. */
   required_when_asked?: boolean;
+  /**
+   * The personal detail it asks for: what its field or its `autocomplete` says it holds, else what its words can
+   * only mean. Absent: nothing says it's one, which isn't to say that it isn't.
+   */
+  personal?: PersonalDetail;
   /** Its choices, in order; empty for none. On an `array` field, any number of them. */
   choices: { value: string; label: string; color?: string }[];
   /**
@@ -46,6 +51,21 @@ export interface FormField {
   unsupported?: "attachment" | "relation" | "type";
 }
 
+/** What a question can be known to ask of a person. */
+export type PersonalDetail = "name" | "email" | "phone" | "address" | "birthday";
+
+/** What a form says of whoever is asking (SPEC section 4, "Who's asking"), as it's given to the person filling it in: each one line of plain text. */
+export interface FormAbout {
+  who?: string;
+  contact?: string;
+  why?: string;
+  law?: string;
+  must_answer?: string;
+  passed_on?: string;
+  complain?: string;
+  links?: { title: string; address: string }[];
+}
+
 /**
  * A form as it's given to whoever fills it in. It carries nothing the person
  * shouldn't have: not the form's `hold` rules, not the table's other fields.
@@ -56,6 +76,7 @@ export interface FormDefinition {
   title: string;
   /** Markdown. */
   description?: string;
+  about?: FormAbout;
   fields: FormField[];
   /** How many entries each person may add; any number when absent. */
   max_per_person?: number;
@@ -70,6 +91,7 @@ export interface FormDefinition {
   confirmation?: string;
   /** The send button's words, trimmed; the app's own when absent. */
   send_label?: string;
+  /** How long an answer is kept, as whoever is asking says: `until_deleted`, or an ISO 8601 duration from when it's received. */
   retain?: string;
   /** An entry through a link needs the app's stronger check against spam: a page asks the person for it. */
   extra_check?: true;
@@ -162,11 +184,12 @@ export interface FormProblem {
     | "form.schema-required-not-asked"
     /** Its `time_field` can't hold the time. */
     | "form.time-field"
-    | "form.retain-without-time"
     /** Its `closes` isn't a datetime with an offset, so it never closes. */
     | "form.closes"
-    /** Its `retain` isn't a duration. */
+    /** Its `retain` is neither a length of time nor `until_deleted`. */
     | "form.retain"
+    /** A `part` of its `about` is too long, isn't text, or is a link that isn't a web page's: it isn't shown. */
+    | "form.about"
     /** Its `send_label` isn't words of at most 40 characters, so the app's own are shown. */
     | "form.send-label"
     /** A `hold` rule that can't be worked out, so every entry is held. */
@@ -194,7 +217,9 @@ export interface FormProblem {
   /** The field's name, when it's about one. */
   field?: string;
   /** Where the form says it. */
-  key?: "fields" | "questions" | "time_field" | "hold" | "sections" | "consent_field";
+  key?: "fields" | "questions" | "time_field" | "hold" | "sections" | "consent_field" | "about";
+  /** Which of `about`'s, for `form.about`. */
+  part?: keyof FormAbout;
   message: string;
 }
 
@@ -295,12 +320,35 @@ export function checkEntry(form: FormDefinition, values: Values, given: { consen
 }
 
 /**
+ * What a form tells people before they send (SPEC section 4, "Who's asking"), the whole of it as one
+ * text: who's asking and why, how long it's kept, and its sections. Undefined where it tells nothing.
+ * Two forms that say the same have the same text, so its id (`wordingId`) is a version of it.
+ */
+export function informationText(form: FormDefinition): string | undefined {
+  const { about, retain } = form;
+  if (!about && retain === undefined) return undefined;
+  const said = (["who", "contact", "why", "law", "must_answer", "passed_on", "complain"] as const).flatMap((k) => (about?.[k] === undefined ? [] : [[k, about[k]] as const]));
+  return JSON.stringify({
+    ...(about ? { about: { ...Object.fromEntries(said), ...(about.links ? { links: about.links.map(({ title, address }) => ({ title, address })) } : {}) } } : {}),
+    ...(retain !== undefined ? { retain } : {}),
+    ...(form.sections?.length ? { sections: form.sections.map(({ title, text }) => ({ ...(title !== undefined ? { title } : {}), ...(text !== undefined ? { text } : {}) })) } : {}),
+  });
+}
+
+/** Which version that is: the id its text is kept under. */
+export function informationId(form: FormDefinition): string | undefined {
+  const text = informationText(form);
+  return text === undefined ? undefined : wordingId(text);
+}
+
+/**
  * `values` as an entry to send. It isn't checked (`checkEntry`), and leaves out empty values and any
  * not in the form. `id` is a new one unless it's given, and `at` (UTC, ending in `Z`) the time now:
- * an entry sent again has to have the id it had, so it's added once. `information` is the id of
- * what was shown with the form.
+ * an entry sent again has to have the id it had, so it's added once. It says which
+ * version of the form's information they were shown, and how long they were told it's kept.
  */
-export function makeEntry(form: FormDefinition, values: Values, given: { id?: string; at?: string; consent?: boolean; information?: string } = {}): FormEntry {
+export function makeEntry(form: FormDefinition, values: Values, given: { id?: string; at?: string; consent?: boolean } = {}): FormEntry {
+  const information = informationId(form);
   const entry = call<FormEntry>("forms.entry", {
     form,
     values: jsonOf(values),
@@ -308,7 +356,7 @@ export function makeEntry(form: FormDefinition, values: Values, given: { id?: st
     at: given.at ?? new Date().toISOString().replace(/\.\d+Z$/, "Z"),
     consent: given.consent === true,
   });
-  return { ...entry, ...(given.information !== undefined ? { information: given.information } : {}), ...(form.retain !== undefined ? { retain: form.retain } : {}) };
+  return { ...entry, ...(information !== undefined ? { information } : {}), ...(form.retain !== undefined ? { retain: form.retain } : {}) };
 }
 
 /**
@@ -483,12 +531,12 @@ function formMessage(p: Omit<FormProblem, "message">): string {
       return `the form doesn't ask for ${p.field}, which every row needs: each entry will be held`;
     case "form.time-field":
       return `the form's time_field${p.field === undefined ? "" : `, ${p.field},`} isn't a datetime field it can fill in`;
-    case "form.retain-without-time":
-      return "the form has retain and no time_field to count it from";
     case "form.closes":
       return "the form's closes isn't a datetime with an offset, so it never closes";
     case "form.retain":
-      return "the form's retain isn't an ISO 8601 duration";
+      return "the form's retain is neither an ISO 8601 duration of some length nor until_deleted";
+    case "form.about":
+      return `the form's about.${p.part} can't be shown: it's too long, isn't text, or has a link that isn't an https page's with words of its own`;
     case "form.send-label":
       return "the form's send_label isn't words of at most 40 characters, so the app's own are shown";
     case "form.hold-rule":

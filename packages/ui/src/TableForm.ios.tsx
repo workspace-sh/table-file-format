@@ -6,8 +6,8 @@
 // system colours, so it follows Light and Dark and the reader's text size.
 
 import type React from "react";
-import { useContext, useEffect, useRef, useState } from "react";
-import { Dimensions, PlatformColor, StyleSheet, View } from "react-native";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { Dimensions, Linking, PlatformColor, StyleSheet, View } from "react-native";
 import { Button, DatePicker, Form, HStack, Host, Image, Picker, ProgressView, Section, Spacer, Text, TextField, Toggle, VStack, useNativeState } from "@expo/ui/swift-ui";
 import type { TextFieldRef } from "@expo/ui/swift-ui";
 import {
@@ -39,6 +39,7 @@ import {
 import { PageGutter } from "./pageGutter";
 import { PageScrollContext } from "./pageScroll";
 import { CONSENT, TOP } from "./formFill";
+import { rowWords } from "./formInformation";
 import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureLink, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
 
 export type { FormAnswer, FormCheck, FormWords, TableFormProps } from "./formPicture";
@@ -46,8 +47,11 @@ export type { FormAnswer, FormCheck, FormWords, TableFormProps } from "./formPic
 type Act = (action: PictureAction) => void;
 type Hold = (at: string, el: TextFieldRef | null) => void;
 
+/** A contact or a link pressed: the system opens it. */
+const openAway = (address: string) => void Linking.openURL(address).catch(() => {});
+
 export function TableForm(props: TableFormProps) {
-  const { picture, act } = useFormPicture(props);
+  const { picture, act } = useFormPicture({ onOpen: openAway, ...props });
 
   // Text fields by question, for the picture's focus.
   const fields = useRef(new Map<string, TextFieldRef>());
@@ -135,7 +139,8 @@ const MIN_ROOM = 320;
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });
 
-const SECONDARY = foregroundStyle({ type: "hierarchical", style: "secondary" });
+// The system's own colour, not SwiftUI's "secondary": in a button that is a faint version of the tint, too dark to read on black.
+const SECONDARY = foregroundStyle(PlatformColor("secondaryLabel") as unknown as string);
 
 /**
  * The page shows through the form, so it meets the title above it with no
@@ -189,6 +194,16 @@ function Heading({ picture, act }: { picture: FormPicture; act: Act }) {
         {picture.description ? <Paragraphs paragraphs={picture.description} quiet /> : null}
       </VStack>
       {picture.descriptionLinks ? <Within links={picture.descriptionLinks} from={TOP} act={act} /> : null}
+      {picture.start?.lines.length ? (
+        <VStack alignment="leading" spacing={4}>
+          {picture.start.lines.map((line, i) => (
+            <Text key={i} modifiers={[font({ textStyle: "subheadline" }), WIDE]}>
+              {rowWords(line)}
+            </Text>
+          ))}
+        </VStack>
+      ) : null}
+      {picture.start?.link ? <Within links={[picture.start.link]} from={TOP} act={act} /> : null}
     </Section>
   );
 }
@@ -197,20 +212,26 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
   if (picture.sent) {
     const { paragraphs, another } = picture.sent;
     return (
-      <Section modifiers={CARD}>
-        <HStack spacing={12} alignment="top">
-          <Image systemName="checkmark.circle.fill" size={28} modifiers={[GREEN]} />
-          <Paragraphs paragraphs={paragraphs} />
-        </HStack>
-        {another ? <Button label={another} onPress={() => act({ type: "another" })} /> : null}
-      </Section>
+      <>
+        <Section modifiers={CARD}>
+          <HStack spacing={12} alignment="top">
+            <Image systemName="checkmark.circle.fill" size={28} modifiers={[GREEN]} />
+            <Paragraphs paragraphs={paragraphs} />
+          </HStack>
+          {another ? <Button label={another} onPress={() => act({ type: "another" })} /> : null}
+        </Section>
+        <Information picture={picture} act={act} />
+      </>
     );
   }
   if (picture.message) {
     return (
-      <Section modifiers={CARD}>
-        <Text modifiers={[SECONDARY]}>{picture.message}</Text>
-      </Section>
+      <>
+        <Section modifiers={CARD}>
+          <Text modifiers={[SECONDARY]}>{picture.message}</Text>
+        </Section>
+        <Information picture={picture} act={act} />
+      </>
     );
   }
   const { consent, send } = picture;
@@ -227,6 +248,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
           {consent.links ? <Within links={consent.links} from={CONSENT} act={act} /> : null}
         </Section>
       ) : null}
+      <Information picture={picture} act={act} />
       {send ? (
         // The form's one action: a filled, full-width button of its own, not a row in a card.
         <Section modifiers={[listRowBackground("clear")]} footer={send.summary ? <Wrong text={send.summary} /> : send.failure ? <Wrong text={send.failure} /> : send.why ? <Text>{send.why}</Text> : undefined}>
@@ -242,6 +264,74 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
         </Section>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Who is asking and what happens to the answers, folded: what they wrote, then what the app says, each under
+ * whose it is. Plain text throughout, never markdown: it's someone else's.
+ */
+function Information({ picture, act }: { picture: FormPicture; act: Act }) {
+  const { information } = picture;
+  if (!information) return null;
+  const { at, title, open, groups, back } = information;
+  return (
+    <>
+      <Section modifiers={[...CARD, scrollId(SCROLL_ID(at))]}>
+        <Fold title={title} open={open} onPress={() => act({ type: "fold", to: at.slice(1) })} />
+        {open && back ? <Back label={back.label} act={act} /> : null}
+      </Section>
+      {open
+        ? groups.map((group) => (
+            <Section key={group.title} modifiers={CARD} header={<Text>{group.title}</Text>}>
+              {/* Whose words these are, before them. */}
+              {group.note ? <Text modifiers={[font({ textStyle: "footnote" }), SECONDARY, WIDE]}>{group.note}</Text> : null}
+              {group.rows.map((row, i) => {
+                const words = (
+                  <VStack alignment="leading" spacing={2}>
+                    {row.label ? <Text modifiers={[font({ textStyle: "footnote" }), SECONDARY, WIDE]}>{row.label}</Text> : null}
+                    <Text modifiers={[WIDE]}>{row.text}</Text>
+                    {row.goesTo && row.goesTo !== row.text ? <Text modifiers={[font({ textStyle: "footnote" }), SECONDARY, WIDE]}>{row.goesTo}</Text> : null}
+                  </VStack>
+                );
+                const { opens } = row;
+                return opens ? (
+                  <Button key={i} onPress={() => act({ type: "open", address: opens })}>
+                    {words}
+                  </Button>
+                ) : (
+                  <Fragment key={i}>{words}</Fragment>
+                );
+              })}
+            </Section>
+          ))
+        : null}
+    </>
+  );
+}
+
+/** A folded piece's title, which opens and closes it. */
+function Fold({ title, open, onPress }: { title: string; open: boolean; onPress: () => void }) {
+  return (
+    <Button onPress={onPress} modifiers={[accessibilityLabel(`${title}, ${open ? "open" : "closed"}`)]}>
+      <HStack spacing={8}>
+        <Text modifiers={[foregroundStyle("primary"), font({ weight: "semibold" })]}>{title}</Text>
+        <Spacer />
+        <Image systemName={open ? "chevron.down" : "chevron.forward"} size={13} modifiers={[SECONDARY]} />
+      </HStack>
+    </Button>
+  );
+}
+
+/** The way back to where a link was followed from. */
+function Back({ label, act }: { label: string; act: Act }) {
+  return (
+    <Button onPress={() => act({ type: "back" })} modifiers={[accessibilityLabel(label)]}>
+      <HStack spacing={8}>
+        <Image systemName="arrow.uturn.backward" size={13} />
+        <Text>{label}</Text>
+      </HStack>
+    </Button>
   );
 }
 
@@ -298,24 +388,9 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
   return (
     // A folded section's title is its first row, so there's no header to say it twice.
     <Section modifiers={[...CARD, scrollId(SCROLL_ID(section.at))]} {...(section.header && !fold ? { header: <Text>{section.header}</Text> } : {})} footer={footer}>
-      {fold ? (
-        <Button onPress={() => act({ type: "fold", to: section.at.slice(1) })} modifiers={[accessibilityLabel(`${fold.title}, ${fold.open ? "open" : "closed"}`)]}>
-          <HStack spacing={8}>
-            <Text modifiers={[foregroundStyle("primary"), font({ weight: "semibold" })]}>{fold.title}</Text>
-            <Spacer />
-            <Image systemName={fold.open ? "chevron.down" : "chevron.right"} size={13} modifiers={[SECONDARY]} />
-          </HStack>
-        </Button>
-      ) : null}
+      {fold ? <Fold title={fold.title} open={fold.open} onPress={() => act({ type: "fold", to: section.at.slice(1) })} /> : null}
       {fold && !fold.open ? null : section.rows.map((row, i) => <Row key={i} row={row} at={section.at} act={act} hold={hold} />)}
-      {section.back ? (
-        <Button onPress={() => act({ type: "back" })} modifiers={[accessibilityLabel(section.back.label)]}>
-          <HStack spacing={8}>
-            <Image systemName="arrow.uturn.backward" size={13} />
-            <Text>{section.back.label}</Text>
-          </HStack>
-        </Button>
-      ) : null}
+      {section.back ? <Back label={section.back.label} act={act} /> : null}
     </Section>
   );
 }

@@ -60,6 +60,15 @@
           "confirmation": "Thank you. You're on the list.",
           "time_field": "made",
           "retain": "P1Y",
+          "about": {
+            "who": "Example Studio",
+            "contact": "hello@example.org",
+            "why": "To choose who joins the alpha, and to write to them.",
+            "law": "You agree to it, and can change your mind.",
+            "must_answer": "You don't have to. Without an email address we can't write to you.",
+            "links": [{"title":"Privacy policy", "address":"https://example.org/privacy", "x-note":"The owners' own."}],
+            "x-note": "The owners' own."
+          },
           "hold": [
             {"filter":[{"field":"site", "operator":"contains", "value":"://spam."}]},
             {"filter":[{"field":"size", "operator":"gte", "value":5000},{"field":"platforms", "operator":"contains", "value":"linux"}]}
@@ -76,6 +85,7 @@
             "name": "email",
             "type": "string",
             "format": "email",
+            "personal": "email",
             "label": "Email",
             "help": "We'll only use this to write to you about the alpha.",
             "required": true,
@@ -83,7 +93,7 @@
             "choices": [],
             "constraints": {"maxLength":254}
           },
-          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "personal":"name", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
           {
             "id": "7yfj9gjwqhktd",
             "name": "platforms",
@@ -129,8 +139,17 @@
         "consent": "I agree to be written to about the alpha.",
         "confirmation": "Thank you. You're on the list.",
         "retain": "P1Y",
+        "about": {
+          "who": "Example Studio",
+          "contact": "hello@example.org",
+          "why": "To choose who joins the alpha, and to write to them.",
+          "law": "You agree to it, and can change your mind.",
+          "must_answer": "You don't have to. Without an email address we can't write to you.",
+          "links": [{"title":"Privacy policy", "address":"https://example.org/privacy"}]
+        },
         "schema-version": 2
       },
+      "missing": [],
       "problems": []
     },
     {
@@ -140,12 +159,13 @@
         "id": "v4",
         "title": "Plain",
         "fields": [
-          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
-          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "personal":"name", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "personal":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
           {"id":"bq7gnk5ra8uho", "name":"notes", "type":"string", "label":"Notes", "required":false,"choices":[],"constraints":{"maxLength":255}}
         ],
         "schema-version": 2
       },
+      "missing": ["who", "contact", "why", "retain"],
       "problems": []
     },
     {
@@ -160,6 +180,7 @@
           "questions": {"friend":{"required":true},"news":{"required":true,"when":[{"field":"name", "operator":"not_empty"}]},"size":{"label":"How many?"}},
           "closes": "2027-01-31T23:59:59",
           "retain": "a year",
+          "about": {"who":"  ", "contact":"ask at the desk", "why":7, "links":[{"title":"Terms", "address":"http://example.org/terms"}]},
           "max_per_person": 0,
           "hold": [{"filter":[{"field":"size", "operator":"gt", "value":"ten"}]}]
         }
@@ -167,9 +188,10 @@
       "definition": {
         "id": "v3",
         "title": "Awkward",
+        "about": {"contact":"ask at the desk"},
         "fields": [
-          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
-          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "personal":"name", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "personal":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
           {"id":"gkqm1e9scu4do", "name":"cv", "type":"string", "label":"Cv", "required":false,"choices":[],"constraints":{"maxLength":255},"unsupported":"attachment"},
           {
             "id": "nf8wzh3x5tyra",
@@ -186,6 +208,7 @@
         ],
         "schema-version": 2
       },
+      "missing": ["who", "contact", "why", "retain"],
       "problems": [
         {"code":"form.no-field", "field":"gone", "key":"fields"},
         {"code":"form.cannot-ask", "field":"cv", "key":"fields"},
@@ -196,6 +219,8 @@
         {"code":"form.question-not-asked", "field":"size", "key":"questions"},
         {"code":"form.closes"},
         {"code":"form.retain"},
+        {"code":"form.about", "key":"about", "part":"why"},
+        {"code":"form.about", "key":"about", "part":"links"},
         {"code":"form.hold-rule", "key":"hold"}
       ]
     },
@@ -203,30 +228,33 @@
       "name": "nothing",
       "view": {"id":"v5", "name":"Nothing", "layout":"form", "fields":["gone"],"form":{"retain":"P30D"}},
       "definition": {"id":"v5", "title":"Nothing", "fields":[],"retain":"P30D", "schema-version":2},
+      "missing": ["who", "contact", "why"],
       "problems": [
         {"code":"form.no-fields", "key":"fields"},
         {"code":"form.no-field", "field":"gone", "key":"fields"},
         {"code":"form.schema-required-not-asked", "field":"name", "key":"fields"},
-        {"code":"form.schema-required-not-asked", "field":"email", "key":"fields"},
-        {"code":"form.retain-without-time"}
+        {"code":"form.schema-required-not-asked", "field":"email", "key":"fields"}
       ]
     },
     {
       "name": "contact",
-      "view": {"id":"v6", "name":"Contact", "layout":"form", "audience":"link", "fields":["name", "email", "work_email"], "form":{"time_field":"made"}},
+      "view": {"id":"v6", "name":"Contact", "layout":"form", "audience":"link", "fields":["name", "email", "work_email"], "form":{"time_field":"made", "retain":"until_deleted", "about":{"who":"Example Studio", "contact":"+44 20 7946 0000"}}},
       "definition": {
         "id": "v6",
         "title": "Contact",
+        "retain": "until_deleted",
+        "about": {"who":"Example Studio", "contact":"+44 20 7946 0000"},
         "fields": [
-          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
-          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
-          {"id":"wq8ksn3ad5ue1", "name":"work_email", "type":"string", "format":"email", "label":"Work email", "required":false,"choices":[],"constraints":{"maxLength":254}}
+          {"id":"edo3uxkf5wfry", "name":"name", "type":"string", "personal":"name", "label":"Name", "required":true,"choices":[],"constraints":{"maxLength":20}},
+          {"id":"aorkh5w1gdd37", "name":"email", "type":"string", "format":"email", "personal":"email", "label":"Email", "required":true,"choices":[],"constraints":{"maxLength":254}},
+          {"id":"wq8ksn3ad5ue1", "name":"work_email", "type":"string", "format":"email", "personal":"email", "label":"Work email", "required":false,"choices":[],"constraints":{"maxLength":254}}
         ],
         "schema-version": 2
       },
+      "missing": ["why"],
       "problems": []
     },
-    {"name":"branching","view":{"id":"v6","name":"Branching","layout":"form","fields":["name","email","platforms","size"],"form":{"questions":{"platforms":{"required":true},"size":{"required":true,"when":[{"field":"platforms","operator":"contains","value":"mac"}]}}}},"definition":{"id":"v6","title":"Branching","fields":[{"id":"edo3uxkf5wfry","name":"name","type":"string","label":"Name","required":true,"choices":[],"constraints":{"maxLength":20}},{"id":"aorkh5w1gdd37","name":"email","type":"string","format":"email","label":"Email","required":true,"choices":[],"constraints":{"maxLength":254}},{"id":"7yfj9gjwqhktd","name":"platforms","type":"array","label":"Platforms","required":true,"choices":[{"value":"mac","label":"Mac","color":"blue"},{"value":"web","label":"Web"},{"value":"linux","label":"linux"}],"constraints":{"maxItems":3}},{"id":"xjsra8cdgjcmp","name":"size","type":"integer","label":"Team size","required":false,"when":[{"field":"platforms","operator":"contains","value":"mac"}],"required_when_asked":true,"choices":[],"constraints":{"minimum":1,"maximum":10000}}],"schema-version":2},"problems":[]}
+    {"name":"branching","view":{"id":"v6","name":"Branching","layout":"form","fields":["name","email","platforms","size"],"form":{"questions":{"platforms":{"required":true},"size":{"required":true,"when":[{"field":"platforms","operator":"contains","value":"mac"}]}}}},"definition":{"id":"v6","title":"Branching","fields":[{"id":"edo3uxkf5wfry","name":"name","type":"string","personal":"name","label":"Name","required":true,"choices":[],"constraints":{"maxLength":20}},{"id":"aorkh5w1gdd37","name":"email","type":"string","format":"email","personal":"email","label":"Email","required":true,"choices":[],"constraints":{"maxLength":254}},{"id":"7yfj9gjwqhktd","name":"platforms","type":"array","label":"Platforms","required":true,"choices":[{"value":"mac","label":"Mac","color":"blue"},{"value":"web","label":"Web"},{"value":"linux","label":"linux"}],"constraints":{"maxItems":3}},{"id":"xjsra8cdgjcmp","name":"size","type":"integer","label":"Team size","required":false,"when":[{"field":"platforms","operator":"contains","value":"mac"}],"required_when_asked":true,"choices":[],"constraints":{"minimum":1,"maximum":10000}}],"schema-version":2},"missing":["who","contact","why","retain"],"problems":[]}
   ],
   "checks": [
     {

@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { lastDay } from "./answers.js";
 import { applyChanges, type BundleChange } from "./changes.js";
 import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry } from "./formLink.js";
-import { makeEntry, type FormDefinition } from "./forms.js";
+import { agreedWording } from "./agreed.js";
+import { makeEntry, wordingId, type FormDefinition } from "./forms.js";
 import { addHeldChanges, deleteHeldChanges, heldEntries } from "./held.js";
 import type { ParsedBundle, ParsedTable, TableSchema, View } from "./types.js";
 
@@ -21,7 +22,7 @@ const schema: TableSchema = {
     { id: "ddddddddddddd", name: "notes", type: "string" },
   ],
 };
-const signUp: View = { id: "f1", name: "Sign up", layout: "form", audience: "link", fields: ["name", "email"], form: { time_field: "sent", consent: "Write to me." } };
+const signUp: View = { id: "f1", name: "Sign up", layout: "form", audience: "link", fields: ["name", "email"], form: { time_field: "sent", consent: "Write to me.", retain: "P1Y", about: { who: "Example Studio", contact: "hello@example.org", why: "To write to you." } } };
 
 const bundleOf = (view: Partial<View> = {}, given: Partial<TableSchema> = {}, rows: ParsedTable["rows"] = [{ id: "r1", name: "Ada", notes: "ours" }]): ParsedBundle =>
   ({ path: "a.table", meta: {}, tables: { people: { path: "a.table/tables/people", schema: { ...schema, ...given }, rows, views: [{ id: "t1", name: "All", layout: "table" }, { ...signUp, ...view }], meta: {} } } }) as unknown as ParsedBundle;
@@ -58,17 +59,35 @@ test("what's kept of an answer: the day, its last day as its sender was told it,
     assert.ok(taken && "changes" in taken);
     return (applyChanges(bundle, taken.changes) as ParsedBundle).tables["people"]!.answers;
   };
-  const plain = bundleOf();
+  // The form everything here is made from says who's asking: without that, there's nothing to say was shown.
+  const plain = bundleOf({ form: { time_field: "sent", consent: "Write to me." } });
   const entry = entryFor(plain);
   assert.deepEqual(keptOf(plain, entry), [{ id: entry.id, form: "f1", received: "2026-12-14" }]);
 
-  const year = bundleOf({ form: { ...signUp.form, retain: "P1Y" } });
-  const told = makeEntry(questions(year), { name: "Grace" }, { at: NOW, consent: true, information: "3c9sv-version_1" });
+  const about = { who: "Ada", contact: "ada@example.org", why: "To plan the alpha." };
+  const year = bundleOf({ form: { ...signUp.form, about, retain: "P1Y", sections: [{ id: "privacy", title: "Your answers", text: "Read by two of us." }] } });
+  const told = makeEntry(questions(year), { name: "Grace" }, { at: NOW, consent: true });
   assert.equal(told.retain, "P1Y");
-  assert.deepEqual(keptOf(year, told), [{ id: told.id, form: "f1", received: "2026-12-14", until: "2027-12-14", information: "3c9sv-version_1" }]);
-  // The form says longer since, or nothing: what the sender was told stands. Shorter: that does.
+  const [answer] = keptOf(year, told)!;
+  assert.deepEqual(answer, { id: told.id, form: "f1", received: "2026-12-14", until: "2027-12-14", information: told.information });
+  // What they were shown is kept once, under its id; another answer to the same form keeps no second.
+  const taken = take(year, told);
+  assert.ok(taken && "changes" in taken);
+  const after = applyChanges(year, taken.changes) as ParsedBundle;
+  const text = agreedWording(after.tables["people"]!, told.information!)?.text;
+  assert.deepEqual(JSON.parse(text!), { about, retain: "P1Y", sections: [{ title: "Your answers", text: "Read by two of us." }] });
+  assert.equal(told.information, wordingId(text!));
+  const next = take(after, makeEntry(questions(after), { name: "Joan" }, { at: NOW, consent: true }));
+  assert.deepEqual(next && "changes" in next && next.changes.map((c) => c.op), ["insert", "answer"]);
+  // The form says longer since, or until it's deleted, or nothing: what the sender was told stands. Shorter: that does.
   const until = (retain: string | undefined) => keptOf(bundleOf({ form: { ...signUp.form, ...(retain ? { retain } : {}) } }), told)![0]!.until;
-  assert.deepEqual(["P2Y", undefined, "P30D", "no length"].map(until), ["2027-12-14", "2027-12-14", "2027-01-13", "2027-12-14"]);
+  assert.deepEqual(["P2Y", "until_deleted", undefined, "P30D", "no length"].map(until), ["2027-12-14", "2027-12-14", "2027-12-14", "2027-01-13", "2027-12-14"]);
+  // It says something else by now: which version they saw is kept, and not passed off as what the form says.
+  const changed = bundleOf({ form: { ...signUp.form, about: { ...about, why: "To sell it." }, retain: "P1Y" } });
+  assert.notEqual(makeEntry(questions(changed), { name: "Grace" }, { at: NOW, consent: true }).information, told.information);
+  const late = take(changed, told);
+  assert.ok(late && "changes" in late);
+  assert.equal(agreedWording((applyChanges(changed, late.changes) as ParsedBundle).tables["people"]!, told.information!), undefined);
   // An entry comes from a stranger: what isn't an id isn't kept.
   assert.equal(keptOf(year, { ...told, information: "call me <b>now</b>" } as never)![0]!.information, undefined);
   // Held, it has its last day too.
@@ -102,6 +121,16 @@ test("a send_label that's too long never stops a form being linked or answered: 
   assert.equal(questions(bundle).send_label, undefined);
   assert.ok(take(bundle, entryFor(bundle))?.answer === "added");
   assert.equal(questions(bundleOf({ form: { ...signUp.form, send_label: " Join " } })).send_label, "Join");
+});
+
+test("a form can't be given a link until it says who's asking, how to reach them, why and for how long; a link given already goes on working", () => {
+  const { about: _a, retain: _r, ...bare } = signUp.form!;
+  const missing = (form: View["form"]) => formLinkProblems(bundleOf({ form }), "f1")?.map((p) => [p.code, p.missing]);
+  assert.deepEqual(missing(signUp.form), []);
+  assert.deepEqual(missing(bare), [["link.about", ["who", "contact", "why", "retain"]]]);
+  assert.deepEqual(missing({ ...signUp.form, about: { ...signUp.form!.about, contact: "ask at the desk" } }), [["link.about", ["contact"]]]);
+  const bundle = bundleOf({ form: bare });
+  assert.ok(take(bundle, entryFor(bundle))?.answer === "added");
 });
 
 test("the questions hold nothing of the table but what's asked", () => {
@@ -159,7 +188,7 @@ test("an entry held for what only the table's editors see is held, and its sende
     const entry = entryFor(bundle);
     const answer = take(bundle, entry);
     assert.ok(answer?.answer === "held", code);
-    assert.deepEqual(answer.changes.map((c) => c.op), ["held", "answer"]);
+    assert.deepEqual(answer.changes.map((c) => c.op), ["held", "agreed", "answer"]);
     const change = answer.changes[0]!;
     assert.ok(change.op === "held" && change.to, code);
     assert.equal(change.id, entry.id);

@@ -19,9 +19,19 @@ import {
   AdwSwitchRow,
   AdwToolbarView,
 } from "@gtkx/jsx/adw";
-import { GtkBox, GtkButton, GtkDropDown, GtkEntry } from "@gtkx/jsx/gtk";
-import { chartPatch, chartSettings, enumOptions, type ChartBucket, type ChartType, type Field, type FilterOperator, type ViewFilter, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { GtkBox, GtkButton, GtkDropDown, GtkEntry, GtkImage, GtkListBoxRow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
+import { chartPatch, chartSettings, enumOptions, type ChartBucket, type ChartType, type Field, type FilterOperator, type View, type ViewFilter, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import {
+  aboutSections,
+  aboutSummary,
+  copyPatch,
+  copyRows,
+  deleteSectionPatch,
+  fileChanged,
+  personalNote,
+  sectionPatch,
+  type SettingsRow,
+  type TextFiles,
   OPERATOR_LABELS,
   RULE_COLORS,
   colorLabel,
@@ -91,7 +101,7 @@ import {
 import { StringList } from "./StringList.js";
 import { startAt } from "./startAt.js";
 import { useSelected } from "./useSelected.js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const label = (f: Field) => f.title ?? f.name;
 
@@ -248,6 +258,94 @@ function SortRow({
   );
 }
 
+/** A settings row that's written once for every platform (table-ui's aboutEdit), as libadwaita's own. */
+function PlainRow({ row }: { row: SettingsRow }) {
+  switch (row.kind) {
+    case "text":
+      return row.grows ? <Lines label={row.label} text={row.value} onChange={row.onChange} /> : <Line title={row.label} text={row.value} onChange={row.onChange} />;
+    case "choice":
+      return <Choice title={row.label} options={row.options} value={row.value} onChange={(v) => row.onChange(v ?? "")} />;
+    case "info":
+      return <AdwActionRow useMarkup={false} title={row.label} subtitle={row.value} />;
+    case "action":
+      return <AdwButtonRow useMarkup={false} title={row.label} {...(row.role === "add" ? { startIconName: "list-add-symbolic" } : {})} onActivated={row.onPress} />;
+    default:
+      return null;
+  }
+}
+
+/** One line typed: its text is the row's own once seeded, and each change is told. */
+function Line({ title, text, onChange }: { title: string; text: string; onChange: (text: string) => void }) {
+  const [seed] = useState(text);
+  return <AdwEntryRow useMarkup={false} title={title} text={seed} onChanged={(row) => onChange(row.getText())} />;
+}
+
+/** Several lines typed, in the group's box. */
+function Lines({ label, text, onChange }: { label: string; text: string; onChange: (text: string) => void }) {
+  const [seed] = useState(text);
+  return (
+    <GtkListBoxRow activatable={false} selectable={false}>
+      <GtkTextView wrapMode={Gtk.WrapMode.WORD_CHAR} acceptsTab={false} topMargin={12} bottomMargin={12} leftMargin={12} rightMargin={12} heightRequest={64} cssClasses={["inline"]} tooltipText={label} accessibleLabel={label}>
+        <GtkTextBuffer text={seed} onChanged={(buffer) => onChange(buffer.text)} />
+      </GtkTextView>
+    </GtkListBoxRow>
+  );
+}
+
+/** What a form tells people before they send it: who is asking, and the rest, and its longer text. */
+function AboutPage({ view, onChange, textFiles }: { view: View; onChange: ViewSettingsProps["onChange"]; textFiles: TextFiles | undefined }) {
+  const sections = view.form?.sections ?? [];
+  return (
+    <AdwPreferencesPage>
+      {aboutSections({ view, onChange, openText: () => {} }).map((section) => (
+        // A link taken out moves the ones after it up, and a field holds its own text: made again.
+        <AdwPreferencesGroup key={section.id === "about-links" ? `${section.id}-${view.form?.about?.links?.length ?? 0}` : section.id} title={section.title} description={section.footer}>
+          {section.rows.map((row) => (
+            <PlainRow key={row.id} row={row} />
+          ))}
+        </AdwPreferencesGroup>
+      ))}
+      {sections
+        .filter((s) => s.folded === true)
+        .map((s) => (
+          <LongerText key={`${s.id}-${s.from?.id ?? ""}`} view={view} section={s} onChange={onChange} files={textFiles} />
+        ))}
+    </AdwPreferencesPage>
+  );
+}
+
+/** One piece of the form's folded text, written here or copied from a file beside the table. */
+function LongerText({ view, section, onChange, files }: { view: View; section: ViewFormSection; onChange: ViewSettingsProps["onChange"]; files: TextFiles | undefined }) {
+  const [found, setFound] = useState<{ files: string[]; now: string | null }>({ files: [], now: null });
+  const from = section.from?.file;
+  // As it opens: that's when a change to the file is offered.
+  useEffect(() => {
+    if (!files) return;
+    let live = true;
+    void Promise.all([files.list().catch(() => []), from === undefined ? null : files.read(from).catch(() => null)]).then(([list, now]) => live && setFound({ files: list, now }));
+    return () => {
+      live = false;
+    };
+  }, [files, from]);
+  const copy = (file: string) =>
+    void files
+      ?.read(file)
+      .catch(() => null)
+      .then((text) => {
+        if (text !== null && text.trim()) onChange(copyPatch(view, section.id, file, text));
+      });
+  return (
+    <AdwPreferencesGroup title="Longer Text">
+      <Line title="Title" text={section.title ?? ""} onChange={(title) => onChange(sectionPatch(view, section.id, { title }))} />
+      <Lines label="Text" text={section.text ?? ""} onChange={(text) => onChange(sectionPatch(view, section.id, { text }))} />
+      {copyRows({ section, files: found.files, changed: fileChanged(section, found.now), copy }).map((row) => (
+        <PlainRow key={row.id} row={row} />
+      ))}
+      <AdwButtonRow title="Delete Text" onActivated={() => onChange(deleteSectionPatch(view, section.id))} />
+    </AdwPreferencesGroup>
+  );
+}
+
 export interface GtkViewSettingsProps extends ViewSettingsProps {
   /**
    * Bumped when a change the controls made was refused (a question
@@ -257,7 +355,9 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
   revision?: number;
 }
 
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
+export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
+  // What the form tells people: a page of its own, in place of the rest.
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
@@ -277,6 +377,16 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
   const sorts = view.sort ?? [];
   const fieldOptions = (fields: Field[]) => fields.map((f) => ({ value: f.name, label: label(f) }));
   const layouts = layoutOptions(schema, view);
+
+  if (aboutOpen && view.layout === "form") {
+    return (
+      <AdwDialog title="About This Form" contentWidth={560} contentHeight={640} onClosed={onClose}>
+        <AdwToolbarView topBar={<AdwHeaderBar start={<GtkButton iconName="go-previous-symbolic" tooltipText="Back" onClicked={() => setAboutOpen(false)} />} />}>
+          <AboutPage view={view} onChange={onChange} textFiles={textFiles} />
+        </AdwToolbarView>
+      </AdwDialog>
+    );
+  }
 
   return (
     <AdwDialog title="View Settings" contentWidth={560} contentHeight={640} onClosed={onClose}>
@@ -402,6 +512,12 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                     }}
                   />
                 ))}
+            </AdwPreferencesGroup>
+          ) : null}
+
+          {view.layout === "form" ? (
+            <AdwPreferencesGroup title="What People Are Told" description={personalNote(view, schema)}>
+              <AdwActionRow useMarkup={false} title="About This Form" subtitle={aboutSummary(view, schema)} activatable onActivated={() => setAboutOpen(true)} suffix={<GtkImage iconName="go-next-symbolic" />} />
             </AdwPreferencesGroup>
           ) : null}
 

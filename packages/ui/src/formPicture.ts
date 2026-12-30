@@ -44,6 +44,7 @@ import {
   formPieces,
   TOP,
 } from "./formFill";
+import { formInformation, INFORMATION, type AnswerFactsOf, type InformationRow } from "./formInformation";
 import { FORM_WORDS, formFormat, formRuns, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormRun, type FormWords } from "./formWords";
 
 export type { FormAnswer, FormCheck, FormWords };
@@ -77,6 +78,10 @@ export interface TableFormProps {
   lead?: FormLead;
   /** What else can be done, under the questions: each a row that does it. */
   tail?: FormAction[];
+  /** Where the answers go and what the person can do about them, as the host knows it (formInformation.ts). Absent: nothing is claimed. */
+  facts?: AnswerFactsOf;
+  /** Opens an address the person pressed (https, mailto or tel): the platform's own way, given by its drawing. */
+  onOpen?: (address: string) => void;
 }
 
 /** One thing to do, under a form's questions. */
@@ -197,6 +202,8 @@ export interface FormPicture {
   /** The description, a paragraph each, as markdown. Absent once sent, closed or already answered. */
   description?: string[];
   descriptionLinks?: PictureLink[];
+  /** Under the description, plain text: who is asking, why, and which personal details it asks for; and the way to the rest (`information`). */
+  start?: { lines: { label?: string; text: string }[]; link?: PictureLink };
   /** In a preview: what it is and what sending does. */
   preview?: string;
   /** Said in place of the questions: closed, already answered, nothing to ask. */
@@ -205,6 +212,8 @@ export interface FormPicture {
   note?: string;
   sections: PictureSection[];
   consent?: { paragraphs: string[]; on: boolean; wrong?: string; links?: PictureLink[] };
+  /** What someone is told of who is asking and of their answers, folded, just above Send. Plain text, never markdown: it's someone else's. */
+  information?: { at: string; title: string; open: boolean; groups: { title: string; note?: string; rows: InformationRow[] }[]; back?: { label: string } };
   send?: {
     label: string;
     sending: boolean;
@@ -243,6 +252,8 @@ export type PictureAction =
   | { type: "back" }
   /** A folded section's title pressed. */
   | { type: "fold"; to: string }
+  /** A contact or a link pressed, by its address. */
+  | { type: "open"; address: string }
   | { type: "another" }
   | { type: "lead" }
   /** The `n`th row of the tail pressed. */
@@ -261,7 +272,7 @@ export function draftNow(mode: "date" | "time" | "datetime", d: Date = new Date(
 }
 
 /** A form, filled in on a native platform: its picture and what to do with an action. */
-export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
+export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail, facts, onOpen }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -353,6 +364,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
   trailRef.current = trail;
   const leadRef = useRef(lead);
   leadRef.current = lead;
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
   const tailRef = useRef(tail);
   tailRef.current = tail;
 
@@ -430,6 +443,8 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
             if (!next.delete(a.to)) next.add(a.to);
             return next;
           });
+        case "open":
+          return openRef.current?.(a.address);
         case "lead":
           return leadRef.current?.onPress?.();
         case "tail":
@@ -446,7 +461,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     [tell, goTo, send],
   );
 
-  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, trail, canSubmit: onSubmit !== undefined, ...(focus ? { focus } : {}) });
+  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, trail, canSubmit: onSubmit !== undefined, facts, ...(focus ? { focus } : {}) });
   if (autoFocus) markFocus(picture, firstTyped(form));
   if (tail?.length) picture.tail = tail.map((t) => ({ label: t.label, destructive: t.destructive === true }));
   if (lead) picture.lead = { label: lead.label, value: lead.value, opens: !!lead.onPress };
@@ -455,7 +470,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
 
 /** A form's questions alone: a sheet around it has the title and the buttons. */
 export function questionsOnly(picture: FormPicture): FormPicture {
-  const { description: _d, descriptionLinks: _l, preview: _p, note: _n, send, ...rest } = picture;
+  const { description: _d, descriptionLinks: _l, start: _s, information: _i, preview: _p, note: _n, send, ...rest } = picture;
   // Why it couldn't be added is still said.
   const why = send?.summary ?? send?.failure;
   return { ...rest, title: "", ...(why ? { note: why } : {}) };
@@ -483,6 +498,7 @@ export function formPictureOf({
   opened = new Set(),
   trail = [],
   canSubmit,
+  facts,
   focus,
 }: {
   form: FormDefinition;
@@ -505,6 +521,7 @@ export function formPictureOf({
   trail?: readonly { from: string; to: string }[];
   /** There's somewhere to send it (a preview may have nowhere). */
   canSubmit: boolean;
+  facts?: AnswerFactsOf | undefined;
   focus?: { at: string; n: number };
 }): FormPicture {
   // Agreeing is a switch on the platforms that draw this picture.
@@ -552,6 +569,14 @@ export function formPictureOf({
     picture.description = paragraphs.map(worded);
     const { links } = linksIn(paragraphs);
     if (links) picture.descriptionLinks = links;
+  }
+  const told = formInformation(form, { words, format, facts, preview });
+  if (told.groups.length > 0) {
+    const came = trail.at(-1);
+    picture.information = { at: `#${INFORMATION}`, title: told.title, open: opened.has(INFORMATION), groups: told.groups, ...(came?.to === INFORMATION ? { back: { label: backTo(came.from) } } : {}) };
+  }
+  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && (told.start.length > 0 || told.groups.length > 0)) {
+    picture.start = { lines: told.start, ...(told.groups.length > 0 ? { link: { to: INFORMATION, label: told.title } } : {}) };
   }
 
   if (state.phase === "sent") {

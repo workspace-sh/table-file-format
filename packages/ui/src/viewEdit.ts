@@ -4,6 +4,7 @@
 // layout starts from. Views are SPEC section 4.
 
 import { chartPatch, chartSettings, hasChoices } from "@workspace.sh/table-core";
+import type { TextFiles } from "./aboutEdit";
 import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewForm, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import { newField, type AddableChoice } from "./fieldEdit";
 import { fieldKey } from "./fieldKey";
@@ -433,6 +434,8 @@ export interface ViewSettingsProps {
    * a new one. Absent: not said.
    */
   answersIn?: { table: string; tables: { value: string; label: string }[]; move: (to: string) => void; moveToNew: () => void };
+  /** The Markdown files beside the table, for a form's text to be copied from. Absent: it's only written here. */
+  textFiles?: TextFiles;
 }
 
 /** The choice of a new table, among the tables a form can save its answers in: no table's key, which has a slash in it. */
@@ -739,7 +742,7 @@ export function formTextPlaceholder(view: View, key: FormTextKey): string {
 }
 
 /** `map` with `key` set, or taken out when there's nothing to say; undefined once empty. */
-function withSaid<T extends object>(map: T | undefined, key: string, value: unknown): T | undefined {
+export function withSaid<T extends object>(map: T | undefined, key: string, value: unknown): T | undefined {
   const next: Record<string, unknown> = { ...(map as Record<string, unknown> | undefined) };
   if (value === "" || value === false || value === undefined) delete next[key];
   else next[key] = value;
