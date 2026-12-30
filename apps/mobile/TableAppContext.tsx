@@ -5,7 +5,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, AppState, Platform } from "react-native";
-import { BundleEntry, HISTORY_FILE, filesOfFolder, type BundleMeta, type ParsedTable } from "@workspace.sh/table-core";
+import { BundleEntry, filesOfFolder, readHistory, type BundleMeta, type ParsedTable } from "@workspace.sh/table-core";
 import { joinPath } from "@workspace.sh/table-core/io";
 import { bundles as fixtureBundles } from "@workspace.sh/table-fixtures";
 import {
@@ -274,9 +274,9 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
   // A table's history, from where appendHistory puts it: a folder, or the store.
   const historyOf = async (key: string): Promise<string | undefined> => {
     const folder = openedNow.current[bundleOf(key)];
-    if (folder) return (await expoFs.readText(joinPath(folder, BundleEntry.tables, tableNameOf(key), HISTORY_FILE))) ?? undefined;
+    if (folder) return (await readHistory(expoFs, joinPath(folder, BundleEntry.tables, tableNameOf(key)))) ?? undefined;
     if (tablesNow.current[key]?.indexed) {
-      return (await expoFs.readText(joinPath(bundleDir(bundleOf(key)), BundleEntry.tables, tableNameOf(key), HISTORY_FILE))) ?? undefined;
+      return (await readHistory(expoFs, joinPath(bundleDir(bundleOf(key)), BundleEntry.tables, tableNameOf(key)))) ?? undefined;
     }
     return (store && storedHistory(store, key)) || undefined;
   };

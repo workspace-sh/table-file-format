@@ -81,11 +81,11 @@ import {
 import { useTableApp, type SaveState } from "@workspace.sh/table-app/react";
 import { loadClosed, saveClosed } from "./closedFiles.js";
 import { measureWith, measuring } from "./measure.js";
-import { appendHistory, attachFile, attachmentsIn, bundlesIn, discardSingleFileEdits, keepSingleFileEdits, loadLibrary, openIndexHost, openSingleFile, readRows, saveBundle, type IndexHost, type Library } from "@workspace.sh/table-app/node";
+import { appendHistory, attachFile, attachmentsIn, bundlesIn, discardSingleFileEdits, historyTextIn, keepSingleFileEdits, loadLibrary, openIndexHost, openSingleFile, readRows, saveBundle, type IndexHost, type Library } from "@workspace.sh/table-app/node";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { FilePane, FilesSidebar } from "./Files.js";
-import { addressedView, HISTORY_FILE, newId, newViewId, type ParsedTable, type Row, type View, type ViewRows } from "@workspace.sh/table-core";
+import { addressedView, newId, newViewId, type ParsedTable, type Row, type View, type ViewRows } from "@workspace.sh/table-core";
 import { FewRows, useIndexedTables } from "@workspace.sh/table-gtk/embed";
 import {
   AttachmentsProvider,
@@ -645,7 +645,7 @@ export function App({
       ...(library.singleFiles ? { singleFiles: library.singleFiles } : {}),
       stored: { sidebar: loadSidebarPrefs(store), arrangements: loadArrangements(store), display: loadDisplay(store) },
       ...(startKey ? { start: { tablePath: startKey, ...(startView ? { viewId: startView } : {}) } } : {}),
-      // Each edit goes to its table's history.ndjson (SPEC section 14).
+      // Each edit goes to its table's history (SPEC section 14).
       writesHistory: true,
       closed: loadClosed(store),
     });
@@ -700,16 +700,13 @@ export function App({
   };
 
   // A table's history as its file holds it now, for the Files side to show.
-  const historyText = (key: string): string | undefined => {
-    const file = pathOf(bundleOf(key)) ? join(tableDir(key), HISTORY_FILE) : undefined;
-    return file && existsSync(file) ? readFileSync(file, "utf8") : undefined;
-  };
+  const historyText = (key: string): string | undefined => (pathOf(bundleOf(key)) ? historyTextIn(tableDir(key)) : undefined);
   const deriveOptions = {
     locale: ownLocale,
     newTableIn: "none" as const,
     attachmentsOf: (key: string) => (pathOf(bundleOf(key)) ? attachmentsIn(tableDir(key)) : []),
     // A table's history is a file in its folder: listed when it is there.
-    hasHistory: (key: string) => !!pathOf(bundleOf(key)) && existsSync(join(tableDir(key), HISTORY_FILE)),
+    hasHistory: (key: string) => !!pathOf(bundleOf(key)) && historyTextIn(tableDir(key)) !== undefined,
     fileNameOf: (bundle: string) => pathOf(bundle)?.split("/").pop(),
   };
   const tell = (heading: string, body?: string) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } });
@@ -921,10 +918,7 @@ export function App({
       // Each table's edit history goes with it, as its file holds it once what is still to write is written.
       await flush();
       const going = Object.fromEntries(Object.entries(whole).filter(([k]) => bundleOf(k) === key));
-      const withHistory = await withHistories(going, (k) => {
-        const history = pathOf(key) ? join(tableDir(k), HISTORY_FILE) : undefined;
-        return history && existsSync(history) ? readFileSync(history, "utf8") : undefined;
-      });
+      const withHistory = await withHistories(going, (k) => (pathOf(key) ? historyTextIn(tableDir(k)) : undefined));
       writeFileSync(path, await bundleToArchive(key, toBundle(withHistory, bundles, key)));
     } catch (error) {
       tell(exportFailedText(basename(path), error));

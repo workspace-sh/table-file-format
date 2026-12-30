@@ -45,7 +45,7 @@ async function editTitle(to: string): Promise<Gtk.Window> {
 }
 
 const events = (table: string) => {
-  const file = join(bundle, "tables", table, "history.ndjson");
+  const file = join(bundle, "tables", table, "history", "0001.ndjson");
   return existsSync(file) ? parseEditLog(readFileSync(file, "utf8")).events : [];
 };
 const titleOnDisk = async () => (await parseTable(join(bundle, "tables", "tasks"))).rows.find((r) => r.id === "ytjc8tj8w8ftnbf9h86s5k9jfk")?.title;

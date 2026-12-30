@@ -207,7 +207,7 @@ describe("the File menu on Linux", () => {
     // Exported at once: what is still to write is written first.
     await run("export-file");
     await waitFor(() => expect(existsSync(out)).toBe(true));
-    const onDisk = readFileSync(join(examples, "projects.table", "tables", "tasks", "history.ndjson"), "utf8");
+    const onDisk = readFileSync(join(examples, "projects.table", "tables", "tasks", "history", "0001.ndjson"), "utf8");
     const events = parseEditLog(onDisk).events;
     expect(events.map((e) => e.op === "set" && e.to)).toEqual(["Renamed task"]);
     const opened = await openArchive(new Uint8Array(readFileSync(out)), []);
@@ -220,8 +220,8 @@ describe("the File menu on Linux", () => {
     await run("open");
     expect(await screen.findByText(/\(out\.table\)/)).toBeDefined();
     const work = join(workDirFor(singleFilesHome(), out), "tables", "tasks");
-    await waitFor(() => expect(existsSync(join(work, "history.ndjson"))).toBe(true));
-    expect(readFileSync(join(work, "history.ndjson"), "utf8")).toBe(onDisk);
+    await waitFor(() => expect(existsSync(join(work, "history", "0001.ndjson"))).toBe(true));
+    expect(readFileSync(join(work, "history", "0001.ndjson"), "utf8")).toBe(onDisk);
     expect(existsSync(join(examples, "projects-2.table"))).toBe(false);
   });
 
@@ -234,7 +234,7 @@ describe("the File menu on Linux", () => {
     await openExamples({ chooseToOpen: async () => zip });
     await run("open");
     // Edited in its working folder, which has the history it came with.
-    const file = join(workDirFor(singleFilesHome(), zip), "tables", "tasks", "history.ndjson");
+    const file = join(workDirFor(singleFilesHome(), zip), "tables", "tasks", "history", "0001.ndjson");
     await waitFor(() => expect(existsSync(file)).toBe(true));
     expect(readFileSync(file, "utf8")).toBe(theirs);
     // The archive's table is on screen: edit it.

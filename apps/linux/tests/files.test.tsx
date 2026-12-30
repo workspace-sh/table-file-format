@@ -50,12 +50,12 @@ describe("the Files side on Linux", () => {
   it("a table's history isn't listed until it has one; after an edit it is, and shows the file's own text", async () => {
     const library = await loadLibrary([bundle]);
     await render(<App library={library} initialTable="crm/companies" initialView="hnmryzi51j6jz" />);
-    const file = join(bundle, "tables", "companies", "history.ndjson");
+    const file = join(bundle, "tables", "companies", "history", "0001.ndjson");
     const files = await screen.findByRole(Gtk.AccessibleRole.TOGGLE_BUTTON, { name: "Files" });
     const tablesSide = await screen.findByRole(Gtk.AccessibleRole.TOGGLE_BUTTON, { name: "Tables" });
     await userEvent.click(files);
     await screen.findAllByText("0001.ndjson");
-    expect(screen.queryAllByText("history.ndjson")).toHaveLength(0);
+    expect(screen.queryAllByText("history")).toHaveLength(0);
     // An edit, on the Tables side.
     await userEvent.click(tablesSide);
     await userEvent.click((await screen.findAllByText("Northwind Traders"))[0]!);
@@ -66,8 +66,8 @@ describe("the Files side on Linux", () => {
     await waitFor(() => expect(existsSync(file)).toBe(true));
     await userEvent.click(files);
     // Only the table that was edited has one.
-    await waitFor(() => expect(screen.queryAllByText("history.ndjson")).toHaveLength(1));
-    await userEvent.click((await screen.findAllByText("history.ndjson"))[0]!);
+    await waitFor(() => expect(screen.queryAllByText("history")).toHaveLength(1));
+    await userEvent.click((await screen.findAllByText("0001.ndjson")).at(-1)!);
     let view: Gtk.TextView | undefined;
     await waitFor(async () => {
       view = (await screen.findAllByRole(Gtk.AccessibleRole.TEXT_BOX)).find((w) => w instanceof Gtk.TextView) as Gtk.TextView | undefined;

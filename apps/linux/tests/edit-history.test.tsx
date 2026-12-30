@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { fixturesDir } from "../src/fixtures.js";
 
-// Each edit made in the app is added to its table's history.ndjson (SPEC
+// Each edit made in the app is added to its table's history (SPEC
 // section 14): read back from the file, beside the rows it changed.
 
 let dir: string;
@@ -27,7 +27,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const historyFile = (table: string) => join(bundle, "tables", table, "history.ndjson");
+const historyFile = (table: string) => join(bundle, "tables", table, "history", "0001.ndjson");
 const history = (table: string): EditEvent[] => (existsSync(historyFile(table)) ? parseEditLog(readFileSync(historyFile(table), "utf8")).events : []);
 /** Events without what differs each run. */
 const said = (events: EditEvent[]) => events.map(({ id: _id, at: _at, ...rest }) => rest);

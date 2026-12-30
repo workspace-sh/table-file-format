@@ -13,7 +13,7 @@
 
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { loadEdn } from "@workspace.sh/edn";
-import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, openArchive, pagesOf, readHeldRows, rowsServer, type OpenedBundle, type RowsRequest } from "@workspace.sh/table-app/worker";
+import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, openArchive, pagesOf, readHeldRows, rowsHoldErased, rowsServer, type OpenedBundle, type RowsRequest } from "@workspace.sh/table-app/worker";
 import {
   FIRST_ROWS_FILE,
   alterIndex,
@@ -254,7 +254,7 @@ async function openZip(req: Request & { op: "openZip" }): Promise<OpenedLarge> {
     // A large table's rows are left compressed: only their start is read here, so the
     // page has rows to show at once, however large the table. The rest is read by `ensure`.
     rowsLazily: (name, table, rows) => {
-      if (!canBeIndexed(table)) return false;
+      if (!canBeIndexed(table) || rowsHoldErased(rows.chunks(), table)) return false;
       const head = rows.head(HEAD_BYTES);
       // How many rows it holds isn't known until it's all read: judged from how many its start holds.
       // (To two figures, when judged: it is shown until the reading is done.)

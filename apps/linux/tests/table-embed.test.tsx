@@ -684,7 +684,7 @@ describe("a table edited in a document", () => {
   const tasksDir = () => join(root, "tables", "projects.table", "tables", "tasks");
   const tasksOnDisk = () => parseTable(tasksDir());
   const history = () => {
-    const file = join(tasksDir(), "history.ndjson");
+    const file = join(tasksDir(), "history", "0001.ndjson");
     return existsSync(file) ? parseEditLog(readFileSync(file, "utf8")).events : [];
   };
   const tasks = () => render(inDocument(<TableEmbed address="../tables/projects.table#table=tasks&view=juycicwios88m&embed=1" baseDir={docs} within={root} />));
@@ -791,7 +791,7 @@ describe("a table edited in a document", () => {
   it("says what was typed in a row's page when the document lets go of it, as closing the page would", async () => {
     const page = join(root, "tables", "projects.table", "tables", "projects", "bodies", "table-file-format-spike--1h38m5st7rwanz3hyjb6dy8igr.md");
     const pageHistory = () => {
-      const file = join(root, "tables", "projects.table", "tables", "projects", "history.ndjson");
+      const file = join(root, "tables", "projects.table", "tables", "projects", "history", "0001.ndjson");
       return existsSync(file) ? parseEditLog(readFileSync(file, "utf8")).events : [];
     };
     const before = readFileSync(page, "utf8");

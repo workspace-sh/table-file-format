@@ -6,7 +6,7 @@ import { ScrollView, Settings } from "react-native";
 import "react-native-gesture-handler";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Alert } from "react-native";
-import { BundleEntry, HISTORY_FILE, TABLE_TYPES, filesOfFolder, newId, newViewId, textDirection } from "@workspace.sh/table-core";
+import { BundleEntry, TABLE_TYPES, filesOfFolder, newId, newViewId, readHistory, textDirection } from "@workspace.sh/table-core";
 import type { BundleMeta, Field, ParsedTable, Row, TableSchema, View, ViewRows } from "@workspace.sh/table-core";
 import { bundles as fixtureBundles } from "@workspace.sh/table-fixtures";
 import {
@@ -705,7 +705,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
         const now = stateRef.current;
         const going = await withHistories(whole, async (key) => {
           const folder = now.opened[bundleOf(key)] ?? (now.tables[key]?.indexed ? bundleDir(bundleOf(key)) : undefined);
-          if (folder) return (await desktopFs.readText(joinPath(folder, BundleEntry.tables, tableNameOf(key), HISTORY_FILE))) ?? undefined;
+          if (folder) return (await readHistory(desktopFs, joinPath(folder, BundleEntry.tables, tableNameOf(key)))) ?? undefined;
           return (store && storedHistory(store, key)) || undefined;
         });
         // An opened document's attachments, and files no reader knows, go with it (SPEC section 13).
@@ -851,7 +851,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
     Object.keys(state.tables).filter((key) => historyFolder(key) !== undefined),
     async (key) => {
       const folder = historyFolder(key);
-      return folder ? ((await desktopFs.readText(joinPath(folder, BundleEntry.tables, tableNameOf(key), HISTORY_FILE))) ?? undefined) : undefined;
+      return folder ? ((await readHistory(desktopFs, joinPath(folder, BundleEntry.tables, tableNameOf(key)))) ?? undefined) : undefined;
     },
   );
   rereadHistory.current = folderHistories.reread;
@@ -869,7 +869,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   const [newFieldAsk, setNewFieldAsk] = useState(0);
   const shownLayoutRef = useRef(view?.layout);
   shownLayoutRef.current = view?.layout;
-  // Which tables have a history: one gaining its first lists its history.ndjson.
+  // Which tables have a history: one gaining its first lists its history.
   const historied = Object.keys(tables).filter((key) => historyText(key) !== undefined).join("\n");
   const files = useMemo(
     () => derived.filesTree.map((b) => ({ ...b, name: folderPaths[b.bundle] ? `${folderName(b.bundle)}/` : b.name })),

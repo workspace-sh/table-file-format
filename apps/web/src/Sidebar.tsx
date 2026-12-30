@@ -419,7 +419,7 @@ interface SidebarProps {
   onFilesMode: (files: boolean) => void;
   /** A table's attachment file names, by its `bundle/table` key. */
   attachmentsOf: (tableKey: string) => string[];
-  /** The tables with a history, by `bundle/table` key: the Files side lists their history.ndjson. */
+  /** The tables with a history, by `bundle/table` key: the Files side lists their history. */
   withHistory: readonly string[];
   /** The file shown in place of a view, if any. */
   shownFile: ShownFile | null;
@@ -654,7 +654,7 @@ function FilesTree({
   onToggleFile: (bundle: string) => void;
   activeTablePath: string;
   attachmentsOf: (tableKey: string) => string[];
-  /** The tables with a history, by `bundle/table` key: the Files side lists their history.ndjson. */
+  /** The tables with a history, by `bundle/table` key: the Files side lists their history. */
   withHistory: readonly string[];
   shownFile: ShownFile | null;
   onShowFile: (file: ShownFile) => void;

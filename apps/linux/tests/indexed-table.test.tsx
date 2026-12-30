@@ -249,7 +249,7 @@ describe("a table held in the index on Linux", () => {
   it("its edits go to its history as any table's: a cell edited, then undone, each with what the index held", async () => {
     await openTasks();
     const history = () => {
-      const file = join(bundle, "tables", "tasks", "history.ndjson");
+      const file = join(bundle, "tables", "tasks", "history", "0001.ndjson");
       return existsSync(file) ? parseEditLog(readFileSync(file, "utf8")).events.map(({ id: _id, at: _at, ...rest }) => rest) : [];
     };
     const first = await cellOf("Land .table extension");
