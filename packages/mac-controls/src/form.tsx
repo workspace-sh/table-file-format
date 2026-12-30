@@ -8,7 +8,7 @@
 // there is no height at all, and the form would be drawn as nothing.
 
 import { useContext, useState } from "react";
-import { requireNativeComponent, StyleSheet, type ViewProps } from "react-native";
+import { Linking, requireNativeComponent, StyleSheet, type ViewProps } from "react-native";
 import { PageScrollContext } from "@workspace.sh/table-ui";
 import { useFormPicture, type PictureAction } from "@workspace.sh/table-ui/form";
 import type { FormSlot } from "@workspace.sh/table-ui/shared";
@@ -22,8 +22,11 @@ const NativeForm = requireNativeComponent<
   }
 >("TableFormView");
 
+/** A contact or a link pressed: the system opens it. */
+const openAway = (address: string) => void Linking.openURL(address).catch(() => {});
+
 export const MacForm: FormSlot = (props) => {
-  const { picture, act } = useFormPicture(props);
+  const { picture, act } = useFormPicture({ onOpen: openAway, ...props });
   const paged = useContext(PageScrollContext) !== null;
   // Until the form has said how tall it is: a point, so it's laid out and can measure itself.
   const [height, setHeight] = useState(1);
