@@ -139,7 +139,8 @@ const MIN_ROOM = 320;
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });
 
-const SECONDARY = foregroundStyle({ type: "hierarchical", style: "secondary" });
+// The system's own colour, not SwiftUI's "secondary": in a button that is a faint version of the tint, too dark to read on black.
+const SECONDARY = foregroundStyle(PlatformColor("secondaryLabel") as unknown as string);
 
 /**
  * The page shows through the form, so it meets the title above it with no
