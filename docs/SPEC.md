@@ -1621,7 +1621,11 @@ or multiple-choice questions can never take a large entry:
   row's. An entry's MUST be 26 characters of that alphabet: it comes from a
   stranger, and an id is used in file names. An entry whose `id` is already
   a row's adds nothing: it is the same entry delivered twice, or one made to
-  replace a row it may not.
+  replace a row it may not. An app that keeps a log of the table's changes
+  MUST NOT add an entry whose `id` that log has had, as a row or held, and
+  since deleted: whoever sent it, sending it again doesn't undo the
+  deletion. The `id` is all it needs to keep to know it by, and the sender
+  is told what one delivered twice is told.
 - `form` is the form view's `id`. `at` is when its sender says it was made,
   in UTC, ending in `Z`. It is the sender's word and nothing more: the row's
   `time_field` is given the time the entry was received, by the receiver's
