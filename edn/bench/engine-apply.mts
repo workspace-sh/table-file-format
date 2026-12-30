@@ -88,7 +88,7 @@ const held = holdRows(
   schema.fields.map((f) => f.name),
   rows,
 );
-const one = (i: number): BundleChange => ({ op: "set", table: "t", row: ids[at(i)]!, field, to: `edited ${i}` });
+const one = (i: number): BundleChange => ({ op: "set", table: "t", row: ids[at(i)]!, field, to: `edited ${i}`, change: `c${i}` });
 say("engine", "one cell", await timed((i) => applyToHeld(held, table, [one(i) as never])));
 say(
   "engine",
@@ -99,7 +99,7 @@ say("engine", "a row moved", await timed((i) => applyToHeld(held, table, [{ op: 
 say(
   "engine",
   "a row removed",
-  await timed((i) => applyToHeld(held, table, [{ op: "delete", table: "t", row: ids[at(i) + 2]!, values: rows[at(i) + 2]! }])),
+  await timed((i) => applyToHeld(held, table, [{ op: "delete", table: "t", row: ids[at(i) + 2]!, change: "d" }])),
 );
 
 // With the problems the edit made and ended asked for, as an app asks on every edit.
@@ -114,7 +114,7 @@ const bundle: ParsedBundle = { path: "", meta: {} as never, tables: { t: table }
 say("memory: applyChanges", "one cell", await timed((i) => applyChanges(bundle, [one(i)])));
 say("memory: applyChanges", "a row added", await timed((i) => applyChanges(bundle, [{ op: "insert", table: "t", row: `new-${i}`, values: { id: `new-${i}`, [field]: "new" }, after: ids[at(i)]! }])));
 say("memory: applyChanges", "a row moved", await timed((i) => applyChanges(bundle, [{ op: "move", table: "t", row: ids[at(i) + 1]!, after: ids[100 + i]! }])));
-say("memory: applyChanges", "a row removed", await timed((i) => applyChanges(bundle, [{ op: "delete", table: "t", row: ids[at(i) + 2]!, values: rows[at(i) + 2]! }])));
+say("memory: applyChanges", "a row removed", await timed((i) => applyChanges(bundle, [{ op: "delete", table: "t", row: ids[at(i) + 2]!, change: "d" }])));
 
 // The index, as today.
 const dir = mkdtempSync(join(tmpdir(), "engine-apply-"));

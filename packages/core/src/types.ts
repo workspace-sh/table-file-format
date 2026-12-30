@@ -593,6 +593,47 @@ export interface HeldEntry {
   earlier?: { name: string; id: string; value: unknown }[];
 }
 
+/**
+ * What's kept of an answer a form took: one line of `answers.ndjson` (SPEC
+ * section 4, "What is kept of an answer").
+ */
+export interface Answer {
+  /** Its row's id, or its held entry's. */
+  id: string;
+  /** The form view's id. */
+  form: string;
+  /** The day it was received, by the receiver's clock (YYYY-MM-DD). */
+  received: string;
+  /** The last day it's kept, fixed when it was received; absent when the form didn't say how long. */
+  until?: string;
+  /** Which version of the form's information its sender was shown. */
+  information?: string;
+}
+
+/** Something erased for good: one line of `erased.ndjson` (SPEC section 15). */
+export interface Erasure {
+  /** The erasure's own, which a value written after it names. */
+  id: string;
+  /** The row's id. */
+  row: string;
+  /** The field's `id`, when one field was erased and not the row. */
+  field?: string;
+  /** The day (YYYY-MM-DD). */
+  on: string;
+  /** Why: `asked` by whoever sent it, its time was up (`expired`), or someone chose to (`chosen`). Another is kept as it is. */
+  reason: "asked" | "expired" | "chosen" | (string & {});
+}
+
+/** The changes to a row that a later one names (changes.ts). Only their ids. */
+export interface RowSeen {
+  /** Its latest edits: one, unless two were made apart. */
+  last?: string[];
+  /** The changes that deleted it, while it's deleted. */
+  deleted?: string[];
+  /** The changes that took it out of the held entries, while it's neither held nor a row. */
+  taken?: string[];
+}
+
 // ---- Parsed Table ----
 
 /** A line of `rows.ndjson` that couldn't be read as a row, and the row it came after (null: before every row). */
@@ -681,11 +722,12 @@ export interface ParsedTable {
     checked?: import("./problems.js").IndexCheck | "checking";
   };
   /**
-   * Its edit history, as `history.ndjson` holds it (SPEC section 14):
-   * carried whole, so a table that travels as an archive keeps it. Set by
-   * the archive reader; the directory reader leaves the file where it is.
-   * A writer never changes a history that is on disk: the directory
-   * writer puts this text there only when there is no file yet.
+   * Its edit history, as its `history/` files hold it, one after another
+   * (SPEC section 14): carried whole, so a table that travels as an archive
+   * keeps it. Set by the archive reader; the directory reader leaves the
+   * files where they are. The directory writer puts this text there only
+   * when there is no history yet, and changes one that is there only to
+   * erase from it.
    */
   history?: string;
   /**
@@ -705,6 +747,24 @@ export interface ParsedTable {
   agreed?: AgreedWording[];
   /** Lines of `agreed.ndjson` that couldn't be read, kept as they were. */
   unreadAgreed?: string[];
+  /** What's kept of each answer its forms took, as `answers.ndjson` holds it: every line read. `answers()` says which count. */
+  answers?: Answer[];
+  /** Lines of `answers.ndjson` that couldn't be read, kept as they were. */
+  unreadAnswers?: string[];
+  /**
+   * What was erased from it, as `erased.ndjson` holds it (SPEC section 15).
+   * A reader gives none of it back, and a writer never writes any: see
+   * `withoutErased()`.
+   */
+  erased?: Erasure[];
+  /** Lines of `erased.ndjson` that couldn't be read, kept as they were. */
+  unreadErased?: string[];
+  /**
+   * The changes made to its rows that a later change names (`diffBundle`,
+   * `applyChanges`), by row. Not in any file: whoever keeps one `.table` in
+   * more than one place keeps it with its own copy of the table.
+   */
+  changed?: Record<string, RowSeen>;
   /**
    * Parse-level diagnostics from the skip-and-collect reader —
    * malformed NDJSON lines, rows missing a system id, malformed
@@ -729,7 +789,7 @@ export interface ParsedBundle {
   path: string;
   /**
    * What a single-file `.table` (SPEC section 13) holds besides what's
-   * parsed: `attachments/`, each table's `history.ndjson`, and files no
+   * parsed: `attachments/`, each table's `history/`, and files no
    * reader knows, by path inside `<name>.table/`, as their bytes. A
    * single-file save writes them back as they are. A folder's stay on
    * disk, and aren't read here (`filesOfFolder` reads them to save the

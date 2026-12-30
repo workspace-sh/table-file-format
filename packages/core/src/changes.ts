@@ -9,11 +9,21 @@
 // A change names one cell, one row or one property, so edits to different
 // ones all survive. Two edits to one cell: the later in the caller's order
 // stands. A row deleted by one side and edited by the other is kept, with the
-// edit: a delete says what it saw, and a row that has since differed, or that
-// is edited after, comes back. No edit disappears without someone choosing it.
+// edit: a delete names the last change to the row its writer had seen, and an
+// edit that isn't among those brings the row back. No edit disappears without
+// someone choosing it. A second copy of a row that was deleted is no edit:
+// only an insert that names the deletion puts it back.
+//
+// An erasure is final, and the other way round (SPEC section 15): an edit
+// made by someone who hadn't seen it goes with what was erased, wherever in
+// the order it comes. `settle.ts` works out which changes stand.
 
 import { agreedWordings } from "./agreed.js";
-import type { BundleMeta, CellFormula, Field, AgreedWording, HeldEntry, ParsedBundle, ParsedTable, Row, View } from "./types.js";
+import { answers } from "./answers.js";
+import { AFTER_ERASING, Erased, eraseInBundle, erasures, withoutErased } from "./erase.js";
+import { newId } from "./id.js";
+import { settled, type SettledChange } from "./settle.js";
+import type { Answer, BundleMeta, CellFormula, Erasure, Field, AgreedWording, HeldEntry, ParsedBundle, ParsedTable, Row, View } from "./types.js";
 
 /** A table's content, for a table added whole. */
 export interface TableContent {
@@ -27,15 +37,30 @@ export interface TableContent {
   heldEntries?: HeldEntry[];
   /** What its forms' consents said (SPEC section 4, "Text in a form"). */
   agreed?: AgreedWording[];
+  /** What's kept of each answer its forms took (SPEC section 4, "What is kept of an answer"). */
+  answers?: Answer[];
+  /** What was erased from it (SPEC section 15). */
+  erased?: Erasure[];
+}
+
+/** What a change to a row says of itself, for a later one to have seen or not. */
+export interface RowChangeNames {
+  /** This change's own name: random, one for everything a diff finds. */
+  change: string;
+  /** The last changes to the row its writer had seen; absent when there were none. */
+  saw?: string[];
 }
 
 export type BundleChange =
-  | { op: "set"; table: string; row: string; field: string; to?: unknown }
-  | { op: "insert"; table: string; row: string; values: Row; after: string | null; page?: string; cells?: CellFormula[] }
-  | { op: "delete"; table: string; row: string; values: Row; page?: string; cells?: CellFormula[] }
+  /** `after`: the erasures of this field its writer had seen (SPEC section 15). */
+  | ({ op: "set"; table: string; row: string; field: string; to?: unknown; after?: string[] } & RowChangeNames)
+  /** `saw`, with a `change`: the deletion it puts the row back after. Without, it's a row added. */
+  | ({ op: "insert"; table: string; row: string; values: Row; after: string | null; page?: string; cells?: CellFormula[] } & Partial<RowChangeNames>)
+  /** Never what the row held: whoever has it knows, and nobody else is told. */
+  | ({ op: "delete"; table: string; row: string } & RowChangeNames)
   | { op: "move"; table: string; row: string; after: string | null }
-  | { op: "page"; table: string; row: string; to?: string }
-  | { op: "cell"; table: string; row: string; field: string; to?: CellFormula }
+  | ({ op: "page"; table: string; row: string; to?: string } & RowChangeNames)
+  | ({ op: "cell"; table: string; row: string; field: string; to?: CellFormula; after?: string[] } & RowChangeNames)
   | { op: "field"; table: string; name: string; to?: Field }
   | { op: "field-order"; table: string; names: string[] }
   | { op: "view"; table: string; id: string; to?: View }
@@ -43,7 +68,12 @@ export type BundleChange =
   | { op: "meta"; table: string | null; key: string; to?: unknown }
   | { op: "schema"; table: string; key: string; to?: unknown }
   /** A held entry (SPEC section 4, "Held entries"): held with `to`, taken out without. */
-  | { op: "held"; table: string; id: string; to?: HeldEntry }
+  | ({ op: "held"; table: string; id: string; to: HeldEntry } & Partial<RowChangeNames>)
+  | { op: "held"; table: string; id: string; to?: undefined; change: string }
+  /** What's kept of an answer (SPEC section 4, "What is kept of an answer"). */
+  | { op: "answer"; table: string; id: string; to: Answer }
+  /** Something erased for good (SPEC section 15). */
+  | { op: "erase"; table: string; erasure: Erasure }
   /** A consent's wording (SPEC section 4, "Text in a form"): kept with `to`, taken out without. */
   | { op: "agreed"; table: string; id: string; to?: AgreedWording }
   | { op: "table-add"; table: string; content: TableContent }
@@ -133,10 +163,30 @@ function diffProps(
   return out;
 }
 
-function diffTable(name: string, before: ParsedTable, after: ParsedTable): BundleChange[] {
-  assertLoaded(name, before);
-  assertLoaded(name, after);
+function diffTable(name: string, was: ParsedTable, now: ParsedTable, change: string): BundleChange[] {
+  assertLoaded(name, was);
+  assertLoaded(name, now);
   const out: BundleChange[] = [];
+
+  // Erasures first, and neither side as holding what they ended: it isn't a change that it's gone, or that an old copy has it still.
+  const erased = erasures(was.erased, now.erased);
+  const said = new Set((was.erased ?? []).map(e => e.id));
+  for (const erasure of erased) if (!said.has(erasure.id)) out.push({ op: "erase", table: name, erasure: copy(erasure) });
+  const before = withoutErased(was, erased);
+  const after = withoutErased(now, erased);
+  const ended = new Erased(erased, after.schema);
+  /** What a change to a row names: itself, and the last changes to the row there have been here. */
+  const namesOf = (row: string): { change: string; saw?: string[] } => {
+    const last = before.changed?.[row]?.last;
+    return { change, ...(last?.length ? { saw: [...last] } : {}) };
+  };
+  /** The changes that deleted a row, or took it out of the held entries: what putting it back names. */
+  const takenOut = (row: string): string[] => [...(before.changed?.[row]?.deleted ?? []), ...(before.changed?.[row]?.taken ?? [])];
+  /** The erasures of a row's field that what's there now came after. */
+  const erasuresSeen = (row: string, field: string, named: unknown): { after?: string[] } => {
+    const mine = ended.of(row, field).filter(id => Array.isArray(named) && named.includes(id));
+    return mine.length > 0 ? { after: mine } : {};
+  };
 
   // Fields first, so a change to a new field's cells has its field.
   const beforeFields = new Map(before.schema.fields.map(f => [f.name, f]));
@@ -166,18 +216,13 @@ function diffTable(name: string, before: ParsedTable, after: ParsedTable): Bundl
   const afterRows = new Map(after.rows.map(r => [r.id, r]));
 
   for (const row of before.rows) {
-    if (afterRows.has(row.id)) continue;
-    const page = before.bodies?.[row.id];
-    const cells = cellsOfRow(before.cells, row.id);
-    out.push({
-      op: "delete",
-      table: name,
-      row: row.id,
-      values: copy(storedRow(row, computed)),
-      ...(page === undefined ? {} : { page }),
-      ...(cells.length ? { cells: copy(cells) } : {}),
-    });
+    if (!afterRows.has(row.id)) out.push({ op: "delete", table: name, row: row.id, ...namesOf(row.id) });
   }
+
+  // An entry added as a row is taken out before its row is put in, which says so: it's no copy of one deleted.
+  const heldBefore = before.heldEntries?.length ? heldById(before) : new Map<string, HeldEntry>();
+  const heldNow = after.heldEntries?.length ? heldById(after) : new Map<string, HeldEntry>();
+  for (const id of heldBefore.keys()) if (!heldNow.has(id)) out.push({ op: "held", table: name, id, change });
 
   // Rows kept: those out of order move, after the row now before them.
   const beforeIndex = new Map(before.rows.map((r, i) => [r.id, i]));
@@ -191,6 +236,7 @@ function diffTable(name: string, before: ParsedTable, after: ParsedTable): Bundl
     if (old === undefined) {
       const page = after.bodies?.[row.id];
       const cells = cellsOfRow(after.cells, row.id);
+      const back = [...takenOut(row.id), ...(heldBefore.has(row.id) && !heldNow.has(row.id) ? [change] : [])];
       out.push({
         op: "insert",
         table: name,
@@ -199,17 +245,18 @@ function diffTable(name: string, before: ParsedTable, after: ParsedTable): Bundl
         after: previous,
         ...(page === undefined ? {} : { page }),
         ...(cells.length ? { cells: copy(cells) } : {}),
+        ...(back.length > 0 ? { change, saw: back } : {}),
       });
       return;
     }
     if (movers.has(row.id)) out.push({ op: "move", table: name, row: row.id, after: previous });
     for (const field of new Set([...Object.keys(row), ...Object.keys(old)])) {
-      if (field === "id" || computed.has(field) || same(old[field], row[field])) continue;
-      out.push({ op: "set", table: name, row: row.id, field, ...(isEmpty(row[field]) ? {} : { to: copy(row[field]) }) });
+      if (field === "id" || field === AFTER_ERASING || computed.has(field) || same(old[field], row[field])) continue;
+      out.push({ op: "set", table: name, row: row.id, field, ...(isEmpty(row[field]) ? {} : { to: copy(row[field]) }), ...namesOf(row.id), ...erasuresSeen(row.id, field, row[AFTER_ERASING]) });
     }
     if (!same(before.bodies?.[row.id], after.bodies?.[row.id])) {
       const to = after.bodies?.[row.id];
-      out.push({ op: "page", table: name, row: row.id, ...(to === undefined ? {} : { to }) });
+      out.push({ op: "page", table: name, row: row.id, ...(to === undefined ? {} : { to }), ...namesOf(row.id) });
     }
   });
 
@@ -217,11 +264,11 @@ function diffTable(name: string, before: ParsedTable, after: ParsedTable): Bundl
   const afterCells = cellLines(after.cells);
   for (const [key, line] of afterCells) {
     if (!beforeRows.has(line.id) || same(beforeCells.get(key), line)) continue;
-    out.push({ op: "cell", table: name, row: line.id, field: line.field, to: copy(line) });
+    out.push({ op: "cell", table: name, row: line.id, field: line.field, to: copy(line), ...namesOf(line.id), ...erasuresSeen(line.id, line.field, line[AFTER_ERASING]) });
   }
   for (const [key, line] of beforeCells) {
     if (!afterRows.has(line.id) || afterCells.has(key)) continue;
-    out.push({ op: "cell", table: name, row: line.id, field: line.field });
+    out.push({ op: "cell", table: name, row: line.id, field: line.field, ...namesOf(line.id), ...erasuresSeen(line.id, line.field, line[AFTER_ERASING]) });
   }
 
   const beforeViews = new Map(before.views.map(v => [v.id, v]));
@@ -242,8 +289,12 @@ function diffTable(name: string, before: ParsedTable, after: ParsedTable): Bundl
       ...(to === undefined ? {} : { to }),
     })),
   );
-  out.push(...diffHeld(name, before, after));
+  out.push(...diffHeld(name, before, after, change));
   out.push(...diffAgreed(name, before, after));
+  if (after.answers?.length) {
+    const kept = new Map(answers(before).map(a => [a.id, a]));
+    for (const a of answers(after)) if (!same(kept.get(a.id), a)) out.push({ op: "answer", table: name, id: a.id, to: copy(a) });
+  }
   return out;
 }
 
@@ -264,37 +315,46 @@ function heldById(table: ParsedTable): Map<string, HeldEntry> {
   return out;
 }
 
-function diffHeld(name: string, before: ParsedTable, after: ParsedTable): BundleChange[] {
-  if (!before.heldEntries?.length && !after.heldEntries?.length) return [];
+/** Entries held, or held again with something else said of them. Those taken out are said before the rows (diffTable). */
+function diffHeld(name: string, before: ParsedTable, after: ParsedTable, change: string): BundleChange[] {
+  if (!after.heldEntries?.length) return [];
   const was = heldById(before);
-  const now = heldById(after);
   const rows = new Set(after.rows.map(r => r.id));
   const out: BundleChange[] = [];
-  // An entry added as a row is taken out by its insert, and said here too, as adding it is.
-  for (const id of was.keys()) if (!now.has(id)) out.push({ op: "held", table: name, id });
-  for (const [id, entry] of now) {
+  for (const [id, entry] of heldById(after)) {
     if (rows.has(id) || same(was.get(id), entry)) continue;
-    if (was.has(id)) out.push({ op: "held", table: name, id });
-    out.push({ op: "held", table: name, id, to: copy(entry) });
+    if (was.has(id)) out.push({ op: "held", table: name, id, change });
+    const seen = before.changed?.[id];
+    const back = [...(seen?.deleted ?? []), ...(seen?.taken ?? []), ...(was.has(id) ? [change] : [])];
+    out.push({ op: "held", table: name, id, to: copy(entry), ...(back.length > 0 ? { change, saw: back } : {}) });
   }
   return out;
 }
 
-/** What changed from `before` to `after`, as values that can be stored or sent. */
-export function diffBundle(before: ParsedBundle, after: ParsedBundle): BundleChange[] {
+/**
+ * What changed from `before` to `after`, as values that can be stored or sent.
+ *
+ * `before` is the bundle as these changes' writer last had it with everyone
+ * else's applied (`applyChanges`' answer): it knows which changes to each row
+ * that was (`ParsedTable.changed`), which these then name. Give its answer
+ * back as `before` next time, or what was seen is forgotten and a delete
+ * reads as made without having seen the row's last edit.
+ */
+export function diffBundle(before: ParsedBundle, after: ParsedBundle, options: { change?: string } = {}): BundleChange[] {
+  const change = options.change ?? newId();
   const out: BundleChange[] = [];
   for (const [name, table] of Object.entries(after.tables)) {
     const old = before.tables[name];
     if (old !== undefined) {
-      out.push(...diffTable(name, old, table));
+      out.push(...diffTable(name, old, table, change));
       continue;
     }
     assertLoaded(name, table);
-    const { schema, rows, views, meta, bodies, cells, heldEntries, agreed } = table;
+    const { schema, rows, views, meta, bodies, cells, heldEntries, agreed, answers: kept, erased } = withoutErased(table);
     out.push({
       op: "table-add",
       table: name,
-      content: copy({ schema, rows, views, meta, ...(bodies ? { bodies } : {}), ...(cells ? { cells } : {}), ...(heldEntries?.length ? { heldEntries } : {}), ...(agreed?.length ? { agreed } : {}) }),
+      content: copy({ schema, rows, views, meta, ...(bodies ? { bodies } : {}), ...(cells ? { cells } : {}), ...(heldEntries?.length ? { heldEntries } : {}), ...(agreed?.length ? { agreed } : {}), ...(kept?.length ? { answers: kept } : {}), ...(erased?.length ? { erased } : {}) }),
     });
   }
   for (const name of Object.keys(before.tables)) if (!(name in after.tables)) out.push({ op: "table-remove", table: name });
@@ -321,12 +381,35 @@ function setProp(target: Record<string, unknown>, key: string, to: unknown): voi
   else target[key] = copy(to);
 }
 
-/** The bundle with these changes applied, in this order. The bundle given isn't changed. */
+/**
+ * The bundle with these changes applied, in this order. The bundle given isn't
+ * changed. An edit can bring back a row deleted among the same changes; what
+ * a row deleted by an earlier call held is gone, so whoever may still get an
+ * edit older than a delete applies both together.
+ */
 export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChange[]): ParsedBundle {
-  const out: ParsedBundle = { ...bundle, meta: { ...bundle.meta } as BundleMeta, tables: {} };
+  const standing = settled(bundle, changes);
+  return withChanged(applySettled(bundle, standing.changes), standing.changed);
+}
+
+/** The bundle, each table knowing the changes made to its rows. */
+export function withChanged(bundle: ParsedBundle, changed: ReadonlyMap<string, ParsedTable["changed"]>): ParsedBundle {
+  const tables = { ...bundle.tables };
+  for (const [name, seen] of changed) {
+    const table = tables[name];
+    if (!table || (seen === undefined && table.changed === undefined)) continue;
+    const { changed: _, ...rest } = table;
+    tables[name] = seen === undefined ? rest : { ...rest, changed: seen };
+  }
+  return { ...bundle, tables };
+}
+
+/** Changes that stand (settle.ts), applied. */
+export function applySettled(bundle: ParsedBundle, changes: readonly SettledChange[]): ParsedBundle {
+  let out: ParsedBundle = { ...bundle, meta: { ...bundle.meta } as BundleMeta, tables: {} };
   // Only what the changes reach is new: a table, row or view they don't touch
   // stays the same object, so a view showing it has nothing to draw again.
-  const opsOn = new Map<string, Set<BundleChange["op"]>>();
+  const opsOn = new Map<string, Set<SettledChange["op"]>>();
   for (const c of changes) {
     if (c.table === null) continue;
     if (!opsOn.has(c.table)) opsOn.set(c.table, new Set());
@@ -351,6 +434,7 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
       ...(table.cells ? { cells: [...table.cells] } : {}),
       ...(table.heldEntries ? { heldEntries: [...table.heldEntries] } : {}),
       ...(table.agreed ? { agreed: [...table.agreed] } : {}),
+      ...(table.answers ? { answers: [...table.answers] } : {}),
     };
   }
   // Rows copied so far: a row is copied once, the first time a change writes to it.
@@ -381,7 +465,8 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
     return back;
   };
 
-  for (const change of changes) {
+  for (let i = 0; i < changes.length; i++) {
+    const change = changes[i]!;
     if (change.op === "meta" && change.table === null) {
       setProp(out.meta as Record<string, unknown>, change.key, change.to);
       continue;
@@ -418,12 +503,7 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
         const at = table.rows.findIndex(r => r.id === change.row);
         if (at === -1) break;
         const row = table.rows[at]!;
-        const computed = computedOf(table);
-        // Changed since the deleting side saw it: that edit stands, and so does the row.
-        if (!same(storedRow(row, computed), storedRow(change.values, computed))) break;
-        if (!same(table.bodies?.[change.row], change.page)) break;
         const cells = cellsOfRow(table.cells, change.row);
-        if (!same(cells, change.cells ?? [])) break;
         const page = table.bodies?.[change.row];
         removed.set(removedKey(name, change.row), {
           values: row,
@@ -433,6 +513,34 @@ export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChang
         table.rows.splice(at, 1);
         if (table.bodies) delete table.bodies[change.row];
         if (cells.length) table.cells = table.cells!.filter(c => c.id !== change.row);
+        break;
+      }
+      case "touch":
+        rowFor(table, name, change.row);
+        break;
+      case "erase": {
+        // One after another in one table, taken out together.
+        const more = [change.erasure];
+        for (let next = changes[i + 1]; next?.op === "erase" && next.table === name; next = changes[i + 1]) {
+          more.push(next.erasure);
+          i++;
+        }
+        // What a row deleted among these changes held is erased too, and the attachments only it pointed at.
+        const deleted = more.flatMap(e => (e.field === undefined && removed.get(removedKey(name, e.row))?.values) || []);
+        for (const e of more) if (e.field === undefined) removed.delete(removedKey(name, e.row));
+        out = eraseInBundle(deleted.length > 0 ? { ...out, tables: { ...out.tables, [name]: { ...table, rows: [...table.rows, ...deleted] } } } : out, name, more);
+        for (const [key, gone] of removed) {
+          if (!key.startsWith(`${name}\u0000`)) continue;
+          const left = withoutErased({ ...out.tables[name]!, rows: [gone.values], cells: gone.cells ?? [] });
+          removed.set(key, { ...gone, values: left.rows[0]!, cells: left.cells ?? [] });
+        }
+        break;
+      }
+      case "answer": {
+        const kept = table.answers ?? [];
+        // Known already: the earlier of two last days stands (answers.ts).
+        const [one] = answers({ answers: [...kept.filter(a => a.id === change.id), copy(change.to)] });
+        table.answers = kept.some(a => a.id === change.id) ? kept.map(a => (a.id === change.id ? one! : a)) : [...kept, one!];
         break;
       }
       case "move": {

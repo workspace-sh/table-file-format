@@ -17,6 +17,7 @@
 //! export it serves (`encoding.isDate`); `OPS` lists them all.
 
 pub mod edit;
+mod erase;
 pub mod forms;
 pub mod held;
 mod pattern;
@@ -53,6 +54,7 @@ pub const OPS: &[&str] = &[
     "rows.undoNames",
     "rows.undoDepth",
     "rows.dropSteps",
+    "rows.erase",
     "rows.saved",
     "rows.free",
     "check.new",

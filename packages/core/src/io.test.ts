@@ -109,7 +109,7 @@ test("saving again writes only what changed, and adds no attachments folder", as
 test("a history that came with a table is written once; one on disk is never changed, and a table without one makes none", async () => {
   const fs = memoryFs();
   const table = { schema: { fields: [{ name: "title", type: "string" as const }] }, rows: [{ id: "r1", title: "A" }] };
-  const file = "x.table/tables/t/history.ndjson";
+  const file = "x.table/tables/t/history/0001.ndjson";
   await writeBundleTo(fs, "x.table", { tables: { t: table } });
   assert.equal(await fs.readText(file), null);
   // Arrived with a history (an archive opened into a folder): it is put there.

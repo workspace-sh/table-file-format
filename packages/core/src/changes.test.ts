@@ -118,9 +118,12 @@ for (const [way, applyChanges] of WAYS) {
 
   test(`a delete made after seeing the edit deletes (${way})`, () => {
     const b = base();
-    const edited = edit(b, t => void (t.rows[1]!.title = "seen"));
+    const set = diffBundle(b, edit(b, t => void (t.rows[1]!.title = "seen")));
+    const edited = applyChanges(b, set);
     const del = diffBundle(edited, edit(edited, t => void t.rows.splice(1, 1)));
-    assert.equal(rowsOf(applyChanges(b, [...diffBundle(b, edited), ...del])).some(r => r.id === "b"), false);
+    assert.equal(rowsOf(applyChanges(b, [...set, ...del])).some(r => r.id === "b"), false);
+    // And in a later call: the bundle keeps which changes it had.
+    assert.equal(rowsOf(applyChanges(clone(edited), del)).some(r => r.id === "b"), false);
   });
 
   test(`a page comes back with a row kept by an edit (${way})`, () => {

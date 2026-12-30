@@ -1,6 +1,7 @@
 export * from "./types.js";
 export { BUCKET_TIME_UNIT, CHART_BUCKETS, CHART_TYPES, TOTAL_AGGREGATE, chartPatch, chartSettings, type ChartSettings } from "./chartSpec.js";
-export { applyChanges, diffBundle, RowsNotLoadedError, type BundleChange, type TableContent } from "./changes.js";
+export { applyChanges, diffBundle, RowsNotLoadedError, type BundleChange, type RowChangeNames, type TableContent } from "./changes.js";
+export { settled, type SettledChange, type SettledRowChange } from "./settle.js";
 export { sourceOf } from "./source.js";
 export { newId, newFieldId, idNumber, ID_ALPHABET, ID_LENGTH, FIELD_ID_LENGTH, newViewId, VIEW_ID_LENGTH } from "./id.js";
 export { withFieldIds, addressedField, derivedFieldId, repeatedFieldIds } from "./fieldIds.js";
@@ -49,6 +50,10 @@ export {
   type EntryAnswer,
 } from "./forms.js";
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
+export { ANSWERS_FILE, answerChange, answerOf, answers, answersText, parseAnswersText } from "./answers.js";
+export { AFTER_ERASING, afterErasing, ERASED_FILE, Erased, eraseChanges, erasedText, eraseInBundle, eraseRows, erasureOf, erasures, newErasures, parseErasedText, rowWith, withoutErased, type ToErase } from "./erase.js";
+export { eraseInDocument, eraseInFolder, forgetErased, readErased, type EraseOptions, type Forgotten } from "./eraseFiles.js";
+export { appendHistoryTo, eventsKept, historyFileFor, historyFilesOf, joinedLines, layoutHistory, readHistory } from "./historyFiles.js";
 export { AGREED_FILE, agreedChange, agreedText, agreedWording, agreedWordingOf, agreedWordings, parseAgreedText } from "./agreed.js";
 export { addHeldChanges, deleteHeldChanges, HELD_FIELDS, HELD_FILE, heldEntries, heldEntryOf, heldLine, heldTable, heldText, holdChange, MOST_HELD, parseHeldText } from "./held.js";
 export { validate, validateBodies, valueProblems, type ValueProblem } from "./validator.js";
@@ -90,6 +95,7 @@ export {
   pageReadsAs,
   isIndexStale,
   dropIndex,
+  forgetInIndex,
   indexKey,
   checkOf,
   indexCheck,
@@ -156,7 +162,7 @@ export {
 export { setRowsThroughEngine } from "./engine.js";
 export { startCheck, checkRules, CHECK_WINDOW, type RowsCheck } from "./engineCheck.js";
 export { holdRows, freeRows, type HeldRows } from "./engineViews.js";
-export { applyToHeld, applyChangesThroughEngine, heldRowsAll, isRowChange, dropSteps, undoDepth, undoHeld, type HeldApplied, type ProblemsChanged, type RowChange, type UndoDepth } from "./engineEdits.js";
+export { applyToHeld, applyChangesThroughEngine, eraseHeld, heldRowsAll, isRowChange, dropSteps, undoDepth, undoHeld, type HeldApplied, type ProblemsChanged, type RowChange, type UndoDepth } from "./engineEdits.js";
 export { computeRows, readsOnlyItsTable, rowLocal, setFormulaEngine, sheetGrid, sheetOrder, type ComputeOptions, type FormulaEngine, type SheetGrid } from "./workbook.js";
 export { mergedBlocks, mergeOfRange, mergeOver, withMerge, type MergedBlock } from "./merged.js";
 export { isSheet, sheetColumns, type GridGroup } from "./grid.js";
@@ -178,7 +184,7 @@ export {
 } from "./formula.js";
 export { formulaSpans, type FormulaSpan } from "./formulaSpans.js";
 export {
-  HISTORY_FILE,
+  HISTORY_DIR,
   pageChange,
   parseEditLog,
   rowChanges,

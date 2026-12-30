@@ -48,6 +48,10 @@ export type ProblemCode =
   | "held.line-unreadable"
   /** A line of `agreed.ndjson` that isn't a wording (SPEC section 4, "Text in a form"), kept as it was. */
   | "agreed.line-unreadable"
+  /** A line of `answers.ndjson` that isn't an answer's (SPEC section 4, "What is kept of an answer"), kept as it was. */
+  | "answers.line-unreadable"
+  /** A line of `erased.ndjson` that doesn't say what was erased (SPEC section 15), kept as it was: something erased may come back. */
+  | "erased.line-unreadable"
   | "file.malformed"
   | "bundle.not-a-table"
   // Section 9's optional warnings.
@@ -146,6 +150,7 @@ const SEVERITY: Partial<Record<ProblemCode, Severity>> = {
   "cell.repeated": "warning",
   "held.line-unreadable": "warning",
   "agreed.line-unreadable": "warning",
+  "answers.line-unreadable": "warning",
   "cell.form-question": "warning",
   "bundle.not-a-table": "warning",
   "relation.dangling": "warning",

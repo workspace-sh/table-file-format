@@ -1,0 +1,703 @@
+{
+  "schema": {
+    "fields": [
+      {
+        "id": "edo3uxkf5wfry",
+        "name": "name",
+        "type": "string"
+      },
+      {
+        "id": "aorkh5w1gdd37",
+        "name": "email",
+        "type": "string"
+      },
+      {
+        "id": "gkqm1e9scu4do",
+        "name": "photo",
+        "type": "string",
+        "attachment": true
+      }
+    ]
+  },
+  "erase": [
+    {
+      "name": "a row, from every file that can hold it",
+      "erase": [
+        {
+          "row": "yhdiq49pj16qtqm6tf344rtkxd"
+        }
+      ],
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}\n{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}\n",
+        "cells/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"name\",\"note\":\"Marigold rang\"}\n",
+        "held.ndjson": "{\"id\":\"held1\",\"form\":\"v1\",\"received\":\"2026-12-13T19:05:00Z\",\"reasons\":[{\"code\":\"email.repeated\",\"field\":\"email\",\"details\":{\"other\":\"yhdiq49pj16qtqm6tf344rtkxd\"}}],\"row\":{\"id\":\"held1\",\"name\":\"Lin\"}}\n",
+        "answers.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"form\":\"v1\",\"received\":\"2026-12-01\",\"until\":\"2027-12-01\"}\n{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"form\":\"v1\",\"received\":\"2026-12-01\"}\n",
+        "history/0001.ndjson": "{\"id\":\"h1\",\"at\":\"2026-12-01T10:00:00Z\",\"op\":\"insert\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"values\":{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}}\n{\"id\":\"h2\",\"at\":\"2026-12-01T10:00:00Z\",\"op\":\"insert\",\"row\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"values\":{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}}\n{\"id\":\"h3\",\"at\":\"2026-12-02T10:00:00Z\",\"op\":\"set\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"email\",\"from\":\"mari@example.org\",\"to\":\"marigold@example.org\"}\n{\"id\":\"h4\",\"at\":\"2026-12-02T11:00:00Z\",\"op\":\"page\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"to\":\"Called about the Marigold order.\\n\"}\n",
+        "bodies/marigold-fenn--yhdiq49pj16qtqm6tf344rtkxd.md": "Called about the Marigold order.\n",
+        "attachments/fenn.png": "Marigold's picture",
+        "attachments/other.png": "not pointed at"
+      },
+      "rows": [
+        {
+          "id": "b1c5n7qkz3m8r4ty6wexh9oadf",
+          "name": "Otto Brask",
+          "email": "otto@example.org"
+        }
+      ],
+      "gone": [
+        "Marigold",
+        "marigold",
+        "fenn"
+      ],
+      "kept": [
+        "yhdiq49pj16qtqm6tf344rtkxd",
+        "Otto Brask",
+        "held1",
+        "not pointed at",
+        "\"h2\""
+      ]
+    },
+    {
+      "name": "a held entry",
+      "erase": [
+        {
+          "row": "yhdiq49pj16qtqm6tf344rtkxd"
+        }
+      ],
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}\n",
+        "held.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"form\":\"v1\",\"received\":\"2026-12-13T19:05:00Z\",\"reasons\":[{\"code\":\"value.max-length\",\"field\":\"name\",\"details\":{\"value\":\"Marigold Fenn\"}}],\"row\":{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}}\n"
+      },
+      "rows": [
+        {
+          "id": "b1c5n7qkz3m8r4ty6wexh9oadf",
+          "name": "Otto Brask",
+          "email": "otto@example.org"
+        }
+      ],
+      "gone": [
+        "Marigold",
+        "marigold"
+      ],
+      "kept": [
+        "Otto Brask"
+      ]
+    },
+    {
+      "name": "lines nobody could read that name the row, and none that name another",
+      "erase": [
+        {
+          "row": "p1"
+        }
+      ],
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"p1\",\"name\":\"Marigold\"}\n{\"id\":\"p1\",\"name\":\"Marigold cut sh\n{\"id\":\"p1\",\"name\":\"Marigold again\"}\n{\"id\":\"p10\",\"name\":\"Ten cut sh\n{\"id\":\"p2\",\"name\":\"Otto\"}\n<<<<<<< ours\n",
+        "history/0001.ndjson": "{\"id\":\"h1\",\"op\":\"set\",\"row\":\"p1\",\"to\":\"Marigo\n{\"id\":\"h2\",\"at\":\"2026-12-01T10:00:00Z\",\"op\":\"recoloured\",\"row\":\"p1\",\"was\":\"Marigold\"}\n"
+      },
+      "rows": [
+        {
+          "id": "p2",
+          "name": "Otto"
+        }
+      ],
+      "gone": [
+        "Marigo"
+      ],
+      "kept": [
+        "Ten cut sh",
+        "<<<<<<< ours",
+        "Otto"
+      ]
+    },
+    {
+      "name": "one field, and what else the row says stays",
+      "erase": [
+        {
+          "row": "yhdiq49pj16qtqm6tf344rtkxd",
+          "field": "email"
+        }
+      ],
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}\n{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}\n",
+        "cells/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"email\",\"note\":\"marigold@ bounced\"}\n{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"name\",\"note\":\"spelt so\"}\n",
+        "history/0001.ndjson": "{\"id\":\"h1\",\"at\":\"2026-12-01T10:00:00Z\",\"op\":\"insert\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"values\":{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}}\n{\"id\":\"h2\",\"at\":\"2026-12-01T10:00:00Z\",\"op\":\"insert\",\"row\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"values\":{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}}\n{\"id\":\"h3\",\"at\":\"2026-12-02T10:00:00Z\",\"op\":\"set\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"email\",\"from\":\"mari@example.org\",\"to\":\"marigold@example.org\"}\n{\"id\":\"h4\",\"at\":\"2026-12-02T11:00:00Z\",\"op\":\"page\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"to\":\"Called about the Marigold order.\\n\"}\n"
+      },
+      "rows": [
+        {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd",
+          "name": "Marigold Fenn",
+          "photo": "fenn.png"
+        },
+        {
+          "id": "b1c5n7qkz3m8r4ty6wexh9oadf",
+          "name": "Otto Brask",
+          "email": "otto@example.org"
+        }
+      ],
+      "gone": [
+        "marigold@",
+        "mari@"
+      ],
+      "kept": [
+        "Marigold Fenn",
+        "spelt so",
+        "Marigold order"
+      ]
+    },
+    {
+      "name": "the field a page is named after",
+      "erase": [
+        {
+          "row": "yhdiq49pj16qtqm6tf344rtkxd",
+          "field": "name"
+        }
+      ],
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\"}\n",
+        "bodies/marigold-fenn--yhdiq49pj16qtqm6tf344rtkxd.md": "Notes.\n"
+      },
+      "rows": [
+        {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd"
+        }
+      ],
+      "gone": [
+        "arigold"
+      ],
+      "kept": [
+        "Notes."
+      ]
+    },
+    {
+      "name": "a file another row still points at",
+      "erase": [
+        {
+          "row": "yhdiq49pj16qtqm6tf344rtkxd"
+        }
+      ],
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}\n{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\",\"photo\":\"fenn.png\"}\n",
+        "attachments/fenn.png": "a shared picture"
+      },
+      "rows": [
+        {
+          "id": "b1c5n7qkz3m8r4ty6wexh9oadf",
+          "name": "Otto Brask",
+          "email": "otto@example.org",
+          "photo": "fenn.png"
+        }
+      ],
+      "gone": [
+        "Marigold"
+      ],
+      "kept": [
+        "a shared picture"
+      ]
+    },
+    {
+      "name": "a value under the name its field had before",
+      "erase": [
+        {
+          "row": "yhdiq49pj16qtqm6tf344rtkxd",
+          "field": "email"
+        }
+      ],
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}\n",
+        "history/0001.ndjson": "{\"id\":\"h1\",\"at\":\"2026-12-01T10:00:00Z\",\"op\":\"set\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"mail\",\"to\":\"old@example.org\"}\n{\"id\":\"h2\",\"at\":\"2026-12-01T10:00:00Z\",\"op\":\"insert\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"values\":{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"mail\":\"older@example.org\"}}\n"
+      },
+      "rows": [
+        {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd",
+          "name": "Marigold Fenn",
+          "photo": "fenn.png"
+        }
+      ],
+      "gone": [
+        "old@",
+        "older@",
+        "marigold@"
+      ],
+      "kept": [
+        "Marigold Fenn"
+      ]
+    }
+  ],
+  "read": [
+    {
+      "name": "an old copy merged back in, after what is there now",
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}\n{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}\n",
+        "erased.ndjson": "{\"id\":\"e1\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"on\":\"2027-01-04\",\"reason\":\"asked\"}\n"
+      },
+      "rows": [
+        {
+          "id": "b1c5n7qkz3m8r4ty6wexh9oadf",
+          "name": "Otto Brask",
+          "email": "otto@example.org"
+        }
+      ]
+    },
+    {
+      "name": "an old copy of a row with an erased field",
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}\n{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}\n",
+        "erased.ndjson": "{\"id\":\"e2\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"aorkh5w1gdd37\",\"on\":\"2027-01-04\",\"reason\":\"chosen\"}\n"
+      },
+      "rows": [
+        {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd",
+          "name": "Marigold Fenn",
+          "photo": "fenn.png"
+        },
+        {
+          "id": "b1c5n7qkz3m8r4ty6wexh9oadf",
+          "name": "Otto Brask",
+          "email": "otto@example.org"
+        }
+      ]
+    },
+    {
+      "name": "a new value of an erased field names the erasure it came after",
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"new@example.org\",\"photo\":\"fenn.png\",\"erased.after\":[\"e2\"]}\n",
+        "erased.ndjson": "{\"id\":\"e2\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"aorkh5w1gdd37\",\"on\":\"2027-01-04\",\"reason\":\"chosen\"}\n"
+      },
+      "rows": [
+        {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd",
+          "name": "Marigold Fenn",
+          "email": "new@example.org",
+          "photo": "fenn.png",
+          "erased.after": [
+            "e2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a value that names one of two erasures of its field",
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"new@example.org\",\"photo\":\"fenn.png\",\"erased.after\":[\"e2\"]}\n",
+        "erased.ndjson": "{\"id\":\"e2\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"aorkh5w1gdd37\",\"on\":\"2027-01-04\",\"reason\":\"chosen\"}\n{\"id\":\"e3\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"field\":\"aorkh5w1gdd37\",\"on\":\"2027-01-04\",\"reason\":\"chosen\"}\n"
+      },
+      "rows": [
+        {
+          "id": "yhdiq49pj16qtqm6tf344rtkxd",
+          "name": "Marigold Fenn",
+          "photo": "fenn.png",
+          "erased.after": [
+            "e2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an erased line said twice, and one that can't be read",
+      "files": {
+        "rows/0001.ndjson": "{\"id\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"name\":\"Marigold Fenn\",\"email\":\"marigold@example.org\",\"photo\":\"fenn.png\"}\n{\"id\":\"b1c5n7qkz3m8r4ty6wexh9oadf\",\"name\":\"Otto Brask\",\"email\":\"otto@example.org\"}\n",
+        "erased.ndjson": "{\"id\":\"e1\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"on\":\"2027-01-04\",\"reason\":\"asked\"}\n=======\n{\"id\":\"e1\",\"row\":\"yhdiq49pj16qtqm6tf344rtkxd\",\"on\":\"2027-01-04\",\"reason\":\"asked\"}\n"
+      },
+      "rows": [
+        {
+          "id": "b1c5n7qkz3m8r4ty6wexh9oadf",
+          "name": "Otto Brask",
+          "email": "otto@example.org"
+        }
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "name": "an edit whoever deleted the row hadn't seen brings it back",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ],
+      "changes": [
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d"
+        },
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "email",
+          "to": "ada@example.org",
+          "change": "s"
+        }
+      ],
+      "result": [
+        {
+          "id": "r1",
+          "name": "Ada",
+          "email": "ada@example.org"
+        }
+      ]
+    },
+    {
+      "name": "an edit they had seen doesn't",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ],
+      "changes": [
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "email",
+          "to": "ada@example.org",
+          "change": "s"
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d",
+          "saw": [
+            "s"
+          ]
+        }
+      ],
+      "result": []
+    },
+    {
+      "name": "the last edit seen stands for those before it",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ],
+      "changes": [
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "email",
+          "to": "1",
+          "change": "s1"
+        },
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "email",
+          "to": "2",
+          "change": "s2",
+          "saw": [
+            "s1"
+          ]
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d",
+          "saw": [
+            "s2"
+          ]
+        }
+      ],
+      "result": []
+    },
+    {
+      "name": "one of two edits made apart was seen",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ],
+      "changes": [
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "email",
+          "to": "1",
+          "change": "s1"
+        },
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "name",
+          "to": "Ada L",
+          "change": "s2"
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d",
+          "saw": [
+            "s1"
+          ]
+        }
+      ],
+      "result": [
+        {
+          "id": "r1",
+          "name": "Ada L",
+          "email": "1"
+        }
+      ]
+    },
+    {
+      "name": "one answer taken by two devices, their copies not the same, and deleted by one",
+      "rows": [],
+      "changes": [
+        {
+          "op": "insert",
+          "row": "r1",
+          "values": {
+            "id": "r1",
+            "at": "10:00:01"
+          },
+          "after": null,
+          "change": "a"
+        },
+        {
+          "op": "insert",
+          "row": "r1",
+          "values": {
+            "id": "r1",
+            "at": "10:00:02"
+          },
+          "after": null,
+          "change": "b"
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d"
+        }
+      ],
+      "needs": {
+        "d": [
+          "a"
+        ]
+      },
+      "result": []
+    },
+    {
+      "name": "and deleted by both",
+      "rows": [],
+      "changes": [
+        {
+          "op": "insert",
+          "row": "r1",
+          "values": {
+            "id": "r1",
+            "at": "10:00:01"
+          },
+          "after": null,
+          "change": "a"
+        },
+        {
+          "op": "insert",
+          "row": "r1",
+          "values": {
+            "id": "r1",
+            "at": "10:00:02"
+          },
+          "after": null,
+          "change": "b"
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d1"
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d2"
+        }
+      ],
+      "needs": {
+        "d1": [
+          "a"
+        ],
+        "d2": [
+          "b"
+        ]
+      },
+      "result": []
+    },
+    {
+      "name": "put back by naming the deletion",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ],
+      "changes": [
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d"
+        },
+        {
+          "op": "insert",
+          "row": "r1",
+          "values": {
+            "id": "r1",
+            "name": "Ada"
+          },
+          "after": null,
+          "change": "p",
+          "saw": [
+            "d"
+          ]
+        }
+      ],
+      "result": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ]
+    },
+    {
+      "name": "put back, and deleted by someone who hadn't seen that",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ],
+      "changes": [
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d1"
+        },
+        {
+          "op": "insert",
+          "row": "r1",
+          "values": {
+            "id": "r1",
+            "name": "Ada"
+          },
+          "after": null,
+          "change": "p",
+          "saw": [
+            "d1"
+          ]
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d2"
+        }
+      ],
+      "result": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ]
+    },
+    {
+      "name": "an erased row, with everything made apart from it",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada"
+        }
+      ],
+      "changes": [
+        {
+          "op": "erase",
+          "erasure": {
+            "id": "e1",
+            "row": "r1",
+            "on": "2027-01-04",
+            "reason": "asked"
+          }
+        },
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "name",
+          "to": "Ada L",
+          "change": "s"
+        },
+        {
+          "op": "delete",
+          "row": "r1",
+          "change": "d"
+        },
+        {
+          "op": "insert",
+          "row": "r1",
+          "values": {
+            "id": "r1",
+            "name": "Ada"
+          },
+          "after": null,
+          "change": "p",
+          "saw": [
+            "d"
+          ]
+        }
+      ],
+      "result": []
+    },
+    {
+      "name": "an erased field, set by someone who hadn't seen that and by someone who had",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "Ada",
+          "email": "old@example.org"
+        }
+      ],
+      "changes": [
+        {
+          "op": "erase",
+          "erasure": {
+            "id": "e1",
+            "row": "r1",
+            "field": "aorkh5w1gdd37",
+            "on": "2027-01-04",
+            "reason": "asked"
+          }
+        },
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "email",
+          "to": "unseen@example.org",
+          "change": "s1"
+        },
+        {
+          "op": "set",
+          "row": "r1",
+          "field": "email",
+          "to": "new@example.org",
+          "change": "s2",
+          "after": [
+            "e1"
+          ]
+        }
+      ],
+      "needs": {
+        "s2": [
+          "e1"
+        ]
+      },
+      "result": [
+        {
+          "id": "r1",
+          "name": "Ada",
+          "email": "new@example.org",
+          "erased.after": [
+            "e1"
+          ]
+        }
+      ]
+    }
+  ]
+}

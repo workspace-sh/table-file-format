@@ -3,6 +3,7 @@
 // rewritten everywhere it's used. Its `id` stays as it was, which is what
 // lets an address made before the rename still find it.
 
+import { AFTER_ERASING } from "./erase.js";
 import { parseExpr, type Expr } from "./expr.js";
 import { formatExpr } from "./formula.js";
 import type { CellFormula, ParsedTable, Row, TableSchema, View, ViewFilter, ViewForm } from "./types.js";
@@ -13,6 +14,7 @@ export function renameProblem(table: Pick<ParsedTable, "schema">, from: string, 
   if (to.trim() === "") return "A field needs a name.";
   if (to !== to.trim()) return "A name can't begin or end with a space.";
   if (to === "id") return "“id” is every row's own id.";
+  if (to === AFTER_ERASING) return `“${AFTER_ERASING}” is the format's own.`;
   if (to !== from && table.schema.fields.some((f) => f.name === to)) return `There's already a field “${to}”.`;
   return null;
 }

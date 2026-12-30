@@ -4,9 +4,14 @@
 // run them over node:fs; a React Native app passes its own `TableFs`. Nothing
 // here imports Node, so Metro and browsers can load it.
 
-import type { AgreedWording, BundleMeta, CellFormula, HeldEntry, ParsedBundle, ParsedTable, Row, TableMeta, TableSchema, UnreadLine, ValidationError, View } from "./types.js";
+import type { AgreedWording, Answer, BundleMeta, CellFormula, Erasure, HeldEntry, ParsedBundle, ParsedTable, Row, TableMeta, TableSchema, UnreadLine, ValidationError, View } from "./types.js";
 import { agreedText, parseAgreedText } from "./agreed.js";
+import { answersText, parseAnswersText } from "./answers.js";
+import { Erased, erasedText, erasures, withoutErased } from "./erase.js";
+import { eraseInFolder, readErased } from "./eraseFiles.js";
+import { eraseHeld } from "./engineEdits.js";
 import { heldText, parseHeldText } from "./held.js";
+import { layoutHistory, readHistory } from "./historyFiles.js";
 import { CELLS_DIR, cellDiagnostics, layoutCells, parseCellsText } from "./cells.js";
 import { parseOptionalJsonText, parseRowsText, parseSchemaText, UnreadableSchemaError } from "./parse-text.js";
 import { rowsThroughEngine } from "./engine.js";
@@ -223,7 +228,6 @@ export async function readTable(fs: TableFs, dir: string, options: ReadOptions =
   // Cells' own formulas (D52): read whole, however the rows are; what doesn't apply is kept and said.
   const unreadCells: string[] = [];
   const cells = await readCellsFiles(fs, dir, diagnostics, unreadCells);
-  if (!elsewhere && !later) diagnostics.push(...cellDiagnostics(schema, rows, cells));
 
   // Its held entries (SPEC section 4, "Held entries"), read whole however the rows are.
   const heldRaw = await fs.readText(joinPath(dir, TableEntry.held));
@@ -235,13 +239,23 @@ export async function readTable(fs: TableFs, dir: string, options: ReadOptions =
   const unreadAgreed: string[] = [];
   const agreed = agreedRaw === null ? undefined : parseAgreedText(agreedRaw, diagnostics, unreadAgreed);
 
+  // What's kept of each answer (SPEC section 4), and what was erased (section 15).
+  const answersRaw = await fs.readText(joinPath(dir, TableEntry.answers));
+  const unreadAnswers: string[] = [];
+  const answers = answersRaw === null ? undefined : parseAnswersText(answersRaw, diagnostics, unreadAnswers);
+  const said = await readErased(fs, dir, diagnostics);
+
   const parsed: ParsedTable = { schema, rows, views, meta, path: dir };
+  if (answers) parsed.answers = answers;
+  if (unreadAnswers.length > 0) parsed.unreadAnswers = unreadAnswers;
+  if (said.erased?.length) parsed.erased = said.erased;
+  if (said.unreadErased) parsed.unreadErased = said.unreadErased;
   if (agreed) parsed.agreed = agreed;
   if (unreadAgreed.length > 0) parsed.unreadAgreed = unreadAgreed;
   if (heldEntries) parsed.heldEntries = heldEntries;
   if (unreadHeld.length > 0) parsed.unreadHeld = unreadHeld;
   // A table held in the index has its cells' formulas there, as its rows (D52).
-  if (cells.length > 0 && !elsewhere) parsed.cells = cells;
+  if (cells.length > 0) parsed.cells = cells;
   if (unreadCells.length > 0) parsed.unreadCells = unreadCells;
   if (read.rowFiles.length > 0) parsed.rowFiles = read.rowFiles;
   if (elsewhere) parsed.indexed = { count: 0, version: 0 };
@@ -249,7 +263,14 @@ export async function readTable(fs: TableFs, dir: string, options: ReadOptions =
   if (bodies) parsed.bodies = bodies;
   if (unread.length > 0) parsed.unread = unread;
   if (diagnostics.length > 0) parsed.diagnostics = diagnostics;
-  return parsed;
+  // Nothing erased is given back, whatever the files still hold: a merge can bring an old copy of it back into them.
+  const kept = { ...withoutErased(parsed) };
+  if (!elsewhere && !later) {
+    const more = cellDiagnostics(schema, kept.rows, kept.cells);
+    if (more.length > 0) kept.diagnostics = [...(kept.diagnostics ?? []), ...more];
+  }
+  if (elsewhere) delete kept.cells;
+  return kept;
 }
 
 /** Where a table's rows are: its `rows/` files in order (D51), or `formatVersion` 1's one `rows.ndjson` as `0001`. */
@@ -289,8 +310,14 @@ export async function readTableRows(
 ): Promise<{ rows: Row[]; rowFiles: { name: string; ids: string[] }[]; unread: UnreadLine[]; diagnostics: ValidationError[] }> {
   const diagnostics: ValidationError[] = [];
   const unread: UnreadLine[] = [];
-  const read = await readRowsFiles(fs, dir, diagnostics, unread, options.onRows);
-  return { ...read, unread, diagnostics };
+  const said = await readErased(fs, dir);
+  if (!said.erased?.length) return { ...(await readRowsFiles(fs, dir, diagnostics, unread, options.onRows)), unread, diagnostics };
+  const path = joinPath(dir, TableEntry.schema);
+  const schema = parseSchemaText<TableSchema>(path, (await fs.readText(path)) ?? "");
+  const erased = new Erased(said.erased, schema);
+  const onRows = options.onRows && ((rows: Row[]) => options.onRows!(rows.map((r) => erased.row(r)).filter((r): r is Row => r !== null)));
+  const kept = erased.table({ schema, views: [], meta: {}, path: dir, ...(await readRowsFiles(fs, dir, diagnostics, unread, onRows)), unread, diagnostics });
+  return { rows: kept.rows, rowFiles: kept.rowFiles ?? [], unread: kept.unread ?? [], diagnostics: kept.diagnostics ?? [] };
 }
 
 /** A table's `cells/` lines, from its files in name order (D52). */
@@ -396,7 +423,7 @@ export interface WriteTableInput {
   /**
    * The table's edit history as text (SPEC section 14), for a table that
    * arrived with one (from an archive). Written only when the table has
-   * no `history.ndjson` yet: one that is there is never changed here.
+   * no `history/` yet: one that is there is changed here only to erase from it.
    */
   history?: string;
   /** Its held entries (ParsedTable.heldEntries): absent leaves `held.ndjson` as it is; none removes it. */
@@ -407,6 +434,18 @@ export interface WriteTableInput {
   agreed?: AgreedWording[];
   /** Lines of `agreed.ndjson` that couldn't be read, put back (ParsedTable.unreadAgreed). */
   unreadAgreed?: string[];
+  /** What's kept of its answers (ParsedTable.answers): absent leaves `answers.ndjson` as it is; none removes it. */
+  answers?: Answer[];
+  /** Lines of `answers.ndjson` that couldn't be read, put back (ParsedTable.unreadAnswers). */
+  unreadAnswers?: string[];
+  /**
+   * What was erased (ParsedTable.erased). One the folder didn't know of is
+   * erased from every file it has; one only the folder knows of is kept, and
+   * nothing here for it is written.
+   */
+  erased?: Erasure[];
+  /** Lines of `erased.ndjson` that couldn't be read, put back (ParsedTable.unreadErased). */
+  unreadErased?: string[];
 }
 
 export interface WriteBundleInput {
@@ -443,10 +482,18 @@ export interface WriteBundleInput {
  * directory afterwards. The per-file guarantee is `TableFs.rename`'s:
  * every adapter must replace atomically.
  */
-export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableInput | ParsedTable): Promise<void> {
+export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableInput | ParsedTable): Promise<void> {
   // No attachments/: it's optional (SPEC section 6), and this writer puts
   // nothing in it. One that's there is left as it is.
   await fs.mkdir(dir);
+
+  // What was erased, here or in the folder since this table was read: never written back. What's new to the
+  // folder goes from all of its files first, history and attachments too, which aren't this table's to write.
+  const there = await readErased(fs, dir);
+  const erased = erasures(there.erased, given.erased);
+  const known = new Set((there.erased ?? []).map((e) => e.id));
+  if (erased.some((e) => !known.has(e.id)) && (await fs.readText(joinPath(dir, TableEntry.schema))) !== null) await eraseInFolder(fs, dir, erased);
+  const input = erased.length > 0 ? (withoutErased(given as ParsedTable, erased) as WriteTableInput | ParsedTable) : given;
 
   // A table's meta.json carries only its own title and description:
   // `format`, `formatVersion` and `tables` describe the bundle.
@@ -456,6 +503,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   // What `held.ndjson` is to hold: undefined to leave it be, null for none.
   let heldFile: string | null | undefined;
   let agreedFile: string | null | undefined;
+  let answersFile: string | null | undefined;
   const bodies = input.bodies ?? {};
   const haveBodies = Object.keys(bodies).length > 0;
   const bodiesWritten = new Set<string>();
@@ -470,6 +518,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   let cellsWritten: { name: string; text: string }[] | null = null;
   // The engine's save, if its rows are held: said to it once the files are written, or once writing them fails.
   const held = "held" in input ? input.held : undefined;
+  if (held) eraseHeld({ handle: held.handle, fields: [] }, input, erased);
   let save: number | null = null;
   // `differs`: known to differ from the file there, so it isn't read to compare.
   const stage = async (target: string, content: string, differs = false) => {
@@ -480,6 +529,9 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   };
 
   try {
+    // What was erased before all else: a save cut short after it has still said so.
+    const erasedFile = erasedText({ erased, unreadErased: [...new Set([...(there.unreadErased ?? []), ...(input.unreadErased ?? [])])] });
+    if (erasedFile !== null) await stage(joinPath(dir, TableEntry.erased), erasedFile);
     await stage(joinPath(dir, TableEntry.schema), pretty(canonicalSchema(withFieldIds(input.schema))));
     // Rows held in the index aren't here to write: whoever holds them saves them.
     // Rows not read yet (`loading`) aren't here to write either.
@@ -506,10 +558,16 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
     }
     await stage(joinPath(dir, TableEntry.views), pretty(input.views ?? []));
     await stage(joinPath(dir, TableEntry.meta), pretty(meta));
-    // A history that came with the table (an archive opened into a folder) is put there once. The file is
-    // append-only and its writers' own: one already there is left exactly as it is.
-    const historyPath = joinPath(dir, TableEntry.history);
-    if (input.history && (await fs.readText(historyPath)) === null) await stage(historyPath, input.history);
+    // A history that came with the table (an archive opened into a folder) is put there once. It's
+    // its writers' own: one already there is left exactly as it is.
+    if (input.history && (await readHistory(fs, dir)) === null) {
+      await fs.mkdir(joinPath(dir, TableEntry.history));
+      for (const file of layoutHistory(input.history)) await stage(joinPath(dir, TableEntry.history, file.name), file.text);
+    }
+    if (input.answers !== undefined || input.unreadAnswers !== undefined) {
+      answersFile = answersText(input);
+      if (answersFile !== null) await stage(joinPath(dir, TableEntry.answers), answersFile);
+    }
     // Held entries: written when the table says what they are, and removed (below) when there are none.
     // What was agreed to, before any row or held entry that names it.
     if (input.agreed !== undefined || input.unreadAgreed !== undefined) {
@@ -569,6 +627,7 @@ export async function writeTableTo(fs: TableFs, dir: string, input: WriteTableIn
   if (held && save !== null) rowsSaved(held, save, true);
   if (heldFile === null && (await fs.readText(joinPath(dir, TableEntry.held))) !== null) await fs.remove(joinPath(dir, TableEntry.held));
   if (agreedFile === null && (await fs.readText(joinPath(dir, TableEntry.agreed))) !== null) await fs.remove(joinPath(dir, TableEntry.agreed));
+  if (answersFile === null) await fs.remove(joinPath(dir, TableEntry.answers));
   if (cellsWritten) {
     const kept = new Set(cellsWritten.map((f) => f.name));
     for (const entry of (await fs.list(cellsDir)) ?? []) if (!entry.directory && !kept.has(entry.name)) await fs.remove(joinPath(cellsDir, entry.name));

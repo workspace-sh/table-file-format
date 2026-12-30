@@ -6,6 +6,7 @@
 
 import type { BundleChange } from "./changes.js";
 import { derivedFieldId } from "./fieldIds.js";
+import { newId } from "./id.js";
 import type { Field, HeldEntry, HeldReason, ParsedTable, Row, ValidationError } from "./types.js";
 
 /** The file, in its table's folder. */
@@ -102,21 +103,26 @@ export function heldEntries(table: Pick<ParsedTable, "rows" | "heldEntries">): H
 export const holdChange = (table: string, entry: HeldEntry): BundleChange => ({ op: "held", table, id: entry.id, to: entry });
 
 /** Delete held entries `ids`, as one change each. */
-export const deleteHeldChanges = (table: string, ids: readonly string[]): BundleChange[] => ids.map((id) => ({ op: "held", table, id }));
+export function deleteHeldChanges(table: string, ids: readonly string[]): BundleChange[] {
+  const change = newId();
+  return ids.map((id) => ({ op: "held", table, id, change }));
+}
 
 /**
  * Add held entries `ids` as rows, in the order given, after the table's last row: for each, the held
- * entry taken out, then its row inserted as it is. An id that isn't held is left out.
+ * entry taken out, then its row inserted as it is, saying it's what was taken out and no other copy.
+ * An id that isn't held is left out.
  */
 export function addHeldChanges(name: string, table: Pick<ParsedTable, "rows" | "heldEntries">, ids: readonly string[]): BundleChange[] {
   const held = new Map(heldEntries(table).map((e) => [e.id, e]));
   const out: BundleChange[] = [];
+  const change = newId();
   let after = table.rows.at(-1)?.id ?? null;
   for (const id of ids) {
     const entry = held.get(id);
     if (!entry) continue;
     held.delete(id);
-    out.push({ op: "held", table: name, id }, { op: "insert", table: name, row: id, values: { ...entry.row }, after });
+    out.push({ op: "held", table: name, id, change }, { op: "insert", table: name, row: id, values: { ...entry.row }, after, change, saw: [change] });
     after = id;
   }
   return out;

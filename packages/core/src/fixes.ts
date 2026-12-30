@@ -8,6 +8,7 @@
 // field) the fix names. Lines keep the numbers they were read at until the
 // table is read again, so they stay a line's name, not its place.
 
+import { rowWith } from "./erase.js";
 import { HELD_FILE } from "./held.js";
 import { newId } from "./id.js";
 import type { Fix } from "./problems.js";
@@ -100,10 +101,7 @@ function withValue(table: ParsedTable, rowId: string, field: string, value: unkn
   const rows = table.rows.map((r) => {
     if (r.id !== rowId) return r;
     changed = true;
-    const next: Row = { ...r };
-    if (value === undefined) delete next[field];
-    else next[field] = value;
-    return next;
+    return rowWith(table, r, field, value);
   });
   return changed ? { ...table, rows } : table;
 }

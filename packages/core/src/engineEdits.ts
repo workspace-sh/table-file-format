@@ -7,20 +7,22 @@
 // Only rows' changes go to the engine: a change to a table's fields, schema, views or meta, or a
 // table added or removed, is applied here, as now (`isRowChange` tells them apart).
 
-import { applyChanges, RowsNotLoadedError, type BundleChange } from "./changes.js";
+import { applyChanges, applySettled, RowsNotLoadedError, withChanged, type BundleChange } from "./changes.js";
 import type { EditChange } from "./edit-log.js";
 import { call, callWindow, formulaEngineSet } from "./engine.js";
+import { withFieldIds } from "./fieldIds.js";
 import { rowsOf } from "./engineRows.js";
 import { freeRows, holdRows, type HeldRows } from "./engineViews.js";
 import type { Found } from "./problems.js";
-import type { CellFormula, ParsedBundle, ParsedTable, Row } from "./types.js";
+import { settled, type SettledChange, type SettledRowChange } from "./settle.js";
+import type { CellFormula, Erasure, ParsedBundle, ParsedTable, Row } from "./types.js";
 
-/** The changes the engine applies: a row's. */
-export type RowChange = Extract<BundleChange, { op: "set" | "insert" | "delete" | "move" | "page" | "cell" }>;
+/** The changes the engine applies: a row's, once it's known that they stand (settle.ts). */
+export type RowChange = SettledRowChange;
 
-const ROW_OPS: ReadonlySet<BundleChange["op"]> = new Set(["set", "insert", "delete", "move", "page", "cell"]);
+const ROW_OPS: ReadonlySet<SettledChange["op"]> = new Set(["set", "insert", "delete", "touch", "move", "page", "cell"]);
 
-export const isRowChange = (c: BundleChange): c is RowChange => ROW_OPS.has(c.op);
+export const isRowChange = (c: SettledChange): c is RowChange => ROW_OPS.has(c.op);
 
 /** What to do to the pages and cells kept here, in order. */
 type Effect = { op: "page"; row: string; to?: string } | { op: "cells-drop"; row: string; field?: string } | { op: "cells-add"; cells: CellFormula[] };
@@ -127,6 +129,17 @@ export function dropSteps(held: HeldRows, steps: readonly number[]): number {
   return call<number>("rows.dropSteps", { handle: held.handle, steps });
 }
 
+/**
+ * What was erased from a held table (SPEC section 15), taken out of the rows
+ * the engine holds, the lines it keeps to write back, and everything it could
+ * undo or redo: no step puts any of it back. Steps left with nothing to do go
+ * (`dropped`, by token). Safe to say again.
+ */
+export function eraseHeld(held: HeldRows, table: Pick<ParsedTable, "schema">, erased: readonly Erasure[]): { dropped: number[] } {
+  if (erased.length === 0) return { dropped: [] };
+  return call("rows.erase", { handle: held.handle, erased, fields: withFieldIds(table.schema).fields.map((f) => ({ id: f.id, name: f.name })) });
+}
+
 /** How many edits there are to undo and to redo. */
 export function undoDepth(held: HeldRows): UndoDepth {
   return call<UndoDepth>("rows.undoDepth", { handle: held.handle });
@@ -188,6 +201,11 @@ export function heldRowsAll(held: HeldRows): Row[] {
  */
 export function applyChangesThroughEngine(bundle: ParsedBundle, changes: readonly BundleChange[]): ParsedBundle {
   if (!formulaEngineSet()) return applyChanges(bundle, changes);
+  const standing = settled(bundle, changes);
+  return withChanged(settledThroughEngine(bundle, standing.changes), standing.changed);
+}
+
+function settledThroughEngine(bundle: ParsedBundle, changes: readonly SettledChange[]): ParsedBundle {
   // Each table held once for the whole batch, so a row one run takes out a later run can bring
   // back, as applyChanges brings it back (the engine carries them by the batch's name).
   const batch = `batch:${++batches}`;
@@ -204,14 +222,18 @@ export function applyChangesThroughEngine(bundle: ParsedBundle, changes: readonl
       else {
         // A table taken away, or added again whole: what the engine held of it is no one's.
         for (const c of run) {
-          if (c.op !== "table-remove" && c.op !== "table-add") continue;
+          if (c.op !== "table-remove" && c.op !== "table-add" && c.op !== "erase") continue;
           const h = held.get(c.table);
+          if (h && c.op === "erase") {
+            eraseHeld(h, out.tables[c.table]!, [c.erasure]);
+            continue;
+          }
           if (h) {
             freeRows(h);
             held.delete(c.table);
           }
         }
-        out = applyChanges(out, run);
+        out = applySettled(out, run);
       }
       at = end;
     }

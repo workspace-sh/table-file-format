@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { readTableArchive, writeTableArchive } from "./archive.js";
-import { applyChanges, diffBundle } from "./changes.js";
+import { applyChanges, diffBundle, type BundleChange } from "./changes.js";
 import { addHeldChanges, deleteHeldChanges, HELD_FIELDS, heldEntries, heldLine, heldTable, holdChange, parseHeldText } from "./held.js";
 import { memoryFs, readBundle, writeBundleTo } from "./io.js";
 import type { HeldEntry, ParsedBundle, ParsedTable, ValidationError } from "./types.js";
@@ -95,13 +95,33 @@ test("what changed in held entries is said as held changes, and applies back", (
   const changes = diffBundle(held, deleted);
   assert.deepEqual(
     changes.map((c) => c.op + (c.op === "held" && c.to ? "+" : "")),
-    ["insert", "held", "held"],
+    // Taken out first: the row then says it's what was held, not another copy.
+    ["held", "held", "insert"],
   );
-  assert.deepEqual(applyChanges(held, changes).tables["people"], deleted.tables["people"]);
+  const { changed: _, ...applied } = applyChanges(held, changes).tables["people"]!;
+  const { changed: __, ...want } = deleted.tables["people"]!;
+  assert.deepEqual(applied, want);
   assert.deepEqual(deleted.tables["people"]!.heldEntries, []);
   assert.deepEqual(deleted.tables["people"]!.rows.map((r) => r.id), ["r1", B]);
   // The bundle given isn't changed.
   assert.equal(before.tables["people"]!.heldEntries!.length, 1);
+});
+
+test("one held entry added by two devices, then deleted by one, is gone whatever order that settles in; added by one and deleted by the other, it's a row", () => {
+  const before = bundle([entry(A)]);
+  const [t1, i1] = addHeldChanges("people", before.tables["people"]!, [A]);
+  const [t2, i2] = addHeldChanges("people", before.tables["people"]!, [A]);
+  const mine = applyChanges(before, [t1!, i1!]);
+  const [gone] = diffBundle(mine, applyChanges(mine, [{ op: "delete", table: "people", row: A, change: "d" }]));
+  assert.equal(gone!.op, "delete");
+  const has = (order: BundleChange[]) => applyChanges(before, order).tables["people"]!.rows.some((r) => r.id === A);
+  const merges = (a: BundleChange[], b: BundleChange[]): BundleChange[][] => (a.length === 0 ? [b] : b.length === 0 ? [a] : [...merges(a.slice(1), b).map((m) => [a[0]!, ...m]), ...merges(a, b.slice(1)).map((m) => [b[0]!, ...m])]);
+  for (const order of merges([t1!, i1!, gone!], [t2!, i2!])) assert.equal(has(order), false, order.map((c) => c.op).join(" "));
+  for (const order of merges([t1!, i1!], deleteHeldChanges("people", [A]))) assert.equal(has(order), true, order.map((c) => c.op).join(" "));
+  // Deleted, then held again by an undo: held. Another copy arriving isn't.
+  const out = applyChanges(before, deleteHeldChanges("people", [A]));
+  assert.deepEqual(applyChanges(out, [holdChange("people", entry(A))]).tables["people"]!.heldEntries, []);
+  assert.deepEqual(applyChanges(out, diffBundle(out, before)).tables["people"]!.heldEntries, [entry(A)]);
 });
 
 test("a held view's table is the held entries as rows, with their reasons, received time and form", () => {

@@ -1,21 +1,31 @@
 // A table's edit history (SPEC section 14, DECISIONS D44): the events in
-// `history.ndjson`, how the file is read and what is appended to it, and
-// how a change to a row or its page is said as events. Nothing here
-// touches a file: a writer appends what `serializeEditEvents` gives.
+// its `history/` files, how their text is read and what is appended to it,
+// and how a change to a row or its page is said as events. Nothing here
+// touches a file: a writer appends what `serializeEditEvents` gives
+// (historyFiles.ts).
 //
 // (`history.ts` in table-app is Back and Forward. This is the other
 // history: what was edited.)
 
+import { AFTER_ERASING, type Erased } from "./erase.js";
 import { newId } from "./id.js";
 import { TableEntry } from "./layout.js";
 import { normaliseBody } from "./serialize.js";
 import type { Row } from "./types.js";
 
-/** The history's file, in its table's folder: `tables/{name}/history.ndjson`. */
-export const HISTORY_FILE = TableEntry.history;
+/** The history's folder, in its table's: `tables/{name}/history/`. */
+export const HISTORY_DIR = TableEntry.history;
+
+/**
+ * The erasures what an event sets came after (SPEC section 15): an event for
+ * an erased field that doesn't name them is from before, and isn't read.
+ */
+interface NamesErasures {
+  [AFTER_ERASING]?: string[];
+}
 
 /** One cell changed. `from` and `to` are the stored values; absent means empty (SPEC section 3). */
-export interface SetChange {
+export interface SetChange extends NamesErasures {
   op: "set";
   row: string;
   field: string;
@@ -43,7 +53,7 @@ export interface DeleteChange {
 }
 
 /** A cell's note set, changed or removed (D57): `from` and `to` are the note, absent for none. */
-export interface NoteChange {
+export interface NoteChange extends NamesErasures {
   op: "note";
   row: string;
   field: string;
@@ -52,7 +62,7 @@ export interface NoteChange {
 }
 
 /** A cell's own formula set, changed or removed (D52): `from` and `to` are its `expr`, absent for none. */
-export interface FormulaChange {
+export interface FormulaChange extends NamesErasures {
   op: "formula";
   row: string;
   field: string;
@@ -71,7 +81,7 @@ export interface PageChange {
 /** What happened, before it is given an id, a time and a writer. */
 export type EditChange = SetChange | InsertChange | DeleteChange | PageChange | FormulaChange | NoteChange;
 
-/** An event as `history.ndjson` holds it. */
+/** An event as a history file holds it. */
 export type EditEvent = EditChange & {
   /** Unique within the file. */
   id: string;
@@ -93,7 +103,7 @@ function same(a: unknown, b: unknown): boolean {
   return typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** A row as `rows.ndjson` holds it: without the fields worked out from others. */
+/** A row as its rows file holds it: without the fields worked out from others. */
 function stored(row: Row, computed: ReadonlySet<string> | undefined): Row {
   if (!computed || computed.size === 0) return row;
   const out: Row = { ...row };
@@ -114,13 +124,14 @@ export function rowChanges(before: Row | undefined, after: Row | undefined, comp
   if (!before) return [{ op: "insert", row: after!.id, values: stored(after!, computed) }];
   if (!after) return [{ op: "delete", row: before.id, values: stored(before, computed) }];
   const changes: EditChange[] = [];
+  const named = after[AFTER_ERASING] as string[] | undefined;
   for (const field of new Set([...Object.keys(after), ...Object.keys(before)])) {
-    // A row's id is which row it is, not a cell.
-    if (field === "id" || computed?.has(field)) continue;
+    // A row's id is which row it is, not a cell; the erasures it names go with each change.
+    if (field === "id" || field === AFTER_ERASING || computed?.has(field)) continue;
     const from = before[field];
     const to = after[field];
     if (same(from, to)) continue;
-    changes.push({ op: "set", row: after.id, field, ...(isEmpty(from) ? {} : { from }), ...(isEmpty(to) ? {} : { to }) });
+    changes.push({ op: "set", row: after.id, field, ...(isEmpty(from) ? {} : { from }), ...(isEmpty(to) ? {} : { to }), ...(named ? { [AFTER_ERASING]: named } : {}) });
   }
   return changes;
 }
@@ -162,9 +173,9 @@ export function stampEdits(changes: readonly EditChange[], stamp: EditStamp = {}
 }
 
 /**
- * Events as lines to append to `history.ndjson`: one JSON object a line,
- * each ending in a newline. The file is append-only, so this is all a
- * writer adds; a file that doesn't end in a newline is given one first.
+ * Events as lines to append to a history file: one JSON object a line,
+ * each ending in a newline. This is all a writer adds; a file that doesn't
+ * end in a newline is given one first.
  */
 export function serializeEditEvents(events: readonly EditEvent[]): string {
   return events.map((event) => JSON.stringify(event) + "\n").join("");
@@ -202,13 +213,14 @@ export interface EditLog {
 }
 
 /**
- * `history.ndjson` read. A missing file is an empty history (pass ""
+ * A history's text read. A missing one is an empty history (pass ""
  * or nothing). A line that can't be parsed and an event whose `op` isn't
  * known are skipped and counted, never an error: the table doesn't
  * depend on this file (SPEC section 14, tolerant readers). An event met
- * twice (two copies merged) is kept once, by its id.
+ * twice (two copies merged) is kept once, by its id. One for something
+ * `erased` from the table isn't given back, or is without it.
  */
-export function parseEditLog(text: string | null | undefined): EditLog {
+export function parseEditLog(text: string | null | undefined, erased?: Erased): EditLog {
   const events: EditEvent[] = [];
   const seen = new Set<string>();
   let skipped = 0;
@@ -227,7 +239,8 @@ export function parseEditLog(text: string | null | undefined): EditLog {
     }
     if (seen.has(value.id)) continue;
     seen.add(value.id);
-    events.push(value);
+    const event = erased ? erased.event(value) : value;
+    if (event) events.push(event);
   }
   return { events, skipped };
 }

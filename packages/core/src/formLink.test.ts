@@ -245,11 +245,12 @@ test("an entry deleted from the table isn't added again when it's sent again, wh
     does(taken.changes);
   }
   // Edited, then deleted; one held is deleted, and one is added and then deleted.
-  does([{ op: "set", table: "people", row: added.id, field: "notes", to: "rang" }]);
-  does([{ op: "delete", table: "people", row: added.id, values: rowOf(added.id)! }]);
+  does([{ op: "set", table: "people", row: added.id, field: "notes", to: "rang", change: "c1" }]);
+  assert.equal(rowOf(added.id)!["notes"], "rang");
+  does([{ op: "delete", table: "people", row: added.id, change: "c2", saw: ["c1"] }]);
   does(deleteHeldChanges("people", [held.id]));
   does(addHeldChanges("people", bundle.tables["people"]!, [kept.id]));
-  does([{ op: "delete", table: "people", row: kept.id, values: rowOf(kept.id)! }]);
+  does([{ op: "delete", table: "people", row: kept.id, change: "c3" }]);
   assert.deepEqual(bundle.tables["people"]!.rows.map((r) => r.id), ["r1"]);
   assert.deepEqual(heldEntries(bundle.tables["people"]!), []);
 
@@ -261,7 +262,7 @@ test("an entry deleted from the table isn't added again when it's sent again, wh
     assert.deepEqual(take(bundle, { ...entryFor(bundle, { name: "Eve", email: "eve@example.org" }), id: entry.id }, entry.id, { log }), { answer: "already" });
   }
   // By its id alone: what the log says it held needn't be there any more.
-  assert.deepEqual(take(bundle, added, added.id, { log: [{ op: "delete", table: "people", row: added.id }] as unknown as BundleChange[] }), { answer: "already" });
+  assert.deepEqual(take(bundle, added, added.id, { log: [{ op: "delete", table: "people", row: added.id, change: "c2" }] }), { answer: "already" });
   // Another entry with the same values is another entry.
   assert.equal(take(bundle, entryFor(bundle), undefined, { log })?.answer, "added");
   // An id carried for another's entry is still not its own.

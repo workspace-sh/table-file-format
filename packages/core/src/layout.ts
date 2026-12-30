@@ -13,7 +13,10 @@
 //   │       │   └── 0001.ndjson
 //   │       ├── views.json        TableEntry.views
 //   │       ├── meta.json         TableEntry.meta
-//   │       ├── history.ndjson    TableEntry.history
+//   │       ├── history/          TableEntry.history
+//   │       │   └── 0001.ndjson
+//   │       ├── answers.ndjson    TableEntry.answers
+//   │       ├── erased.ndjson     TableEntry.erased
 //   │       ├── agreed.ndjson     TableEntry.agreed
 //   │       ├── attachments/      TableEntry.attachments
 //   │       └── bodies/           TableEntry.bodies
@@ -106,8 +109,12 @@ export const TableEntry = {
   views: "views.json",
   /** Its own title and description. Optional. */
   meta: "meta.json",
-  /** Its edit history (section 14). Optional. */
-  history: "history.ndjson",
+  /** Its edit history, in files in order as its rows are (section 14). Optional. */
+  history: "history",
+  /** What's kept of each answer its forms took (section 4, "What is kept of an answer"). Optional. */
+  answers: "answers.ndjson",
+  /** What was erased from it (section 15). Optional. */
+  erased: "erased.ndjson",
   /** Form entries held for someone who can edit the table to add or delete (section 4, "Held entries"; D71). Optional. */
   held: "held.ndjson",
   /** What its forms' consents said, when a row says it agreed to one (section 4, "Text in a form"). Optional. */

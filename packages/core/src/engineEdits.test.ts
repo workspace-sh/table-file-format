@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import { applyChanges, diffBundle, type BundleChange } from "./changes.js";
 import { rowChanges } from "./edit-log.js";
+import { derivedFieldId } from "./fieldIds.js";
 import { call, formulaEngineSet } from "./engine.js";
 import { applyChangesThroughEngine, applyToHeld, dropSteps, heldRowsAll, isRowChange, undoDepth, undoHeld } from "./engineEdits.js";
 import { freeRows, holdRows } from "./engineViews.js";
@@ -167,14 +168,29 @@ test("batches made as peers make them (each side's diff, in some order) give wha
       [order[i], order[j]] = [order[j]!, order[i]!];
     }
     // Some changes made by hand: to a row nobody has, after one nobody has.
-    if (r.int(4) === 0) order.push({ op: "set", table: "t", row: "nobody", field: "title", to: "x" });
+    if (r.int(4) === 0) order.push({ op: "set", table: "t", row: "nobody", field: "title", to: "x", change: "by-hand" });
     if (r.int(4) === 0) order.push({ op: "move", table: "t", row: rows[0]!.id, after: "nobody" });
+    // A row deleted and put back by naming that, another copy of it, and something erased, anywhere among them.
+    const some = () => rows[r.int(rows.length)]!.id;
+    const anywhere = (c: BundleChange) => order.splice(r.int(order.length + 1), 0, c);
+    if (r.int(3) === 0) {
+      const row = some();
+      order.push({ op: "delete", table: "t", row, change: "del", saw: order.flatMap((c) => ("change" in c && c.change ? [c.change] : [])) });
+      if (r.int(2)) order.push({ op: "insert", table: "t", row, values: { id: row, title: "back" }, after: null, change: "back", ...(r.int(2) ? { saw: ["del"] } : {}) });
+    }
+    if (r.int(3) === 0) anywhere({ op: "erase", table: "t", erasure: { id: "e1", row: some(), on: "2027-01-04", reason: "asked" } });
+    if (r.int(3) === 0) {
+      const row = some();
+      anywhere({ op: "erase", table: "t", erasure: { id: "e2", row, field: derivedFieldId(r.pick(["title", "n", "tags"])), on: "2027-01-04", reason: "chosen" } });
+      anywhere({ op: "set", table: "t", row, field: "title", to: "after", change: "named", after: ["e2"] });
+    }
     const want = applyChanges(base, order).tables.t!;
     const got = applyChangesThroughEngine(base, order).tables.t!;
     assert.deepEqual(got.rows, want.rows, `seed ${seed}: rows`);
     assert.deepEqual(got.bodies, want.bodies, `seed ${seed}: pages`);
     assert.deepEqual(got.cells, want.cells, `seed ${seed}: cells`);
     assert.deepEqual(got.schema, want.schema, `seed ${seed}: schema`);
+    assert.deepEqual([got.changed, got.erased], [want.changed, want.erased], `seed ${seed}: what's known of its changes`);
     applied += order.length;
   }
   assert.ok(applied > 1500, `${applied} changes applied`);
@@ -189,7 +205,7 @@ test("a change that isn't a row's is refused by the engine, and the table is as 
   try {
     const table = bundleOf(rows).tables.t!;
     assert.throws(
-      () => applyToHeld(held, table, [{ op: "delete", table: "t", row: "b", values: rows[1]! }, { op: "field", table: "t", name: "title" } as never]),
+      () => applyToHeld(held, table, [{ op: "delete", table: "t", row: "b" }, { op: "field", table: "t", name: "title" } as never]),
       /isn't a row's/,
     );
     assert.throws(() => applyToHeld(held, table, [{ op: "set", table: "t", row: "a", field: "id", to: "z" }]), /id isn't changed by a set/);
@@ -254,12 +270,10 @@ test("a batch of rows' changes and others is applied in its order, as applyChang
   ];
   const base = (): ParsedBundle => ({ path: "/x.table", meta: { title: "X" }, tables: { t: { path: "/x.table/tables/t", schema: { fields: plain }, rows, views: [], meta: {} } } });
   const cases: [string, BundleChange[]][] = [
-    // The delete compares `total` while it's a stored value: changed since, the row stays. Made
-    // computed only after, it's no longer compared.
     [
       "a delete, then its field made computed",
       [
-        { op: "delete", table: "t", row: "a", values: { id: "a", n: 1, total: 99 } },
+        { op: "delete", table: "t", row: "a", change: "d" },
         { op: "field", table: "t", name: "total", to: { name: "total", type: "number", computed: { kind: "formula", expr: "n" } } as Field },
       ],
     ],
@@ -268,19 +282,19 @@ test("a batch of rows' changes and others is applied in its order, as applyChang
     [
       "a delete, a field changed, then the deleted row set",
       [
-        { op: "delete", table: "t", row: "a", values: { id: "a", n: 1, total: 5 } },
+        { op: "delete", table: "t", row: "a", change: "d" },
         { op: "field", table: "t", name: "x", to: { name: "x", type: "string" } },
-        { op: "set", table: "t", row: "a", field: "y", to: "kept" },
+        { op: "set", table: "t", row: "a", field: "y", to: "kept", change: "s" },
       ],
     ],
     // A cell set, then its table taken away and added again: the new table's rows are the content's.
     [
       "a cell set, then its table removed and added again",
       [
-        { op: "set", table: "t", row: "a", field: "x", to: 1 },
+        { op: "set", table: "t", row: "a", field: "x", to: 1, change: "s" },
         { op: "table-remove", table: "t" },
         { op: "table-add", table: "t", content: { schema: { fields: plain }, rows: [{ id: "a", n: 1 }], views: [], meta: {} as never } },
-        { op: "set", table: "t", row: "a", field: "n", to: 7 },
+        { op: "set", table: "t", row: "a", field: "n", to: 7, change: "s2" },
       ],
     ],
   ];
@@ -490,7 +504,7 @@ test("the app's undo is the one order: steps by token, a batch in runs one step,
   }
 });
 
-test("a row by its slot is an undo's own: an edit naming one is refused, and the merge rule still holds", { skip }, () => {
+test("a row by its slot is an undo's own: an edit naming one is refused", { skip }, () => {
   const rows: Row[] = [
     { id: "a", title: "A" },
     { id: "b", title: "B" },
@@ -500,14 +514,11 @@ test("a row by its slot is an undo's own: an edit naming one is refused, and the
   try {
     // A peer's delete of a row changed since, given a slot: refused whole, the row kept.
     applyToHeld(held, table, [{ op: "set", table: "t", row: "a", field: "title", to: "changed" }]);
-    assert.throws(() => applyToHeld(held, table, [{ op: "delete", table: "t", row: "a", values: rows[0]!, slot: 0 } as never]), /only in an undo/);
+    assert.throws(() => applyToHeld(held, table, [{ op: "delete", table: "t", row: "a", slot: 0 } as never]), /only in an undo/);
     assert.throws(() => applyToHeld(held, table, [{ op: "insert", table: "t", row: "a", values: rows[0]!, slot: 0, after: null } as never]), /only in an undo/);
     assert.deepEqual(heldRowsAll(held).map((r) => r.title), ["changed", "B"]);
-    // The same delete without one: the merge rule leaves the row, changed since.
-    applyToHeld(held, table, [{ op: "delete", table: "t", row: "a", values: rows[0]! }]);
-    assert.equal(heldRowsAll(held).length, 2);
     // Undo, which does name rows by slot, still works.
-    applyToHeld(held, table, [{ op: "delete", table: "t", row: "b", values: rows[1]! }]);
+    applyToHeld(held, table, [{ op: "delete", table: "t", row: "b" }]);
     undoHeld(held, table);
     assert.deepEqual(heldRowsAll(held).map((r) => r.id), ["a", "b"]);
   } finally {

@@ -59,7 +59,7 @@ const one = undoDepth(held);
 // And 100 that each take out a row.
 for (let i = 0; i < 100; i++) {
   const r = rows[(i * 991 + 5) % N]!;
-  applyToHeld(held, table, [{ op: "delete", table: "t", row: r.id, values: r }], { keep: 200 });
+  applyToHeld(held, table, [{ op: "delete", table: "t", row: r.id, change: "d" }], { keep: 200 });
 }
 const both = undoDepth(held);
 // A paste of `N` rows, one after another, and a removal of `N` rows: each one step.
@@ -76,7 +76,7 @@ const t1 = performance.now();
 applyToHeld(
   held,
   table,
-  rows.slice(0, N).map((r) => ({ op: "delete" as const, table: "t", row: r.id, values: r })),
+  rows.slice(0, N).map((r) => ({ op: "delete" as const, table: "t", row: r.id, change: "d" })),
 );
 const removeMs = performance.now() - t1;
 const removed = undoDepth(held).bytes - pasted - paste;

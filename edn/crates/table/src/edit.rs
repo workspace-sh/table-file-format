@@ -1,7 +1,9 @@
 //! Edits to a held table (table-file-format#867, step 3a): `rows.apply` takes changes in the
 //! format table-core's `changes.ts` defines and applies them as its `applyChanges` does, the
-//! merge rule included: a change never refuses, a delete of a row since changed leaves it, an
-//! edit to a row deleted brings it back, an insert whose neighbour has gone goes at the end.
+//! merge rule included: a change never refuses, an edit to a row deleted among the same changes
+//! brings it back, an insert whose neighbour has gone goes at the end. Which changes stand (a
+//! delete made without seeing an edit, another copy of a row deleted, a value erased) is worked out
+//! before they reach here (table-core's `settle.ts`), so a delete deletes.
 //!
 //! The rows are the engine's; a row's page and its cells' own formulas are the caller's. The
 //! caller gives the pages and cells of the rows the changes name, and is told, in the order
@@ -24,7 +26,10 @@ use crate::rows::Rows;
 enum Change {
     Set { row: String, field: String, to: Option<J> },
     Insert { row: String, values: Map<String, J>, slot: Option<usize>, after: After, page: Option<J>, cells: Vec<J> },
-    Delete { row: String, values: Map<String, J>, slot: Option<usize>, page: Option<J>, cells: Vec<J> },
+    /// With a `slot`, an undo's own: the row goes only if it's still as it was put in.
+    Delete { row: String, slot: Option<usize>, page: Option<J>, cells: Vec<J> },
+    /// An edit whose value doesn't count: a row this batch took out is brought back, and that's all.
+    Touch { row: String },
     Move { row: String, after: After },
     Page { row: String, to: Option<J> },
     Cell { row: String, field: String, to: Option<J> },
@@ -33,7 +38,7 @@ enum Change {
 impl Change {
     fn row(&self) -> &str {
         match self {
-            Change::Set { row, .. } | Change::Insert { row, .. } | Change::Delete { row, .. } | Change::Move { row, .. } | Change::Page { row, .. } | Change::Cell { row, .. } => row,
+            Change::Set { row, .. } | Change::Insert { row, .. } | Change::Delete { row, .. } | Change::Touch { row } | Change::Move { row, .. } | Change::Page { row, .. } | Change::Cell { row, .. } => row,
         }
     }
 }
@@ -47,7 +52,7 @@ enum After {
 }
 
 /// The operations of `BundleChange` that aren't a row's: they stay with the caller.
-const NOT_ROWS: &[&str] = &["field", "field-order", "schema", "view", "view-order", "meta", "table-add", "table-remove", "held"];
+const NOT_ROWS: &[&str] = &["field", "field-order", "schema", "view", "view-order", "meta", "table-add", "table-remove", "held", "agreed", "answer", "erase"];
 
 fn text(c: &J, k: &str) -> Result<String, String> {
     c.get(k).and_then(J::as_str).map(str::to_string).ok_or_else(|| format!("a change needs \"{k}\", as text"))
@@ -63,7 +68,7 @@ fn after_of(c: &J) -> Result<After, String> {
 }
 
 fn values_of(c: &J, row: &str) -> Result<Map<String, J>, String> {
-    let values = c.get("values").and_then(J::as_object).ok_or("an insert or a delete needs \"values\", the row")?;
+    let values = c.get("values").and_then(J::as_object).ok_or("an insert needs \"values\", the row")?;
     if values.get("id").and_then(J::as_str) != Some(row) {
         return Err(format!("the row \"{row}\" is given with another id"));
     }
@@ -98,11 +103,12 @@ fn parse(changes: &[J]) -> Result<Vec<Change>, String> {
                     if op == "insert" {
                         Change::Insert { values: Map::new(), slot: Some(slot), after: after_of(c)?, page, cells, row }
                     } else {
-                        Change::Delete { values: Map::new(), slot: Some(slot), page, cells, row }
+                        Change::Delete { slot: Some(slot), page, cells, row }
                     }
                 }
                 "insert" => Change::Insert { values: values_of(c, &row)?, slot: None, after: after_of(c)?, page: c.get("page").cloned(), cells: cells_of(c), row },
-                "delete" => Change::Delete { values: values_of(c, &row)?, slot: None, page: c.get("page").cloned(), cells: cells_of(c), row },
+                "delete" => Change::Delete { slot: None, page: None, cells: Vec::new(), row },
+                "touch" => Change::Touch { row },
                 "move" => Change::Move { after: after_of(c)?, row },
                 "page" => Change::Page { row, to: c.get("to").cloned() },
                 "cell" => Change::Cell { field: text(c, "field")?, to: c.get("to").cloned(), row },
@@ -368,9 +374,9 @@ enum Effect {
 /// A row an edit has taken out, which a later change of the batch can bring back.
 #[derive(Clone)]
 pub struct Removed {
-    slot: usize,
+    pub(crate) slot: usize,
     page: Option<J>,
-    cells: Vec<J>,
+    pub(crate) cells: Vec<J>,
 }
 
 struct Batch<'r> {
@@ -474,7 +480,7 @@ impl Batch<'_> {
         Ok(Some(gone.slot))
     }
 
-    fn apply(&mut self, change: Change, computed: &HashSet<String>) -> Result<(), String> {
+    fn apply(&mut self, change: Change) -> Result<(), String> {
         // Only an insert straight after another keeps the place it knows: anything else may move rows,
         // and looks at places, so the rows put in so far go in first.
         let chained = match &change {
@@ -572,31 +578,22 @@ impl Batch<'_> {
                     self.effects.push(Effect::Add(cells));
                 }
             }
-            Change::Delete { row, values: was, slot: given, page, cells } => {
+            Change::Touch { row } => {
+                self.row_for(&row)?;
+            }
+            Change::Delete { row, slot: given, page, cells } => {
                 let Some(slot) = self.rows.slot_of(&row) else { return Ok(()) };
-                match given {
-                    // An undo's: the row is as it was put in, so not changed since: in the slot it was
-                    // put in, or (written again by other steps undone and redone) in one with its bytes.
-                    Some(s) => {
-                        if s != slot && (s >= self.rows.slots() || self.rows.slot_line(s) != self.rows.slot_line(slot)) {
-                            return Ok(());
-                        }
-                    }
-                    None => {
-                        let now = values(self.rows, slot)?;
-                        // Changed since the deleting side saw it: that edit stands, and so does the row.
-                        if !same(Some(&J::Object(stored(&now, computed))), Some(&J::Object(stored(&was, computed)))) {
-                            return Ok(());
-                        }
-                    }
-                }
                 let has_page = self.pages.get(&row).cloned().flatten();
-                if !same(has_page.as_ref(), page.as_ref()) {
-                    return Ok(());
-                }
                 let has_cells = self.cells.get(&row).cloned().unwrap_or_default();
-                if written(&J::Array(has_cells.clone()), true) != written(&J::Array(cells), true) {
-                    return Ok(());
+                // An undo's: the row is as it was put in, so not changed since: in the slot it was
+                // put in, or (written again by other steps undone and redone) in one with its bytes.
+                if let Some(s) = given {
+                    if s != slot && (s >= self.rows.slots() || self.rows.slot_line(s) != self.rows.slot_line(slot)) {
+                        return Ok(());
+                    }
+                    if !same(has_page.as_ref(), page.as_ref()) || written(&J::Array(has_cells.clone()), true) != written(&J::Array(cells), true) {
+                        return Ok(());
+                    }
                 }
                 let place = self.rows.place_of(slot).expect("a row found is in the table");
                 // Put back by the undo from its slot, which the store keeps: no values kept.
@@ -658,6 +655,9 @@ impl Batch<'_> {
     }
 }
 
+/// The key that names the erasures a row's values, a cell's line or an event came after (table-core's `erase.ts`).
+pub(crate) const AFTER_ERASING: &str = "erased.after";
+
 /// `editLog.ts`'s `cellsByRow` for one row: each field's first line, without its id and field.
 fn cells_by_field(cells: &[J]) -> Map<String, J> {
     let mut out = Map::new();
@@ -684,8 +684,9 @@ fn row_changes(out: &mut Vec<J>, id: &str, before: Option<&Map<String, J>>, afte
         (Some(b), None) => out.push(event(vec![("op", "delete".into()), ("row", id.into()), ("values", J::Object(stored(b, computed)))])),
         (Some(b), Some(a)) => {
             let mut seen = HashSet::new();
+            let named = a.get(AFTER_ERASING);
             for field in js_keys(a).into_iter().chain(js_keys(b)) {
-                if field == "id" || computed.contains(field) || !seen.insert(field) {
+                if field == "id" || field == AFTER_ERASING || computed.contains(field) || !seen.insert(field) {
                     continue;
                 }
                 let (from, to) = (b.get(field), a.get(field));
@@ -698,6 +699,9 @@ fn row_changes(out: &mut Vec<J>, id: &str, before: Option<&Map<String, J>>, afte
                 }
                 if !empty(to) {
                     e.push(("to", to.cloned().expect("not empty")));
+                }
+                if let Some(n) = named {
+                    e.push((AFTER_ERASING, n.clone()));
                 }
                 out.push(event(e));
             }
@@ -726,6 +730,9 @@ fn cell_changes(out: &mut Vec<J>, id: &str, before: &Map<String, J>, now: &Map<S
                 if let Some(t) = to {
                     e.insert("to".into(), t.clone());
                 }
+                if let Some(n) = now.get(field).and_then(|c| c.get(AFTER_ERASING)) {
+                    e.insert(AFTER_ERASING.into(), n.clone());
+                }
                 out.push(J::Object(e));
             }
         }
@@ -750,7 +757,6 @@ pub type NamedAfter = HashMap<String, Option<Map<String, J>>>;
 /// batch applied and taken back, so nothing changes. For the problems a batch could change.
 pub fn named_after(rows: &mut Rows, input: &J, removed: &Carried) -> Result<(Vec<String>, NamedAfter), String> {
     let changes = parse(input.get("changes").and_then(J::as_array).ok_or("the input needs \"changes\", a list")?)?;
-    let computed: HashSet<String> = input.get("computed").and_then(J::as_array).map(|xs| xs.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
     let pages: HashMap<String, Option<J>> = input.get("pages").and_then(J::as_object).map(|o| o.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect()).unwrap_or_default();
     let mut cells: HashMap<String, Vec<J>> = HashMap::new();
     for c in input.get("cells").and_then(J::as_array).into_iter().flatten() {
@@ -769,7 +775,7 @@ pub fn named_after(rows: &mut Rows, input: &J, removed: &Carried) -> Result<(Vec
     let mut batch = Batch { rows, pages, cells, removed: removed.clone(), effects: Vec::new(), last_put: None, pending: None, inverse: Vec::new() };
     let mut done = Ok(());
     for change in changes {
-        done = batch.apply(change, &computed);
+        done = batch.apply(change);
         if done.is_err() {
             break;
         }
@@ -831,7 +837,7 @@ pub fn apply_carrying(rows: &mut Rows, input: &J, removed: &mut Carried) -> Resu
     let mut batch = Batch { rows, pages, cells, removed: removed.clone(), effects: Vec::new(), last_put: None, pending: None, inverse: Vec::new() };
     let mut done = Ok(());
     for change in changes {
-        done = batch.apply(change, &computed);
+        done = batch.apply(change);
         if done.is_err() {
             break;
         }
@@ -991,7 +997,7 @@ mod tests {
             { "op": "insert", "row": "x", "values": { "id": "x", "title": "X" }, "after": "a" },
             { "op": "insert", "row": "y", "values": { "id": "y" }, "after": null },
             { "op": "move", "row": "c", "after": "y" },
-            { "op": "delete", "row": "b", "values": { "id": "b" } },
+            { "op": "delete", "row": "b" },
             { "op": "insert", "row": "z", "values": { "id": "z" }, "after": "gone" },
         ]));
         let ids: Vec<String> = (0..r.len()).map(|i| r.id(i)).collect();
@@ -1041,7 +1047,8 @@ mod tests {
                 let kind = int(5);
                 let held = r.row_of(&row).map(|p| serde_json::from_slice::<J>(r.line(p)).unwrap());
                 match (kind, held) {
-                    (0, Some(was)) => changes.push(json!({ "op": "delete", "row": row, "values": was })),
+                    // Not one this batch edited: put back by its values as they were, it can't have its bytes.
+                    (0, Some(_)) if !changes.iter().any(|c: &J| c["row"] == row.as_str()) => changes.push(json!({ "op": "delete", "row": row })),
                     (1, _) => changes.push(json!({ "op": "set", "row": row, "field": field })),
                     _ => changes.push(json!({ "op": "set", "row": row, "field": field, "to": to })),
                 }
@@ -1198,20 +1205,14 @@ mod tests {
             for _ in 0..1 + int(6) {
                 let id = format!("r{}", int(n));
                 let other = format!("r{}", int(n));
-                let held = r.row_of(&id).map(|p| serde_json::from_slice::<J>(r.line(p)).unwrap());
-                let has_page = caller.pages.get(&id).cloned();
-                let has_cells: Vec<J> = caller.cells.iter().filter(|c| c["id"] == id.as_str()).cloned().collect();
+                let held = r.row_of(&id).is_some();
                 let value = values[int(values.len())].clone();
                 let field = ["title", "status", "x", "y"][int(4)];
                 let after = if int(3) == 0 { J::Null } else { json!(other) };
                 match int(8) {
                     0 => {
-                        if let Some(was) = held {
-                            let mut d = json!({ "op": "delete", "row": id, "values": was, "cells": has_cells });
-                            if let Some(p) = has_page {
-                                d["page"] = p;
-                            }
-                            changes.push(d);
+                        if held {
+                            changes.push(json!({ "op": "delete", "row": id }));
                         }
                     }
                     1 => {
@@ -1245,7 +1246,7 @@ mod tests {
         let before = lines(&r);
         let err = apply(&mut r, &json!({ "changes": [
             { "op": "set", "row": "a", "field": "title", "to": "changed" },
-            { "op": "delete", "row": "b", "values": { "id": "b" } },
+            { "op": "delete", "row": "b" },
             { "op": "field", "table": "t", "name": "title" },
         ] }));
         assert!(err.is_err());
@@ -1256,7 +1257,7 @@ mod tests {
         let before = lines(&r);
         let err = apply(&mut r, &json!({ "changes": [
             { "op": "set", "row": "a", "field": "title", "to": "changed" },
-            { "op": "delete", "row": "b", "values": { "id": "b" } },
+            { "op": "delete", "row": "b" },
             { "op": "insert", "row": "q", "values": { "id": "q" }, "after": "a" },
             { "op": "set", "row": "c", "field": "title", "to": "x" },
         ] }));

@@ -5,7 +5,9 @@
 // and all, written beside the document and renamed over it.
 
 import { readTableArchive, writeTableArchive, type ReadArchiveOptions } from "./archive.js";
-import { joinPath, readBundle, type ReadOptions, type TableFs, type WriteBundleInput } from "./io.js";
+import { eraseInBundle, parseErasedText } from "./erase.js";
+import { eraseInFolder, notPointedAt, readErased } from "./eraseFiles.js";
+import { joinPath, memoryFs, readBundle, type ReadOptions, type TableFs, type WriteBundleInput } from "./io.js";
 import { BODY_EXTENSION, BUNDLE_EXTENSION, BundleEntry, TableEntry } from "./layout.js";
 import { isRowsFileName } from "./rowFiles.js";
 import { crc32, rawChunks, readZipRaw, writeZipEntries, type RawZipEntry, type ZipEntry } from "./zip.js";
@@ -53,7 +55,7 @@ const ownText = (inside: string): boolean => {
 
 /**
  * Everything in a folder-form `.table` besides what its tables' text is
- * written from: `attachments/`, each table's `history.ndjson`, and files no
+ * written from: `attachments/`, each table's `history/`, and files no
  * reader knows, by path inside the folder. Never the index, nor a staged
  * `*.tmp`. Read to save the folder as a single file, which carries them.
  */
@@ -83,7 +85,7 @@ export async function writeTableFileTo(fs: TableFs, path: string, input: WriteBu
   if (!fs.writeBytes) throw new Error("this file system can't write a single-file .table (no writeBytes)");
   const name = path.slice(path.lastIndexOf("/") + 1);
   if (!name.endsWith(BUNDLE_EXTENSION)) throw new Error(`a .table's name ends ${BUNDLE_EXTENSION}: ${name}`);
-  const bytes = await writeTableArchive(name, input);
+  const bytes = await writeTableArchive(name, await withoutErasedIn(fs, path, input));
   const staged = `${path}.tmp`;
   await fs.writeBytes(staged, bytes);
   try {
@@ -92,6 +94,25 @@ export async function writeTableFileTo(fs: TableFs, path: string, input: WriteBu
     await fs.remove(staged).catch(() => {});
     throw error;
   }
+}
+
+/** A bundle about to replace the single file at `path`, without what that file says was erased since the bundle was read. */
+async function withoutErasedIn(fs: TableFs, path: string, input: WriteBundleInput | ParsedBundle): Promise<WriteBundleInput | ParsedBundle> {
+  const before = await fs.readBytes?.(path);
+  if (!before) return input;
+  let entries: RawZipEntry[];
+  try {
+    entries = readZipRaw(before);
+  } catch {
+    // Not one we can read: it says nothing.
+    return input;
+  }
+  let out = input as ParsedBundle;
+  for (const e of entries) {
+    const found = /^[^/]+\.table\/tables\/([^/]+)\/erased\.ndjson$/.exec(e.name);
+    if (found) out = eraseInBundle(out, found[1]!, parseErasedText(new TextDecoder().decode(joined([...rawChunks(e)], e.size)), [], []));
+  }
+  return out;
 }
 
 /** Paths in a document's folder that aren't the document's: its index, files being written, Finder's leftovers. */
@@ -219,7 +240,9 @@ export async function packTableFileFrom(fs: TableFs, dir: string, target: string
   // Files left in the archive when it was unpacked (unpackTableFileTo's `leave`) and never taken out: copied from it as they are.
   const onDisk = new Set(paths);
   const carried = new Set<string>();
+  const erased = await attachmentsErased(fs, dir, carryFrom, left);
   for (const inside of left) {
+    if (erased.has(inside)) continue;
     if (!onDisk.has(inside) && held.has(`${name}/${inside}`)) {
       carried.add(inside);
       paths.push(inside);
@@ -248,6 +271,35 @@ export async function packTableFileFrom(fs: TableFs, dir: string, target: string
     await fs.remove(staged).catch(() => {});
     throw error;
   }
+}
+
+/**
+ * Of a single file's attachments that the folder was unpacked without, those
+ * to leave out when it's packed: only what was erased in the folder since
+ * pointed at them, which the file as it was still says.
+ */
+async function attachmentsErased(fs: TableFs, dir: string, file: string, left: Iterable<string>): Promise<Set<string>> {
+  const gone = new Set<string>();
+  const byTable = new Map<string, string[]>();
+  for (const inside of left) {
+    if (!isAttachmentFile(inside)) continue;
+    const table = inside.split("/")[1]!;
+    byTable.set(table, [...(byTable.get(table) ?? []), inside.split("/")[3]!]);
+  }
+  let before: TableFs | null = null;
+  for (const [table, names] of byTable) {
+    const tableDir = joinPath(dir, BundleEntry.tables, table);
+    const { erased } = await readErased(fs, tableDir);
+    if (!erased?.length) continue;
+    const bytes = await fs.readBytes!(file);
+    if (!bytes) break;
+    if (!before) await unpackTableFileTo((before = memoryFs()), bytes, "before", isAttachmentFile);
+    const was = joinPath("before", BundleEntry.tables, table);
+    if ((await before.readText(joinPath(was, TableEntry.schema))) === null) continue;
+    const kept = new Set((await eraseInFolder(before, was, erased, { left: names })).left);
+    for (const lost of await notPointedAt(fs, tableDir, names.filter((n) => !kept.has(n)))) gone.add(`${BundleEntry.tables}/${table}/${TableEntry.attachments}/${lost}`);
+  }
+  return gone;
 }
 
 function joined(parts: Uint8Array[], size: number): Uint8Array {

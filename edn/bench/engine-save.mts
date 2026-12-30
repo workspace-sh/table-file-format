@@ -47,7 +47,7 @@ try {
   const rows = table.rows;
   const field = table.schema.fields.find((f) => f.type === "string" && !f.computed)!.name;
   const at = (i: number) => Math.floor(rows.length / 2) + i * 997;
-  const edit = (i: number): BundleChange => ({ op: "set", table: name, row: rows[at(i)]!.id, field, to: `edited ${i}` });
+  const edit = (i: number): BundleChange => ({ op: "set", table: name, row: rows[at(i)]!.id, field, to: `edited ${i}`, change: `c${i}` });
 
   // Today: the rows in JavaScript, edited as a merge edits them, the bundle written.
   const today: number[] = [];

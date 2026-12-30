@@ -27,7 +27,8 @@ test("a .table is read in whichever form is on disk, and saved in it: a folder s
     // What only a single file carries as it is: an attachment, a history, a file no reader knows.
     mkdirSync(join(folder, "attachments"), { recursive: true });
     writeFileSync(join(folder, "attachments", "logo.png"), new Uint8Array([137, 80, 78, 71, 0, 255]));
-    writeFileSync(join(folder, "tables", "deals", "history.ndjson"), '{"op":"set"}\n');
+    mkdirSync(join(folder, "tables", "deals", "history"));
+    writeFileSync(join(folder, "tables", "deals", "history", "0001.ndjson"), '{"op":"set"}\n');
     writeFileSync(join(folder, "notes.txt"), "kept\n");
     writeFileSync(join(folder, "index.sqlite"), "never carried");
 
@@ -38,7 +39,7 @@ test("a .table is read in whichever form is on disk, and saved in it: a folder s
     // Ours, and the example's own attachments (its companies' logos), but not its text or its index.
     assert.deepEqual(
       Object.keys(files).filter((p) => !p.startsWith("tables/companies/attachments/")).sort(),
-      ["attachments/logo.png", "notes.txt", "tables/deals/history.ndjson"],
+      ["attachments/logo.png", "notes.txt", "tables/deals/history/0001.ndjson"],
     );
     assert.equal(Object.keys(files).filter((p) => p.startsWith("tables/companies/attachments/")).length, 6);
 
@@ -50,7 +51,7 @@ test("a .table is read in whichever form is on disk, and saved in it: a folder s
     assert.equal(existsSync(`${single}.tmp`), false, "nothing staged is left");
     const names = readZip(new Uint8Array(readFileSync(single))).map((e) => e.name);
     assert.ok(names.every((n) => n.startsWith("crm.table/")));
-    assert.ok(names.includes("crm.table/attachments/logo.png") && names.includes("crm.table/notes.txt") && names.includes("crm.table/tables/deals/history.ndjson"));
+    assert.ok(names.includes("crm.table/attachments/logo.png") && names.includes("crm.table/notes.txt") && names.includes("crm.table/tables/deals/history/0001.ndjson"));
     assert.ok(!names.some((n) => n.includes("index.sqlite")), "the index is never carried");
 
     // Read back: the same tables, and the same files, byte for byte.

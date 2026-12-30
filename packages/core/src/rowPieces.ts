@@ -1,5 +1,7 @@
 // A table's rows read a piece of a file at a time, for a caller that doesn't keep them all.
 
+import { Erased } from "./erase.js";
+import { readErased } from "./eraseFiles.js";
 import { rowsFilesOf, type TableFs } from "./io.js";
 import type { Row } from "./types.js";
 
@@ -11,13 +13,17 @@ export const ROWS_PIECE_BYTES = 256 * 1024;
  * piece at a time. False when the rows aren't simply what's on disk, and the
  * table has to be read whole: a line that isn't a row or repeats an id (which
  * a whole read keeps and says, SPEC section 3), a file that changed while it
- * was read, or a file system that can't read a piece. `onRows` may have been
+ * was read, a field of a row erased (SPEC section 15), or a file system that
+ * can't read a piece. An erased row isn't handed over. `onRows` may have been
  * given some rows by then: what was made of them is to be thrown away.
  * `watched`: the caller sees for itself whether the files changed meanwhile.
  */
 export async function readRowsInPieces(fs: TableFs, dir: string, onRows: (rows: Row[]) => void, options: { pieceBytes?: number; watched?: boolean } = {}): Promise<boolean> {
   const { pieceBytes = ROWS_PIECE_BYTES, watched = false } = options;
   if (!fs.readRange || !fs.stamp) return false;
+  // Which value of an erased field stands is a whole read's to say; an erased row is only left out.
+  const erased = new Erased((await readErased(fs, dir)).erased, { fields: [] });
+  if (!erased.onlyRows) return false;
   const files = await rowsFilesOf(fs, dir);
   const before = watched ? "" : await stampsOf(fs, files);
   // The ids, not the rows: what's needed to see one again.
@@ -36,7 +42,8 @@ export async function readRowsInPieces(fs: TableFs, dir: string, onRows: (rows: 
       if (end > 0) {
         const rows = rowsOf(rest.slice(0, end), seen);
         if (rows === null) return false;
-        if (rows.length > 0) onRows(rows);
+        const kept = erased.none ? rows : rows.filter((r) => !erased.rows.has(r.id));
+        if (kept.length > 0) onRows(kept);
       }
       if (last) break;
       if (end >= 0) rest = rest.slice(end + 1);

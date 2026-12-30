@@ -12,6 +12,7 @@
 import { instantOf } from "./encoding.js";
 import type { CellFormula, Field, ParsedTable, Row, TableSchema, ViewFilter, ViewSort, ViewTotal } from "./types.js";
 import { cellFormulas, cellLine } from "./cells.js";
+import { AFTER_ERASING } from "./erase.js";
 import { cellRenamed } from "./renameField.js";
 import { enumValues } from "./types.js";
 import type { RowGroup, ViewRows } from "./row-source.js";
@@ -349,11 +350,12 @@ export function cellsRowLocal(cells: readonly CellFormula[] | undefined): boolea
  * A cell of an indexed table given its own formula, in the stored form, or
  * none (null) (D52): every line for that cell replaced, the row worked out
  * again. A formula set on a stored field takes the row's value's place.
+ * `after`: the erasures of that field it comes after (`afterErasing`).
  * Gives back the formula it had, or null when there's no such row.
  */
 export async function setIndexedCellFormula(
   db: SqlDriver,
-  options: { name: string; schema: TableSchema; rowId: string; field: string; expr: string | null; key: string },
+  options: { name: string; schema: TableSchema; rowId: string; field: string; expr: string | null; key: string; after?: string[] },
 ): Promise<{ was: string | undefined } | null> {
   const n = await tableNumber(db, options.name, false);
   if (n === null) throw new Error(`no index for ${options.name}`);
@@ -367,7 +369,7 @@ export async function setIndexedCellFormula(
   const note = line?.note;
   if (options.expr !== null || note !== undefined) {
     const seq = Number((await db.all("select coalesce(max(seq), 0) as m from _cells where n = ?", [n]))[0]!.m) + 1;
-    const next: CellFormula = { id: options.rowId, field: options.field, ...(options.expr !== null ? { expr: options.expr } : {}), ...(note !== undefined ? { note } : {}) };
+    const next: CellFormula = { id: options.rowId, field: options.field, ...(options.expr !== null ? { expr: options.expr } : {}), ...(note !== undefined ? { note } : {}), ...(options.after ? { [AFTER_ERASING]: options.after } : {}) };
     await db.run("insert into _cells(n, seq, id, field, line) values(?, ?, ?, ?, ?)", [n, seq, options.rowId, options.field, cellLine(next)]);
   }
   const row = JSON.parse(found.j as string) as Row;
@@ -379,7 +381,7 @@ export async function setIndexedCellFormula(
 /** A cell of an indexed table's note set, or taken away (empty) (D57). Gives back the note it had; null when there's no such row. */
 export async function setIndexedCellNote(
   db: SqlDriver,
-  options: { name: string; rowId: string; field: string; note: string; key: string },
+  options: { name: string; rowId: string; field: string; note: string; key: string; after?: string[] },
 ): Promise<{ was: string | undefined } | null> {
   const n = await tableNumber(db, options.name, false);
   if (n === null) throw new Error(`no index for ${options.name}`);
@@ -388,7 +390,7 @@ export async function setIndexedCellNote(
   const kept = options.note.trim() === "" ? undefined : options.note;
   await db.run("delete from _cells where n = ? and id = ? and field = ?", [n, options.rowId, options.field]);
   const { note: _was, ...rest } = line ?? { id: options.rowId, field: options.field };
-  const next: CellFormula = { ...rest, ...(kept !== undefined ? { note: kept } : {}) } as CellFormula;
+  const next: CellFormula = { ...rest, ...(kept !== undefined ? { note: kept } : {}), ...(options.after ? { [AFTER_ERASING]: options.after } : {}) } as CellFormula;
   if (next.expr !== undefined || next.note !== undefined) {
     const seq = Number((await db.all("select coalesce(max(seq), 0) as m from _cells where n = ?", [n]))[0]!.m) + 1;
     await db.run("insert into _cells(n, seq, id, field, line) values(?, ?, ?, ?, ?)", [n, seq, options.rowId, options.field, cellLine(next)]);
@@ -1060,6 +1062,30 @@ export async function dropIndex(db: SqlDriver, name: string): Promise<void> {
   forgetIndexes(db, n);
   await dropTables(db, n);
   await db.run("delete from _tables where n = ?", [n]);
+}
+
+/**
+ * An index forgets what was erased from its table (SPEC sections 8 and 15).
+ * `said` is what the table's `erased.ndjson` holds now (null: no file). When
+ * that isn't what the index last heard, table `name`'s index goes, and the
+ * database is written again without it: a row deleted from one leaves its
+ * text in the file, and in its search. True when an index went, to be made
+ * again from the table's files. Edits it holds that the files don't are lost
+ * with it, so they're saved first.
+ */
+export async function forgetInIndex(db: SqlDriver, name: string, said: string | null): Promise<boolean> {
+  await db.exec("create table if not exists _erased(tbl text primary key, said text not null)");
+  const heard = (await db.all("select said from _erased where tbl = ?", [name]))[0]?.said ?? "";
+  if (heard === (said ?? "")) return false;
+  const had = (await tableNumber(db, name, false)) !== null;
+  if (had) {
+    await dropIndex(db, name);
+    await db.exec("vacuum");
+    await db.exec("pragma wal_checkpoint(truncate)");
+  }
+  // Said last: stopped before this, it's done again.
+  await db.run("insert or replace into _erased(tbl, said) values(?, ?)", [name, said ?? ""]);
+  return had;
 }
 
 // -- Edits in place -------------------------------------------------------

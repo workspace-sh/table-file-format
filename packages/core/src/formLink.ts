@@ -140,18 +140,19 @@ function keeping(name: string, table: ParsedTable, wording: AgreedWording | unde
 }
 
 /**
- * Whether the log has had entry `id`, as a row or held, or has deleted it. By
+ * Whether the log has had entry `id`, as a row or held, or has deleted or erased it. By
  * the id alone, which a deletion names too: what was deleted needn't be kept
  * to know it by.
  */
 function hasHad(log: readonly BundleChange[], id: string): boolean {
-  return log.some((c) => ((c.op === "insert" || c.op === "delete") && c.row === id) || (c.op === "held" && c.id === id));
+  return log.some((c) => ((c.op === "insert" || c.op === "delete") && c.row === id) || (c.op === "held" && c.id === id) || (c.op === "erase" && c.erasure.row === id));
 }
 
 function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
   const { name, table } = at;
   if (idOf(entry) !== given.id) return { answer: "invalid" };
-  if (hasHad(given.log, given.id)) return { answer: "already" };
+  // Erased, it's never taken again: a folder with no log still says so.
+  if (hasHad(given.log, given.id) || table.erased?.some((e) => e.row === given.id)) return { answer: "already" };
   const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) });
   switch (result.answer) {
     case "already-there":

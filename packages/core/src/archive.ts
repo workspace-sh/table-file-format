@@ -10,7 +10,7 @@ import type {
   ValidationError,
   View,
 } from "./types.js";
-import type { CellFormula } from "./types.js";
+import type { CellFormula, Erasure } from "./types.js";
 import { CELLS_DIR, cellDiagnostics, layoutCells, parseCellsText } from "./cells.js";
 import type { WriteBundleInput } from "./io.js";
 import { parseRowsText, parseOptionalJsonText, parseSchemaText } from "./parse-text.js";
@@ -26,7 +26,10 @@ import { BODY_EXTENSION, BUNDLE_EXTENSION, bodyFileName, rowIdOfBodyFile, rowTit
 import { rawChunks, readZip, writeZip, type LazyZipEntry, type RawZipEntry } from "./zip.js";
 import { rowsThroughEngine } from "./engine.js";
 import { agreedText, parseAgreedText } from "./agreed.js";
+import { answersText, parseAnswersText } from "./answers.js";
+import { Erased, erasedText, parseErasedText, withoutErased } from "./erase.js";
 import { heldText, parseHeldText } from "./held.js";
+import { joinedLines, layoutHistory } from "./historyFiles.js";
 import { readRowsThroughEngine } from "./engineRows.js";
 
 /**
@@ -70,14 +73,14 @@ export interface ReadArchiveOptions {
    * has now taken to index. The table comes back with no rows and
    * `indexed` set, its count for the caller to fill in.
    */
-  rowsElsewhere?: (name: string, table: { schema: TableSchema; views: View[]; bodies: Record<string, string>; cells?: CellFormula[]; meta?: TableMeta }, rows: Uint8Array) => boolean | Promise<boolean>;
+  rowsElsewhere?: (name: string, table: { schema: TableSchema; views: View[]; bodies: Record<string, string>; cells?: CellFormula[]; meta?: TableMeta; erased?: Erasure[] }, rows: Uint8Array) => boolean | Promise<boolean>;
   /**
    * The same question, asked before a table with a large rows file (of `lazyFrom`
    * bytes or more, 1 MB when left out) is inflated at all: it is handed
    * still compressed, to be read a piece at a time, so its start can be
    * shown while the rest is read. False inflates and parses it as usual.
    */
-  rowsLazily?: (name: string, table: { schema: TableSchema; views: View[]; bodies: Record<string, string>; cells?: CellFormula[]; meta?: TableMeta }, rows: LazyZipEntry) => boolean | Promise<boolean>;
+  rowsLazily?: (name: string, table: { schema: TableSchema; views: View[]; bodies: Record<string, string>; cells?: CellFormula[]; meta?: TableMeta; erased?: Erasure[] }, rows: LazyZipEntry) => boolean | Promise<boolean>;
   lazyFrom?: number;
   /**
    * "later": every table without its rows, none of them inflated, for
@@ -210,14 +213,24 @@ export async function readTableArchive(
       const raw = files.has(path) ? text(path) : strFromU8(whole(compressed.get(path)!));
       for (const c of parseCellsText(raw ?? "", tableDiagnostics, unreadCells, `${CELLS_DIR}/${n}`)) cells.push(c);
     }
+    // What was erased from it (section 15), known before anything of it is handed on.
+    const erasedRaw = text(`${prefix}${TableEntry.erased}`);
+    const unreadErased: string[] = [];
+    const erased = erasedRaw === undefined ? [] : parseErasedText(erasedRaw, tableDiagnostics, unreadErased);
+    const gone = new Erased(erased, schema);
+    if (!gone.none) {
+      for (const id of Object.keys(bodies)) if (gone.rows.has(id)) delete bodies[id];
+      cells.splice(0, cells.length, ...cells.filter((c) => gone.cell(c) !== null));
+    }
+    const facts = { schema, views, bodies, cells, meta: tableMeta, ...(erased.length > 0 ? { erased } : {}) };
     let elsewhere = false;
     const later = options.rows === "later";
     if (lazyRows && !later) {
-      elsewhere = (await options.rowsLazily!(name, { schema, views, bodies, cells, meta: tableMeta }, lazyRows)) === true;
+      elsewhere = (await options.rowsLazily!(name, facts, lazyRows)) === true;
       // Not taken: read as any other.
       if (!elsewhere) for (const f of rowsFiles) if (!files.has(f.path) && compressed.has(f.path)) files.set(f.path, whole(compressed.get(f.path)!));
     }
-    if (!elsewhere && !later) elsewhere = (await options.rowsElsewhere?.(name, { schema, views, bodies, cells, meta: tableMeta }, joined(rowsFiles.map((f) => files.get(f.path)!)))) === true;
+    if (!elsewhere && !later) elsewhere = (await options.rowsElsewhere?.(name, facts, rowsWithout(gone, joined(rowsFiles.map((f) => files.get(f.path)!))))) === true;
     const unread: UnreadLine[] = [];
     const rows: Row[] = [];
     const rowFiles: { name: string; ids: string[] }[] = [];
@@ -244,19 +257,28 @@ export async function readTableArchive(
         rowFiles.push({ name: f.name, ids: these.map((r) => r.id) });
       }
     }
-    if (!elsewhere && !later) tableDiagnostics.push(...cellDiagnostics(schema, rows, cells));
-    const table: ParsedTable = { schema, rows, views, meta: tableMeta, path: `${root}/${tablePath(name)}` };
+    let table: ParsedTable = { schema, rows, views, meta: tableMeta, path: `${root}/${tablePath(name)}` };
     if (rowFiles.length > 0) table.rowFiles = rowFiles;
     // A table read into an index has its cells' formulas there, as its rows (D52).
-    if (cells.length > 0 && !elsewhere) table.cells = cells;
+    if (cells.length > 0) table.cells = cells;
     if (unreadCells.length > 0) table.unreadCells = unreadCells;
     if (unread.length > 0) table.unread = unread;
     if (elsewhere) table.indexed = { count: 0, version: 0 };
     if (later) table.loading = { estimate: lazyRows ? estimateRows(lazyRows.size, lazyRows.head(ESTIMATE_HEAD)) : 0 };
     if (Object.keys(bodies).length > 0) table.bodies = bodies;
-    // Its edit history travels with it, as it is: this reader doesn't judge its lines (section 14).
-    const history = text(`${prefix}${TableEntry.history}`);
+    // Its edit history travels with it, its files one after another: this reader doesn't judge their lines (section 14).
+    const inHistory = `${prefix}${TableEntry.history}/`;
+    const history = joinedLines(rowsFileOrder([...files.keys()].filter((p) => p.startsWith(inHistory)).map((p) => p.slice(inHistory.length))).map((n) => text(`${inHistory}${n}`)!));
     if (history) table.history = history;
+    // What's kept of its answers (section 4), and what was erased (section 15).
+    const answersRaw = text(`${prefix}${TableEntry.answers}`);
+    if (answersRaw !== undefined) {
+      const unreadAnswers: string[] = [];
+      table.answers = parseAnswersText(answersRaw, tableDiagnostics, unreadAnswers);
+      if (unreadAnswers.length > 0) table.unreadAnswers = unreadAnswers;
+    }
+    if (erased.length > 0) table.erased = erased;
+    if (unreadErased.length > 0) table.unreadErased = unreadErased;
     // What its forms' consents said (SPEC section 4, "Text in a form").
     const agreedRaw = text(`${prefix}${TableEntry.agreed}`);
     if (agreedRaw !== undefined) {
@@ -272,6 +294,13 @@ export async function readTableArchive(
       if (unreadHeld.length > 0) table.unreadHeld = unreadHeld;
     }
     if (tableDiagnostics.length > 0) table.diagnostics = tableDiagnostics;
+    // Nothing erased is given back, whatever a writer that didn't know of it left in the file.
+    table = { ...withoutErased(table) };
+    if (!elsewhere && !later) {
+      const more = cellDiagnostics(schema, table.rows, table.cells);
+      if (more.length > 0) table.diagnostics = [...(table.diagnostics ?? []), ...more];
+    }
+    if (elsewhere) delete table.cells;
     tables[name] = table;
   }
 
@@ -304,6 +333,14 @@ function joined(parts: Uint8Array[]): Uint8Array {
     if (i < parts.length - 1 && unended(p)) out[at++] = 10;
   });
   return out.subarray(0, at);
+}
+
+/** A table's rows files' bytes, without what was erased from it. */
+function rowsWithout(gone: Erased, bytes: Uint8Array): Uint8Array {
+  if (gone.none) return bytes;
+  const was = strFromU8(bytes);
+  const now = gone.rowsText(was);
+  return now === was ? bytes : strToU8(now);
 }
 
 /** A rows file already inflated (a small one), as an entry still to be read. */
@@ -351,8 +388,9 @@ function parsedHere(path: string, tables: Record<string, unknown>): boolean {
   const table = tableNameIn(path);
   if (table === null || !(table in tables)) return false;
   const inside = path.slice(`${tablePath(table)}/`.length);
-  if (([TableEntry.schema, TableEntry.rows, TableEntry.views, TableEntry.meta, TableEntry.history, TableEntry.held] as string[]).includes(inside)) return true;
+  if (([TableEntry.schema, TableEntry.rows, TableEntry.views, TableEntry.meta, TableEntry.held, TableEntry.answers, TableEntry.erased] as string[]).includes(inside)) return true;
   if (inside.startsWith(`${TableEntry.rowsDir}/`) && isRowsFileName(inside.slice(TableEntry.rowsDir.length + 1))) return true;
+  if (inside.startsWith(`${TableEntry.history}/`) && isRowsFileName(inside.slice(TableEntry.history.length + 1))) return true;
   if (inside.startsWith(`${CELLS_DIR}/`) && !inside.slice(CELLS_DIR.length + 1).includes("/")) return true;
   return inside.startsWith(`${TableEntry.bodies}/`) && inside.endsWith(BODY_EXTENSION) && !inside.slice(`${TableEntry.bodies}/`.length).includes("/");
 }
@@ -385,12 +423,26 @@ export async function writeTableArchive(
   // Its other files (attachments, histories, files no reader knows) after, by path; never the index.
   const files = Object.entries(input.files ?? {})
     .filter(([path]) => !written.has(path) && !/(^|\/)index\.sqlite[^/]*$/.test(path))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([path, data]): [string, Uint8Array] => [path, fileWithoutErased(input, path, data)])
+    .filter(([path, data]) => data.length > 0 || input.files![path]!.length === 0);
   return writeZip([
     // strToU8, not a global TextEncoder — portable across Hermes.
     ...text.map((f) => ({ name: `${root}/${f.path}`, data: strToU8(f.content) })),
     ...files.map(([path, data]) => ({ name: `${root}/${path}`, data })),
   ]);
+}
+
+/** One of the bundle's other files as it's written: a table's history or held entries, read as bytes, without what was erased. */
+function fileWithoutErased(input: WriteBundleInput | ParsedBundle, path: string, data: Uint8Array): Uint8Array {
+  const name = tableNameIn(path);
+  const table = name === null ? undefined : input.tables[name];
+  if (!table?.erased?.length) return data;
+  const inside = path.slice(`${tablePath(name!)}/`.length);
+  if (inside.startsWith(`${TableEntry.attachments}/`)) return data;
+  const was = strFromU8(data);
+  const now = new Erased(table.erased, table.schema).fileText(inside, was);
+  return now === was ? data : strToU8(now.trim() === "" ? "" : now);
 }
 
 /** One file of a bundle: its path inside `<name>.table/`, and its text. */
@@ -414,7 +466,7 @@ export function bundleFiles(input: WriteBundleInput | ParsedBundle): BundleFile[
   const files: BundleFile[] = [{ path: BundleEntry.meta, content: pretty(stampMeta({ ...(input.meta ?? {}), tables: names })) }];
   for (const tableName of names) {
     if (!isTableName(tableName)) throw new Error(`invalid table name: ${JSON.stringify(tableName)}`);
-    const t = input.tables[tableName]!;
+    const t = withoutErased(input.tables[tableName]! as ParsedTable);
     const at = `${tablePath(tableName)}/`;
     files.push(
       { path: `${at}${TableEntry.schema}`, content: pretty(canonicalSchema(withFieldIds(t.schema))) },
@@ -428,11 +480,15 @@ export function bundleFiles(input: WriteBundleInput | ParsedBundle): BundleFile[
       { path: `${at}${TableEntry.views}`, content: pretty(t.views ?? []) },
       { path: `${at}${TableEntry.meta}`, content: pretty(tableMetaOnly(t.meta)) },
     );
-    // Its edit history, byte for byte: it is the table's, and no writer's to rewrite.
-    if (t.history) files.push({ path: `${at}${TableEntry.history}`, content: t.history });
-    const agreed = "agreed" in t || "unreadAgreed" in t ? agreedText(t as ParsedTable) : null;
+    // Its edit history, line for line: it is the table's, and changed only to erase from it.
+    if (t.history) for (const f of layoutHistory(t.history)) files.push({ path: `${at}${TableEntry.history}/${f.name}`, content: f.text });
+    const erased = erasedText(t);
+    if (erased !== null) files.push({ path: `${at}${TableEntry.erased}`, content: erased });
+    const answers = answersText(t);
+    if (answers !== null) files.push({ path: `${at}${TableEntry.answers}`, content: answers });
+    const agreed = agreedText(t);
     if (agreed !== null) files.push({ path: `${at}${TableEntry.agreed}`, content: agreed });
-    const held = "heldEntries" in t || "unreadHeld" in t ? heldText(t as ParsedTable) : null;
+    const held = heldText(t);
     if (held !== null) files.push({ path: `${at}${TableEntry.held}`, content: held });
     const bodies = t.bodies ?? {};
     const rowsById = new Map(t.rows.map((r) => [r.id, r]));

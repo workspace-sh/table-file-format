@@ -362,7 +362,7 @@ test("a save compares with what the last save wrote: undone after it, the file i
     undoHeld(held, { schema: SCHEMA });
     assert.deepEqual(save(), [{ name: "0001.ndjson" }, { name: "0002.ndjson", text: '{"id":"b","title":"B"}\n' }]);
     // The row gone, its file with it; put back, its file is written again, though it's as read.
-    applyToHeld(held, { schema: SCHEMA }, [{ op: "delete", table: "t", row: "b", values: { id: "b", title: "B" } }]);
+    applyToHeld(held, { schema: SCHEMA }, [{ op: "delete", table: "t", row: "b" }]);
     assert.deepEqual(save(), [{ name: "0001.ndjson" }]);
     undoHeld(held, { schema: SCHEMA });
     assert.deepEqual(save(false), [{ name: "0001.ndjson" }, { name: "0002.ndjson", text: '{"id":"b","title":"B"}\n' }]);
@@ -387,7 +387,7 @@ test("a save begun while another is under way compares every file: the first may
   const { held } = hold(files);
   const names = ["0001.ndjson"];
   try {
-    applyToHeld(held, { schema: SCHEMA }, [{ op: "delete", table: "t", row: "b", values: { id: "b", title: "B" } }]);
+    applyToHeld(held, { schema: SCHEMA }, [{ op: "delete", table: "t", row: "b" }]);
     const first = filesAndSave(held, { names });
     assert.deepEqual(first.files, [{ name: "0001.ndjson", text: '{"id":"a","title":"A"}\n' }]);
     undoHeld(held, { schema: SCHEMA });

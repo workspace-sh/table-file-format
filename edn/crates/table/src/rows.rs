@@ -269,9 +269,38 @@ impl Rows {
         if r.file == EDITS { &self.edits } else { &self.files[r.file as usize].1 }
     }
 
-    /// A line that isn't a row, as read.
+    /// A line that isn't a row, as read (or as erasing left it).
     pub fn unread(&self, l: &Line) -> &[u8] {
-        &self.files[l.file as usize].1.as_bytes()[l.start as usize..(l.start + l.len) as usize]
+        &self.file_of(RowAt { file: l.file, start: l.start, len: l.len }).as_bytes()[l.start as usize..(l.start + l.len) as usize]
+    }
+
+    /// The lines that aren't rows, each asked of `each`: None and it goes, a text and it's that from now on.
+    /// Whether any went or changed. The bytes read stay in memory until the table is let go, given to nobody.
+    pub fn keep_lines(&mut self, each: impl Fn(&str) -> Option<Option<String>>) -> Result<bool, String> {
+        let mut kept = Vec::with_capacity(self.lines.len());
+        let mut changed = false;
+        for mut l in std::mem::take(&mut self.lines) {
+            match each(&String::from_utf8_lossy(self.unread(&l))) {
+                None => changed = true,
+                Some(None) => kept.push(l),
+                Some(Some(text)) => {
+                    if self.edits.len() + text.len() > u32::MAX as usize {
+                        return Err("the table is too large to edit".into());
+                    }
+                    (l.file, l.start, l.len) = (EDITS, self.edits.len() as u32, text.len() as u32);
+                    self.edits.push_str(&text);
+                    kept.push(l);
+                    changed = true;
+                }
+            }
+        }
+        self.lines = kept;
+        Ok(changed)
+    }
+
+    /// A row that was taken out isn't known as one any more.
+    pub fn forget_gone(&mut self, id: &str) {
+        self.gone.remove(id);
     }
 
     /// A row's id.

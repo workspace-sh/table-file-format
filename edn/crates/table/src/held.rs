@@ -50,6 +50,8 @@ struct Table {
     disk_at: Option<String>,
     saving: Option<Saving>,
     next_save: u64,
+    /// The erasures already taken out of its steps, by id: a value one puts back now was written after them.
+    erased: std::collections::HashSet<String>,
 }
 
 /// A save under way: its number, each file's lines as it writes them, the fields it leaves out, and
@@ -257,6 +259,61 @@ fn drop_steps(input: &J) -> Result<String, String> {
         t.undo.retain(|s| !gone.contains(&s.token));
         t.redo.retain(|s| !gone.contains(&s.token));
         Ok((before - t.undo.len() - t.redo.len()).to_string())
+    })
+}
+
+/// `rows.erase`: what was erased (`erased`, as `erased.ndjson` has it) taken out of a held table's rows
+/// and kept lines, and out of every step to undo or redo and the batch under way. Steps with nothing
+/// left to do go: their tokens, for the app to drop its own. Said again, it changes nothing.
+fn erase(input: &J) -> Result<String, String> {
+    table(input, |t| {
+        let all = crate::erase::Erased::new(input, |_| true)?;
+        // A step made since an erasure puts back only what was written after it.
+        let fresh = crate::erase::Erased::new(input, |id| !t.erased.contains(id))?;
+        let mut dropped: Vec<u64> = Vec::new();
+        let mark = t.rows.mark();
+        let mut without = |rows: &mut Rows, steps: &mut dyn Iterator<Item = &Step>| -> Result<Vec<Step>, String> {
+            let mut kept = Vec::new();
+            for s in steps {
+                let inverse = fresh.step(rows, &s.inverse)?;
+                if inverse.is_empty() {
+                    dropped.push(s.token);
+                } else {
+                    kept.push(Step::new(s.token, inverse, s.run.clone()));
+                }
+            }
+            Ok(kept)
+        };
+        let done = without(&mut t.rows, &mut t.undo.iter()).and_then(|undo| {
+            let redo = without(&mut t.rows, &mut t.redo.iter())?;
+            if let Some((_, carried)) = &mut t.carried {
+                fresh.carried(&mut t.rows, carried)?;
+            }
+            Ok((undo, redo))
+        });
+        match done {
+            Ok((undo, redo)) => {
+                t.rows.commit(mark);
+                t.undo = undo.into();
+                t.redo = redo;
+            }
+            Err(e) => {
+                t.rows.undo_to(mark);
+                return Err(e);
+            }
+        }
+        if all.rows(&mut t.rows)? {
+            t.views.clear();
+            t.problems = None;
+            t.problem_totals = None;
+            t.conformance = Conformance::new();
+        }
+        for e in input.get("erased").and_then(J::as_array).into_iter().flatten() {
+            if let Some(id) = e.get("id").and_then(J::as_str) {
+                t.erased.insert(id.to_string());
+            }
+        }
+        Ok(serde_json::json!({ "dropped": dropped }).to_string())
     })
 }
 
@@ -508,7 +565,7 @@ pub(crate) fn call(op: &str, input: &J) -> Option<Result<String, String>> {
             let place = input.get("place").and_then(J::as_str).map(str::to_string);
             Ok(with(|held| {
                 held.next += 1;
-                held.tables.insert(held.next, Table { rows: Rows::new(&fields), conformance: Conformance::new(), views: Vec::new(), next_view: 0, problems: None, problem_totals: None, next_step: 0, carried: None, undo: Default::default(), redo: Vec::new(), disk: Default::default(), disk_at: place, saving: None, next_save: 0 });
+                held.tables.insert(held.next, Table { rows: Rows::new(&fields), conformance: Conformance::new(), views: Vec::new(), next_view: 0, problems: None, problem_totals: None, next_step: 0, carried: None, undo: Default::default(), redo: Vec::new(), disk: Default::default(), disk_at: place, saving: None, next_save: 0, erased: Default::default() });
                 held.next.to_string()
             }))
         }
@@ -574,6 +631,7 @@ pub(crate) fn call(op: &str, input: &J) -> Option<Result<String, String>> {
         "rows.undoNames" => undo_names(input),
         "rows.undoDepth" => table(input, |t| Ok(undo_depth(t))),
         "rows.dropSteps" => drop_steps(input),
+        "rows.erase" => erase(input),
         // A save `rows.files` gave landed, or didn't (it may be part done): what's on disk is what it
         // wrote, or isn't known, and the next save gives every file, to compare. `untouched`: it didn't
         // land, and changed nothing on disk (it failed before any file was put in place).
