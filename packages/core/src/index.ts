@@ -47,7 +47,10 @@ export {
   type EntryProblem,
   type FormProblem,
   type EntryAnswer,
+  type FormAbout,
+  type PersonalDetail,
 } from "./forms.js";
+export { addressOf, missingForPublic, oneLine, type PublicPart } from "./formAbout.js";
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
 export { AGREED_FILE, agreedChange, agreedText, agreedWording, agreedWordingOf, agreedWordings, parseAgreedText } from "./agreed.js";
 export { addHeldChanges, deleteHeldChanges, HELD_FIELDS, HELD_FILE, heldEntries, heldEntryOf, heldLine, heldTable, heldText, holdChange, MOST_HELD, parseHeldText } from "./held.js";

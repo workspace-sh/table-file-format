@@ -1334,7 +1334,7 @@
     {
       "description": "entries kept for a while, with no field for when they were made",
       "rule": "SPEC 4, Forms",
-      "valid": false,
+      "valid": true,
       "data": [
         {
           "id": "v2",
@@ -1364,6 +1364,150 @@
           "form": {
             "retain": "a year",
             "time_field": "signed_up_at"
+          }
+        }
+      ]
+    },
+    {
+      "description": "entries kept until someone deletes them",
+      "rule": "SPEC 4, Who's asking",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "retain": "until_deleted"
+          }
+        }
+      ]
+    },
+    {
+      "description": "who's asking, why, and a page to read",
+      "rule": "SPEC 4, Who's asking",
+      "valid": true,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "about": {
+              "who": "Example Studio",
+              "contact": "hello@example.org",
+              "why": "To choose who joins the alpha.",
+              "law": "You agree to it.",
+              "must_answer": "You don't have to.",
+              "passed_on": "Nobody else is given them.",
+              "complain": "The data protection authority where you live.",
+              "links": [
+                {
+                  "title": "Privacy policy",
+                  "address": "https://example.org/privacy"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a name longer than a name",
+      "rule": "SPEC 4, Who's asking",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "about": {
+              "who": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a link anyone between can change",
+      "rule": "SPEC 4, Who's asking",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "about": {
+              "links": [
+                {
+                  "title": "Terms",
+                  "address": "http://example.org/terms"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a link that doesn't go where it seems to",
+      "rule": "SPEC 4, Who's asking",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "about": {
+              "links": [
+                {
+                  "title": "Terms",
+                  "address": "https://example.org@example.net/terms"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "a link with no words",
+      "rule": "SPEC 4, Who's asking",
+      "valid": false,
+      "data": [
+        {
+          "id": "v2",
+          "name": "Sign up",
+          "layout": "form",
+          "fields": [
+            "email"
+          ],
+          "form": {
+            "about": {
+              "links": [
+                {
+                  "address": "https://example.org/terms"
+                }
+              ]
+            }
           }
         }
       ]
