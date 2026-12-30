@@ -27,10 +27,12 @@ export interface EditRowProps {
   /** Its page, opened in this sheet's place. */
   page?: { exists: boolean; open: () => void };
   onDelete?: () => void;
+  /** Erase the row for good (SPEC section 15): for who may. */
+  onErase?: () => void;
   onClose: () => void;
 }
 
-export function EditRow({ title, row, view, schema, onSave, page, onDelete, onClose }: EditRowProps): ReactElement {
+export function EditRow({ title, row, view, schema, onSave, page, onDelete, onErase, onClose }: EditRowProps): ReactElement {
   const { Sheet, Form } = usePlatformControls();
   const Drawn = Form ?? TableForm;
   const asked = useMemo(() => addingView(view, schema), [view, schema]);
@@ -50,6 +52,7 @@ export function EditRow({ title, row, view, schema, onSave, page, onDelete, onCl
   const tail: FormAction[] = [
     ...(page ? [{ label: page.exists ? "Open Page" : "Add Page", onPress: () => leaving(page.open) }] : []),
     ...(onDelete ? [{ label: "Delete", destructive: true, onPress: onDelete }] : []),
+    ...(onErase ? [{ label: "Erase…", destructive: true, onPress: onErase }] : []),
   ];
   const body: ReactNode = (
     <Drawn

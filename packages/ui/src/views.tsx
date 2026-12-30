@@ -3683,6 +3683,7 @@ export function TableView({
   onAddRow,
   onDeleteRow,
   onDeleteRows,
+  onErase,
   onAddToTable,
   onSelectRows,
   onDeleteFields,
@@ -3825,6 +3826,8 @@ export function TableView({
       onFitRow: onUpdateView && !onAddToTable ? (id) => fitRow(id) : undefined,
       onResetRowHeight: onUpdateView && !onAddToTable && view.rowHeights?.[rowId] !== undefined ? (id) => resetRowHeight(id) : undefined,
       onDeleteRow,
+      ...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {}),
+      ...(onErase && sel?.rowId === rowId && !fieldMap.get(sel.name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: sel.name }]) } : {}),
       ...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {}),
       ...(onAskCellNote && sel?.rowId === rowId ? { onCellNote: () => onAskCellNote(rowId, sel.name, noteFor(rowId, sel.name)) } : {}),
       // Android: a formula for the selected cell, as its keyboard for a number has no `=` to start one with.
@@ -6363,6 +6366,7 @@ export function TableView({
             }
           : {}),
         onDeleteRows: onDeleteRows ?? (onDeleteRow && ids.length === 1 ? (one: string[]) => onDeleteRow(one[0]!) : undefined),
+        ...(onErase ? { onEraseRows: (gone: string[]) => onErase(gone.map((row) => ({ row }))) } : {}),
       });
   // A group's heading menu: its rows selected, or what applies to them all, from the heading.
   const groupMenu = (place: number) => {
@@ -6418,6 +6422,8 @@ export function TableView({
       // A held answer ("To review"): what's done with it, from the menu every cell has here.
       ...(onAddToTable ? { onAddToTable: () => onAddToTable([rowId]) } : {}),
       ...(onAddToTable && onDeleteRow ? { onDeleteRow: () => onDeleteRow(rowId) } : {}),
+      ...(onErase && !fieldMap.get(name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: name }]) } : {}),
+      ...(onErase && onAddToTable ? { onEraseRow: () => onErase([{ row: rowId }]) } : {}),
     });
   };
   // What lifts as a selection's menu opens (iOS, #917): the selection itself, as it's drawn, from

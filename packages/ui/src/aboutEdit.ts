@@ -23,7 +23,7 @@ interface AboutField {
 
 export const ABOUT_FIELDS: readonly AboutField[] = [
   { key: "who", title: "Who’s Asking", label: "Name", help: "The person or organisation people will know you by.", example: "Example Studio", most: 80, needed: true },
-  { key: "contact", title: "Contact", label: "Email, phone or web address", help: "How people can reach you without this form, to ask about their answers or have them deleted.", example: "hello@example.org", most: 254, needed: true },
+  { key: "contact", title: "Contact", label: "Email, phone or web address", help: "How people can reach you without this form, to ask about their answers or have them erased.", example: "hello@example.org", most: 254, needed: true },
   { key: "why", title: "Why You’re Asking", label: "Why", help: "What you’ll use the answers for, in a line or two.", example: "To choose who to invite first, and to write to them.", most: 500, needed: true },
   { key: "law", title: "The Reason in Law", label: "Reason", help: "What lets you ask for this, in plain words. If you’re not sure, ask someone who knows the law where you are.", example: "You agree to it by sending this form, and you can change your mind.", most: 500 },
   { key: "must_answer", title: "Whether They Have to Answer", label: "Do they have to?", help: "Say if any answer is needed, and what happens without it.", example: "You don’t have to answer. Without an email address, we can’t write back.", most: 500 },
@@ -35,10 +35,10 @@ export const ABOUT_FIELDS: readonly AboutField[] = [
 const RETAIN_CHOICES = ["P30D", "P3M", "P6M", "P1Y", "P2Y", "P5Y", "until_deleted"] as const;
 
 /**
- * What choosing how long means. Nothing deletes an answer by itself yet, so it's said here, to the person who has
+ * What choosing how long means. Nothing erases an answer by itself yet, so it's said here, to the person who has
  * to: when something does, this is the line to change.
  */
-export const RETAIN_NOTE = "People are told this. It’s counted from when each answer arrives. Answers aren’t deleted for you yet, so delete them yourself when their time is up.";
+export const RETAIN_NOTE = "People are told this. It’s counted from when each answer arrives. Answers aren’t erased for you yet, so erase them yourself when their time is up.";
 
 /** What a form still has to say before anyone can be given its link, as a list says it. */
 export const MISSING_WORDS: Record<PublicPart, string> = { who: "who’s asking", contact: "a contact", why: "why", retain: "how long answers are kept" };

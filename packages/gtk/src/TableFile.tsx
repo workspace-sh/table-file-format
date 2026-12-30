@@ -11,7 +11,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -29,7 +29,7 @@ import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
 import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
-import { TableDialogs } from "./TableDialogs.js";
+import { ConfirmDialog, TableDialogs } from "./TableDialogs.js";
 import { TablesMenu } from "./TablesMenu.js";
 import { styles } from "./theme.js";
 import { useSelected } from "./useSelected.js";
@@ -91,6 +91,12 @@ export interface TableFileProps {
    * shown in To review while answers wait there because too many came at once. Absent, none is.
    */
   extraCheckName?: string;
+  /**
+   * Erase from one of the file's tables for good (SPEC section 15), once the person has said yes: the app's to do, as
+   * it may have copies elsewhere to erase from, and it leaves a moment to change one's mind. Given only where whoever
+   * is here may. `title`: what it is, for the app to say.
+   */
+  erase?: (what: { table: string; row: string; field?: string }[], title: string) => void;
 }
 
 /** The table's own Back and Forward: whether each can go, and going. */
@@ -119,6 +125,7 @@ function Opened({
   incoming,
   remoteImages,
   extraCheckName,
+  erase,
   onReadAgain,
 }: {
   path: string;
@@ -128,6 +135,7 @@ function Opened({
   incoming?: TableFileProps["incoming"];
   remoteImages?: TableFileProps["remoteImages"];
   extraCheckName: string | undefined;
+  erase: TableFileProps["erase"];
   store: KeyValueStore | null;
   openIndex: (bundleDir: string) => IndexHost;
   readOnly: boolean;
@@ -197,6 +205,9 @@ function Opened({
   // Read into memory with nowhere to be written (no path): to look at.
   const fromArchive = shown.library.paths[bundleOf(shown.key)] === undefined;
   const lookOnly = readOnly || fromArchive;
+  // Erasing for good: asked here, and the app's to do.
+  const [toErase, setToErase] = useState<{ what: { row: string; field?: string }[]; question: Confirm } | null>(null);
+  const erases = erase && !lookOnly ? { onErase: (what: { row: string; field?: string }[]) => setToErase({ what, question: erasing(derived.stored, what) }) } : {};
   // Looking only, a cell's note is still read from its row's menu, not only by hovering (D57).
   // The table and view last looked at in this file, on this device (never in the file), back
   // before the first paint; then kept as they change. table-app's tableFileView does the same.
@@ -410,7 +421,7 @@ function Opened({
             related={related}
             sheet={derived.shown.sheet}
             viewKey={`${state.active}\u0000${view.id}`}
-            edits={lookOnly ? {} : callbacks}
+            edits={lookOnly ? {} : { ...callbacks, ...erases }}
             onOpenRelation={followLink}
             restorePlace={select}
           />
@@ -430,6 +441,7 @@ function Opened({
             sheet={derived.shown.sheet}
             grid={derived.shown.grid}
             {...(lookOnly ? readNote : reviewing ? reviewCallbacks(dispatch) : callbacks)}
+            {...erases}
             {...(view.layout === "form" && !lookOnly && !reviewing ? { onAddQuestion: () => setSettingsOpen("question") } : {})}
             {...(cellFiles.onAttachFile && !reviewing ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}
@@ -479,6 +491,15 @@ function Opened({
         />
       ) : null}
       <TableDialogs state={state} dispatch={dispatch} table={table} />
+      {toErase ? (
+        <ConfirmDialog
+          confirm={toErase.question}
+          onResponse={(response) => {
+            setToErase(null);
+            if (response === "erase") erase!(toErase.what.map((w) => ({ table: tableName, ...w })), toErase.question.heading.replace(/^Erase (.*) for good\?$/, "$1"));
+          }}
+        />
+      ) : null}
       {cellFiles.dialog}
       {readingNote !== null ? (
         <AdwAlertDialog heading="Note" body={readingNote} closeResponse="close" responses={[{ id: "close", label: "Close" }]} onResponse={() => setReadingNote(null)} />
@@ -488,7 +509,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages, extraCheckName, erase }: TableFileProps) {
   const [read, setRead] = useState<EmbedRead | null>(null);
   const [reading, setReading] = useState(0);
   useEffect(() => {
@@ -501,7 +522,7 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path, reading]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} erase={erase} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (

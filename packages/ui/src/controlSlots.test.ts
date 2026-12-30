@@ -158,6 +158,13 @@ test("whole rows' menu: Copy, inserts beside them, what applies to them all with
   const one = rowsActions(["r1"], { onOpenBody: () => {}, hasBody: true, onDeleteRows: () => {} }).map((a) => a.label);
   assert.deepEqual(one, ["Open Page", "Delete Row"], "one row: its page, and singular labels");
   assert.deepEqual(rowsActions([], { onDeleteRows: () => {} }), []);
+  // Erasing is for good, so it comes after deleting, asks (its label's …), and is offered only where it's given.
+  const erased: string[] = [];
+  const last = (actions: { label: string; destructive?: boolean; onSelect: () => void }[], n: number) => actions.slice(-n).map((a) => (a.onSelect(), [a.label, a.destructive]));
+  assert.deepEqual(last(rowsActions(["r1", "r2"], { onDeleteRows: () => {}, onEraseRows: (ids) => erased.push(ids.join()) }), 1), [["Erase 2 Rows…", true]]);
+  assert.deepEqual(last(rowActions("r1", { onDeleteRow: () => {}, onEraseRow: (id) => erased.push(id), onEraseCell: () => erased.push("cell") }), 2), [["Erase Cell…", true], ["Erase Row…", true]]);
+  assert.deepEqual(last(cellActions({ onCopy: () => {}, onEraseCell: () => erased.push("its cell"), onEraseRow: () => erased.push("its row") }), 2), [["Erase Cell…", true], ["Erase Row…", true]]);
+  assert.deepEqual(erased, ["r1,r2", "cell", "r1", "its cell", "its row"]);
 });
 
 test("whole columns' menu: Copy, inserts beside them as seen, one field's settings, delete last", () => {

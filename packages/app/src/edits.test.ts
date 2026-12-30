@@ -6,6 +6,7 @@ import { tables } from "@workspace.sh/table-fixtures";
 import {
   deleteViewPrompt,
   deletingRow,
+  erasing,
   deletingView,
   viewPatchPrompt,
   onTable,
@@ -141,6 +142,13 @@ test("deleting a view shows the table's first other view after", () => {
 
 test("deleting a row names it, says whether its page goes, and closes that page if it's open", () => {
   const projects = tables["projects"]!;
+  // Erasing says that it's for good, and what to do instead; what it's called is what the host says while it can be undone.
+  const field = tasks.schema.fields[0]!;
+  assert.equal(erasing(tasks, [{ row: "ytjc8tj8w8ftnbf9h86s5k9jfk" }]).heading, `Erase “${rowTitleFor(tasks, "ytjc8tj8w8ftnbf9h86s5k9jfk")}” for good?`);
+  assert.match(erasing(tasks, [{ row: "ytjc8tj8w8ftnbf9h86s5k9jfk", field: field.name }]).heading, new RegExp(`^Erase “${field.title ?? field.name}” of “`));
+  const many = erasing(tasks, [{ row: "a" }, { row: "b" }]);
+  assert.equal(many.heading, "Erase 2 rows for good?");
+  assert.match(many.body, /every device.*Nobody can bring them back, you included\..*delete them instead\.$/);
   const withDoc = deletingRow(projects, "1h38m5st7rwanz3hyjb6dy8igr", "1h38m5st7rwanz3hyjb6dy8igr");
   assert.equal(withDoc.prompt.heading, `Delete “${rowTitleFor(projects, "1h38m5st7rwanz3hyjb6dy8igr")}”?`);
   assert.equal(withDoc.prompt.body, "The row and its page are removed from the file.");

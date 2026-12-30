@@ -25,7 +25,7 @@ import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type TextFiles, type View
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
 import { linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
-import { rowNameFor, rowTitleFor, sheetReaders } from "./edits.ts";
+import { erasing, rowNameFor, rowTitleFor, sheetReaders } from "./edits.ts";
 import { formTables } from "./moveForm.ts";
 import { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
 import type { Library } from "./library.ts";
@@ -222,6 +222,12 @@ export interface TableFileViewProps {
   optionsInBar?: boolean;
   /** The Markdown files beside this one, for a form's text to be copied from (textFilesBeside over the host's files). Absent: it's only written here. */
   textFiles?: TextFiles;
+  /**
+   * Erase from one of the file's tables for good (SPEC section 15), once the person has said yes: the host's to do, as
+   * it may have copies elsewhere to erase from, and it leaves a moment to change one's mind. Given only where whoever
+   * is here may. `title`: what it is, for the host to say.
+   */
+  erase?: (what: { table: string; row: string; field?: string }[], title: string) => void;
   /** Pictures on the web, asked for by a gallery: the host's consent to load from a site, and its way to ask (ViewProps). */
   remoteImages?: ViewProps["remoteImages"];
 }
@@ -253,7 +259,7 @@ function alertAsk(confirm: Confirm, answer: (response: string) => void) {
   );
 }
 
-function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, textFiles, optionsInBar }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
+function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, textFiles, optionsInBar, erase }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
   // Asked for from the host's bar, for the view to answer.
   const [asked, setAsked] = useState({ add: 0, answers: 0 });
   // Raised by a form's +: its settings, with a question being added.
@@ -444,6 +450,12 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     else if (link) onOpenLink?.(link);
   };
 
+  const askToErase = (what: { row: string; field?: string }[]) => {
+    const question = erasing(derived.stored, what);
+    questions(question, (response) => {
+      if (response === "erase") erase!(what.map((w) => ({ table: tableName, ...w })), question.heading.replace(/^Erase (.*) for good\?$/, "$1"));
+    });
+  };
   // A question (deleting a row, say) or a message, in the host's own dialog, once each.
   const asking = state.asking;
   useEffect(() => {
@@ -596,6 +608,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(indexed.source ?? indexed.reading ? { source: (indexed.source ?? indexed.reading)! } : {})}
         {...(editsOff ? {} : reviewing ? reviewCallbacks(dispatch) : callbacks)}
         {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows } : {})}
+        {...(erase && !editsOff ? { onErase: askToErase } : {})}
         {...(view.layout === "form" && !editsOff && !reviewing ? { onAddQuestion: addQuestion } : {})}
         {...(attach && !editsOff && !reviewing ? { onAttachFile: attachFile } : {})}
         // Away from the table, a row opens whole: a card, an event, a list's row, an answer.
@@ -648,6 +661,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
             },
           }}
           onDelete={() => dispatch({ type: "deleteRow", rowId: edited.id })}
+          {...(erase ? { onErase: () => askToErase([{ row: edited.id }]) } : {})}
           onClose={() => setEditing(null)}
         />
       ) : null}

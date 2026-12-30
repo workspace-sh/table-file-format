@@ -256,6 +256,8 @@ const ROW_ACTION: Record<RowAction["id"], string> = {
   "fit-row": "row.fit",
   "reset-row-height": "row.reset-height",
   delete: "row.delete",
+  erase: "row.erase",
+  "erase-cell": "row.erase-cell",
 };
 
 /**
@@ -265,7 +267,7 @@ const ROW_ACTION: Record<RowAction["id"], string> = {
  */
 function rowMenu(actions: RowAction[]): MenuItem[] {
   const section = (ids: RowAction["id"][]) => actions.filter((a) => ids.includes(a.id)).map((a) => ({ label: a.label, action: ROW_ACTION[a.id] }));
-  return [section(["add-to-table"]), section(["open-page", "add-page", "cell-note", "merge-cells", "unmerge-cells"]), section(["insert-above", "insert-below"]), section(["hide-row", "fit-row", "reset-row-height"]), section(["delete"])]
+  return [section(["add-to-table"]), section(["open-page", "add-page", "cell-note", "merge-cells", "unmerge-cells"]), section(["insert-above", "insert-below"]), section(["hide-row", "fit-row", "reset-row-height"]), section(["delete"]), section(["erase-cell", "erase"])]
     .filter((items) => items.length > 0)
     .map((items) => ({ section: items }));
 }
@@ -357,6 +359,8 @@ function BodyRow({
   canInsert,
   onOpenBody,
   onDeleteRow,
+  onEraseRow,
+  onEraseCell,
   onInsertRow,
   onFitRow,
   onResetRowHeight,
@@ -376,6 +380,9 @@ function BodyRow({
   canInsert: boolean;
   onOpenBody?: (rowId: string) => void;
   onDeleteRow?: (rowId: string) => void;
+  /** Erase the row for good, or its selected cell (SPEC section 15). */
+  onEraseRow?: (rowId: string) => void;
+  onEraseCell?: () => void;
   /** A held answer ("To review"): added to the table it's held for. */
   onAddToTable?: (rowId: string) => void;
   onInsertRow?: (anchor: string, where: "above" | "below") => void;
@@ -443,6 +450,8 @@ function BodyRow({
               <GSimpleAction name="merge" enabled={!!onMergeCells} onActivate={() => onMergeCells?.()} />
               <GSimpleAction name="unmerge" enabled={!!onUnmergeCells} onActivate={() => onUnmergeCells?.()} />
               <GSimpleAction name="delete" enabled={!!onDeleteRow} onActivate={() => onDeleteRow?.(rowId)} />
+              <GSimpleAction name="erase" enabled={!!onEraseRow} onActivate={() => onEraseRow?.(rowId)} />
+              <GSimpleAction name="erase-cell" enabled={!!onEraseCell} onActivate={() => onEraseCell?.()} />
             </>
           }
         />
@@ -462,7 +471,7 @@ function BodyRow({
             <GtkPopoverMenu
               flags={Gtk.PopoverMenuFlags.NESTED}
               hasArrow={false}
-              menuModel={<GMenu items={rowMenu(rowActions(rowId, { onOpenBody, hasBody, ...(canInsert ? { onInsertRow } : {}), onFitRow, onResetRowHeight, onDeleteRow, ...(onAddToTable ? { onAddToTable } : {}), ...(onCellNote ? { onCellNote } : {}), ...(onHideRow ? { onHideRow } : {}), ...(onMergeCells ? { onMergeCells } : {}), ...(onUnmergeCells ? { onUnmergeCells } : {}) }))} />}
+              menuModel={<GMenu items={rowMenu(rowActions(rowId, { onOpenBody, hasBody, ...(canInsert ? { onInsertRow } : {}), onFitRow, onResetRowHeight, onDeleteRow, ...(onEraseRow ? { onEraseRow } : {}), ...(onEraseCell ? { onEraseCell } : {}), ...(onAddToTable ? { onAddToTable } : {}), ...(onCellNote ? { onCellNote } : {}), ...(onHideRow ? { onHideRow } : {}), ...(onMergeCells ? { onMergeCells } : {}), ...(onUnmergeCells ? { onUnmergeCells } : {}) }))} />}
             />
             ) : undefined
           }
@@ -476,7 +485,7 @@ function BodyRow({
 }
 
 /** The menu's action for each of table-ui/shared's actions on a group's rows. */
-const GROUP_ACTION: Partial<Record<string, string>> = { "add-to-table": "group.add", delete: "group.delete" };
+const GROUP_ACTION: Partial<Record<string, string>> = { "add-to-table": "group.add", delete: "group.delete", erase: "group.erase" };
 
 /**
  * A group's heading, with a menu of what applies to all of its rows on a right-click (table-ui/shared's
@@ -489,8 +498,8 @@ function GroupMenu({ actions, children }: { actions: { id: string; label: string
   if (shown.length === 0) return <>{children}</>;
   const run = (id: string) => shown.find((a) => a.id === id)?.onSelect();
   const items: MenuItem[] = [
-    { section: shown.filter((a) => a.id !== "delete").map((a) => ({ label: a.label, action: GROUP_ACTION[a.id]! })) },
-    { section: shown.filter((a) => a.id === "delete").map((a) => ({ label: a.label, action: GROUP_ACTION[a.id]! })) },
+    { section: shown.filter((a) => a.id !== "delete" && a.id !== "erase").map((a) => ({ label: a.label, action: GROUP_ACTION[a.id]! })) },
+    { section: shown.filter((a) => a.id === "delete" || a.id === "erase").map((a) => ({ label: a.label, action: GROUP_ACTION[a.id]! })) },
   ].filter((s) => s.section.length > 0);
   return (
     <GtkOverlay
@@ -502,6 +511,7 @@ function GroupMenu({ actions, children }: { actions: { id: string; label: string
             <>
               <GSimpleAction name="add" enabled={shown.some((a) => a.id === "add-to-table")} onActivate={() => run("add-to-table")} />
               <GSimpleAction name="delete" enabled={shown.some((a) => a.id === "delete")} onActivate={() => run("delete")} />
+              <GSimpleAction name="erase" enabled={shown.some((a) => a.id === "erase")} onActivate={() => run("erase")} />
             </>
           }
         />
@@ -572,6 +582,7 @@ export function TableView({
   onAddRow,
   onDeleteRow,
   onDeleteRows,
+  onErase,
   onAddToTable,
   onInsertRow,
   onOpenBody,
@@ -878,7 +889,7 @@ export function TableView({
   const [containerWidth, setContainerWidth] = useState(0);
   // Rows go above or below another only in a sheet (D41), and not when a sort places them.
   const canInsert = !!onInsertRow && isSheet(view) && canInsertAt(view);
-  const hasMenu = !!onOpenBody || !!onDeleteRow || !!onAddToTable || canInsert || !!onUpdateView;
+  const hasMenu = !!onOpenBody || !!onDeleteRow || !!onErase || !!onAddToTable || canInsert || !!onUpdateView;
   // Held answers ("To review") are added or deleted: not resized or hidden one by one.
   const sizesRows = !!onUpdateView && !onAddToTable;
   // The row menu's button sits after the last column: its room comes out
@@ -1681,7 +1692,7 @@ export function TableView({
     ) : null;
     // A group of held answers: what applies to all of its rows, from its heading's menu (a right-click).
     const groupIds = group && onAddToTable && groupMembers ? (groupMembers.get(group.key) ?? null) : null;
-    const heading = band && groupIds && groupIds.length > 0 ? <GroupMenu actions={groupActions(groupIds, {}, rowsActions(groupIds, { onAddToTable, ...(onDeleteRows ? { onDeleteRows } : {}) }))}>{band}</GroupMenu> : band;
+    const heading = band && groupIds && groupIds.length > 0 ? <GroupMenu actions={groupActions(groupIds, {}, rowsActions(groupIds, { onAddToTable, ...(onDeleteRows ? { onDeleteRows } : {}), ...(onErase ? { onEraseRows: (ids: string[]) => onErase(ids.map((row) => ({ row }))) } : {}) }))}>{band}</GroupMenu> : band;
     // On its way from the index: a row of its height with the table's own columns, cells and lines, and no
     // values yet, so the grid stays whole and only the values arrive, and nothing moves. It is made as a
     // row with values is, so that when they come it's the same widgets, given them.
@@ -1837,6 +1848,8 @@ export function TableView({
         canInsert={canInsert}
         onOpenBody={onOpenBody}
         onDeleteRow={onDeleteRow}
+        {...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {})}
+        {...(onErase && focusedCell?.startsWith(`${row.id}\u0000`) ? { onEraseCell: () => onErase([{ row: row.id, field: focusedCell.slice(row.id.length + 1) }]) } : {})}
         {...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {})}
         onInsertRow={onInsertRow}
         onFitRow={sizesRows ? fitRow : undefined}

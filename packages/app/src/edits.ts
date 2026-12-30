@@ -419,6 +419,19 @@ export function deletingRows(table: ParsedTable, rowIds: string[]): Confirm {
   };
 }
 
+/** What to ask before erasing for good (SPEC section 15): rows, or one field of a row. Undo doesn't reach it, so it's said. */
+export function erasing(table: ParsedTable, what: readonly { row: string; field?: string }[]): Confirm {
+  const [only] = what;
+  const name = only && what.length === 1 ? rowNameFor(table, only.row) : null;
+  const field = only?.field === undefined ? undefined : (table.schema.fields.find((f) => f.name === only.field)?.title ?? only.field);
+  const it = field !== undefined ? `“${field}”${name === null ? "" : ` of “${name}”`}` : what.length > 1 ? `${what.length} rows` : name === null ? "this row" : `“${name}”`;
+  return {
+    heading: `Erase ${it} for good?`,
+    body: `${what.length > 1 ? "They go" : "It goes"} from the table, its history, and every device that has the table, the next time each connects. Nobody can bring ${what.length > 1 ? "them" : "it"} back, you included. To be able to change your mind later, delete ${what.length > 1 ? "them" : "it"} instead.`,
+    responses: [CANCEL, { id: "erase", label: "Erase", destructive: true }],
+  };
+}
+
 /** Several fields at once, from a range of cells selected: one question for them all. */
 export function deletingFields(table: ParsedTable, names: string[]): Confirm {
   if (names.length === 1) return deletingField(table, names[0]!);

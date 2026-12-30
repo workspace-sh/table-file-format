@@ -6,7 +6,7 @@ import * as Adw from "@gtkx/gi/adw";
 import type * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkEntry } from "@gtkx/jsx/gtk";
-import { rowTitleFor, type AppAction, type AppState, type NamePrompt } from "@workspace.sh/table-app";
+import { rowTitleFor, type AppAction, type AppState, type Confirm, type NamePrompt } from "@workspace.sh/table-app";
 import type { ParsedTable } from "@workspace.sh/table-core";
 import { useRef, useState } from "react";
 
@@ -43,6 +43,24 @@ export function NameDialog({ prompt, onName, onClose }: { prompt: NamePrompt; on
   );
 }
 
+/** A question, answered with a button: the platform's own dialog. */
+export function ConfirmDialog({ confirm, onResponse }: { confirm: Confirm; onResponse: (response: string) => void }) {
+  return (
+    <AdwAlertDialog
+      heading={confirm.heading}
+      body={confirm.body}
+      closeResponse="cancel"
+      defaultResponse="cancel"
+      responses={confirm.responses.map((r) => ({
+        id: r.id,
+        label: r.label,
+        ...(r.destructive ? { appearance: Adw.ResponseAppearance.DESTRUCTIVE } : {}),
+      }))}
+      onResponse={onResponse}
+    />
+  );
+}
+
 export function TableDialogs({ state, dispatch, table }: { state: AppState; dispatch: (action: AppAction) => void; table: ParsedTable }) {
   const asking = state.asking;
   return (
@@ -58,18 +76,7 @@ export function TableDialogs({ state, dispatch, table }: { state: AppState; disp
         />
       ) : null}
       {asking?.kind === "confirm" ? (
-        <AdwAlertDialog
-          heading={asking.confirm.heading}
-          body={asking.confirm.body}
-          closeResponse="cancel"
-          defaultResponse="cancel"
-          responses={asking.confirm.responses.map((r) => ({
-            id: r.id,
-            label: r.label,
-            ...(r.destructive ? { appearance: Adw.ResponseAppearance.DESTRUCTIVE } : {}),
-          }))}
-          onResponse={(response) => dispatch({ type: "answer", response })}
-        />
+        <ConfirmDialog confirm={asking.confirm} onResponse={(response) => dispatch({ type: "answer", response })} />
       ) : null}
       {asking?.kind === "name" ? (
         <NameDialog

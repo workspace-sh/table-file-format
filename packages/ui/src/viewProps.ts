@@ -121,6 +121,11 @@ export interface ViewProps {
   /** Delete several rows at once, from whole rows selected (the host asks once, first). */
   onDeleteRows?: (rowIds: string[]) => void;
   /**
+   * Erase rows, or single fields of rows, for good (SPEC section 15), from a row's or a cell's menu. The app asks
+   * first. Absent for whoever may not: nothing then offers Erase.
+   */
+  onErase?: (what: { row: string; field?: string }[]) => void;
+  /**
    * A view of held answers ("To review", SPEC section 4's `held: true`): add rows to the table they're
    * held for, from a row's menu or whole rows selected. Absent: nothing offers Add to Table.
    */
