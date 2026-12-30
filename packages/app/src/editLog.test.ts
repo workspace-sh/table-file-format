@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { BundleMeta, EditChange, ParsedBundle, ParsedTable } from "@workspace.sh/table-core";
-import { applyChanges, applyToHeld, checkRules, diffBundle, freeRows, holdRows, isRowChange } from "@workspace.sh/table-core";
+import { applyChanges, applyToHeld, checkRules, diffBundle, freeRows, holdRows, isRowChange, settled } from "@workspace.sh/table-core";
 import { bundles as fixtures } from "@workspace.sh/table-fixtures";
 
 import { initialAppState, tableApp, type AppAction, type AppState } from "./appState.ts";
@@ -465,8 +465,9 @@ test("rowsChanges through the engine (#867, step 3a): the edits a held table's c
           next.rows[at] = { ...next.rows[at]!, owner: r.pick(["x", "", null, 3]) };
       }
     }
-    const changes = diffBundle(bundleOf(table), bundleOf(next)).filter(isRowChange);
-    const after = applyChanges(bundleOf(table), changes).tables.projects!;
+    const made = diffBundle(bundleOf(table), bundleOf(next));
+    const after = applyChanges(bundleOf(table), made).tables.projects!;
+    const changes = settled(bundleOf(table), made).changes.filter(isRowChange);
     const held = holdRows(fields, table.rows);
     try {
       const applied = applyToHeld(held, table, changes);

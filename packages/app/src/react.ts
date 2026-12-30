@@ -36,7 +36,7 @@ export interface TableAppAdapter {
   /** How long after the last edit to write. 0 (the default) writes as soon as the edit shows. */
   delayMs?: number;
   /**
-   * Append these events to a table's `history.ndjson` (SPEC section 14),
+   * Append these events to a table's `history/` (SPEC section 14),
    * by its `bundle/table` key. Given by an app that writes history, which
    * also starts its state with `writesHistory`. `false` when it couldn't
    * (the table has nowhere on disk yet), so they stay to write; so does a

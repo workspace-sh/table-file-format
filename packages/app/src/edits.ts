@@ -3,8 +3,8 @@
 // was given. The web and Linux demos both apply these, so an edit means
 // the same thing, and bumps the schema version the same way, everywhere.
 
-import type { Field, ParsedTable, Row, TableSchema, View } from "@workspace.sh/table-core";
-import { categoriesPatch, rawChoices } from "@workspace.sh/table-core";
+import type { CellFormula, Field, ParsedTable, Row, TableSchema, View } from "@workspace.sh/table-core";
+import { AFTER_ERASING, afterErasing, categoriesPatch, rawChoices, rowWith } from "@workspace.sh/table-core";
 
 /** A field with its `undefined` keys removed, as a written patch leaves it. */
 function withoutUndefined(field: Field): Field {
@@ -35,7 +35,7 @@ export function bumpSchemaVersion(schema: TableSchema): TableSchema {
 }
 
 export function withCell(table: ParsedTable, rowId: string, field: string, value: unknown): ParsedTable {
-  const next = { ...table, rows: table.rows.map((row) => (row.id === rowId ? { ...row, [field]: value } : row)) };
+  const next = { ...table, rows: table.rows.map((row) => (row.id === rowId ? { ...rowWith(table, row, field, value), [field]: value } : row)) };
   // A value typed into a cell with its own formula takes its place (D52).
   return table.cells?.some((c) => c.id === rowId && c.field === field && c.expr !== undefined) ? withCellFormula(next, rowId, field, null) : next;
 }
@@ -50,7 +50,9 @@ export function withCellFormula(table: ParsedTable, rowId: string, field: string
   const others = (table.cells ?? []).filter((c) => !(c.id === rowId && c.field === field));
   // The cell's note stays, with or without a formula (D57).
   const note = was?.note;
-  const cells = expr === null && note === undefined ? others : [...others, { id: rowId, field, ...(expr !== null ? { expr } : {}), ...(note !== undefined ? { note } : {}) }];
+  // In a cell whose field was erased, what's written now says it came after that.
+  const after = afterErasing(table, rowId, field);
+  const cells = expr === null && note === undefined ? others : [...others, { id: rowId, field, ...(expr !== null ? { expr } : {}), ...(note !== undefined ? { note } : {}), ...(after ? { [AFTER_ERASING]: after } : {}) }];
   const rows =
     expr === null
       ? table.rows
@@ -443,8 +445,11 @@ export function withCellNote(table: ParsedTable, rowId: string, field: string, n
   const was = table.cells?.find((c) => c.id === rowId && c.field === field);
   const others = (table.cells ?? []).filter((c) => !(c.id === rowId && c.field === field));
   const kept = note.trim() === "" ? undefined : note;
-  const line = was || kept !== undefined ? { ...(was ?? { id: rowId, field }), ...(kept !== undefined ? { note: kept } : {}) } : undefined;
+  const line: CellFormula | undefined = was || kept !== undefined ? { ...(was ?? { id: rowId, field }), ...(kept !== undefined ? { note: kept } : {}) } : undefined;
   if (line && kept === undefined) delete (line as { note?: string }).note;
+  // In a cell whose field was erased, what's written now says it came after that.
+  const after = afterErasing(table, rowId, field);
+  if (line && after) line[AFTER_ERASING] = after;
   const cells = line && (line.expr !== undefined || line.note !== undefined) ? [...others, line] : others;
   const { cells: _was, ...rest } = table;
   return { ...rest, ...(cells.length > 0 ? { cells } : {}) };

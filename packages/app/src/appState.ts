@@ -6,8 +6,8 @@
 // renderer, no storage. Each app draws what `derive` gives it, shows
 // `asking` and `telling` its own way, and writes the bundles in `dirty`.
 
-import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
-import { agreedWording, type AgreedWording, coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
+import { applyChanges, applyFixes, newErasures, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
+import { agreedWording, type AgreedWording, coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Erasure, type Field, type ToErase, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
 import { columnToAdd, canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements, showingAll } from "./arrangements.ts";
@@ -50,6 +50,7 @@ import {
 } from "./edits.ts";
 import { afterCellEdit, departedCount, type Departed } from "./departed.ts";
 import { indexChanges, logged, NO_EDIT_LOG, pruned, recorded, settledPages, written, type EditLogState } from "./editLog.ts";
+import { withErased } from "./erasing.ts";
 import { filesTree, type FilesTreeBundle } from "./filesTree.ts";
 import type { IndexEdit } from "./indexed.ts";
 import { addressLive, goBack, goForward, NO_HISTORY, viewAddress, visited, type History, type Place } from "./history.ts";
@@ -181,7 +182,7 @@ export interface AppState {
   undo: Record<string, { past: UndoStep[]; future: UndoStep[] }>;
   /**
    * What was edited and not yet written to its table's history
-   * (`history.ndjson`, SPEC section 14), for the app to append and then
+   * (`history/`, SPEC section 14), for the app to append and then
    * say so (`editsWritten`). Kept only when the app writes history
    * (`AppStart.writesHistory`).
    */
@@ -273,6 +274,12 @@ export type AppAction =
   /** Whether a form's links ask for the app's stronger check against spam (`extra_check`). */
   | { type: "extraCheck"; form: string; on: boolean }
   | { type: "deleteHeld"; rowIds: string[] }
+  /**
+   * Rows, or single fields of rows, erased from a table for good (SPEC
+   * section 15): the one on screen, or `key`. Not asked first, and nothing
+   * undoes it: whoever asks for it has asked, and waited.
+   */
+  | { type: "erase"; what: ToErase[]; on: string; reason: Erasure["reason"]; key?: string }
   // `table`: the table it's in, when that may no longer be the one on
   // screen (a page saved as it's typed, its last save landing after a move).
   | { type: "updateBody"; rowId: string; content: string; table?: string }
@@ -1001,6 +1008,12 @@ function step(state: AppState, action: AppAction): AppState {
       if (rowIds.length === 0) return state;
       return { ...state, asking: { kind: "confirm", confirm: deletingHeld(table, rowIds), on: { type: "deleteHeld", key: state.active, rowIds } } };
     }
+    case "erase": {
+      const key = action.key ?? state.active;
+      const table = state.tables[key];
+      if (!table || action.what.length === 0) return state;
+      return withErased(state, key, newErasures(table.schema, action.what, action));
+    }
     case "updateBody": {
       const key = action.table ?? state.active;
       if (state.tables[key]?.indexed) {
@@ -1226,8 +1239,8 @@ function step(state: AppState, action: AppAction): AppState {
       try {
         next = applyChanges({ path: action.bundle, meta: state.bundles[action.bundle] ?? {}, tables: held }, action.changes);
       } catch {
-        // Its rows aren't in memory (a large table's index): the host reads it again.
-        return state;
+        // Its rows aren't in memory (a large table's index): the host reads it again. What was erased goes now.
+        return erasedByChanges(state, prefix, action.changes);
       }
       const tables = { ...state.tables };
       const changed: string[] = [];
@@ -1247,12 +1260,16 @@ function step(state: AppState, action: AppAction): AppState {
       const gone = keys.filter((k) => next.tables[k.slice(prefix.length)] === undefined);
       for (const k of gone) delete tables[k];
       const left = gone.includes(state.active);
+      // A step kept for another table can hold one of these whole.
+      const erased = erasedByChanges(state, prefix, action.changes);
       const active = left ? (Object.keys(tables).find((k) => bundleOf(k) === action.bundle) ?? Object.keys(tables)[0] ?? state.active) : state.active;
       return {
-        ...state,
+        ...erased,
         tables,
+        // It's the other side's change, already written where it was made.
+        dirty: state.dirty,
         bundles: { ...state.bundles, [action.bundle]: next.meta },
-        undo: without(state.undo, [...changed, ...gone]),
+        undo: without(erased.undo, [...changed, ...gone]),
         ...(gone.length > 0 ? { viewIds: without(state.viewIds, gone) } : {}),
         ...(left ? { active, openPage: null } : {}),
       };
@@ -1340,6 +1357,7 @@ function step(state: AppState, action: AppAction): AppState {
         indexChanges(
           state.indexWork.filter((w) => w.key === action.key && w.n <= done),
           action.back,
+          table,
         ),
       );
       return {
@@ -1352,6 +1370,13 @@ function step(state: AppState, action: AppAction): AppState {
       };
     }
   }
+}
+
+/** The app without what changes made somewhere else erased. */
+function erasedByChanges(state: AppState, prefix: string, changes: readonly BundleChange[]): AppState {
+  const byTable = new Map<string, Erasure[]>();
+  for (const c of changes) if (c.op === "erase") byTable.set(`${prefix}${c.table}`, [...(byTable.get(`${prefix}${c.table}`) ?? []), c.erasure]);
+  return [...byTable].reduce((s, [key, erased]) => withErased(s, key, erased), state);
 }
 
 function answered(state: AppState, asking: Asking, action: { response: string; text?: string }): AppState {

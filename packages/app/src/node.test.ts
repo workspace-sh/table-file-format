@@ -62,7 +62,7 @@ test("history is appended to: a new file is made, an old one is only added to, a
   const dir = mkdtempSync(join(tmpdir(), "table-app-history-"));
   try {
     const table = join(dir, "x.table", "tables", "tasks");
-    const file = join(table, "history.ndjson");
+    const file = join(table, "history", "0001.ndjson");
     const first = stampEdits([{ op: "set", row: "p1", field: "a", to: 1 }]);
     // The table's folder needn't be there yet.
     await appendHistory(table, first);

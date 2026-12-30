@@ -3,11 +3,13 @@
 // written. Every platform's app runs this over its own SqlDriver.
 
 import {
+  afterErasing,
   applyView,
   buildIndex,
   cellsRowLocal,
   OWN_FORMULAS,
   CELL_NOTES,
+  Erased,
   setIndexedCellFormula,
   setIndexedCellNote,
   memoryViewRows,
@@ -16,6 +18,7 @@ import {
   putRows,
   queryIndex,
   removeRows,
+  rowWith,
   rowLocal,
   searchRows,
   type CellFormula,
@@ -116,6 +119,12 @@ function storedOf(row: Row, table: ParsedTable, keep?: string): Row {
   return next;
 }
 
+/** The erasures of a cell's field that a line written for it now comes after (SPEC section 15). */
+const namesOf = (table: ParsedTable, rowId: string, field: string): { after?: string[] } => {
+  const after = afterErasing(table, rowId, field);
+  return after ? { after } : {};
+};
+
 /** A cell of an indexed table's row set. Gives back what the cell held ({ value }), or null when there's no such row. */
 export async function setIndexedCell(
   db: SqlDriver,
@@ -130,11 +139,9 @@ export async function setIndexedCell(
   if (!row) return null;
   // A value typed over a cell's own formula takes its place (D52): the formula goes, and undo brings it back.
   const formula = (row[OWN_FORMULAS] as Record<string, string> | undefined)?.[field];
-  const next = storedOf(row, table, field);
-  if (value === undefined) delete next[field];
-  else next[field] = value as never;
+  const next = rowWith(table, storedOf(row, table, field), field, value);
   await putRows(db, { name, schema: table.schema, rows: [next], key: editedKey() });
-  if (formula !== undefined) await setIndexedCellFormula(db, { name, schema: table.schema, rowId, field, expr: null, key: editedKey() });
+  if (formula !== undefined) await setIndexedCellFormula(db, { name, schema: table.schema, rowId, field, expr: null, key: editedKey(), ...namesOf(table, rowId, field) });
   return { value: row[field], ...(formula !== undefined ? { formula } : {}) };
 }
 
@@ -212,10 +219,10 @@ export async function makeIndexEdits(
       await restoreIndexedRow(db, name, table, edit.row, edit.at, edit.content, edit.cells);
       back.push({ kind: "remove", rowId: edit.rowId });
     } else if (edit.kind === "note") {
-      const was = await setIndexedCellNote(db, { name, rowId: edit.rowId, field: edit.field, note: edit.note, key: editedKey() });
+      const was = await setIndexedCellNote(db, { name, rowId: edit.rowId, field: edit.field, note: edit.note, key: editedKey(), ...namesOf(table, edit.rowId, edit.field) });
       back.push(was && (was.was ?? "") !== edit.note.trim() ? { kind: "note", rowId: edit.rowId, field: edit.field, note: was.was ?? "" } : null);
     } else if (edit.kind === "formula") {
-      const was = await setIndexedCellFormula(db, { name, schema: table.schema, rowId: edit.rowId, field: edit.field, expr: edit.expr, key: editedKey() });
+      const was = await setIndexedCellFormula(db, { name, schema: table.schema, rowId: edit.rowId, field: edit.field, expr: edit.expr, key: editedKey(), ...namesOf(table, edit.rowId, edit.field) });
       back.push(was && (was.was ?? null) !== edit.expr ? { kind: "formula", rowId: edit.rowId, field: edit.field, expr: was.was ?? null } : null);
     } else {
       await setIndexedBody(db, name, table, edit.rowId, edit.content);
@@ -318,6 +325,14 @@ export async function* rowsInAsyncChunks(chunks: AsyncIterable<Uint8Array> | Ite
   const split = rowSplitter(onBytes, strict);
   for await (const chunk of chunks) yield* split.push(chunk);
   yield* split.end();
+}
+
+/** Whether a table's rows, in pieces, still hold something erased from it: they're then read whole, by the reader that leaves it out. */
+export function rowsHoldErased(chunks: Iterable<Uint8Array>, table: Pick<ParsedTable, "schema" | "erased">): boolean {
+  const erased = new Erased(table.erased, table.schema);
+  if (erased.none) return false;
+  for (const row of rowsInChunks(chunks)) if (erased.row(row) !== row) return true;
+  return false;
 }
 
 /** How many lines of `bytes` hold something: its rows, near enough to say how far a build has got. */

@@ -143,21 +143,23 @@ test("a table's edit history is listed where the app keeps one, after its other 
       ["schema.json", "schema", "text", "2 fields"],
       ["views.json", "views", "text", "1 view"],
       ["meta.json", "meta", "text", undefined],
-      ["history.ndjson", "history", "text", undefined],
     ],
   );
-  assert.equal(dir(crm!.root, "tables/companies").files.some((f) => f.kind === "history"), false);
+  // In a folder of its own, as its rows are.
+  assert.deepEqual(dir(crm!.root, "tables/deals/history").files.map((f) => [f.name, f.kind, f.opens, f.note]), [["0001.ndjson", "history", "text", undefined]]);
+  const historiesOf = (root: Parameters<typeof dir>[0], table: string) => dir(root, `tables/${table}`).dirs.filter((d) => d.name === "history");
+  assert.deepEqual(historiesOf(crm!.root, "companies"), []);
   // Without being told, nothing is listed that the tables don't hold.
-  assert.equal(dir(filesTree(tables, bundles)[0]!.root, "tables/deals").files.some((f) => f.kind === "history"), false);
+  assert.deepEqual(historiesOf(filesTree(tables, bundles)[0]!.root, "deals"), []);
 
-  assert.equal(fileKind("tables/deals/history.ndjson"), "history");
-  assert.equal(fileKind("tables/deals/attachments/history.ndjson"), "attachment");
-  assert.deepEqual(historyAt("crm", "tables/deals/history.ndjson"), { tableKey: "crm/deals" });
+  assert.equal(fileKind("tables/deals/history/0001.ndjson"), "history");
+  assert.equal(fileKind("tables/deals/attachments/0001.ndjson"), "attachment");
+  assert.deepEqual(historyAt("crm", "tables/deals/history/0001.ndjson"), { tableKey: "crm/deals" });
   assert.equal(historyAt("crm", "tables/deals/rows.ndjson"), null);
   // Its text is the app's to give, by table.
   const kept = '{"id":"e1","at":"2026-10-13T10:00:00Z","op":"set","row":"r0","field":"a","to":1}\n';
-  assert.equal(fileText(tables, bundles, "crm", "tables/deals/history.ndjson", (key) => (key === "crm/deals" ? kept : undefined)), kept);
-  assert.equal(fileText(tables, bundles, "crm", "tables/deals/history.ndjson"), undefined);
+  assert.equal(fileText(tables, bundles, "crm", "tables/deals/history/0001.ndjson", (key) => (key === "crm/deals" ? kept : undefined)), kept);
+  assert.equal(fileText(tables, bundles, "crm", "tables/deals/history/0001.ndjson"), undefined);
   // Other files don't ask for it.
   assert.equal(fileText(tables, bundles, "crm", "tables/deals/bodies/row-0--r0.md", () => "nope"), "# Notes\n");
 });
@@ -168,12 +170,12 @@ test("a history a table holds itself (it came from an archive) is listed once, a
   for (const options of [{}, { hasHistory: () => true }]) {
     const [crm] = filesTree(held, bundles, options);
     assert.deepEqual(
-      dir(crm!.root, "tables/deals").files.filter((f) => f.kind === "history").map((f) => f.path),
-      ["tables/deals/history.ndjson"],
+      dir(crm!.root, "tables/deals/history").files.map((f) => f.path),
+      ["tables/deals/history/0001.ndjson"],
     );
   }
-  assert.equal(fileText(held, bundles, "crm", "tables/deals/history.ndjson"), arrived);
-  assert.equal(fileText(held, bundles, "crm", "tables/deals/history.ndjson", () => undefined), arrived);
-  assert.equal(fileText(held, bundles, "crm", "tables/deals/history.ndjson", () => "newer\n"), "newer\n");
+  assert.equal(fileText(held, bundles, "crm", "tables/deals/history/0001.ndjson"), arrived);
+  assert.equal(fileText(held, bundles, "crm", "tables/deals/history/0001.ndjson", () => undefined), arrived);
+  assert.equal(fileText(held, bundles, "crm", "tables/deals/history/0001.ndjson", () => "newer\n"), "newer\n");
 });
 

@@ -10,6 +10,8 @@ import { open, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { alterIndex, builtPlace, rowIdOfBodyFile, buildIndex, buildSearchIndex, CELLS_DIR, fillIndex, FIRST_ROWS_FILE, parseCellsText, storedCellsText, type CellFormula, type ParsedTable, LEGACY_ROWS_FILE, rowsBeingBuilt, rowsFileOrder, ROWS_DIR, ROWS_FILE_BYTES, isIndexStale, checkOf, indexCheck, indexKey, type IndexCheck, queryIndex, setIndexKey, storedRowLines, storedRows, type Row, type SqlDriver, type TableSchema, type View } from "@workspace.sh/table-core";
+import { Erased, forgetErased, forgetInIndex, parseErasedText, TableEntry } from "@workspace.sh/table-core";
+import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 
 import { canBeIndexed, INDEXED_FROM, pagesOf } from "./indexed.ts";
@@ -203,10 +205,14 @@ async function* rowsFrom(input: NodeJS.ReadableStream, onRow: () => void = () =>
  */
 export async function firstRows(tableDir: string, count: number): Promise<Row[]> {
   const rows: Row[] = [];
+  const said = erasedIn(tableDir);
+  const erased = new Erased(said === null ? [] : parseErasedText(said, [], []), said === null ? { fields: [] } : (JSON.parse(readFileSync(join(tableDir, "schema.json"), "utf8")) as TableSchema));
   for (const file of rowsFilesIn(tableDir)) {
     const input = createReadStream(file.path);
     try {
-      for await (const row of rowsFrom(input)) {
+      for await (const read of rowsFrom(input)) {
+        const row = erased.row(read);
+        if (!row) continue;
         rows.push(row);
         if (rows.length >= count) return rows;
       }
@@ -319,6 +325,21 @@ async function writeWhatWasLeft(db: SqlDriver, name: string, tableDir: string, s
   await filesAre(db, name, written);
   // Nothing but its rows had changed: the index is the files'. Else it's made again from them, which now have the edits.
   if (now.content === agreed.content) await setIndexKey(db, name, written.content);
+}
+
+/** What a table's `erased.ndjson` says; null when there's none. */
+const erasedIn = (tableDir: string): string | null => {
+  const path = join(tableDir, TableEntry.erased);
+  return existsSync(path) ? readFileSync(path, "utf8") : null;
+};
+
+/**
+ * Before table `name` is read: what was erased from it (SPEC section 15) is in none of its files,
+ * whatever a merge put back, nor in its index, which is made again when it's news to it.
+ */
+async function forgetWhatWasErased(db: SqlDriver, name: string, tableDir: string): Promise<void> {
+  if (erasedIn(tableDir) !== null) await forgetErased(nodeFs, tableDir);
+  await forgetInIndex(db, name, erasedIn(tableDir));
 }
 
 /**
@@ -530,6 +551,7 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
     async ensure(name, tableDir, onProgress) {
       const schema = JSON.parse(readFileSync(join(tableDir, "schema.json"), "utf8")) as TableSchema;
       await writeWhatWasLeft(db, name, tableDir, schema);
+      await forgetWhatWasErased(db, name, tableDir);
       const fresh = !(await isIndexStale(db, name, await tableContentKey(tableDir)));
       const held = fresh ? await queryIndex(db, { name, schema }) : null;
       if (held) return held.count;
@@ -553,6 +575,7 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
       return checkOf(whole, name);
     },
     async build(name, tableDir, onProgress) {
+      await forgetWhatWasErased(db, name, tableDir);
       const count = await buildTableIndex(db, name, tableDir, onProgress);
       await db.exec("pragma wal_checkpoint(truncate)");
       return count;

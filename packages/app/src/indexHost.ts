@@ -62,8 +62,9 @@ import {
   type SqlDriver,
   type TableSchema,
 } from "@workspace.sh/table-core";
+import { forgetErased, forgetInIndex, readErased } from "@workspace.sh/table-core";
 import { joinPath, readTable, writeBundleTo, type TableFs } from "@workspace.sh/table-core/io";
-import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, pagesOf, readHeldRows, type HeldRows, type IndexEdit } from "./indexed.ts";
+import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, pagesOf, readHeldRows, rowsHoldErased, type HeldRows, type IndexEdit } from "./indexed.ts";
 import { rowsServer, type RowsRequest } from "./remoteRows.ts";
 import { rowFilePlacer, rowFileStarts, setRowFileStarts, type RowFileStart } from "./rowFilesIndexed.ts";
 import { openArchive, type OpenedBundle } from "./tableFiles.ts";
@@ -784,6 +785,25 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     await notedAfter(db, name, markedBefore);
   }
 
+  /**
+   * Before a table is read again: what was erased from it (SPEC section 15)
+   * is in none of its files, whatever a sync put back, nor among the edits
+   * here waiting to be written, nor in its index, which is made again. One
+   * with other edits here keeps its index until they're in its files.
+   */
+  async function forgotten(bundle: string, db: SqlDriver, name: string): Promise<void> {
+    const dir = tableDir(bundle, name);
+    const { erased } = await readErased(fs, dir);
+    // Its files are the app's own and written whole, but where it's indexed in place.
+    if (erased?.length && places.has(bundle)) {
+      await forgetErased(fs, dir);
+      await db.exec(PENDING);
+      for (const e of erased) if (e.field === undefined) await db.run("delete from _pending where tbl = ? and id = ? and field <> '-'", [name, e.row]);
+    }
+    if ((await indexKey(db, name)) !== null && (await unsaved(db, name))) return;
+    await forgetInIndex(db, name, await fs.readText(joinPath(dir, TableEntry.erased)));
+  }
+
   /** Whether a table has edits here not yet in its files. */
   async function unsaved(db: SqlDriver, name: string): Promise<boolean> {
     if ((await indexKey(db, name)) !== "saved") return true;
@@ -805,6 +825,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     again: boolean,
     onProgress?: (done: number, total: number) => void,
   ): Promise<number> {
+    await forgotten(bundle, db, name);
     const now = await stampsNow(bundle, name);
     const was = await stampsKept(db, name);
     if (!again && sameStamps(now, was)) {
@@ -929,7 +950,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       // A large table's rows are left compressed: only their start is read here, so the
       // screen has rows to show at once, however large the table. The rest is read by `ensure`.
       rowsLazily: (name, table, rows) => {
-        if (!canBeIndexed(table)) return false;
+        if (!canBeIndexed(table) || rowsHoldErased(rows.chunks(), table)) return false;
         const head = rows.head(HEAD_BYTES);
         // How many rows it holds isn't known until it's all read: judged from how many its start holds.
         // (To two figures, when judged: it is shown until the reading is done.)
@@ -1014,6 +1035,7 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
         return before.count;
       }
     }
+    await forgotten(bundle, db, name);
     if (fresh) {
       // Read a piece at a time: into the index, and each rows file into its own file kept beside it.
       await fs.mkdir(rowsDir(bundle, name));

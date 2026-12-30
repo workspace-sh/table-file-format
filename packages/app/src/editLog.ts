@@ -5,7 +5,7 @@
 //
 // (`history.ts` here is Back and Forward. This is the other history.)
 
-import { pageChange, rowChanges, type CellFormula, type EditChange, type ParsedTable, type RowCells } from "@workspace.sh/table-core";
+import { AFTER_ERASING, afterErasing, Erased, pageChange, rowChanges, type CellFormula, type EditChange, type EditEvent, type ParsedTable, type RowCells } from "@workspace.sh/table-core";
 
 import type { IndexEdit } from "./indexed.ts";
 
@@ -60,11 +60,13 @@ export function rowsChanges(before: ParsedTable, after: ParsedTable): EditChange
       for (const field of new Set([...Object.keys(before), ...Object.keys(now)])) {
         const from = before[field]?.expr;
         const to = now[field]?.expr;
-        if (from !== to) changes.push({ op: "formula", row: row.id, field, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
+        const named = now[field]?.[AFTER_ERASING] as string[] | undefined;
+        const after = named ? { [AFTER_ERASING]: named } : {};
+        if (from !== to) changes.push({ op: "formula", row: row.id, field, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...after });
         // And its note (D57).
         const noteFrom = before[field]?.note;
         const noteTo = now[field]?.note;
-        if (noteFrom !== noteTo) changes.push({ op: "note", row: row.id, field, ...(noteFrom === undefined ? {} : { from: noteFrom }), ...(noteTo === undefined ? {} : { to: noteTo }) });
+        if (noteFrom !== noteTo) changes.push({ op: "note", row: row.id, field, ...(noteFrom === undefined ? {} : { from: noteFrom }), ...(noteTo === undefined ? {} : { to: noteTo }), ...after });
       }
     }
   }
@@ -136,9 +138,10 @@ export function recorded(
  * the edit that undoes it (`back`, by the edit's `n`: what the index held
  * before, which only it knows). An edit that changed nothing has no
  * `back`, and says nothing. A page's edit is the state's to say, as any
- * table's page is.
+ * table's page is. `table` says what was erased from it: a change to an
+ * erased field names the erasures it came after.
  */
-export function indexChanges(edits: readonly (IndexEdit & { n: number })[], back: Record<number, IndexEdit> | undefined): EditChange[] {
+export function indexChanges(edits: readonly (IndexEdit & { n: number })[], back: Record<number, IndexEdit> | undefined, table: Pick<ParsedTable, "schema" | "erased"> = { schema: { fields: [] } }): EditChange[] {
   const changes: EditChange[] = [];
   for (const edit of edits) {
     const undone = back?.[edit.n];
@@ -162,7 +165,25 @@ export function indexChanges(edits: readonly (IndexEdit & { n: number })[], back
       if (undone) changes.push({ op: "insert", row: edit.rowId, values: edit.row, ...(edit.cells ? { cells: rowCellsOf(edit.cells) } : {}) });
     }
   }
-  return changes;
+  if (!table.erased?.length) return changes;
+  return changes.map((change) => {
+    const after = change.op === "set" || change.op === "formula" || change.op === "note" ? afterErasing(table, change.row, change.field) : undefined;
+    return after ? { ...change, [AFTER_ERASING]: after } : change;
+  });
+}
+
+/** The log without what a table has erased, written or waiting to be: a page being typed in too. */
+export function withoutErasedEdits(log: EditLogState, key: string, table: Pick<ParsedTable, "schema" | "erased">): EditLogState {
+  const erased = new Erased(table.erased, table.schema);
+  if (erased.none) return log;
+  let next = log;
+  if (log.pending[key]) {
+    const kept = log.pending[key]!.map((c) => erased.event(c as EditEvent)).filter((c): c is EditEvent => c !== null);
+    const { [key]: _, ...others } = log.pending;
+    next = { ...next, pending: kept.length > 0 ? { ...others, [key]: kept } : others };
+  }
+  if (log.pages[key]) next = { ...next, pages: { ...log.pages, [key]: Object.fromEntries(Object.entries(log.pages[key]!).filter(([row]) => !erased.rows.has(row))) } };
+  return next;
 }
 
 /** The log with a table's changes added, when the app writes history. */

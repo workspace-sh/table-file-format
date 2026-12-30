@@ -16,7 +16,7 @@ export * from "./tableKey.ts";
 export * from "./showView.ts";
 export * from "./edits.ts";
 export type { EditLogState } from "./editLog.ts";
-export { appendFolderHistory, appendStoredHistory, clearStoredHistory, forgetStoredHistories, HISTORY_KEY, keepArrivedHistories, storedHistory, withHistories } from "./editHistory.ts";
+export { appendFolderHistory, appendStoredHistory, clearStoredHistory, eraseStoredHistory, forgetStoredHistories, HISTORY_KEY, keepArrivedHistories, storedHistory, withHistories } from "./editHistory.ts";
 export * from "./creating.ts";
 export * from "./moveForm.ts";
 export * from "./sidebar.ts";

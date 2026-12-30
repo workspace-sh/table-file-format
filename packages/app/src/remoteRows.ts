@@ -10,7 +10,7 @@ import type { ParsedTable, Row, RowGroup, SqlDriver, View, ViewRows } from "@wor
 import { indexedViewRows, makeIndexEdits, type IndexEdit } from "./indexed.ts";
 
 /** What of a table a worker needs to answer for it: not its rows, which it holds. */
-export type TableFacts = Pick<ParsedTable, "schema" | "bodies" | "indexed">;
+export type TableFacts = Pick<ParsedTable, "schema" | "bodies" | "indexed" | "erased">;
 
 export type RowsRequest =
   | { ask: "view"; name: string; table: TableFacts; view: View; search: string }
@@ -132,11 +132,11 @@ export async function remoteEdits(
   table: TableFacts,
   edits: readonly (IndexEdit & { n: number })[],
 ): Promise<{ count: number; back: Record<number, IndexEdit> }> {
-  const { schema, bodies, indexed } = table;
+  const { schema, bodies, indexed, erased } = table;
   const made = (await ask({
     ask: "edits",
     name,
-    table: { schema, ...(bodies ? { bodies } : {}), ...(indexed ? { indexed } : {}) },
+    table: { schema, ...(bodies ? { bodies } : {}), ...(indexed ? { indexed } : {}), ...(erased ? { erased } : {}) },
     edits: edits.map(({ n: _, ...edit }) => edit as IndexEdit),
   })) as { count: number; back: (IndexEdit | null)[] };
   const back: Record<number, IndexEdit> = {};

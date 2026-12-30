@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readTableRows } from "@workspace.sh/table-core/io";
 import type { AppAction } from "./appState.ts";
-import { HISTORY_FILE, parseAddress, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
+import { eventsKept, HISTORY_DIR, historyFileFor, joinedLines, parseAddress, rowsFileOrder, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
 
 import { bundleOf, tableNameOf } from "./bundles.ts";
 import { firstTableOfFile } from "./tableFile.ts";
@@ -329,18 +329,30 @@ export async function saveBundle(library: Library, tables: Record<string, Parsed
 }
 
 /**
- * Append events to a table's edit history, `history.ndjson` in its folder
- * (`tableDir`; SPEC section 14). Only ever adds to the file: what is there
- * is left as it is, and given a line end first when it has none.
+ * Append events to a table's edit history, the last file of `history/` in
+ * its folder (`tableDir`; SPEC section 14), or a new one once that has
+ * passed about 25 MB. What is there is left as it is, and given a line end
+ * first when it has none. An event for something erased isn't added.
  */
 export async function appendHistory(tableDir: string, events: readonly EditEvent[]): Promise<void> {
   if (events.length === 0) return;
   await writeAt(tableDir, () => appendEvents(tableDir, events));
 }
 
-async function appendEvents(tableDir: string, events: readonly EditEvent[]): Promise<void> {
-  await mkdir(tableDir, { recursive: true });
-  const path = join(tableDir, HISTORY_FILE);
+/** A table's history as its folder (`tableDir`) has it, its files one after another; undefined when it has none. */
+export function historyTextIn(tableDir: string): string | undefined {
+  const dir = join(tableDir, HISTORY_DIR);
+  const names = existsSync(dir) ? rowsFileOrder(readdirSync(dir)) : [];
+  return names.length > 0 ? joinedLines(names.map((name) => readFileSync(join(dir, name), "utf8"))) : undefined;
+}
+
+async function appendEvents(tableDir: string, made: readonly EditEvent[]): Promise<void> {
+  const events = await eventsKept(nodeFs, tableDir, made);
+  if (events.length === 0) return;
+  const dir = join(tableDir, HISTORY_DIR);
+  await mkdir(dir, { recursive: true });
+  const names = rowsFileOrder(readdirSync(dir));
+  const path = join(dir, historyFileFor(names, names.length > 0 ? statSync(join(dir, names.at(-1)!)).size : 0));
   let unended = false;
   try {
     const file = await open(path, "r");

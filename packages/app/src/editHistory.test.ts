@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { parseEditLog, readTableArchive, serializeEditEvents, stampEdits, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
-import type { TableFs } from "@workspace.sh/table-core/io";
-import { appendFolderHistory, appendStoredHistory, clearStoredHistory, HISTORY_KEY, keepArrivedHistories, storedHistory, withHistories } from "./editHistory.ts";
+import { eraseRows, parseEditLog, readTableArchive, serializeEditEvents, stampEdits, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
+import { memoryFs } from "@workspace.sh/table-core/io";
+import { appendFolderHistory, appendStoredHistory, clearStoredHistory, eraseStoredHistory, HISTORY_KEY, keepArrivedHistories, storedHistory, withHistories } from "./editHistory.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 
 const memory = (): KeyValueStore & { items: Map<string, string> } => {
@@ -56,17 +56,22 @@ test("something unreadable in the store starts a new history", () => {
   assert.equal(parseEditLog(storedHistory(store, "projects/projects")).events.length, 1);
 });
 
-test("a folder's history.ndjson is added to, and given a line end first when it has none", async () => {
-  const files = new Map<string, string>([["b.table/tables/t/history.ndjson", '{"v":1}']]);
-  const fs = {
-    readText: async (p: string) => files.get(p) ?? null,
-    writeText: async (p: string, c: string) => void files.set(p, c),
-  } as unknown as TableFs;
+test("a folder's history is added to, and given a line end first when it has none", async () => {
+  const fs = memoryFs();
+  await fs.mkdir("b.table/tables/t/history");
+  await fs.writeText("b.table/tables/t/history/0001.ndjson", '{"v":1}');
   await appendFolderHistory(fs, "b.table/tables/t", [event("e1", "r1", "a")]);
-  const text = files.get("b.table/tables/t/history.ndjson")!;
-  assert.ok(text.startsWith('{"v":1}\n{'));
+  assert.ok((await fs.readText("b.table/tables/t/history/0001.ndjson"))!.startsWith('{"v":1}\n{'));
   await appendFolderHistory(fs, "b.table/tables/new", [event("e2", "r2", "b")]);
-  assert.equal(files.get("b.table/tables/new/history.ndjson")!.trim().split("\n").length, 1);
+  assert.equal((await fs.readText("b.table/tables/new/history/0001.ndjson"))!.trim().split("\n").length, 1);
+});
+
+test("a stored history forgets what its table erased", () => {
+  const store = memory();
+  appendStoredHistory(store, "b/t", [event("e1", "r1", "a"), event("e2", "r2", "b")]);
+  const table = eraseRows(held(), [{ row: "r1" }], { on: "2027-01-04", reason: "asked" });
+  eraseStoredHistory(store, "b/t", table);
+  assert.deepEqual(parseEditLog(storedHistory(store, "b/t")).events.map((e) => e.id), ["e2"]);
 });
 
 // A history and an archive

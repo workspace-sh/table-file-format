@@ -15,7 +15,8 @@ test("a single-file .table is edited in a working folder and packed back into it
   const m = fs();
   // A single file with an attachment and a history, as someone sent it.
   await writeBundleTo(m, "/made/crm.table", { tables: { tasks: tables["tasks"]! } });
-  await m.writeBytes!("/made/crm.table/tables/tasks/history.ndjson", new TextEncoder().encode('{"op":"set"}\n'));
+  await m.mkdir("/made/crm.table/tables/tasks/history");
+  await m.writeBytes!("/made/crm.table/tables/tasks/history/0001.ndjson", new TextEncoder().encode('{"op":"set"}\n'));
   await m.mkdir("/made/crm.table/attachments");
   await m.writeBytes!("/made/crm.table/attachments/logo.png", new Uint8Array([1, 2, 3]));
   const made = await readTableDocument(m, "/made/crm.table");
@@ -32,7 +33,7 @@ test("a single-file .table is edited in a working folder and packed back into it
   assert.equal(folder.form, "folder");
   assert.deepEqual(folder.bundle.tables.tasks!.rows, made.bundle.tables.tasks!.rows);
   assert.deepEqual([...(await m.readBytes!(`${work}/attachments/logo.png`))!], [1, 2, 3]);
-  assert.equal(await m.readText(`${work}/tables/tasks/history.ndjson`), '{"op":"set"}\n');
+  assert.equal(await m.readText(`${work}/tables/tasks/history/0001.ndjson`), '{"op":"set"}\n');
 
   // Edited as a folder (and the index host's .gitignore beside its index), then packed back.
   const edited = { ...folder.bundle.tables.tasks!, rows: folder.bundle.tables.tasks!.rows.slice(1) };
