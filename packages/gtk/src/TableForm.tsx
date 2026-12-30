@@ -33,18 +33,26 @@ export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNod
       if (!widgets.current.has(at)) widgets.current.set(at, widget);
     } else widgets.current.delete(at);
   };
+  const scroller = useRef<Gtk.ScrolledWindow | null>(null);
+  const page = useRef<Gtk.Box | null>(null);
   const n = picture.focus?.n;
   useEffect(() => {
-    // The scrolled window brings the focused row into view.
-    if (picture.focus) widgets.current.get(picture.focus.at)?.grabFocus();
+    const { focus } = picture;
+    const widget = focus && widgets.current.get(focus.at);
+    if (!widget) return;
+    // The scrolled window brings the focused row into view: a question is that row, but a piece of text is all under it.
+    widget.grabFocus();
+    // And the start is its title and all, not only its link.
+    const whole = focus.at === TOP ? page.current?.getFirstChild() : focus.at.startsWith("#") ? widget : null;
+    if (whole && scroller.current && page.current) return showFromTop(scroller.current, page.current, whole);
     // Asked for afresh each time its count changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n]);
 
   return (
-    <GtkScrolledWindow vexpand hexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
+    <GtkScrolledWindow ref={scroller} vexpand hexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
       <AdwClamp maximumSize={640} tighteningThreshold={480}>
-        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={24} marginTop={24} marginBottom={32} marginStart={12} marginEnd={12}>
+        <GtkBox ref={page} orientation={Gtk.Orientation.VERTICAL} spacing={24} marginTop={24} marginBottom={32} marginStart={12} marginEnd={12}>
           {props.bare ? null : <Heading picture={picture} act={act} hold={hold} />}
           <Body picture={picture} act={act} hold={hold} />
           {foot}
@@ -53,6 +61,37 @@ export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNod
     </GtkScrolledWindow>
   );
 }
+
+/**
+ * Scroll so that `widget` is at the top of what's seen, and keep it there while what it has just opened gets its place,
+ * which takes more than one layout. It ends once anything else scrolls the form.
+ */
+function showFromTop(scroller: Gtk.ScrolledWindow, page: Gtk.Widget, widget: Gtk.Widget): () => void {
+  const down = scroller.getVadjustment();
+  let put: number | null = null;
+  let soon: ReturnType<typeof setTimeout> | null = null;
+  const end = () => {
+    if (soon) clearTimeout(soon);
+    down.off("changed", changed);
+  };
+  const place = () => {
+    soon = null;
+    if (put !== null && Math.abs(down.getValue() - put) > 1) return end();
+    const [known, bounds] = widget.computeBounds(page);
+    if (!known) return;
+    down.setValue(page.getMarginTop() + bounds.getY() - ABOVE);
+    put = down.getValue();
+  };
+  // Said in the middle of a layout, when the widgets are still where they were: so after it.
+  const changed = () => {
+    soon ??= setTimeout(place, 0);
+  };
+  down.on("changed", changed);
+  changed();
+  return end;
+}
+/** The room left above it. */
+const ABOVE = 12;
 
 function Heading({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Hold }) {
   const { start } = picture;
