@@ -9,7 +9,6 @@ import {
   GtkAdjustment,
   GtkBox,
   GtkButton,
-  GtkCalendar,
   GtkCheckButton,
   GtkDropDown,
   GtkEntry,
@@ -27,6 +26,7 @@ import { pillClass, styles, useDark } from "./theme.js";
 import { type GridEditEnd, inputHints, cellFormulaText, FORMULA_PREFIX, commitDraft, type CellFormulaEntry, currencySymbolOf, dateOfStored, draftOf, editorKind, localDate, storedOfDate, type DateKind, relatesMany, relationOptions, relationToggled, useDisplaySettings, EMPTY_TEXT } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
+import { DayCalendar } from "./DayCalendar.js";
 import { ListEditor } from "./ListEditor.js";
 import { StringList } from "./StringList.js";
 import { useSelected } from "./useSelected.js";
@@ -496,9 +496,9 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
             >
               <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8}>
                 {dateKind !== "time" ? (
-                  <GtkCalendar
-                    ref={calendar}
-                    {...(drafted ? { year: drafted.getFullYear(), month: drafted.getMonth(), day: drafted.getDate() } : {})}
+                  <DayCalendar
+                    calendar={calendar}
+                    shown={drafted}
                     onDaySelected={pickDay}
                     onNotifyMonth={followCalendar}
                     onNotifyYear={followCalendar}
