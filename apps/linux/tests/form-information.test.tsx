@@ -49,5 +49,5 @@ it("shows what the box says when its link is pressed, and goes back to the start
   });
 
   await userEvent.click((await screen.findByText("Back to the start")) as unknown as Gtk.Widget);
-  await waitFor(() => expect(scroller.getVadjustment().getValue()).toBeLessThan(link.getHeight() * 5));
+  await waitFor(() => expect(scroller.getVadjustment().getValue()).toBeLessThanOrEqual(12));
 });

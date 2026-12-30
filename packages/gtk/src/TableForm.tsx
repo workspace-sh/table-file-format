@@ -42,7 +42,9 @@ export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNod
     if (!widget) return;
     // The scrolled window brings the focused row into view: a question is that row, but a piece of text is all under it.
     widget.grabFocus();
-    if (focus.at.startsWith("#") && scroller.current && page.current) return showFromTop(scroller.current, page.current, widget);
+    // And the start is its title and all, not only its link.
+    const whole = focus.at === TOP ? page.current?.getFirstChild() : focus.at.startsWith("#") ? widget : null;
+    if (whole && scroller.current && page.current) return showFromTop(scroller.current, page.current, whole);
     // Asked for afresh each time its count changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n]);
