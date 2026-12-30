@@ -42,13 +42,13 @@ function take(t: ParsedTable, at = receivedAt) {
 
 test("an entry that agrees adds its row and, once, the wording it agreed to", () => {
   const first = take(table());
-  assert.deepEqual(first.changes.map((c) => c.op), ["agreed", "insert"]);
+  assert.deepEqual(first.changes.map((c) => c.op), ["agreed", "insert", "answer"]);
   const after = applyChanges(bundle(table()), first.changes).tables["people"]!;
   const id = after.rows[0]!["agreed_to"] as string;
   assert.equal(id, wordingId(first.form.consent!));
   assert.equal(agreedWording(after, id)?.text, first.form.consent);
   assert.match(agreedWording(after, id)!.text, /## How we use your answers\n\nKept until the alpha ends\./);
-  assert.deepEqual(take(after).changes.map((c) => c.op), ["insert"]);
+  assert.deepEqual(take(after).changes.map((c) => c.op), ["insert", "answer"]);
 });
 
 test("the file keeps one line a wording, the earliest, and lines it can't read", () => {

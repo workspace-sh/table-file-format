@@ -38,8 +38,30 @@ export function parseAnswersText(raw: string, diagnostics: ValidationError[], un
   return out;
 }
 
+const DURATION = /^P(?=.)(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?=.)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?)?$/;
+
+/**
+ * The last day something received on `day` is kept for `duration` (ISO 8601, a form's `retain`):
+ * undefined when it isn't a duration, or goes past the last year a date has. A year or a month on
+ * is the same day of that month, or its last. Hours count as the day they end on.
+ */
+export function lastDay(day: string, duration: string): string | undefined {
+  const parts = DAY.test(day) ? DURATION.exec(duration) : null;
+  if (!parts) return undefined;
+  const [years, months, weeks, days, hours, minutes, seconds] = parts.slice(1).map((n) => Number(n ?? 0)) as [number, number, number, number, number, number, number];
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const month = y * 12 + (m - 1) + years * 12 + months;
+  const longest = new Date(Date.UTC(2000, 0, 1));
+  longest.setUTCFullYear(Math.floor(month / 12), (month % 12) + 1, 0);
+  const at = new Date(longest);
+  at.setUTCDate(Math.min(d, longest.getUTCDate()));
+  at.setUTCDate(at.getUTCDate() + weeks * 7 + days + Math.ceil((hours * 3600 + minutes * 60 + seconds) / 86_400));
+  const year = at.getUTCFullYear();
+  return Number.isNaN(year) || year > 9999 ? undefined : at.toISOString().slice(0, 10);
+}
+
 /** The first of two last days: none is no last day, and the earliest always wins, so a promise already made is kept. */
-const sooner = (a: string | undefined, b: string | undefined): string | undefined => (a === undefined ? b : b === undefined || a < b ? a : b);
+export const sooner = (a: string | undefined, b: string | undefined): string | undefined => (a === undefined ? b : b === undefined || a < b ? a : b);
 
 /** Each answer once, by `id`: the first line for it, with the earliest last day any of its lines gives. */
 export function answers(table: Pick<ParsedTable, "answers">): Answer[] {

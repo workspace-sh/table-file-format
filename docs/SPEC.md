@@ -1592,6 +1592,9 @@ or multiple-choice questions can never take a large entry:
   An entry in which two names have one id is refused.
 - `consent` is the text agreed to, as it was shown. When the form has a
   `consent` that isn't the same text, or the entry has none, it is held.
+- `information` and `retain` (optional) are what whoever filled it in was
+  shown beside the questions: the version of the form's information, by its
+  id, and the form's `retain` then ("What is kept of an answer", below).
 - `schema-version` is a hint (section 12). `asked` is what says which fields
   an entry was made against: one the table no longer has, or whose type the
   value no longer fits, keeps its value with the entry, which is held, and is
@@ -1729,10 +1732,13 @@ keeps one line for each answer its forms took, in `answers.ndjson`:
   no closer.
 - `until` (optional): the last day it's kept: `received` and the form's
   `retain`, as the form said it to whoever sent the entry. It's fixed when
-  the entry is received, so changing the form can't lengthen it. After that
+  the entry is received, so changing the form can't lengthen it. Where the
+  entry and the form say different times, the shorter counts. A year or a
+  month on is the same day of that month, or its last. After that
   day the answer is erased (section 15, `expired`).
 - `information` (optional): which version of the form's information its
-  sender was shown, by an id made from its text.
+  sender was shown, by an id made from its text (at most 128 letters,
+  digits, `-` and `_`).
 - Nothing in it is what the sender wrote, nor which questions they answered.
 - Where there are two lines for an `id` (a merge), the first is the answer's,
   with the **earliest** `until` either gives: a shorter promise already made

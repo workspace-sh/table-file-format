@@ -10,6 +10,7 @@
 // one that's added.
 
 import { agreedChange, agreedWording } from "./agreed.js";
+import { answerChange, lastDay, sooner } from "./answers.js";
 import type { BundleChange } from "./changes.js";
 import { acceptEntry, checkEntry, formDefinition, formProblems, type FormDefinition, type FormProblem } from "./forms.js";
 import { heldEntries, holdChange, MOST_HELD } from "./held.js";
@@ -148,6 +149,21 @@ function hasHad(log: readonly BundleChange[], id: string): boolean {
   return log.some((c) => ((c.op === "insert" || c.op === "delete") && c.row === id) || (c.op === "held" && c.id === id) || (c.op === "erase" && c.erasure.row === id));
 }
 
+/** An id made from a text: short, and nothing that could hold a message. */
+const VERSION = /^[\w-]{1,128}$/;
+
+/**
+ * What's kept of an answer (SPEC section 4, "What is kept of an answer"), whether it's added or
+ * held. Its last day is counted from the day it was received, for as long as its sender was told, or
+ * as the form says now where that's shorter.
+ */
+function kept(name: string, view: View, id: string, entry: string, receivedAt: string): BundleChange {
+  const received = new Date(receivedAt).toISOString().slice(0, 10);
+  const { information, retain } = JSON.parse(entry) as { information?: unknown; retain?: unknown };
+  const until = [view.form?.retain, retain].map((d) => (typeof d === "string" ? lastDay(received, d) : undefined)).reduce(sooner);
+  return answerChange(name, { id, form: view.id, received, ...(until !== undefined ? { until } : {}), ...(typeof information === "string" && VERSION.test(information) ? { information } : {}) });
+}
+
 function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
   const { name, table } = at;
   if (idOf(entry) !== given.id) return { answer: "invalid" };
@@ -179,6 +195,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
               row: result.row,
               ...(result.earlier.length > 0 ? { earlier: result.earlier } : {}),
             }),
+            kept(name, at.view, id, entry, given.receivedAt),
           ],
         };
       }
@@ -186,7 +203,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
     }
     case "row": {
       const { row } = result;
-      return { answer: "added", changes: [...keeping(name, table, result.wording), { op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }] };
+      return { answer: "added", changes: [...keeping(name, table, result.wording), { op: "insert", table: name, row: row.id, values: row, after: table.rows.at(-1)?.id ?? null }, kept(name, at.view, row.id, entry, given.receivedAt)] };
     }
   }
 }

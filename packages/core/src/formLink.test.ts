@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { lastDay } from "./answers.js";
 import { applyChanges, type BundleChange } from "./changes.js";
 import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry } from "./formLink.js";
 import { makeEntry, type FormDefinition } from "./forms.js";
@@ -49,6 +50,50 @@ test("an entry becomes a row named by its id, at the end, and once", () => {
   assert.deepEqual(take(after, entry), { answer: "already" });
   // Two devices given one entry, neither having heard of the other's row: one row.
   assert.equal((applyChanges(after, taken.changes) as ParsedBundle).tables["people"]!.rows.length, 2);
+});
+
+test("what's kept of an answer: the day, its last day as its sender was told it, and what they were shown", () => {
+  const keptOf = (bundle: ParsedBundle, entry: { id: string }) => {
+    const taken = take(bundle, entry);
+    assert.ok(taken && "changes" in taken);
+    return (applyChanges(bundle, taken.changes) as ParsedBundle).tables["people"]!.answers;
+  };
+  const plain = bundleOf();
+  const entry = entryFor(plain);
+  assert.deepEqual(keptOf(plain, entry), [{ id: entry.id, form: "f1", received: "2026-12-14" }]);
+
+  const year = bundleOf({ form: { ...signUp.form, retain: "P1Y" } });
+  const told = makeEntry(questions(year), { name: "Grace" }, { at: NOW, consent: true, information: "3c9sv-version_1" });
+  assert.equal(told.retain, "P1Y");
+  assert.deepEqual(keptOf(year, told), [{ id: told.id, form: "f1", received: "2026-12-14", until: "2027-12-14", information: "3c9sv-version_1" }]);
+  // The form says longer since, or nothing: what the sender was told stands. Shorter: that does.
+  const until = (retain: string | undefined) => keptOf(bundleOf({ form: { ...signUp.form, ...(retain ? { retain } : {}) } }), told)![0]!.until;
+  assert.deepEqual(["P2Y", undefined, "P30D", "no length"].map(until), ["2027-12-14", "2027-12-14", "2027-01-13", "2027-12-14"]);
+  // An entry comes from a stranger: what isn't an id isn't kept.
+  assert.equal(keptOf(year, { ...told, information: "call me <b>now</b>" } as never)![0]!.information, undefined);
+  // Held, it has its last day too.
+  const held = keptOf(bundleOf({ form: { ...signUp.form, retain: "P1M", hold: [{ filter: [{ field: "name", operator: "contains", value: "rac" }] }] } }), told);
+  assert.equal(held![0]!.until, "2027-01-14");
+});
+
+test("a last day: a year or a month on is the same day, or that month's last; never past what a date holds", () => {
+  const cases: [string, string, string | undefined][] = [
+    ["2026-12-14", "P1Y", "2027-12-14"],
+    ["2026-12-14", "P3M", "2027-03-14"],
+    ["2026-01-31", "P1M", "2026-02-28"],
+    ["2028-02-29", "P1Y", "2029-02-28"],
+    ["2026-12-14", "P2W", "2026-12-28"],
+    ["2026-12-31", "P1Y2M3D", "2028-03-03"],
+    ["2026-12-14", "PT36H", "2026-12-16"],
+    ["2026-12-14", "P0D", "2026-12-14"],
+    ["2026-12-14", "P", undefined],
+    ["2026-12-14", "PT", undefined],
+    ["2026-12-14", "one year", undefined],
+    ["2026-12-14", "P9000Y", undefined],
+    ["2026-12-14", "P99999999999999999Y", undefined],
+    ["yesterday", "P1Y", undefined],
+  ];
+  for (const [day, duration, expected] of cases) assert.equal(lastDay(day, duration), expected, `${day} ${duration}`);
 });
 
 test("a send_label that's too long never stops a form being linked or answered: the app's own word stands in", () => {
@@ -114,7 +159,7 @@ test("an entry held for what only the table's editors see is held, and its sende
     const entry = entryFor(bundle);
     const answer = take(bundle, entry);
     assert.ok(answer?.answer === "held", code);
-    assert.equal(answer.changes.length, 1);
+    assert.deepEqual(answer.changes.map((c) => c.op), ["held", "answer"]);
     const change = answer.changes[0]!;
     assert.ok(change.op === "held" && change.to, code);
     assert.equal(change.id, entry.id);

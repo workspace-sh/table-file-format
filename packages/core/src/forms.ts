@@ -101,6 +101,10 @@ export interface FormEntry {
   asked: Record<string, string>;
   values: Record<string, unknown>;
   consent?: string;
+  /** Which version of the form's information whoever filled it in was shown, by its id. */
+  information?: string;
+  /** How long they were told it's kept: the form's `retain` then. */
+  retain?: string;
 }
 
 /**
@@ -293,16 +297,18 @@ export function checkEntry(form: FormDefinition, values: Values, given: { consen
 /**
  * `values` as an entry to send. It isn't checked (`checkEntry`), and leaves out empty values and any
  * not in the form. `id` is a new one unless it's given, and `at` (UTC, ending in `Z`) the time now:
- * an entry sent again has to have the id it had, so it's added once.
+ * an entry sent again has to have the id it had, so it's added once. `information` is the id of
+ * what was shown with the form.
  */
-export function makeEntry(form: FormDefinition, values: Values, given: { id?: string; at?: string; consent?: boolean } = {}): FormEntry {
-  return call("forms.entry", {
+export function makeEntry(form: FormDefinition, values: Values, given: { id?: string; at?: string; consent?: boolean; information?: string } = {}): FormEntry {
+  const entry = call<FormEntry>("forms.entry", {
     form,
     values: jsonOf(values),
     id: given.id ?? newId(),
     at: given.at ?? new Date().toISOString().replace(/\.\d+Z$/, "Z"),
     consent: given.consent === true,
   });
+  return { ...entry, ...(given.information !== undefined ? { information: given.information } : {}), ...(form.retain !== undefined ? { retain: form.retain } : {}) };
 }
 
 /**
