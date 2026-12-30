@@ -45,7 +45,9 @@ crm.table/
 │   │   ├── cells/            OPTIONAL: cells' own formulas (section 3)
 │   │   ├── views.json        OPTIONAL
 │   │   ├── meta.json         OPTIONAL: the table's own title and description
-│   │   ├── history.ndjson    OPTIONAL: the table's edit history (section 14)
+│   │   ├── history/          OPTIONAL: the table's edit history, in one or more files (section 14)
+│   │   ├── answers.ndjson    OPTIONAL: when each form answer came, and its last day (section 4, "What is kept of an answer")
+│   │   ├── erased.ndjson     OPTIONAL: what was erased (section 15)
 │   │   ├── held.ndjson       OPTIONAL: form entries held for review (section 4, "Held entries")
 │   │   ├── agreed.ndjson     OPTIONAL: what forms' consents said (section 4, "Text in a form")
 │   │   ├── attachments/      OPTIONAL
@@ -79,6 +81,10 @@ directory. A directory under `tables/` without both `schema.json` and
 `rows/` (or, from `formatVersion` 1, `rows.ndjson`) is not a table: readers SHOULD report it and otherwise
 ignore it. Writers SHOULD preserve unknown files on round-trip (treat
 them as the user's domain).
+
+One of the optional members isn't optional to understand: a reader that
+finds `erased.ndjson` MUST NOT give back what it says was erased, and a
+writer MUST NOT write any of it (section 15).
 
 ### Writer atomicity
 
@@ -704,7 +710,7 @@ A field MAY be added, removed or renamed.
   reads it (in its table or another), and every relation whose `field`
   is it. Its `id` stays, so a link that names it by `id` still finds
   it. A writer MUST NOT save a rename with some uses rewritten and
-  others not. `history.ndjson` isn't rewritten: what it recorded
+  others not. The history isn't rewritten: what it recorded
   before the rename names the field as it was then.
 - To show a field under another name and change nothing else, change
   its `title` (above).
@@ -896,7 +902,7 @@ position.
 
 Two lines with one `id` (both sides of a merge, say) are one row
 (DECISIONS D54). The **first**, in the files' name order and then line
-order, is the row. A later line that is the same row exactly (the same
+order, is the row. (Neither is, once that `id` is erased: section 15.) A later line that is the same row exactly (the same
 keys and values) is left out, and the reader says so. A later line that
 differs is a line the reader can't read (below): kept as it is, put
 back where it was, and said when the table is opened. Nothing either
@@ -913,8 +919,10 @@ keeping both sides' lines, wherever a `.table` folder is in it:
 ```
 **/*.table/tables/*/rows/*.ndjson   merge=union
 **/*.table/tables/*/cells/*.ndjson  merge=union
-**/*.table/tables/*/history.ndjson  merge=union
+**/*.table/tables/*/history/*.ndjson merge=union
 **/*.table/tables/*/agreed.ndjson   merge=union
+**/*.table/tables/*/answers.ndjson  merge=union
+**/*.table/tables/*/erased.ndjson   merge=union
 ```
 
 - Rows added on both branches all come through, ours then theirs: a
@@ -922,8 +930,11 @@ keeping both sides' lines, wherever a `.table` folder is in it:
 - A row changed on both branches comes through twice, and is read as
   "A repeated `id`" says. So can a row neither changed, near one that
   was: that copy is the same exactly, and is left out.
-- `history.ndjson` only ever has lines added (section 14), so a union is
-  what merging it means.
+- A history file only ever has lines added, but to erase (section 14), so
+  a union is what merging it means.
+- A union can bring back a line that was erased on one side. The line in
+  `erased.ndjson`, which it keeps as well, is what takes it out again
+  (section 15). Git's own history still has it.
 
 ### Reader error contract
 
@@ -935,7 +946,8 @@ line-oriented text that passes through version control, transports
 and other people's tools — one damaged line or a merge-conflict marker
 must not make the whole table unreadable.
 
-A writer MUST NOT lose a line it couldn't read. Writing the table
+A writer MUST NOT lose a line it couldn't read, but for one that names
+something erased (section 15). Writing the table
 back, it puts each such line where it was, after the row it followed
 (at the end when that row has gone), exactly as it was: a typo or a
 conflict marker stays in the file for a person or a tool to fix,
@@ -1368,8 +1380,9 @@ A form view asks for a new row, and shows none:
   as if absent too, and an app says the form has a problem, a warning that
   never stops the form being shared or filled in.
 - `time_field`: the `datetime` field given the time an entry was made.
-- `retain`: an ISO 8601 `duration` an entry is kept for, counted from its
-  `time_field`, which a form that has it MUST name.
+- `retain`: an ISO 8601 `duration` an entry is kept for, counted from when
+  it was received ("What is kept of an answer", below). A form that has it
+  MUST name a `time_field`.
 - `hold`: what holds an entry back for an owner to look at, as a list of
   rules, each with a `filter` written as a colour rule's is ("Colour rules"
   above): an entry that meets every condition of one rule is held. A rule
@@ -1532,7 +1545,7 @@ or multiple-choice questions can never take a large entry:
 - **`closes` is kept by whoever receives entries, by their own clock.** The
   time an entry says it was made is its sender's word. An entry that
   arrives after the form closed, saying it was made before, is held.
-- **`retain` deletes from the table**, its history included (section 14),
+- **`retain` erases from the table**, its history included (section 15),
   and reaches no copy made before: a backup, an export, another person's
   device. An app MUST NOT tell the person filling in a form that more than
   that happens.
@@ -1557,7 +1570,8 @@ or multiple-choice questions can never take a large entry:
   a row's adds nothing: it is the same entry delivered twice, or one made to
   replace a row it may not. An app that keeps a log of the table's changes
   MUST NOT add an entry whose `id` that log has had, as a row or held, and
-  since deleted: whoever sent it, sending it again doesn't undo the
+  since deleted, nor any app one that `erased.ndjson` names (section 15):
+  whoever sent it, sending it again doesn't undo the
   deletion. The `id` is all it needs to keep to know it by, and the sender
   is told what one delivered twice is told.
 - `form` is the form view's `id`. `at` is when its sender says it was made,
@@ -1660,13 +1674,18 @@ by `table` and `id`:
 
 - **Hold**: `held` with `to`, the line. Nothing happens when that `id` is
   held or is a row's already, so two devices given one entry hold it once.
-- **Delete**: `held` without `to`.
+- **Delete**: `held` without `to`, with a `change`.
 - **Add**: `held` without `to`, then an `insert` of its `row` after the
-  table's last row, in that order. An `insert` of a row whose `id` is held
+  table's last row, in that order, its `saw` naming the first's `change`. An `insert` of a row whose `id` is held
   takes the held entry out too.
 - A reader that doesn't know `held` changes skips them. It still applies
   the `insert` that adds one, so a held entry that someone added reaches
   it as the row it became.
+
+A held entry deleted or added is taken out with a `change` of its own, and
+adding it names that in the `insert`'s `saw`, so its row isn't read as
+another copy of something deleted (docs/INTEGRATION.md, "Keeping a table in
+more than one place").
 
 **Shown as a view.** A view with `held: true` shows the table's held
 entries in place of its rows, each as the row it would become, with the
@@ -1692,6 +1711,33 @@ ignores any file it doesn't know (section 1), so it shows none of them and
 never one as a row; a writer keeps the file, as it keeps any it doesn't
 know. One that doesn't keep it loses entries nobody had added yet, never a
 row. Nothing about held entries changes `formatVersion`.
+
+**What is kept of an answer.** Beside its row, or its held entry, a table
+keeps one line for each answer its forms took, in `answers.ndjson`:
+
+```json
+{"id":"yhdiq49pj16qtqm6tf344rtkxd","form":"v2","received":"2026-12-13","until":"2027-12-13","information":"…"}
+```
+
+- `id`: the entry's, which its row or held entry has.
+- `form`: the form view's `id`.
+- `received`: the day it was received, by the receiver's clock. The day, and
+  no closer.
+- `until` (optional): the last day it's kept: `received` and the form's
+  `retain`, as the form said it to whoever sent the entry. It's fixed when
+  the entry is received, so changing the form can't lengthen it. After that
+  day the answer is erased (section 15, `expired`).
+- `information` (optional): which version of the form's information its
+  sender was shown, by an id made from its text.
+- Nothing in it is what the sender wrote, nor which questions they answered.
+- Where there are two lines for an `id` (a merge), the first is the answer's,
+  with the **earliest** `until` either gives: a shorter promise already made
+  is kept.
+- A line whose `id` is neither a row's nor held is kept: the row may come
+  back. Erasing the answer takes its line out.
+- A line that isn't one is kept as it was, and said
+  (`answers.line-unreadable`).
+- As a change, `{"op": "answer", "table": …, "id": …, "to": {…}}` keeps one.
 
 **Reserved, and not written yet.** How an entry is sealed so that only the people who read the table's
 answers can open it (docs/PERMISSIONS.md, "Form answers"); and a receipt,
@@ -1818,7 +1864,8 @@ convention is `{nanoid}-{original-name}.ext`, but the format does
 not enforce a specific naming scheme — readers MUST resolve the
 filename verbatim against `attachments/`.
 
-Orphan-attachment cleanup is an app concern. The format does not
+Orphan-attachment cleanup is an app concern, but for the files of what was
+erased (section 15). The format does not
 specify size limits.
 
 ## 7. `bodies/`
@@ -2062,6 +2109,17 @@ read. Once filled, it
 answers what a build of the same rows with the new schema answers. A
 schema with formulas that read other rows, before or after the change,
 is rebuilt instead.
+
+### Forgetting
+
+A row deleted from a SQLite database leaves its text in the database's
+file, and in its full-text table, until something is written over it. So an
+index MUST be made again once something was erased from its table (section
+15): the old one dropped, and the database's file written afresh (`VACUUM`
+and an emptied log, or the file deleted), not only the row removed.
+Reference: `forgetInIndex(db, name, said)`, where `said` is
+`erased.ndjson`'s text, so an index hears of an erasure the next time its
+table is made ready, whoever made it.
 
 ### A table held in the index
 
@@ -2461,7 +2519,7 @@ Apps that need versioning beyond what git provides (in-app undo,
 real-time collaboration) implement it themselves. A table that should
 carry its own edit history in the format, so that "what did this row
 or page look like yesterday" works without git, uses the optional
-`history.ndjson` (section 14).
+`history/` (section 14).
 
 ## 13. The file form (a `.table` that is a single file)
 
@@ -2494,7 +2552,7 @@ same document as the folder it unzips to.
   chooses the file form.
 - **What a file-form save carries.** Everything the folder would
   hold: every table's files, `attachments/`, `bodies/`,
-  `history.ndjson`, and unknown files (section 1's round-trip rule).
+  `history/`, `erased.ndjson`, and unknown files (section 1's round-trip rule).
   A writer MUST NOT omit attachments, and MUST NOT include
   `index.sqlite`.
 - **Atomic replace.** A writer writes the whole new archive to a
@@ -2576,9 +2634,10 @@ directory, and the table keeps its name even if the file is renamed.
 Readers MUST ignore archiver junk (`__MACOSX/`, `.DS_Store`,
 `Thumbs.db`) and unknown entries (same tolerance as section 1).
 Writers MUST omit `index.sqlite` (rebuildable) and MUST NOT omit
-`attachments/` (above). A table's `history.ndjson` (section 14), when it has
-one, travels with it as it is: a writer copies the file's bytes and
-doesn't rewrite its lines.
+`attachments/` (above). A table's `history/` (section 14), when it has
+one, travels with it: a writer copies its lines as they are, but for what
+was erased. So does `erased.ndjson` (section 15), always: a file without
+it could bring back what it names.
 
 ### Security — extraction rules
 
@@ -2606,7 +2665,7 @@ platform's one line:
   fatal. Reads entirely **in memory** — nothing is extracted to
   disk, so the zip-slip class cannot arise there (hostile names are
   rejected anyway). What it doesn't parse (attachments, each table's
-  `history.ndjson` is parsed; anything else) comes back as bytes in
+  history is parsed; anything else) comes back as bytes in
   the bundle's `files`, by path inside the bundle, never the index.
 - `writeTableArchive(name, input): Promise<Uint8Array>` —
   byte-deterministic for identical input (fixed timestamps, fixed
@@ -2625,16 +2684,21 @@ encryption, no multi-volume, no zip64 (readers MAY reject archives
 beyond 4 GiB).
 
 
-## 14. `history.ndjson`
+## 14. History (`history/`)
 
 An optional, append-only log of a table's edits, so a plain `.table`
 carries its own history without git (DECISIONS D44). It is **purely
 additive**: the rows files, `bodies/` and the rest stay canonical, and a
-reader that ignores this file loses nothing it needs to read the table.
+reader that ignores it loses nothing it needs to read the table.
 
 ```
-tables/tasks/history.ndjson
+tables/tasks/history/0001.ndjson
 ```
+
+Its files are named, ordered and split as the rows files are (section 3,
+"The rows files"): events are added to the last, and a new one is started
+once that has passed about 25 MB. So erasing something writes again only
+the files that hold it.
 
 One JSON object per line, in the order written. Every event has:
 
@@ -2679,7 +2743,7 @@ Ops:
 
 Rules:
 
-- **Append only.** A writer only adds lines, except to erase data (below). Undoing or restoring a
+- **Append only.** A writer only adds lines, except to erase (section 15). Undoing or restoring a
   change is a new event (a `set` back to the old value), never an edit
   or removal of an earlier one.
 - **Whole values, not diffs.** Each event stands alone, so a reader can
@@ -2694,13 +2758,153 @@ Rules:
   MUST NOT fail the table over either. Event `id`s let a merge of two
   copies drop duplicates.
 - **Leave it alone.** A writer that doesn't record history MUST NOT
-  delete or change an existing file. So the file is not proof that no
+  delete or change an existing file, except to erase. So history is not proof that no
   other edit happened: a writer that ignores it leaves a gap.
 - **Not an access log.** Reads aren't recorded.
 - **It keeps old values.** `from` and `delete`'s `values` hold data
   that has since been changed or removed, so removing a row or page
-  does not remove it from history. An app that offers to erase data
-  must rewrite this file too.
+  does not remove it from history. Erasing does (section 15).
+- **Something erased is one line, in `erased.ndjson`.** An app that shows
+  history shows that line where the events were: what was erased, the day
+  and why, and nothing it said.
 
 Not specified, left to apps: compacting a large log, and which edits
 (schema changes, view changes) a writer chooses to record.
+
+## 15. Erasing (`erased.ndjson`)
+
+Deleting a row takes it out of the table: its history still has it, and it
+can be put back. **Erasing** is for good: the row, or one field of it, is
+in none of the table's files, and nothing that turns up later brings it
+back. What is kept is that something was erased:
+
+```ndjson
+{"id":"x1pdnkf4…","row":"yhdiq49pj16qtqm6tf344rtkxd","on":"2027-01-04","reason":"asked"}
+{"id":"r8wq3bmz…","row":"b1c5n7qkz3m8r4ty6wexh9oadf","field":"aorkh5w1gdd37","on":"2027-01-04","reason":"chosen"}
+```
+
+One erasure a line, in the table's `erased.ndjson`, its keys in this order:
+
+- `id`: the erasure's own, random, as a row's is (section 3, "System `id`").
+- `row`: the row's `id`, or the held entry's. Row ids SHOULD be random, so
+  that this says nothing about whom the row was about.
+- `field` (optional): the `id` of the field erased (section 2, "A field's
+  id"), which a rename doesn't change. Without it, the whole row was erased.
+- `on`: the day. The day, and no closer.
+- `reason`: `asked` (by whoever sent the answer), `expired` (its last day
+  passed: section 4, "What is kept of an answer") or `chosen` (by someone who
+  may). A reader MUST honour an erasure whose reason it doesn't know.
+
+A writer never removes a line, and writes them oldest first and then by
+`id`, each once. A line it can't read is kept as it was, and said
+(`erased.line-unreadable`): something may come back that shouldn't.
+
+What was in it, which fields were filled in, how long it was, and a hash or
+any other mark of it MUST NOT be kept, there or anywhere else in the
+`.table`.
+
+### What an erasure ends
+
+- **A whole row, for good.** Its `id` is dead. Nothing that names it counts,
+  written before, at the same time or after: a line in `rows/`, `cells/`,
+  `held.ndjson`, `answers.ndjson` or `history/`, or a page. No row is ever
+  given that `id` again.
+- **One field, up to then.** What was written there by anyone who hadn't seen
+  the erasure is gone: the cell's value, its formula and its note, and what
+  history says they were. The field can hold a new value, which counts only
+  if it **names the erasure it comes after** (below). Later in a file, or
+  later in time, isn't enough: an old copy merged in comes later too.
+
+An edit made while something was being erased goes with it. That is the
+opposite of the rule for deleting, on purpose.
+
+**A value written after its field was erased** names every erasure of that
+field, in the key `erased.after`, a list of their `id`s: on the row, for its
+values; on a `cells/` line; and on a `set`, `formula` or `note` event.
+
+```ndjson
+{"id":"b1c5n7qkz3m8r4ty6wexh9oadf","name":"Otto Brask","email":"new@example.org","erased.after":["r8wq3bmz…"]}
+```
+
+It is the format's own, as `id` is: no field has that name, and an app
+doesn't show it. An app MUST write it whenever it writes a value to a field
+that was erased from that row, or the value reads as the old one and goes.
+
+**A field renamed or removed since.** History isn't rewritten by a rename
+(section 2, "Schema evolution"), so the erased field's older values may be
+under a name the table no longer has. In a row with an erased field, a value
+under any name that isn't one of the table's fields goes as well.
+
+### Erasing from the files
+
+In this order:
+
+1. **Add the line to `erased.ndjson`**, written whole and renamed into place
+   (section 1, "Writer atomicity"). From here on it's erased, whatever stops
+   the rest; anyone who opens the table can finish it.
+2. **Take it out of every file that can hold it**, writing again only those
+   that do:
+   - `rows/` (and a `rows.ndjson` from `formatVersion` 1) and `cells/`;
+   - `held.ndjson`: the entry, or its field's value, with its `earlier` values
+     and its reasons' `details`, which can quote one;
+   - `answers.ndjson`: the line of an erased row;
+   - `history/`: every event of an erased row; for a field, its `set`,
+     `formula` and `note` events, and its value in an `insert`'s or a
+     `delete`'s `values` and `cells`. An event of a kind the writer doesn't
+     know goes when it names the row;
+   - `bodies/`: an erased row's page, its file's name included. A page is
+     named after its row's title (section 7), so when the title is what was
+     erased the page takes the name its row now gives it;
+   - **a line that can't be read and names the row's `id`**, in any of them,
+     whole or as a part of the line that stands by itself (`p1` isn't named by
+     `p10`). This is the one exception to keeping a line a writer can't read
+     (section 3);
+   - `*.tmp` files left by a save that was cut short;
+   - `attachments/`: a file that only what was erased pointed at. One that a
+     row, a page or an event still there points at stays.
+3. **Forget it in the index** (section 8, "Forgetting").
+
+A file-form `.table` is written again whole, `erased.ndjson` in it, and
+renamed over the old one.
+
+**What stays**, and people should be told: that something was erased, the day
+and why; the row's random `id`, wherever another row's relation, a view's
+`order` or a merged block names it; and the table's and the form's names.
+
+**What erasing can't find.** A line that can't be read and doesn't name the
+row (a line cut in two by a bad copy); a value someone typed somewhere else (another
+row, a page, a view's filter, a form's `hold` rule, a field's or a file's
+name); and every copy outside the table: an export, a backup, git's own
+history. An app that offers to erase SHOULD look for the value in the rest of
+the table first, and show what it finds: afterwards it no longer knows it.
+
+### Reading, saving and merging
+
+- **A reader** gives back nothing that was erased, whatever the files hold,
+  and doesn't say what it left out as a line it couldn't read.
+- **A writer** reads the folder's (or the file's) `erased.ndjson` before it
+  saves over it, keeps every line there, and writes nothing they name: the
+  table it holds may have been read before the erasure. One it adds is erased
+  from the files the save doesn't otherwise write (`history/`,
+  `attachments/`) as well.
+- **After a merge or a sync service** has changed a folder, an app takes out
+  again whatever came back.
+- **Undo** is a copy too. An app takes what was erased out of every step it
+  could undo or redo, in every table that holds one, and out of anything else
+  it could put it back from (a page being typed in, a toast's "put back").
+- **An address** (section 10) to an erased row says it was erased, not that
+  there's no such row.
+
+**As changes** (docs/INTEGRATION.md, "Keeping a table in more than one
+place"), `{"op": "erase", "table": …, "erasure": {…}}` carries the line.
+Wherever in the order it comes, everything above holds for the whole list.
+
+Cases for every app to pass are in
+[`conformance/erasing/`](../conformance/erasing/).
+
+Reference: `eraseRows` (a table held in memory), `eraseInDocument` (a folder
+or a file nothing has open), `forgetErased` (after a merge), `rowWith` (a
+value set, naming the erasures it comes after), in `@workspace.sh/table-core`.
+
+Not part of the format: who may erase, how long a deleted answer waits
+before it's erased, and telling other devices.

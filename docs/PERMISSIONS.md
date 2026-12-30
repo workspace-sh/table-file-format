@@ -360,6 +360,6 @@ and
   last writer wins per row and per column
   ([ADR 0002](https://github.com/workspace-sh/workspace-protocol/blob/develop/docs/adr/0002-autobase-merge-strategy.md)).
   The format still leaves merging to the app (D14).
-- **History.** `history.ndjson` (SPEC section 14) records cell values as
+- **History.** `history/` (SPEC section 14) records cell values as
   they change. An event can't be readable by more people than the cell it
   names, and how its events are sealed is not specified yet.

@@ -1182,7 +1182,7 @@ So an author who needs two choices told apart at a glance should pick from diffe
 
 **Amends** D14 (no longer parked) and builds on D17 (the file is the at-rest form of the sync op log, so the event vocabulary is one).
 
-The file is `tables/{name}/history.ndjson`, in the table's own directory because row ids are per table (D14 said "directory root"). Events are `set`, `insert`, `delete` and `page`, each carrying whole values (SPEC section 14).
+(In files under `tables/{name}/history/` since D73.) The file is `tables/{name}/history.ndjson`, in the table's own directory because row ids are per table (D14 said "directory root"). Events are `set`, `insert`, `delete` and `page`, each carrying whole values (SPEC section 14).
 
 **Whole values, not diffs.** The Workspace P2P core already keeps each revision's full contents and restores from them (`foldHistory`, `packages/core/src/documents.ts`, over an append-only Hypercore log, ADR 0003); with D17 the two should agree. A diff chain makes a reader replay every earlier line correctly, and one damaged line spoils all that follow. A hash with periodic full text can't restore the states in between, which is the point of history.
 
@@ -1812,3 +1812,42 @@ when the question is asked.
 **Unreadable is shown, and not required.** `hold` rules fail towards a
 person looking; a condition on a question fails towards asking, since an
 answer never given can't be got back.
+
+## D73: erasing, and what a delete says
+
+Decided 30 Dec 2026. A row, or one field of it, can be erased for good (SPEC
+section 15). What a delete says of itself changed with it.
+
+**A file that says what was erased.** Taking a row out of the files isn't
+enough: a git merge with the settings the spec suggests puts the line back,
+and so does an app that read the table before. So `erased.ndjson` names the
+row, for good, and every reader and writer leaves out what it names. It holds
+an id, a day and a reason, and nothing of what was there.
+
+**A new value names the erasure.** For one field, "the later one wins" isn't
+safe: an old copy merged in is later in the file, and an edit made before
+hearing of the erasure can be later in a log. In a simulation of three devices
+editing apart, it left erased values showing. So a value counts only when it
+says which erasures it came after (`erased.after` on the row). It costs a key
+on the few rows that have one, and an app that doesn't write it loses the new
+value rather than showing the old one, which is the safer way to be wrong.
+
+**The field by its id, not its name,** so a rename before or after doesn't
+matter. Names a field had before aren't recorded anywhere, so in a row with an
+erased field anything under a name the table no longer has goes too.
+
+**History in files** (`history/0001.ndjson`, as `rows/` is; D44 had one
+file), so erasing writes again only the files that hold the row.
+
+**A delete names the last change seen, not the whole row.** It carried the row
+so that it could be told whether the row had changed since. That wrote what
+was deleted down once more, wherever changes are kept, and it was wrong when
+two devices took the same answer: their copies differ in the time received, so
+whether the row stayed depended on the order the two settled in. Naming the
+last change seen keeps the rule people rely on (an edit the deleter hadn't seen
+brings the row back) and lets a second copy be what it is: no edit at all.
+
+**Not done here:** `history/` saying where it begins and where another app
+changed the table without recording it, which editor may erase, and telling
+other devices. The first belongs with showing history; the others aren't the
+format's.

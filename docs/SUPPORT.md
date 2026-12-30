@@ -37,7 +37,8 @@ Apple's only. What it lacks is listed in #429.
 | CSV without a header row (D59) | Yes | Yes | Yes | Yes | Told by itself: a first line of numbers, dates or yes/no where the column below has them is data, and the fields are A, B, C…. |
 | A row twice after a git merge (D54) | Yes | Yes | Yes | Yes | The first copy is the row, a later one that differs is kept and said. A large table with one is held in memory instead of its index until it's saved. |
 | Warn about a newer `formatVersion` | No | No | No | No | #574 |
-| Edit history (`history.ndjson`) | Partly | Partly | Partly | Yes | Web, iOS and the Mac keep it in the app's own storage except for folders and large tables. |
+| Erasing a row or a field (`erased.ndjson`, D73) | No | No | No | No | Every app leaves out what a table says was erased, on opening and saving. None offers to erase yet. On the web, a large table kept in the browser is still to forget it. |
+| Edit history (`history/`) | Partly | Partly | Partly | Yes | Web, iOS and the Mac keep it in the app's own storage except for folders and large tables. |
 
 ## Field types
 

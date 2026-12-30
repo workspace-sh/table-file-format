@@ -13,7 +13,7 @@ The bar is #126: 10,000 to 1,000,000 rows within 1 s, and ideally within 135 ms.
 | SQLite in the browser, in a worker, kept in OPFS | In `apps/web/src/sqlite/` (#331). Used by `apps/web/harness` only. |
 | A list that draws only the rows on screen | Chosen (LegendList, 2 Oct), used only in `apps/mobile/app/bench.tsx`. Every view still draws every row. |
 | A `SqlDriver` for Linux or iOS | None. |
-| `history.ndjson` (SPEC section 14, D44) | Specified (#313). table-core reads the file and makes its events (`edit-log.ts`); table-app keeps each edit for it (`editLog.ts`). The Linux app writes it, for tables held in memory and in the index alike. A single-file `.table` carries the file as it is, and a table opened from one keeps it. Not yet: the other apps writing it. |
+| `history/` (SPEC section 14, D44) | Specified (#313). table-core reads the file and makes its events (`edit-log.ts`); table-app keeps each edit for it (`editLog.ts`). The Linux app writes it, for tables held in memory and in the index alike. A single-file `.table` carries the file as it is, and a table opened from one keeps it. Not yet: the other apps writing it. |
 
 What a person feels today: about 10,000 rows took 15 s to show on the web, and never showed on the phone.
 
@@ -108,7 +108,7 @@ SPEC section 14 fixes the file and its events. What is left is who writes them a
 
 - **Where events are made:** the functions in `packages/app/src/edits.ts` (`withCell`, `withRow`, `withRowAt`, `withoutRow`, `withBody`) are already the one funnel for edits. Each returns the events for what it changed, built by a small module in core that also parses and serialises the file.
 - **Naming:** `packages/app/src/history.ts` is navigation history (Back and Forward). The edit history lives in separately named modules: `edit-log.ts` in core and `editLog.ts` in app.
-- **When they are written:** appended to `tables/{name}/history.ndjson` in the same save as the rows. A page's burst of typing is one `page` event (the editor closed, or about 60 s idle), as the spec asks.
+- **When they are written:** appended to `tables/{name}/history/` in the same save as the rows. A page's burst of typing is one `page` event (the editor closed, or about 60 s idle), as the spec asks.
 - **`by`:** the app supplies it. Left out when the app has no name for the viewer.
 - **Single files:** a single-file `.table` carries the file, since it is part of the table.
 - **Large tables:** the same events. An append costs the same at any row count.

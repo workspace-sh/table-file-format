@@ -108,8 +108,9 @@ granularity. Viable only for single-writer / many-reader publishing.
 
 `diffBundle` and `applyChanges` (INTEGRATION, "Keeping a table in more than
 one place") are this section's row-level operations as a library, free of any
-transport. They settle two rules left open above: a row deleted on one side
-and edited on the other is **kept with the edit**, and a row inserted after a
+transport. They settle the rules left open above: a row deleted on one side
+and edited on the other is **kept with the edit**, a second copy of a deleted
+row **never brings it back**, something erased is **gone in every order**, and a row inserted after a
 row id takes the place directly after it, so concurrent inserts land in the
 order the caller applies them.
 
@@ -124,7 +125,7 @@ materialisation** (SPEC section 3, canonical write order): identical log
 state must produce byte-identical files, so convergence is checkable
 by hash and git sees no phantom diffs.
 
-### `history.ndjson` and the op log are the same thing
+### A table's history and the op log are the same thing
 
 D14's reserved event shape —
 

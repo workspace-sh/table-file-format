@@ -224,12 +224,52 @@ and the order, are the consumer's**.
 
 - Edits to different cells or rows all survive. Two edits to one cell: the
   later in the given order stands.
-- A row deleted on one side and edited on the other is kept, with the edit.
+- A row deleted on one side and edited on the other is kept, with the edit,
+  whichever comes first in the order. A deletion doesn't carry what the row
+  held. It names, in `saw`, the last change to the row that whoever deleted it
+  had seen (a `set`, `page` or `cell` has a `change`, its own name, for this),
+  and an edit that isn't among those, or before them, brings the row back.
+- An `insert` of a row that was deleted is another copy of it (the same answer
+  taken by two devices, say), and does nothing. Putting a row back is an
+  `insert` whose `saw` names the deletion.
+- Something erased (`erase`, SPEC section 15) is gone in every order, with any
+  edit made apart from it. A `set` of an erased field counts only when its
+  `after` names the erasures.
+- **Give `applyChanges`' answer back as the next `before`.** It knows, by row,
+  which changes were last made (`ParsedTable.changed`), which the next diff's
+  changes name. That is in no file, so a consumer that keeps its own copy of
+  the table keeps it there, with `erased`, `answers` and the rest. Without it a
+  delete reads as made by someone who hadn't seen the row's last edit, and the
+  row comes back.
+- An edit can bring back a row only when it's applied in the same call as the
+  deletion: what the row held isn't kept.
 - `modified_at` isn't a change, and computed values aren't carried.
 - A table whose rows aren't in memory (read later, or held in the index) is
   refused with `RowsNotLoadedError`, never treated as empty.
 
 The format gains no file and no dependency from this.
+
+## Erasing
+
+Deleting a row leaves it in the table's history; erasing takes it out of every
+file for good (SPEC section 15).
+
+- **A table you hold:** `eraseRows(table, [{ row }, { row, field }], { on, reason })`,
+  then save it as ever. The writer takes it out of the files it doesn't
+  otherwise write, too. For a bundle that holds a single file's attachments,
+  `eraseInBundle`.
+- **A `.table` nothing has open:** `eraseInDocument(fs, path, table, what, given)`,
+  a folder or a file.
+- **After a merge or a sync changed a folder:** `forgetErased(fs, tableDir)`.
+- **Set a cell with `rowWith(table, row, field, value)`**, never by hand: a
+  value in a field that was erased has to say it came after, or it's dropped.
+- **With table-app:** dispatch `erase`. It isn't asked first and can't be
+  undone, so ask, and wait a few seconds, before you do. It leaves the undo
+  of every table without it. A history the app keeps itself is
+  `eraseStoredHistory`'s.
+- **An index** forgets when its host's `ensure` next runs, which makes it
+  again: run it straight after. Save an index's rows before the bundle's other
+  files, so its host doesn't take the erasure for a change made elsewhere.
 
 ## Minimum viable reader (non-JS consumers)
 
