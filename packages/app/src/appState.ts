@@ -160,6 +160,8 @@ export interface AppState {
   settingsBefore: SettingsBefore | null;
   asking: Asking | null;
   telling: Telling | null;
+  /** Each table as its file last had it: opened, written, or changed by someone else. What a row here differs from it by is still to write. */
+  onDisk: Record<string, ParsedTable>;
   /**
    * Bundles edited since they were last written. One no longer held was
    * closed: the app's write removes what it kept of it.
@@ -431,6 +433,7 @@ export function initialAppState(input: AppStart): AppState {
     settingsBefore: null,
     asking: null,
     telling: null,
+    onDisk: tables,
     dirty: [],
     closed: input.closed ?? [],
     indexWork: [],
@@ -492,6 +495,7 @@ export function tableApp(state: AppState, action: AppAction): AppState {
 function settle(prev: AppState, state: AppState, action: AppAction): AppState {
   let next = state;
   if (!next.tables[next.active]) next = { ...next, active: firstTableKey(next.tables) ?? next.active };
+  if (next.tables !== prev.tables && Object.keys(next.onDisk).some((k) => !next.tables[k])) next = { ...next, onDisk: Object.fromEntries(Object.entries(next.onDisk).filter(([k]) => next.tables[k])) };
   const tableChanged = next.active !== prev.active;
   // A page open is of a row in the table on screen: it closes when the row
   // goes, or when another table shows, unless following an address opened it
@@ -1190,6 +1194,7 @@ function step(state: AppState, action: AppAction): AppState {
         {
           ...state,
           tables: { ...state.tables, ...library.tables },
+          onDisk: { ...state.onDisk, ...library.tables },
           undo: without(state.undo, Object.keys(library.tables)),
           bundles: { ...state.bundles, ...library.bundles },
           opened: { ...state.opened, ...library.paths },
@@ -1234,10 +1239,19 @@ function step(state: AppState, action: AppAction): AppState {
       const prefix = `${action.bundle}/`;
       const keys = Object.keys(state.tables).filter((k) => bundleOf(k) === action.bundle);
       if (keys.length === 0 || action.changes.length === 0) return state;
-      const held = Object.fromEntries(keys.map((k) => [k.slice(prefix.length), state.tables[k]!]));
+      // These say how to get from what the file held to what it holds now, not who had seen what: each time
+      // they're applied afresh, or a later one would be weighed against the names of an earlier.
+      const held = Object.fromEntries(keys.map((k) => [k.slice(prefix.length), afresh(state.tables[k]!)]));
+      // A row deleted there and edited here since the last write stays: its edit puts it back when it's written.
+      const reaching = action.changes.filter((c) => c.op !== "delete" || !editedHere(state, `${prefix}${c.table}`, c.row));
+      const meta = state.bundles[action.bundle] ?? {};
       let next: ParsedBundle;
+      let onDisk = state.onDisk;
       try {
-        next = applyChanges({ path: action.bundle, meta: state.bundles[action.bundle] ?? {}, tables: held }, action.changes);
+        next = applyChanges({ path: action.bundle, meta, tables: held }, reaching);
+        const disk = Object.fromEntries(keys.filter((k) => state.onDisk[k]).map((k) => [k.slice(prefix.length), afresh(state.onDisk[k]!)]));
+        const all = keys.every((k) => state.onDisk[k] === state.tables[k]) ? next : applyChanges({ path: action.bundle, meta, tables: disk }, action.changes);
+        onDisk = { ...without(state.onDisk, keys), ...Object.fromEntries(Object.entries(all.tables).map(([name, t]) => [`${prefix}${name}`, afresh(t)])) };
       } catch {
         // Its rows aren't in memory (a large table's index): the host reads it again. What was erased goes now.
         return erasedByChanges(state, prefix, action.changes);
@@ -1246,8 +1260,8 @@ function step(state: AppState, action: AppAction): AppState {
       const changed: string[] = [];
       for (const k of keys) {
         const table = next.tables[k.slice(prefix.length)];
-        if (table === undefined || table === tables[k]) continue;
-        tables[k] = table;
+        if (table === undefined || table === held[k.slice(prefix.length)]) continue;
+        tables[k] = afresh(table);
         changed.push(k);
       }
       // Whole tables that came or went (table-add, table-remove): taken in place, so the view on screen is
@@ -1268,6 +1282,7 @@ function step(state: AppState, action: AppAction): AppState {
         tables,
         // It's the other side's change, already written where it was made.
         dirty: state.dirty,
+        onDisk,
         bundles: { ...state.bundles, [action.bundle]: next.meta },
         undo: without(erased.undo, [...changed, ...gone]),
         ...(gone.length > 0 ? { viewIds: without(state.viewIds, gone) } : {}),
@@ -1279,13 +1294,16 @@ function step(state: AppState, action: AppAction): AppState {
       const since = action.tables;
       const stale = (b: string) => since !== undefined && Object.keys(state.tables).some((k) => bundleOf(k) === b && state.tables[k] !== since[k]);
       const dirty = state.dirty.filter((b) => !action.bundles.includes(b) || stale(b));
-      return dirty.length === state.dirty.length ? state : { ...state, dirty };
+      const now = Object.fromEntries(Object.entries(since ?? state.tables).filter(([k]) => action.bundles.includes(bundleOf(k)) && state.tables[k]));
+      const onDisk = Object.entries(now).every(([k, t]) => state.onDisk[k] === t) ? state.onDisk : { ...state.onDisk, ...now };
+      return dirty.length === state.dirty.length && onDisk === state.onDisk ? state : { ...state, dirty, onDisk };
     }
     case "reloaded":
       if (!state.tables[action.key]) return state;
       return {
         ...state,
         tables: { ...state.tables, [action.key]: action.table },
+        onDisk: { ...state.onDisk, [action.key]: action.table },
         ...(action.held !== undefined || state.held?.[action.key] !== undefined
           ? { held: { ...without(state.held ?? {}, [action.key]), ...(action.held !== undefined ? { [action.key]: action.held } : {}) } }
           : {}),
@@ -1303,7 +1321,7 @@ function step(state: AppState, action: AppAction): AppState {
       // What it couldn't read is said, as opening says it when the rows come with the rest.
       const bundle = bundleOf(action.key);
       const told = state.telling ? null : skippedText(state.bundles[bundle]?.title ?? bundle, action.diagnostics.map((d) => `${tableNameOf(action.key)}: ${d.message}`));
-      return { ...state, tables: { ...state.tables, [action.key]: read }, ...(told ? { telling: told } : {}) };
+      return { ...state, tables: { ...state.tables, [action.key]: read }, onDisk: { ...state.onDisk, [action.key]: read }, ...(told ? { telling: told } : {}) };
     }
     case "editsWritten": {
       const editLog = written(state.editLog, action.key, action.count);
@@ -1370,6 +1388,21 @@ function step(state: AppState, action: AppAction): AppState {
       };
     }
   }
+}
+
+/** A table that keeps no names of the changes made to its rows (ParsedTable.changed): those are the log's to keep. */
+function afresh(table: ParsedTable): ParsedTable {
+  if (table.changed === undefined) return table;
+  const { changed: _, ...rest } = table;
+  return rest;
+}
+
+/** Whether a row, its page or its cells' formulas were changed here since the table was last written. */
+function editedHere(state: AppState, key: string, row: string): boolean {
+  const [was, now] = [state.onDisk[key], state.tables[key]];
+  if (!was || !now || was === now) return false;
+  const of = (t: ParsedTable) => JSON.stringify([t.rows.find((r) => r.id === row), t.bodies?.[row], t.cells?.filter((c) => c.id === row) ?? []]);
+  return now.rows.some((r) => r.id === row) && of(was) !== of(now);
 }
 
 /** The app without what changes made somewhere else erased. */

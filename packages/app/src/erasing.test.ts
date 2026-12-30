@@ -30,7 +30,7 @@ const table = (more: Partial<ParsedTable> = {}): ParsedTable => ({
 const start = (more: Partial<ParsedTable> = {}): AppState => initialAppState({ tables: { "x/t": table(more), "x/u": table({ rows: [] }) }, bundles: { x: { tables: ["t", "u"] } }, writesHistory: true });
 const run = (s: AppState, ...actions: AppAction[]) => actions.reduce(tableApp, s);
 const rows = (s: AppState) => s.tables["x/t"]!.rows;
-const everything = (s: AppState) => JSON.stringify([s.tables, s.undo, s.editLog, s.indexWork, s.departed, s.asking]);
+const everything = (s: AppState) => JSON.stringify([s.tables, s.onDisk, s.undo, s.editLog, s.indexWork, s.departed, s.asking]);
 
 test("an erased row is in no undo, redo or edit still to write, and undoing everything never shows it", () => {
   let s = run(
@@ -114,6 +114,33 @@ test("erased on another device: gone from the table on screen, its undo, and ano
   assert.doesNotMatch(JSON.stringify([told.undo, told.indexWork]), /Marigold/);
 });
 
+/** What a sync tells an open table: how its files changed, worked out from the files alone. */
+const told = (before: ParsedTable, after: ParsedTable): AppAction => ({ type: "changesApplied", bundle: "x", changes: JSON.parse(JSON.stringify(diffBundle({ path: "", meta: {}, tables: { t: before } }, { path: "", meta: {}, tables: { t: after } }))) as BundleChange[] });
+
+test("a table on screen follows what a sync writes, one change after another: a row edited, deleted, put back, edited and deleted again", () => {
+  const [a, b] = table().rows as [Row, Row];
+  let disk = table();
+  let s = start();
+  for (const rowsNow of [[{ ...a, name: "Mari" }, b], [b], [{ ...a, name: "Mari" }, b], [{ ...a, name: "Marigold" }, b], [b]]) {
+    const next = table({ rows: rowsNow });
+    s = run(s, told(disk, next));
+    assert.deepEqual([...rows(s)].sort((x, y) => (x.id < y.id ? -1 : 1)), rowsNow);
+    disk = next;
+  }
+  assert.deepEqual(s.dirty, []);
+});
+
+test("a row deleted elsewhere while it's being edited here stays on screen, to be written; one only edited before the last write goes", () => {
+  const gone = table({ rows: [table().rows[1]!] });
+  const edited = run(start(), { type: "updateRow", rowId: "a", field: "name", value: "Mari" });
+  assert.deepEqual(rows(run(edited, told(table(), gone))).map((r) => r.id), ["a", "b"]);
+  const written = run(edited, { type: "written", bundles: ["x"], tables: edited.tables });
+  assert.deepEqual(rows(run(written, told(written.tables["x/t"]!, gone))).map((r) => r.id), ["b"]);
+  // Erased, it goes whatever was being typed.
+  const erased = eraseRows(table(), [{ row: "a" }], ON);
+  assert.deepEqual(rows(run(edited, told(table(), erased))).map((r) => r.id), ["b"]);
+});
+
 /** Every byte under a folder. */
 const bytesUnder = (dir: string): string => readdirSync(dir).map((n) => `${n}\n${statSync(join(dir, n)).isDirectory() ? bytesUnder(join(dir, n)) : readFileSync(join(dir, n), "latin1")}`).join("\n");
 
@@ -187,6 +214,9 @@ test("an index kept in the app's cache forgets it too, though a waiting edit was
     };
     let db = open();
     assert.equal(await db.ensure("t", schema), 402);
+    await db.search("t");
+    // A piece of the name, as the search's own index holds it, which nothing else here has.
+    assert.match(bytesUnder(cache), /igo/);
     await db.rows({ ask: "edits", name: "t", table: { schema }, edits: [{ kind: "cell", rowId: "a", field: "phone", value: "Marigold's new phone" }, { kind: "cell", rowId: "r7", field: "name", value: "Edited" }] });
     await eraseInFolder(nodeFs, tasks, newErasures(schema, [{ row: "a" }], ON));
     // Made ready with an edit still to save: the row is gone from it, the edit isn't.
@@ -196,6 +226,7 @@ test("an index kept in the app's cache forgets it too, though a waiting edit was
     assert.equal(await db.ensure("t", schema), 401);
     await db.close();
     assert.doesNotMatch(bytesUnder(cache), /Marigold/i);
+    assert.doesNotMatch(bytesUnder(cache), /igo/, "a row taken out of the search leaves its pieces there: the index is made again");
     assert.match(readFileSync(join(tasks, "rows", "0001.ndjson"), "utf8"), /"Edited"/);
     db = open();
     assert.equal(await db.ensure("t", schema), 401);

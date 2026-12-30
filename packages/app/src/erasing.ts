@@ -104,6 +104,7 @@ export function withErased(state: AppState, key: string, more: readonly Erasure[
   return {
     ...state,
     tables: { ...state.tables, [key]: table },
+    ...(state.onDisk[key] ? { onDisk: { ...state.onDisk, [key]: withoutErased(state.onDisk[key]!, all) } } : {}),
     undo,
     indexWork: [...waiting, ...fromIndex.map((edit) => ({ ...edit, n: ++n, key }))],
     editLog: withoutErasedEdits(state.editLog, key, table),
