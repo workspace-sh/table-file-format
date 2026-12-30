@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { applyChanges } from "./changes.js";
+import { applyChanges, type BundleChange } from "./changes.js";
 import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry } from "./formLink.js";
 import { makeEntry, type FormDefinition } from "./forms.js";
 import { addHeldChanges, deleteHeldChanges, heldEntries } from "./held.js";
@@ -32,7 +32,7 @@ const questions = (bundle: ParsedBundle): FormDefinition => {
 };
 const entryFor = (bundle: ParsedBundle, values: Record<string, unknown> = { name: "Grace", email: "grace@example.org" }, consent = true) =>
   makeEntry(questions(bundle), values, { at: NOW, consent });
-const take = (bundle: ParsedBundle, entry: { id: string }, id = entry.id, given: { many?: number } = {}) => takeLinkedEntry(bundle, "f1", JSON.stringify(entry), { id, receivedAt: LATER, ...given });
+const take = (bundle: ParsedBundle, entry: { id: string }, id = entry.id, given: { many?: number; log?: BundleChange[] } = {}) => takeLinkedEntry(bundle, "f1", JSON.stringify(entry), { id, receivedAt: LATER, log: [], ...given });
 const codes = (bundle: ParsedBundle) => formLinkProblems(bundle, "f1")?.map((p) => p.code);
 
 test("an entry becomes a row named by its id, at the end, and once", () => {
@@ -71,7 +71,7 @@ test("an entry that doesn't answer the form isn't added", () => {
   assert.deepEqual(take(bundle, entryFor(bundle, { name: "Grace", email: "nowhere" })), { answer: "invalid" });
   assert.deepEqual(take(bundle, entry, "y".repeat(26)), { answer: "invalid" }, "carried under another id");
   assert.deepEqual(take(bundle, { ...entry, id: "../../r1" }), { answer: "invalid" });
-  for (const text of ["", "null", "[]", "{", '"x"']) assert.deepEqual(takeLinkedEntry(bundle, "f1", text, { id: entry.id, receivedAt: LATER }), { answer: "invalid" }, text);
+  for (const text of ["", "null", "[]", "{", '"x"']) assert.deepEqual(takeLinkedEntry(bundle, "f1", text, { id: entry.id, receivedAt: LATER, log: [] }), { answer: "invalid" }, text);
   // A row that's there isn't written over, nor said to be there, under an id it didn't come with.
   assert.deepEqual(take(bundle, entry, "r1"), { answer: "invalid" });
 });
@@ -150,7 +150,7 @@ test("an address held already is the same address again; a flood is held; a memb
   const unique = schema.fields.map((f) => (f.name === "email" ? { ...f, constraints: { unique: true } } : f));
   const members = bundleOf({ audience: "members" }, { fields: unique }, [{ id: "r1", name: "Ada", email: "grace@example.org" }]);
   const entry = makeEntry(questions(bundleOf()), { name: "Grace", email: "grace@example.org" }, { at: NOW, consent: true });
-  assert.deepEqual(takeMemberEntry(members, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER }), { answer: "invalid" });
+  assert.deepEqual(takeMemberEntry(members, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER, log: [] }), { answer: "invalid" });
 });
 
 test("with as many held as its table keeps, a form's link answers as closed", () => {
@@ -160,10 +160,10 @@ test("with as many held as its table keeps, a form's link answers as closed", ()
   const full = applyChanges(bundle, answer.changes) as ParsedBundle;
   assert.equal(formLinkQuestions(full, "f1", { now: NOW, mostHeld: 1 }), "closed");
   const next = entryFor(bundle, { name: "Lin", email: "grace@example.org" });
-  assert.deepEqual(takeLinkedEntry(full, "f1", JSON.stringify(next), { id: next.id, receivedAt: LATER, mostHeld: 1 }), { answer: "closed" });
+  assert.deepEqual(takeLinkedEntry(full, "f1", JSON.stringify(next), { id: next.id, receivedAt: LATER, log: [], mostHeld: 1 }), { answer: "closed" });
   // One that's added still is: only held entries are counted.
   const fine = entryFor(bundle, { name: "Lin", email: "lin@example.org" });
-  assert.equal(takeLinkedEntry(full, "f1", JSON.stringify(fine), { id: fine.id, receivedAt: LATER, mostHeld: 1 })?.answer, "added");
+  assert.equal(takeLinkedEntry(full, "f1", JSON.stringify(fine), { id: fine.id, receivedAt: LATER, log: [], mostHeld: 1 })?.answer, "added");
   assert.notEqual(formLinkQuestions(full, "f1", { now: NOW }), "closed");
 });
 
@@ -204,7 +204,7 @@ test("no such form, or two with one id: nothing is answered", () => {
   for (const [at, view] of [[bundle, "nope"], [twice, "f1"]] as const) {
     assert.equal(formLinkProblems(at, view), null);
     assert.equal(formLinkQuestions(at, view, { now: NOW }), null);
-    assert.equal(takeLinkedEntry(at, view, JSON.stringify(entry), { id: entry.id, receivedAt: LATER }), null);
+    assert.equal(takeLinkedEntry(at, view, JSON.stringify(entry), { id: entry.id, receivedAt: LATER, log: [] }), null);
   }
 });
 
@@ -213,17 +213,57 @@ test("a member's entry to a form for members becomes a row, where a link's is tu
   const entry = makeEntry(questions(bundleOf()), { name: "Grace", email: "grace@example.org" }, { at: NOW, consent: true });
   // Not a form for links: a link can't send to it.
   assert.deepEqual(take(bundle, entry), { answer: "closed" });
-  const taken = takeMemberEntry(bundle, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER });
+  const taken = takeMemberEntry(bundle, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER, log: [] });
   assert.ok(taken?.answer === "added");
   const after = applyChanges(bundle, taken.changes) as ParsedBundle;
   assert.equal(after.tables["people"]!.rows.at(-1)!.id, entry.id);
-  assert.deepEqual(takeMemberEntry(after, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER }), { answer: "already" });
+  assert.deepEqual(takeMemberEntry(after, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER, log: [] }), { answer: "already" });
   // Checked as a link's entry is: one that doesn't answer the form isn't added.
   const missing = makeEntry(questions(bundleOf()), { email: "grace@example.org" }, { at: NOW, consent: true });
-  assert.deepEqual(takeMemberEntry(bundle, "f1", JSON.stringify(missing), { id: missing.id, receivedAt: LATER }), { answer: "invalid" });
+  assert.deepEqual(takeMemberEntry(bundle, "f1", JSON.stringify(missing), { id: missing.id, receivedAt: LATER, log: [] }), { answer: "invalid" });
 });
 
 test("a form that asks for the stronger check says so in its questions, and one that doesn't says nothing of it", () => {
   assert.equal(questions(bundleOf({ form: { ...signUp.form, extra_check: true } })).extra_check, true);
   assert.equal("extra_check" in questions(bundleOf()), false);
+});
+
+test("an entry deleted from the table isn't added again when it's sent again, whoever sends it", () => {
+  const log: BundleChange[] = [];
+  let bundle = bundleOf({ form: { ...signUp.form, hold: [{ filter: [{ field: "name", operator: "contains", value: "Hal" }] }] } });
+  const does = (changes: BundleChange[]) => {
+    log.push(...changes);
+    bundle = applyChanges(bundle, changes) as ParsedBundle;
+  };
+  const rowOf = (id: string) => bundle.tables["people"]!.rows.find((r) => r.id === id);
+  const added = entryFor(bundle);
+  const held = entryFor(bundle, { name: "Hal", email: "hal@example.org" });
+  const kept = entryFor(bundle, { name: "Hal", email: "hal2@example.org" });
+  for (const entry of [added, held, kept]) {
+    const taken = take(bundle, entry, entry.id, { log });
+    assert.ok(taken?.answer === "added" || taken?.answer === "held");
+    does(taken.changes);
+  }
+  // Edited, then deleted; one held is deleted, and one is added and then deleted.
+  does([{ op: "set", table: "people", row: added.id, field: "notes", to: "rang" }]);
+  does([{ op: "delete", table: "people", row: added.id, values: rowOf(added.id)! }]);
+  does(deleteHeldChanges("people", [held.id]));
+  does(addHeldChanges("people", bundle.tables["people"]!, [kept.id]));
+  does([{ op: "delete", table: "people", row: kept.id, values: rowOf(kept.id)! }]);
+  assert.deepEqual(bundle.tables["people"]!.rows.map((r) => r.id), ["r1"]);
+  assert.deepEqual(heldEntries(bundle.tables["people"]!), []);
+
+  for (const entry of [added, held, kept]) {
+    // Its sender is told what one sent twice is told: nothing says it was deleted.
+    assert.deepEqual(take(bundle, entry, entry.id, { log }), { answer: "already" });
+    assert.deepEqual(takeMemberEntry(bundle, "f1", JSON.stringify(entry), { id: entry.id, receivedAt: LATER, log }), { answer: "already" });
+    // The same id with other values.
+    assert.deepEqual(take(bundle, { ...entryFor(bundle, { name: "Eve", email: "eve@example.org" }), id: entry.id }, entry.id, { log }), { answer: "already" });
+  }
+  // By its id alone: what the log says it held needn't be there any more.
+  assert.deepEqual(take(bundle, added, added.id, { log: [{ op: "delete", table: "people", row: added.id }] as unknown as BundleChange[] }), { answer: "already" });
+  // Another entry with the same values is another entry.
+  assert.equal(take(bundle, entryFor(bundle), undefined, { log })?.answer, "added");
+  // An id carried for another's entry is still not its own.
+  assert.deepEqual(take(bundle, entryFor(bundle), added.id, { log }), { answer: "invalid" });
 });
