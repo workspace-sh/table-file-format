@@ -11,12 +11,13 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
 import { addressedView, formQuestionList, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
+import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -105,6 +106,7 @@ export interface TableNavigation {
 }
 
 function Opened({
+  path,
   shown,
   readOnly,
   locale,
@@ -119,6 +121,7 @@ function Opened({
   extraCheckName,
   onReadAgain,
 }: {
+  path: string;
   shown: EmbedShown;
   /** Read the file again, as it now is: what was held of it is let go. */
   onReadAgain: () => void;
@@ -134,6 +137,8 @@ function Opened({
   chooseFile: TableFileProps["chooseFile"];
   onNavigation: TableFileProps["onNavigation"];
 }) {
+  // For a form's text to be copied from.
+  const textFiles = useMemo(() => textFilesBeside(nodeFs, path), [path]);
   const kept = useMemo(() => (store ? storeFor(store, shown.library.paths[bundleOf(shown.key)] ?? shown.key) : null), [store, shown]);
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<(bundles: string[], tables: Record<string, ParsedTable>) => Promise<void>>(async () => {});
@@ -457,6 +462,7 @@ function Opened({
           onReset={() => dispatch({ type: "resetArrangement" })}
           sheetReaders={sheetReaders(state.tables, state.active, derived.shown.view)}
           answersIn={formTables(state, dispatch)}
+          textFiles={textFiles}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
@@ -495,7 +501,7 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path, reading]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (
