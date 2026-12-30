@@ -242,7 +242,11 @@ and the order, are the consumer's**.
   delete reads as made by someone who hadn't seen the row's last edit, and the
   row comes back.
 - An edit can bring back a row only when it's applied in the same call as the
-  deletion: what the row held isn't kept.
+  deletion: what the row held isn't kept. `needsEarlier(bundle, changes)` says
+  when changes just come have to be applied with all the earlier ones.
+- A diff between two reads of the same files names nobody's changes, so it's
+  applied to a table that has none (`changed` left out), as table-app's
+  `changesApplied` does.
 - `modified_at` isn't a change, and computed values aren't carried.
 - A table whose rows aren't in memory (read later, or held in the index) is
   refused with `RowsNotLoadedError`, never treated as empty.

@@ -1639,6 +1639,10 @@ table.
   and takes it out of `held.ndjson`. **Deleting it** takes it out. Both
   are edits, by someone who can edit the table. Neither is checked as an
   entry again: whoever adds one has looked at it.
+- **Deleting one is deleting an answer**, as deleting the row of one is. It
+  isn't erased yet: an app may put it back (Undo, or its history), and
+  nothing else does, a second copy of it least of all. It's erased (section
+  15) when a deleted answer is.
 
 **Why an entry is held.** Each reason is one of these codes. An app may
 hold for reasons of its own, as long as a reason a reader doesn't know
@@ -1733,8 +1737,10 @@ keeps one line for each answer its forms took, in `answers.ndjson`:
 - Where there are two lines for an `id` (a merge), the first is the answer's,
   with the **earliest** `until` either gives: a shorter promise already made
   is kept.
-- A line whose `id` is neither a row's nor held is kept: the row may come
-  back. Erasing the answer takes its line out.
+- A line whose `id` is neither a row's nor held is an answer that was
+  deleted. It's kept: the answer may be put back, and until it's erased the
+  line is how an app knows never to take another copy of it. Erasing the
+  answer takes its line out, and `erased.ndjson` says so from then on.
 - A line that isn't one is kept as it was, and said
   (`answers.line-unreadable`).
 - As a change, `{"op": "answer", "table": …, "id": …, "to": {…}}` keeps one.
@@ -2906,5 +2912,6 @@ Reference: `eraseRows` (a table held in memory), `eraseInDocument` (a folder
 or a file nothing has open), `forgetErased` (after a merge), `rowWith` (a
 value set, naming the erasures it comes after), in `@workspace.sh/table-core`.
 
-Not part of the format: who may erase, how long a deleted answer waits
-before it's erased, and telling other devices.
+Not part of the format: who may erase, when (how long a deleted answer waits
+before it's erased, and what may hold an erasure back), and telling other
+devices. What is here happens once an erasure is made.

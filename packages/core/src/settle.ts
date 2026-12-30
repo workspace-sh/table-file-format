@@ -249,6 +249,16 @@ export function settled(bundle: ParsedBundle, changes: readonly BundleChange[]):
   return { changes: standing, changed };
 }
 
+/**
+ * Whether these changes can only be applied right together with the ones
+ * already in `bundle`: an edit to a row deleted there may bring it back, and
+ * what the row held isn't kept. Whoever keeps a table to apply changes to as
+ * they come then applies all of them again, from the start.
+ */
+export function needsEarlier(bundle: ParsedBundle, changes: readonly BundleChange[]): boolean {
+  return changes.some((c) => (c.op === "set" || c.op === "page" || c.op === "cell") && bundle.tables[c.table]?.changed?.[c.row]?.deleted !== undefined);
+}
+
 /** A table's content without what `all` says was erased, saying so. */
 function contentWithout(content: TableContent, all: readonly Erasure[]): TableContent {
   const { path: _, ...rest } = withoutErased({ ...content, path: "" } as ParsedTable, all);

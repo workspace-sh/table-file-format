@@ -17,6 +17,7 @@ import { eraseInDocument, eraseInFolder, forgetErased } from "./eraseFiles.js";
 import { formulaEngineSet } from "./engine.js";
 import { applyChangesThroughEngine } from "./engineEdits.js";
 import { appendHistoryTo, historyFilesOf, readHistory } from "./historyFiles.js";
+import { needsEarlier } from "./settle.js";
 import { memoryFs, readBundle, readTable, readTableRows, writeBundleTo, writeTableTo } from "./io.js";
 import { nodeFs } from "./node-fs.js";
 import { renameField } from "./renameField.js";
@@ -363,6 +364,17 @@ test("a new value for an erased field stands, in the row, in history, through a 
   const changes = JSON.parse(JSON.stringify(diffBundle(wrap(start), wrap(table)))) as BundleChange[];
   assert.deepEqual(changes.map((c) => c.op), ["erase", "set"]);
   assert.deepEqual(applyChanges(wrap(start), changes).tables.t!.rows, table.rows);
+});
+
+test("an edit that may bring back a row deleted before is applied with the delete, and gives what all of them give at once", () => {
+  const start = bundleOf([{ id: "r1", name: "Ada" }, { id: "r2", name: "Otto" }]);
+  const [gone] = [{ op: "delete", table: "t", row: "r1", change: "d" }] as BundleChange[];
+  const [unseen] = [{ op: "set", table: "t", row: "r1", field: "email", to: "ada@example.org", change: "s" }] as BundleChange[];
+  const deleted = applyChanges(start, [gone!]);
+  assert.equal(needsEarlier(deleted, [unseen!]), true);
+  assert.equal(needsEarlier(deleted, [{ ...unseen!, row: "r2" } as BundleChange]), false);
+  assert.equal(needsEarlier(start, [unseen!]), false);
+  assert.deepEqual(applyChanges(start, [gone!, unseen!]).tables.t!.rows.find((r) => r.id === "r1"), { id: "r1", name: "Ada", email: "ada@example.org" });
 });
 
 test("a change never carries what a row held when it's deleted, nor says an old copy as an edit", () => {

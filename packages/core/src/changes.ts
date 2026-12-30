@@ -384,8 +384,8 @@ function setProp(target: Record<string, unknown>, key: string, to: unknown): voi
 /**
  * The bundle with these changes applied, in this order. The bundle given isn't
  * changed. An edit can bring back a row deleted among the same changes; what
- * a row deleted by an earlier call held is gone, so whoever may still get an
- * edit older than a delete applies both together.
+ * a row deleted by an earlier call held is gone, so an edit that may bring one
+ * back is applied with the delete (`needsEarlier` says when).
  */
 export function applyChanges(bundle: ParsedBundle, changes: readonly BundleChange[]): ParsedBundle {
   const standing = settled(bundle, changes);

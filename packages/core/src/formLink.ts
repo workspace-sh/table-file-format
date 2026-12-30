@@ -151,8 +151,8 @@ function hasHad(log: readonly BundleChange[], id: string): boolean {
 function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
   const { name, table } = at;
   if (idOf(entry) !== given.id) return { answer: "invalid" };
-  // Erased, it's never taken again: a folder with no log still says so.
-  if (hasHad(given.log, given.id) || table.erased?.some((e) => e.row === given.id)) return { answer: "already" };
+  // Erased, or taken and deleted since, it's never taken again: a folder with no log still says so.
+  if (hasHad(given.log, given.id) || table.erased?.some((e) => e.row === given.id) || table.answers?.some((a) => a.id === given.id)) return { answer: "already" };
   const result = acceptEntry(table, at.view, entry, { receivedAt: given.receivedAt, ...(given.many !== undefined ? { many: given.many } : {}) });
   switch (result.answer) {
     case "already-there":
