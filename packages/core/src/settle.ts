@@ -152,7 +152,7 @@ export function settled(bundle: ParsedBundle, changes: readonly BundleChange[]):
       if (!walkOf(name).erased.rows.has(c.id)) standing.push(c);
       continue;
     }
-    if (c.op !== "set" && c.op !== "insert" && c.op !== "delete" && c.op !== "move" && c.op !== "page" && c.op !== "cell" && c.op !== "held") {
+    if (c.op !== "set" && c.op !== "insert" && c.op !== "delete" && c.op !== "move" && c.op !== "page" && c.op !== "cell" && c.op !== "touch" && c.op !== "held") {
       standing.push(c);
       continue;
     }
@@ -219,7 +219,7 @@ export function settled(bundle: ParsedBundle, changes: readonly BundleChange[]):
       w.put(id);
     }
     const touch = { op: "touch", table: name, row: id } as const;
-    if (dying) {
+    if (dying || c.op === "touch") {
       standing.push(touch);
       continue;
     }
@@ -256,7 +256,7 @@ export function settled(bundle: ParsedBundle, changes: readonly BundleChange[]):
  * they come then applies all of them again, from the start.
  */
 export function needsEarlier(bundle: ParsedBundle, changes: readonly BundleChange[]): boolean {
-  return changes.some((c) => (c.op === "set" || c.op === "page" || c.op === "cell") && bundle.tables[c.table]?.changed?.[c.row]?.deleted !== undefined);
+  return changes.some((c) => (c.op === "set" || c.op === "page" || c.op === "cell" || c.op === "touch") && bundle.tables[c.table]?.changed?.[c.row]?.deleted !== undefined);
 }
 
 /** A table's content without what `all` says was erased, saying so. */

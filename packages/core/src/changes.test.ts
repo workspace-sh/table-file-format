@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { applyChanges as inMemory, diffBundle, RowsNotLoadedError } from "./changes.js";
 import { formulaEngineSet } from "./engine.js";
 import { applyChangesThroughEngine } from "./engineEdits.js";
+import { needsEarlier } from "./settle.js";
 import type { ParsedBundle, ParsedTable, Row } from "./types.js";
 import { writeBundle } from "./writer.js";
 
@@ -114,6 +115,19 @@ for (const [way, applyChanges] of WAYS) {
     for (const order of [[...del, ...set], [...set, ...del]]) {
       assert.equal(rowsOf(applyChanges(b, order)).find(r => r.id === "b")?.title, "kept");
     }
+  });
+
+  test(`an edit whose value isn't to be had is one all the same: it keeps its row, and changes nothing (${way})`, () => {
+    const b = base();
+    const del = diffBundle(b, edit(b, t => void t.rows.splice(0, 1)));
+    const touch = { op: "touch" as const, table: "tasks", row: "a", change: "x" };
+    for (const order of [[touch, ...del], [...del, touch]]) {
+      const after = applyChanges(b, order);
+      assert.deepEqual(rowsOf(after).find(r => r.id === "a"), row("a", "A"));
+    }
+    // A delete that had seen it deletes.
+    assert.equal(rowsOf(applyChanges(b, [touch, { ...del[0]!, saw: ["x"] } as never])).length, 2);
+    assert.equal(needsEarlier(applyChanges(b, del), [touch]), true);
   });
 
   test(`a delete made after seeing the edit deletes (${way})`, () => {

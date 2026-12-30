@@ -58,6 +58,8 @@ export type BundleChange =
   | ({ op: "insert"; table: string; row: string; values: Row; after: string | null; page?: string; cells?: CellFormula[] } & Partial<RowChangeNames>)
   /** Never what the row held: whoever has it knows, and nobody else is told. */
   | ({ op: "delete"; table: string; row: string } & RowChangeNames)
+  /** An edit whose value isn't to be had (erased since, or not for this reader): it counts as one, and changes no value. */
+  | ({ op: "touch"; table: string; row: string } & RowChangeNames)
   | { op: "move"; table: string; row: string; after: string | null }
   | ({ op: "page"; table: string; row: string; to?: string } & RowChangeNames)
   | ({ op: "cell"; table: string; row: string; field: string; to?: CellFormula; after?: string[] } & RowChangeNames)
