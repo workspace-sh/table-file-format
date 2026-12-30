@@ -441,3 +441,29 @@ test("rows read a piece at a time are without erased ones, or are read whole", a
     s.done();
   }
 });
+
+test("a change kept somewhere is written again without what was erased, and only where it held any", () => {
+  const schema = cases.schema;
+  const [first, second] = schema.fields.map((f) => f.name) as [string, string];
+  const whole = new Erased(newErasures(schema, [{ row: "r1" }], GIVEN), schema);
+  const field = new Erased(newErasures(schema, [{ row: "r1", field: second }], { ...GIVEN, id: () => "e1" }), schema);
+  const change = (c: object) => ({ table: "t", ...c }) as BundleChange;
+  const insert = change({ op: "insert", row: "r1", after: null, values: { id: "r1", [first]: "Ada", [second]: "secret" }, page: "p" });
+  assert.equal(whole.change(insert), null);
+  assert.deepEqual(field.change(insert), { ...insert, values: { id: "r1", [first]: "Ada" } });
+  const once = field.change(insert)!;
+  assert.equal(field.change(once), once, "a second time changes nothing");
+  const other = change({ op: "insert", row: "r2", after: null, values: { id: "r2", [second]: "theirs" } });
+  for (const erased of [whole, field]) assert.equal(erased.change(other), other);
+  const set = change({ op: "set", row: "r1", field: second, to: "secret", change: "c1" });
+  assert.equal(field.change(set), null);
+  const since = change({ op: "set", row: "r1", field: second, to: "new", after: ["e1"], change: "c2" });
+  assert.equal(field.change(since), since);
+  assert.equal(whole.change(since), null);
+  assert.equal(whole.change(change({ op: "page", row: "r1", to: "x", change: "c3" })), null);
+  const kept = { id: "r1", form: "v1", received: "2026-12-01" };
+  const added = change({ op: "table-add", content: { schema, rows: [{ id: "r1", [first]: "Ada" }, { id: "r2" }], views: [], meta: {}, bodies: { r1: "p" }, answers: [kept] } }) as Extract<BundleChange, { op: "table-add" }>;
+  const left = whole.change(added) as typeof added;
+  assert.deepEqual([left.content.rows, left.content.bodies, left.content.answers], [[{ id: "r2" }], undefined, [kept]], "what's kept of an answer stays: that it was one");
+  assert.equal(whole.change(left), left);
+});

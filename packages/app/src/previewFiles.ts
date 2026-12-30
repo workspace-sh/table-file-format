@@ -30,7 +30,7 @@ export function previewFileName(key: string): string {
  * kept is the old one or the new, never half of either. Failures are the
  * caller's to ignore: a store that fails is treated as none.
  */
-export function previewFiles(fs: TableFs, folder: string): PreviewStore {
+export function previewFiles(fs: TableFs, folder: string): PreviewStore & { clear(): Promise<void> } {
   let made: Promise<void> | null = null;
   const path = (key: string) => joinPath(folder, previewFileName(key));
   return {
@@ -65,6 +65,11 @@ export function previewFiles(fs: TableFs, folder: string): PreviewStore {
         // Unreadable: no one's, so it goes.
       }
       await fs.remove(at);
+    },
+    /** All of them, for when something was erased: any may draw it, and each is made again when it's next shown. */
+    async clear() {
+      if ((await fs.list(folder)) !== null) await fs.remove(folder);
+      made = null;
     },
   };
 }

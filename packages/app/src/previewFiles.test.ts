@@ -51,6 +51,19 @@ test("removed is gone; removing what isn't there is nothing", async () => {
   rmSync(at, { recursive: true });
 });
 
+test("all of them go at once, for when something was erased, and more can be kept after", async () => {
+  const at = folder();
+  const store = previewFiles(nodeFs, at);
+  await store.set(KEY, "v");
+  await store.set("another", "w");
+  await store.clear();
+  assert.deepEqual([await store.get(KEY), await store.get("another"), existsSync(at)], [null, null, false]);
+  await store.clear();
+  await store.set(KEY, "again");
+  assert.equal(await store.get(KEY), "again");
+  rmSync(at, { recursive: true });
+});
+
 test("names are short, file-safe and differ for keys that differ only a little", () => {
   const a = previewFileName(KEY);
   const b = previewFileName(KEY.replace("5", "6"));

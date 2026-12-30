@@ -54,6 +54,7 @@ import {
   storedRowLines,
   utf8Length,
   type CellFormula,
+  type Erasure,
   type LazyZipEntry,
   type Row,
   type RowRange,
@@ -62,7 +63,7 @@ import {
   type SqlDriver,
   type TableSchema,
 } from "@workspace.sh/table-core";
-import { forgetErased, forgetInIndex, readErased } from "@workspace.sh/table-core";
+import { Erased, eraseInFolder, forgetErased, forgetInIndex, readErased } from "@workspace.sh/table-core";
 import { joinPath, readTable, writeBundleTo, type TableFs } from "@workspace.sh/table-core/io";
 import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, pagesOf, readHeldRows, rowsHoldErased, type HeldRows, type IndexEdit } from "./indexed.ts";
 import { rowsServer, type RowsRequest } from "./remoteRows.ts";
@@ -199,6 +200,12 @@ export interface IndexHost {
   removeFolder(bundle: string): Promise<void>;
   /** Forget every bundle kept as a folder here: their indexes are closed and their folders removed. */
   removeAllFolders(): Promise<void>;
+  /**
+   * Erase from the copies kept here in the app's own space: those of a table by one of these names that hold any of
+   * these rows. One nothing has open goes whole, to be made again from its file; one that is open is written without
+   * them, with any edits it was waiting to save, and its index made again.
+   */
+  forgetErased(erased: ReadonlyMap<string, readonly Erasure[]>): Promise<void>;
   /** How many times a bundle's rows have been written to its files here: taken before a pack, for `packedAs`. */
   rowWritesOf(bundle: string): number;
   /**
@@ -1495,5 +1502,49 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     places.clear();
   }
 
-  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, rowWritesOf, packedAs };
+  /** Whether any file of a table's folder names one of these rows. */
+  async function namesAny(dir: string, erased: readonly Erasure[]): Promise<boolean> {
+    const gone = new Erased(erased, { fields: [] });
+    for (const inside of ["", ROWS_DIR, CELLS_DIR, TableEntry.bodies, TableEntry.history]) {
+      for (const e of (await fs.list(joinPath(dir, inside))) ?? []) {
+        if (e.directory) continue;
+        if (gone.inUnreadable(e.name)) return true;
+        if (e.name === TableEntry.erased || !/\.(ndjson|md|tmp)$/.test(e.name)) continue;
+        const text = (await fs.readText(joinPath(dir, inside, e.name))) ?? "";
+        if (gone.inUnreadable(text)) return true;
+      }
+    }
+    return false;
+  }
+
+  async function forgetErasedCopies(erased: ReadonlyMap<string, readonly Erasure[]>): Promise<void> {
+    const kept = ((await fs.list(platform.home())) ?? []).filter((e) => e.directory && e.name.endsWith(BUNDLE_EXTENSION)).map((e) => e.name.slice(0, -BUNDLE_EXTENSION.length));
+    for (const bundle of new Set([...kept, ...held.keys()])) {
+      if (places.has(bundle)) continue;
+      for (const [name, list] of erased) {
+        const dir = tableDir(bundle, name);
+        if (!waiting.has(`${bundle}/${name}`) && !(await namesAny(dir, list))) continue;
+        if (!held.has(bundle)) {
+          await removeFolder(bundle);
+          break;
+        }
+        const db = openIndexDatabase(bundle);
+        const { schema } = await readTable(fs, dir, { rows: "later" });
+        const named = new Map(schema.fields.map((f) => [f.id, f.name]));
+        const edits = list.flatMap((e): IndexEdit[] => {
+          if (e.field === undefined) return [{ kind: "remove", rowId: e.row }];
+          const field = named.get(e.field);
+          return field === undefined ? [] : [{ kind: "cell", rowId: e.row, field, value: undefined }];
+        });
+        // Out of its rows, as an edit is, and those written: then out of the rest of its files, and the index made again from them.
+        await db.ensure(name, schema);
+        await db.rows({ ask: "edits", name, table: { schema }, edits });
+        if (!(await db.save(name, schema, true))) throw new Error(`${name} couldn't be written without what was erased from it`);
+        await eraseInFolder(fs, dir, list);
+        await db.ensure(name, schema);
+      }
+    }
+  }
+
+  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, forgetErased: forgetErasedCopies, rowWritesOf, packedAs };
 }

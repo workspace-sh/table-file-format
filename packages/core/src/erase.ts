@@ -201,7 +201,8 @@ export class Erased {
     const row = this.row(entry.row);
     if (!row) return null;
     // Why it's held can quote a value, and what no field takes was asked for under a name: neither is kept.
-    const { earlier: _, ...rest } = entry;
+    const { earlier, ...rest } = entry;
+    if (row === entry.row && earlier === undefined && entry.reasons.every((r) => Object.keys(r.details ?? {}).length === 0)) return entry;
     return { ...rest, reasons: entry.reasons.map((r) => ({ ...r, details: {} })), row };
   }
 
@@ -307,6 +308,48 @@ export class Erased {
     if (path === "held.ndjson") return this.heldText(text);
     if (path === "answers.ndjson") return this.answersText(text);
     return text;
+  }
+
+  /**
+   * A change to this table without what was erased; null when nothing of it is
+   * left. For whoever keeps the changes themselves: what's kept of an answer
+   * (its form, its days) stays, as that's what says it was one.
+   */
+  change(change: BundleChange): BundleChange | null {
+    switch (change.op) {
+      case "set":
+        return this.stands(change.row, change.field, change.after) ? change : null;
+      case "cell":
+        return this.stands(change.row, change.field, change.after) && (!change.to || this.cell(change.to) !== null) ? change : null;
+      case "page":
+        return this.rows.has(change.row) ? null : change;
+      case "insert": {
+        if (!this.has(change.row)) return change;
+        const values = this.row(change.values.id === change.row ? change.values : { ...change.values, id: change.row });
+        if (!values) return null;
+        const cells = change.cells?.filter((c) => this.cell(c) !== null);
+        if (values === change.values && cells?.length === change.cells?.length) return change;
+        const { cells: _, ...rest } = change;
+        return { ...rest, values, ...(cells && cells.length > 0 ? { cells } : {}) };
+      }
+      case "held": {
+        if (!change.to) return change;
+        const to = this.held(change.to);
+        return to === null ? null : to === change.to ? change : { ...change, to };
+      }
+      case "table-add": {
+        const was = change.content;
+        const { schema, rows, views, meta, bodies, cells, heldEntries, agreed, erased } = this.table({ ...was, path: "" } as ParsedTable);
+        if (rows === was.rows && bodies === was.bodies && cells === was.cells && heldEntries === was.heldEntries) return change;
+        const { answers } = was;
+        return {
+          ...change,
+          content: { schema, rows, views, meta, ...(bodies ? { bodies } : {}), ...(cells ? { cells } : {}), ...(heldEntries ? { heldEntries } : {}), ...(agreed ? { agreed } : {}), ...(answers ? { answers } : {}), ...(erased ? { erased } : {}) },
+        };
+      }
+      default:
+        return change;
+    }
   }
 
   /** Whether a page's file is an erased row's. */

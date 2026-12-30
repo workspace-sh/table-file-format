@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import { AFTER_ERASING, diffBundle, eraseRows, type BundleChange, type ParsedTable, type Row, type TableSchema } from "@workspace.sh/table-core";
 import { eraseInFolder, newErasures } from "@workspace.sh/table-core";
+import { bundleToArchive } from "./tableFiles.ts";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
@@ -186,27 +187,30 @@ test("an index beside the table forgets an erased row when the table is next mad
   }
 });
 
+/** The app's own places, in `dir`: large tables' folders in `home`, indexes of those kept elsewhere in `cache`. */
+const platformIn = (dir: string): IndexHostPlatform => ({
+  fs: nodeFs,
+  home: () => join(dir, "home"),
+  cacheHome: () => join(dir, "cache"),
+  size: async (path) => (existsSync(path) ? statSync(path).size : null),
+  writer: async (path) => {
+    const fd = openSync(path, "w");
+    return { write: (bytes: Uint8Array) => writeSync(fd, bytes), close: () => closeSync(fd) };
+  },
+  *pieces(path, size) {
+    yield readFileSync(path).subarray(0, size);
+  },
+  openDatabase: async (at) => {
+    const db = openNodeDatabase(join(at, "index.sqlite"));
+    return { exec: db.exec, run: db.run, all: db.all, ...(db.batch ? { batch: db.batch } : {}), close: async () => db.close() };
+  },
+});
+
 test("an index kept in the app's cache forgets it too, though a waiting edit was to that row; one with other edits waits until they're saved", async () => {
   const { dir, bundle, tasks } = await onDisk();
   try {
     const cache = join(dir, "cache");
-    const platform: IndexHostPlatform = {
-      fs: nodeFs,
-      home: () => join(dir, "home"),
-      cacheHome: () => cache,
-      size: async (path) => (existsSync(path) ? statSync(path).size : null),
-      writer: async (path) => {
-        const fd = openSync(path, "w");
-        return { write: (bytes: Uint8Array) => writeSync(fd, bytes), close: () => closeSync(fd) };
-      },
-      *pieces(path, size) {
-        yield readFileSync(path).subarray(0, size);
-      },
-      openDatabase: async (at) => {
-        const db = openNodeDatabase(join(at, "index.sqlite"));
-        return { exec: db.exec, run: db.run, all: db.all, ...(db.batch ? { batch: db.batch } : {}), close: async () => db.close() };
-      },
-    };
+    const platform = platformIn(dir);
     const open = () => {
       const host = createIndexHost(platform);
       assert.equal(host.inPlace("x", bundle), true);
@@ -254,6 +258,48 @@ test("a value typed into an indexed table's erased field names the erasure, and 
     const id = erased.erased!.find((e) => e.row === "a")!.id;
     assert.deepEqual(read.tables.t!.rows[0], { id: "a", name: "Marigold", phone: "555 0300", [AFTER_ERASING]: [id] });
     assert.equal(read.tables.t!.rows.some((r) => r.id === "b"), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the app's own folders of large tables forget it: one that is closed goes, one that is open is written and indexed again, and another table's stays", async () => {
+  const { dir, bundle } = await onDisk();
+  try {
+    const of = async (name: string, first: Row[]) => {
+      const many = Array.from({ length: 3000 }, (_, i): Row => ({ id: `${name}${i}`, name: `Row ${i} ${"x".repeat(400)}` }));
+      return bundleToArchive(name, { ...(await readBundle(nodeFs, bundle)), tables: { t: table({ rows: [...first, ...many] }) } });
+    };
+    const [archive, other] = [await of("x", table().rows), await of("y", [])];
+    const home = join(dir, "home");
+    const host = createIndexHost(platformIn(dir));
+    const erased = new Map([["t", newErasures(schema, [{ row: "a" }], ON)]]);
+    await host.openZip(archive, [], 1000);
+    const [name] = readdirSync(home).map((n) => n.replace(/\.table$/, ""));
+    const db = host.openIndexDatabase(name!);
+    assert.equal(await db.ensure("t", schema), 3002);
+    assert.match(bytesUnder(home), /Marigold/);
+    await host.forgetErased(erased);
+    assert.doesNotMatch(bytesUnder(join(home, `${name}.table`, "tables")), /Marigold/i);
+    assert.equal(await db.ensure("t", schema), 3001, "still open, and without it");
+    await db.close();
+    assert.doesNotMatch(bytesUnder(home), /Marigold/i);
+
+    // Kept from before, with nothing open.
+    const before = createIndexHost(platformIn(dir));
+    await before.removeAllFolders();
+    await before.openZip(archive, [], 1000);
+    await before.openIndexDatabase(readdirSync(home)[0]!.replace(/\.table$/, "")).ensure("t", schema);
+    await before.openIndexDatabase(readdirSync(home)[0]!.replace(/\.table$/, "")).close();
+    const had = readdirSync(home);
+    await before.openZip(other, had.map((n) => n.replace(/\.table$/, "")), 1000);
+    const second = readdirSync(home).find((n) => !had.includes(n))!;
+    await before.openIndexDatabase(second.replace(/\.table$/, "")).ensure("t", schema);
+    await before.openIndexDatabase(second.replace(/\.table$/, "")).close();
+    const after = createIndexHost(platformIn(dir));
+    await after.forgetErased(erased);
+    assert.deepEqual(readdirSync(home), [second]);
+    await after.forgetErased(erased);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
