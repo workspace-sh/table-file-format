@@ -49,6 +49,15 @@ export function settled(path: string): Promise<void> {
   return writing.get(path) ?? Promise.resolve();
 }
 
+/**
+ * The files being written now, a view's last edits as it goes among them: an
+ * app about to end waits for each (`settled`), as nothing else says a view
+ * that has gone is still writing.
+ */
+export function writesUnderWay(): string[] {
+  return [...writing.keys()];
+}
+
 /** How many writes have been noted, of any file: a read kept from before a write is read again (embedReaderWith). */
 export function writesNoted(): number {
   return writes;
