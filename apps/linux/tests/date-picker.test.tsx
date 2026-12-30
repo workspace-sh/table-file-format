@@ -255,6 +255,21 @@ describe("a time on Linux", () => {
     expect(entry.getText()).toBe("2026-11-05T08:15");
   });
 
+  it("follows a date on the 31st to one in a month without a 31st", async () => {
+    withTimes();
+    const library = await loadLibrary([bundle]);
+    await render(<App library={library} initialTable="projects/projects" initialView="juycicwios88m" />);
+    const entry = await openCell("—");
+    const { calendar } = await picker("Choose a Date and Time");
+    const shows = () => [calendar!.getYear(), calendar!.getMonth() + 1, calendar!.getDay()];
+    await userEvent.type(entry, "2026-01-31T08:15");
+    await waitFor(() => expect(shows()).toEqual([2026, 1, 31]));
+    await userEvent.clear(entry);
+    await userEvent.type(entry, "2026-11-05T08:15");
+    await waitFor(() => expect(shows()).toEqual([2026, 11, 5]));
+    expect(entry.getText()).toBe("2026-11-05T08:15");
+  });
+
   it("typing a date and time isn't rewritten by the picker following it", async () => {
     withTimes();
     const library = await loadLibrary([bundle]);
