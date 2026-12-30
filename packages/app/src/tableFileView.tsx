@@ -20,7 +20,7 @@ import { joinPath } from "@workspace.sh/table-core/io";
 import { BodyEditor, EditRow, DisplaySettingsProvider, ViewSettings } from "@workspace.sh/table-ui";
 import { viewAddress } from "./history.ts";
 import { AskedOfViewContext, OptionsInBar, remember, remembered, tableViewKey } from "@workspace.sh/table-ui";
-import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type ViewProps } from "@workspace.sh/table-ui/shared";
+import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type TextFiles, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
@@ -220,6 +220,8 @@ export interface TableFileViewProps {
    * doesn't draw them. Adding isn't one: every view offers it where the new thing will go.
    */
   optionsInBar?: boolean;
+  /** The Markdown files beside this one, for a form's text to be copied from (textFilesBeside over the host's files). Absent: it's only written here. */
+  textFiles?: TextFiles;
   /** Pictures on the web, asked for by a gallery: the host's consent to load from a site, and its way to ask (ViewProps). */
   remoteImages?: ViewProps["remoteImages"];
 }
@@ -251,7 +253,7 @@ function alertAsk(confirm: Confirm, answer: (response: string) => void) {
   );
 }
 
-function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, optionsInBar }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
+function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, textFiles, optionsInBar }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
   // Asked for from the host's bar, for the view to answer.
   const [asked, setAsked] = useState({ add: 0, answers: 0 });
   // Raised by a form's +: its settings, with a question being added.
@@ -618,6 +620,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           askQuestion={askQuestion}
           sheetReaders={sheetReaders(state.tables, state.active, view)}
           answersIn={formTables(state, dispatch)}
+          {...(textFiles ? { textFiles } : {})}
           onDelete={table.views.length > 1 && !reviewing ? () => dispatch({ type: "deleteView" }) : undefined}
           onClose={() => {
             setAskQuestion(0);

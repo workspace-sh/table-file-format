@@ -11,6 +11,7 @@ export { sheetDirectory, sheetDependents, canInsertAt, insertRowAt, placeCells, 
 export { DisplaySettingsProvider, useDirection, useDisplaySettings } from "./DisplaySettings";
 export type { DisplayChoiceRow, DisplaySettingKind, DisplaySettings } from "./DisplaySettings";
 export * from "./viewEdit";
+export * from "./aboutEdit";
 export type { PlaceMeasure, ViewProps } from "./viewProps";
 export * from "./cards";
 export * from "./chart";

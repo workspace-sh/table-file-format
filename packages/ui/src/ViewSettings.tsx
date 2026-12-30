@@ -5,7 +5,7 @@
 // sorts and grouping are the reader's own until they save them for
 // everyone (D4, D41): the app keeps those outside the table.
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { html, css } from "react-strict-dom";
 import { Select, Toggle, usePlatformControls } from "./PlatformControls";
@@ -98,6 +98,7 @@ import {
   ANSWERS_NOTE,
   answersInChoice,
 } from "./viewEdit";
+import { aboutSections, aboutSummary, copyPatch, copyRows, fileChanged, personalNote, type TextFiles } from "./aboutEdit";
 import { CHART_BUCKETS, CHART_TYPES, chartBucket, chartType } from "./chart";
 
 export type { ViewSettingsProps } from "./viewEdit";
@@ -131,6 +132,7 @@ export function ViewSettings({
   onAddField,
   askQuestion = 0,
   answersIn,
+  textFiles,
 }: ViewSettingsProps) {
   // A question being added.
   const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
@@ -175,6 +177,10 @@ export function ViewSettings({
   // A link being made in one of the form's fields.
   const [linking, setLinking] = useState<LinkDraft | null>(null);
   const openedText = view.layout === "form" && editingText !== null ? view.form?.sections?.find((s) => s.id === editingText) : undefined;
+  // What the form tells people: its page, in place of the list.
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const openedAbout = aboutOpen && view.layout === "form";
+  const copying = useCopying(openedText, textFiles, (id, file, text) => onChange(copyPatch(view, id, file, text)));
   const textPatch = textDraft && addTextPatch(view, textDraft);
   const addText = () => {
     if (!textPatch) return;
@@ -423,9 +429,10 @@ export function ViewSettings({
       {openedText && (
         <>
           <html.button style={styles.add} onClick={() => setEditingText(null)}>
-            ← Questions
+            {openedAbout ? "← About this form" : "← Questions"}
           </html.button>
           <html.span style={styles.section}>{sectionName(openedText)}</html.span>
+          <Rows rows={copying.rows} />
           <FieldRow label="Title">
             <html.input type="text" aria-label="Title" placeholder="No title" value={openedText.title ?? ""} onChange={(e: { target: { value: string } }) => onChange(sectionPatch(view, openedText.id, { title: e.target.value }))} style={[styles.input, styles.textInput]} />
           </FieldRow>
@@ -471,8 +478,26 @@ export function ViewSettings({
         </>
       )}
 
-      {view.layout === "form" && !opened && !openedText && (
+      {openedAbout && !openedText && (
         <>
+          <html.button style={styles.add} onClick={() => setAboutOpen(false)}>
+            ← Questions
+          </html.button>
+          {aboutSections({ view, onChange, openText: setEditingText }).map((section) => (
+            <Fragment key={section.id}>
+              <html.span style={styles.section}>{section.title}</html.span>
+              <Rows rows={section.rows} />
+              {section.footer ? <html.span style={styles.note}>{section.footer}</html.span> : null}
+            </Fragment>
+          ))}
+        </>
+      )}
+
+      {view.layout === "form" && !opened && !openedText && !openedAbout && (
+        <>
+          <html.span style={styles.section}>What people are told</html.span>
+          <Rows rows={aboutRows(view, schema, () => setAboutOpen(true))} />
+          {personalNote(view, schema) ? <html.span style={styles.note}>{personalNote(view, schema)}</html.span> : null}
           <html.span style={styles.section}>Questions</html.span>
           {lines.list.map((line, i) => {
             const count = lines.list.length;
@@ -775,15 +800,19 @@ export function ViewSettings({
       <SheetControl
         size="settings"
         // A question open is a page of its own: its name, and the way back to the list.
-        title={opened ? questionLabel(view, opened) : "View settings"}
-        cancel={opened ? { label: "Back", onPress: () => setEditing(null), back: true } : onCancel && { label: "Cancel", onPress: onCancel }}
+        title={opened ? questionLabel(view, opened) : openedText ? sectionName(openedText) : openedAbout ? ABOUT_TITLE : "View settings"}
+        cancel={
+          opened || openedText || openedAbout
+            ? { label: "Back", onPress: () => (opened ? setEditing(null) : openedText ? setEditingText(null) : setAboutOpen(false)), back: true }
+            : onCancel && { label: "Cancel", onPress: onCancel }
+        }
         confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
         onDismiss={done}
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking })}
+          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking, about: openedAbout, onAbout: setAboutOpen, copyRows: copying.rows })}
         />
       </SheetControl>
     );
@@ -889,6 +918,93 @@ function Links({ field, markdown, view, not, draft, onDraft, onChange }: { field
   );
 }
 
+/** What a form's page of what people are told is called. */
+const ABOUT_TITLE = "About This Form";
+
+/** The settings' row that opens it. */
+const aboutRows = (view: View, schema: TableSchema, open: () => void): SettingsRow[] => [{ kind: "link", id: "about-form", label: ABOUT_TITLE, value: aboutSummary(view, schema), onPress: open }];
+
+/**
+ * Copying a piece of text from a file beside the table. The files are listed, and the one it came from read, as
+ * its page opens: that's when a change to it is offered.
+ */
+function useCopying(section: ViewFormSection | undefined, files: TextFiles | undefined, put: (id: string, file: string, text: string) => void): { rows: SettingsRow[] } {
+  const [found, setFound] = useState<{ of: string; files: string[]; now: string | null } | null>(null);
+  const id = section?.id;
+  const from = section?.from?.file;
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  useEffect(() => {
+    const host = filesRef.current;
+    if (id === undefined || !host) return;
+    let live = true;
+    void Promise.all([host.list().catch(() => []), from === undefined ? null : host.read(from).catch(() => null)]).then(([list, now]) => live && setFound({ of: id, files: list, now }));
+    return () => {
+      live = false;
+    };
+  }, [id, from]);
+  if (!section || !files || found?.of !== section.id) return { rows: [] };
+  const copy = (file: string) =>
+    void files
+      .read(file)
+      .catch(() => null)
+      .then((text) => {
+        if (text === null || !text.trim()) return;
+        put(section.id, file, text);
+        setFound((was) => was && { ...was, now: text });
+      });
+  return { rows: copyRows({ section, files: found.files, changed: fileChanged(section, found.now), copy }) };
+}
+
+/** Settings rows as the shared layout draws them: the plain kinds, for a page written once for every platform (aboutEdit.ts). */
+function Rows({ rows }: { rows: readonly SettingsRow[] }) {
+  return (
+    <>
+      {rows.map((row) => {
+        switch (row.kind) {
+          case "text":
+            return (
+              <FieldRow key={row.id} label={row.label}>
+                {row.grows ? (
+                  <html.textarea aria-label={row.label} rows={2} value={row.value} onChange={(e: { target: { value: string } }) => row.onChange(e.target.value)} style={[styles.input, styles.textInput]} />
+                ) : (
+                  <html.input type="text" aria-label={row.label} value={row.value} onChange={(e: { target: { value: string } }) => row.onChange(e.target.value)} style={[styles.input, styles.textInput]} />
+                )}
+              </FieldRow>
+            );
+          case "choice":
+            return (
+              <FieldRow key={row.id} label={row.label}>
+                <Select value={row.value} label={row.label} options={row.options} onChange={row.onChange} style={styles.input} />
+              </FieldRow>
+            );
+          case "info":
+            return (
+              <html.span key={row.id} style={styles.note}>
+                {row.label} {row.value}
+              </html.span>
+            );
+          case "link":
+            return (
+              <html.button key={row.id} style={styles.add} onClick={row.onPress}>
+                {row.label}
+                {row.value ? ` (${row.value})` : ""} →
+              </html.button>
+            );
+          case "action":
+            return (
+              <html.button key={row.id} style={[styles.add, row.disabled === true && styles.off]} disabled={row.disabled} onClick={row.onPress}>
+                {row.role === "add" ? `+ ${row.label}` : row.label}
+              </html.button>
+            );
+          default:
+            return null;
+        }
+      })}
+    </>
+  );
+}
+
 /** A piece of text being added, for the settings' form to draw. */
 export interface AddingText {
   /** Null until Add Text is pressed. */
@@ -935,6 +1051,9 @@ function viewSettingsSections({
   onEditText,
   linking,
   onLinking,
+  about,
+  onAbout,
+  copyRows: copied = [],
   reorderHint = "Touch and hold to reorder.",
 }: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders" | "answersIn"> & {
   arrange: ViewSettingsProps["onChange"];
@@ -954,6 +1073,11 @@ function viewSettingsSections({
   /** A link being made in one of the form's fields. */
   linking?: LinkDraft | null;
   onLinking?: (draft: LinkDraft | null) => void;
+  /** What the form tells people is open in place of the list, and opening it. */
+  about?: boolean;
+  onAbout?: (open: boolean) => void;
+  /** For the open piece of text: copying it from a file. */
+  copyRows?: SettingsRow[];
 }): SettingsSection[] {
   const choices = viewFieldChoices(schema);
   const live = choices.live;
@@ -1119,7 +1243,12 @@ function viewSettingsSections({
   // rows that move, the rest as switches after them.
   if (view.layout === "form" && editing) return questionPage(editing);
   if (view.layout === "form" && editingText !== undefined) return textPage(editingText);
-  if (view.layout === "form") sections.push(questionSection(), wordsSection());
+  if (view.layout === "form" && about) return aboutSections({ view, onChange, ...(onEditText ? { openText: onEditText } : {}) });
+  if (view.layout === "form") {
+    const personalSaid = personalNote(view, schema);
+    if (onAbout) sections.push({ id: "about", title: "What People Are Told", ...(personalSaid ? { footer: personalSaid } : {}), rows: aboutRows(view, schema, () => onAbout(true)) });
+    sections.push(questionSection(), wordsSection());
+  }
   function wordsSection(): SettingsSection {
     return {
       id: "words",
@@ -1184,7 +1313,8 @@ function viewSettingsSections({
         id: "text",
         rows: [
           { kind: "text", id: `text-title-${id}`, label: "Title", value: section.title ?? "", placeholder: "No title", grows: true, onChange: (title) => onChange(sectionPatch(view, id, { title })) },
-          { kind: "text", id: `text-words-${id}`, label: "Text", value: plainWords(section.text ?? ""), placeholder: "What it says", grows: true, onChange: (next) => onChange(sectionPatch(view, id, { text: editedWords(section.text ?? "", next) })) },
+          { kind: "text", id: `text-words-${id}-${section.from?.id ?? ""}`, label: "Text", value: plainWords(section.text ?? ""), placeholder: "What it says", grows: true, onChange: (next) => onChange(sectionPatch(view, id, { text: editedWords(section.text ?? "", next) })) },
+          ...copied,
           ...linkRows(`text-${id}`, section.text ?? "", id, (text) => onChange(sectionPatch(view, id, { text }))),
           ...(section.title ? [{ kind: "toggle" as const, id: `text-folded-${id}`, label: "Folded", value: section.folded === true, onChange: (folded: boolean) => onChange(sectionPatch(view, id, { folded })) }] : []),
         ],
