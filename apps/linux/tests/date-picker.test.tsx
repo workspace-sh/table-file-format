@@ -264,8 +264,8 @@ describe("a time on Linux", () => {
     const shows = () => [calendar!.getYear(), calendar!.getMonth() + 1, calendar!.getDay()];
     await userEvent.type(entry, "2026-01-31T08:15");
     await waitFor(() => expect(shows()).toEqual([2026, 1, 31]));
-    await userEvent.clear(entry);
-    await userEvent.type(entry, "2026-11-05T08:15");
+    // In one go, as a paste over it does: nothing in between that names no date.
+    await act(() => entry.setText("2026-11-05T08:15"));
     await waitFor(() => expect(shows()).toEqual([2026, 11, 5]));
     expect(entry.getText()).toBe("2026-11-05T08:15");
   });
