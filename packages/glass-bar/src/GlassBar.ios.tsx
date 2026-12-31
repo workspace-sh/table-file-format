@@ -48,6 +48,8 @@ import {
 } from "@expo/ui/swift-ui";
 import {
   Animation,
+  accessibilityAddTraits,
+  accessibilityElement,
   accessibilityLabel,
   animation,
   autocorrectionDisabled,
@@ -89,6 +91,9 @@ function SeededTextField({ initial, onChange, ...rest }: Omit<ComponentProps<typ
   const text = useNativeState(initial);
   return <TextField {...rest} text={text} onTextChange={onChange} />;
 }
+
+/** What VoiceOver says of something drawn from a symbol or a shape that's tapped: its name, and that it's a button. */
+const asButton = (label: string) => [accessibilityLabel(label), accessibilityAddTraits(["isButton"])];
 
 const SIZE = 48;
 const GAP = 8;
@@ -312,7 +317,7 @@ function Lead(props: Part) {
         systemName="xmark"
         size={17}
         onPress={searching ? props.onSearchEnd : props.onClearQuery}
-        modifiers={[frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("lead", ns), contentShape(shapes.circle()), accessibilityLabel(searching ? "Close search" : "Clear search")]}
+        modifiers={[frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("lead", ns), contentShape(shapes.circle()), ...asButton(searching ? "Close search" : "Clear search")]}
       />
     );
   }
@@ -339,7 +344,7 @@ function Lead(props: Part) {
         glass("circle"),
         glassEffectId("lead", ns),
         contentShape(shapes.circle()),
-        accessibilityLabel(rest ? (restLead?.label ?? "Filter") : state.kind === "selected" ? "Deselect" : "Cancel"),
+        ...asButton(rest ? (restLead?.label ?? "Filter") : state.kind === "selected" ? "Deselect" : "Cancel"),
       ]}
     />
   );
@@ -371,7 +376,7 @@ function LeadWithNotice({ ns, onFilter, restLead, restNotice }: Pick<Part, "stat
         systemName={(restLead?.symbol as Symbol | undefined) ?? "line.3.horizontal.decrease"}
         size={19}
         onPress={onFilter}
-        modifiers={[frame({ width: SIZE, height: SIZE }), contentShape(shapes.rectangle()), accessibilityLabel(restLead?.label ?? "Filter")]}
+        modifiers={[frame({ width: SIZE, height: SIZE }), contentShape(shapes.rectangle()), ...asButton(restLead?.label ?? "Filter")]}
       />
       <Divider modifiers={[frame({ height: 26 })]} />
       <HStack
@@ -382,6 +387,7 @@ function LeadWithNotice({ ns, onFilter, restLead, restNotice }: Pick<Part, "stat
           contentShape(shapes.rectangle()),
           ...(notice.onPress ? [onTapGesture(() => notice.onPress?.())] : []),
           accessibilityLabel(notice.detail ? `${notice.title}, ${notice.detail}` : notice.title),
+          ...(notice.onPress ? [accessibilityAddTraits(["isButton"])] : []),
         ]}
       >
         <VStack alignment="leading" spacing={1}>
@@ -406,7 +412,7 @@ function LeadWithChoice({ ns, onFilter, restLead, restChoice }: Part) {
         systemName={(restLead?.symbol as Symbol | undefined) ?? "line.3.horizontal.decrease"}
         size={19}
         onPress={onFilter}
-        modifiers={[frame({ width: SIZE, height: SIZE }), contentShape(shapes.rectangle()), accessibilityLabel(restLead?.label ?? "Filter")]}
+        modifiers={[frame({ width: SIZE, height: SIZE }), contentShape(shapes.rectangle()), ...asButton(restLead?.label ?? "Filter")]}
       />
       <Divider modifiers={[frame({ height: 26 })]} />
       <Menu
@@ -489,7 +495,7 @@ function Trail(props: Part) {
         glass("circle"),
         glassEffectId("trail", ns),
         contentShape(shapes.circle()),
-        accessibilityLabel(searching ? "Close search" : "More"),
+        ...asButton(searching ? "Close search" : "More"),
       ]}
     />
   );
@@ -573,7 +579,9 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
             glassEffectId(`chip-${c.id}`, ns),
             contentShape(shapes.capsule()),
             onTapGesture(c.press),
-            accessibilityLabel(c.label),
+            accessibilityElement("ignore"),
+            ...asButton(c.detail ? `${c.label}, ${c.detail}` : c.label),
+            ...(c.on ? [accessibilityAddTraits(["isSelected"])] : []),
           ]}
         >
           <HStack spacing={5}>
@@ -596,7 +604,7 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
             glassEffect({ glass: { variant: "regular", interactive: true }, shape: "capsule" }),
             glassEffectId("chip-add", ns),
             contentShape(shapes.capsule()),
-            accessibilityLabel("New choice"),
+            ...asButton("New choice"),
           ]}
         />
       ) : null}
@@ -618,7 +626,7 @@ function SymbolGroup({ chips, ns }: { chips: { id: string; label: string; symbol
           systemName={c.symbol as Symbol}
           size={18}
           onPress={c.press}
-          modifiers={[frame({ width: 46, height: 44 }), contentShape(shapes.rectangle()), accessibilityLabel(c.label)]}
+          modifiers={[frame({ width: 46, height: 44 }), contentShape(shapes.rectangle()), ...asButton(c.label)]}
         />
       ))}
     </HStack>
@@ -640,7 +648,7 @@ function CardActions({ state, editor, onCancel, onSave, onChip }: Pick<Part, "ed
         systemName="xmark"
         size={15}
         onPress={onCancel}
-        modifiers={[frame({ width: 36, height: 36 }), background(systemColor("tertiarySystemFill"), shapes.circle()), contentShape(shapes.circle()), accessibilityLabel("Cancel")]}
+        modifiers={[frame({ width: 36, height: 36 }), background(systemColor("tertiarySystemFill"), shapes.circle()), contentShape(shapes.circle()), ...asButton("Cancel")]}
       />
       <Spacer />
       {chips.map((c) => (
@@ -649,7 +657,7 @@ function CardActions({ state, editor, onCancel, onSave, onChip }: Pick<Part, "ed
           systemName={c.symbol as Symbol}
           size={18}
           onPress={() => { if (c.insert) editor?.current?.insert(c.insert, c.cursorBack); onChip?.(c.id); }}
-          modifiers={[frame({ width: 46, height: 40 }), contentShape(shapes.rectangle()), accessibilityLabel(c.label)]}
+          modifiers={[frame({ width: 46, height: 40 }), contentShape(shapes.rectangle()), ...asButton(c.label)]}
         />
       ))}
       {chips.length ? <Spacer /> : null}
@@ -658,7 +666,7 @@ function CardActions({ state, editor, onCancel, onSave, onChip }: Pick<Part, "ed
         size={34}
         color={blocked ? "#C7C7CC" : "#0A84FF"}
         onPress={blocked ? undefined : () => onSave?.(editor?.current?.value() ?? "")}
-        modifiers={[accessibilityLabel("Save")]}
+        modifiers={asButton("Save")}
       />
     </HStack>
   );
@@ -694,19 +702,30 @@ function Capsule(props: Part) {
               size={18}
               {...(props.restDisabled ? { color: systemColor("tertiaryLabel") } : {})}
               onPress={props.onSearch}
-              modifiers={[...(props.restDisabled ? [disabled(true)] : []), frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("capsule", ns), contentShape(shapes.circle()), accessibilityLabel(props.searchLabel ?? "Search")]}
+              modifiers={[...(props.restDisabled ? [disabled(true)] : []), frame({ width: SIZE, height: SIZE }), glass("circle"), glassEffectId("capsule", ns), contentShape(shapes.circle()), ...asButton(props.searchLabel ?? "Search")]}
             />
           </HStack>
         );
       return (
-        <HStack spacing={10} modifiers={[padding({ leading: 16, trailing: 12 }), ...shape, onTapGesture(() => props.onSearch?.()), accessibilityLabel("Search")]}>
-          <Image systemName="magnifyingglass" size={17} modifiers={[secondary]} />
-          <Text modifiers={[font({ size: 17 }), ...(state.query ? [] : [secondary]), lineLimit(1)]}>{state.query || (props.searchLabel ?? "Search")}</Text>
-          <Spacer />
-          {state.query && props.searchResult ? <Text modifiers={[font({ size: 15 }), secondary, lineLimit(1), fixedSize({ horizontal: true, vertical: false })]}>{props.searchResult}</Text> : null}
+        <HStack spacing={10} modifiers={[padding({ leading: 16, trailing: 12 }), ...shape, onTapGesture(() => props.onSearch?.())]}>
+          {/* One element for VoiceOver, with what was searched for; Clear is beside it, so it's reached too. */}
+          <HStack
+            spacing={10}
+            modifiers={[
+              contentShape(shapes.rectangle()),
+              onTapGesture(() => props.onSearch?.()),
+              accessibilityElement("ignore"),
+              ...asButton([props.searchLabel ?? "Search", state.query, state.query && props.searchResult].filter(Boolean).join(", ")),
+            ]}
+          >
+            <Image systemName="magnifyingglass" size={17} modifiers={[secondary]} />
+            <Text modifiers={[font({ size: 17 }), ...(state.query ? [] : [secondary]), lineLimit(1)]}>{state.query || (props.searchLabel ?? "Search")}</Text>
+            <Spacer />
+            {state.query && props.searchResult ? <Text modifiers={[font({ size: 15 }), secondary, lineLimit(1), fixedSize({ horizontal: true, vertical: false })]}>{props.searchResult}</Text> : null}
+          </HStack>
           {/* The keyboard away, a document's matches are stepped through
               beside the field (Trail); clear waits in the open field. */}
-          {state.query && !props.onSearchStep ? <Image systemName="xmark.circle.fill" size={18} color={systemColor("tertiaryLabel")} onPress={props.onClearQuery} modifiers={[accessibilityLabel("Clear")]} /> : null}
+          {state.query && !props.onSearchStep ? <Image systemName="xmark.circle.fill" size={18} color={systemColor("tertiaryLabel")} onPress={props.onClearQuery} modifiers={asButton("Clear")} /> : null}
         </HStack>
       );
     case "searching":
@@ -724,12 +743,12 @@ function Capsule(props: Part) {
             modifiers={[onSubmitModifier(() => props.onSearchEnd?.())]}
           />
           {state.query && props.searchResult ? <Text modifiers={[font({ size: 15 }), secondary, lineLimit(1), fixedSize({ horizontal: true, vertical: false })]}>{props.searchResult}</Text> : null}
-          {state.query ? <Image systemName="xmark.circle.fill" size={18} color={systemColor("tertiaryLabel")} onPress={props.onClearQuery} modifiers={[accessibilityLabel("Clear")]} /> : null}
+          {state.query ? <Image systemName="xmark.circle.fill" size={18} color={systemColor("tertiaryLabel")} onPress={props.onClearQuery} modifiers={asButton("Clear")} /> : null}
         </HStack>
       );
     case "selected":
       return (
-        <HStack spacing={8} modifiers={[padding({ leading: 16, trailing: state.info ? 10 : 16, vertical: 6 }), ...shape, onTapGesture(() => props.onEdit?.()), accessibilityLabel(`${state.label}, ${state.value}. Edit`)]}>
+        <HStack spacing={8} modifiers={[padding({ leading: 16, trailing: state.info ? 10 : 16, vertical: 6 }), ...shape, onTapGesture(() => props.onEdit?.()), ...asButton(`${state.label}, ${state.value}. Edit`)]}>
           <VStack alignment="leading" spacing={1}>
             <Label text={state.label} size={11} />
             <HStack spacing={6}>
@@ -758,7 +777,7 @@ function Capsule(props: Part) {
               systemName="info.circle"
               size={19}
               onPress={() => props.onInfo?.()}
-              modifiers={[frame({ width: 32, height: 32 }), secondary, contentShape(shapes.circle()), accessibilityLabel("About this field")]}
+              modifiers={[frame({ width: 32, height: 32 }), secondary, contentShape(shapes.circle()), ...asButton("About this field")]}
             />
           ) : null}
         </HStack>
@@ -798,8 +817,8 @@ function Steps({ state, ns, onSearchStep }: Part) {
       spacing={0}
       modifiers={[glass("roundedRectangle"), glassEffectId("trail", ns), ...(none ? [disabled(true)] : [])]}
     >
-      <Image systemName="chevron.up" size={17} onPress={() => onSearchStep(-1)} modifiers={[frame({ width: SIZE, height: SIZE }), opacity(none ? 0.3 : 1), contentShape(shapes.rectangle()), accessibilityLabel("Previous")]} />
-      <Image systemName="chevron.down" size={17} onPress={() => onSearchStep(1)} modifiers={[frame({ width: SIZE, height: SIZE }), opacity(none ? 0.3 : 1), contentShape(shapes.rectangle()), accessibilityLabel("Next")]} />
+      <Image systemName="chevron.up" size={17} onPress={() => onSearchStep(-1)} modifiers={[frame({ width: SIZE, height: SIZE }), opacity(none ? 0.3 : 1), contentShape(shapes.rectangle()), ...asButton("Previous")]} />
+      <Image systemName="chevron.down" size={17} onPress={() => onSearchStep(1)} modifiers={[frame({ width: SIZE, height: SIZE }), opacity(none ? 0.3 : 1), contentShape(shapes.rectangle()), ...asButton("Next")]} />
     </HStack>
   );
 }
@@ -818,7 +837,7 @@ function Info({ title, facts, onSettings }: { title: string; facts: string; onSe
           systemName="info.circle"
           size={19}
           onPress={() => setShown(true)}
-          modifiers={[frame({ width: 32, height: 32 }), secondary, contentShape(shapes.circle()), accessibilityLabel("About this field")]}
+          modifiers={[frame({ width: 32, height: 32 }), secondary, contentShape(shapes.circle()), ...asButton("About this field")]}
         />
       </Popover.Trigger>
       <Popover.Content>
@@ -1000,7 +1019,7 @@ function PrefixBadge({ text, size, onRemove, label }: { text: string; size: numb
         padding({ horizontal: 6, vertical: 1 }),
         background(systemColor("tertiarySystemFill"), shapes.capsule()),
         ...(onRemove ? [onTapGesture(onRemove)] : []),
-        ...(label ? [accessibilityLabel(label)] : []),
+        ...(label ? asButton(label) : []),
       ]}
     >
       {text}
@@ -1034,7 +1053,7 @@ function Header({ label, detail, expansion }: { label: string; detail?: string; 
             foregroundStyle({ type: "hierarchical", style: "secondary" }),
             background(systemColor("tertiarySystemFill"), shapes.circle()),
             contentShape(shapes.circle()),
-            accessibilityLabel(expansion.on ? "Collapse" : "Expand"),
+            ...asButton(expansion.on ? "Collapse" : "Expand"),
           ]}
         />
       ) : null}
@@ -1065,7 +1084,7 @@ function Working({ working, onFieldSettings }: { working: GlassBarWorking; onFie
           </VStack>
         ))}
         {onFieldSettings ? (
-          <Text modifiers={[font({ size: 14 }), foregroundStyle("#0A84FF"), onTapGesture(onFieldSettings), accessibilityLabel("Field Settings")]}>Field Settings…</Text>
+          <Text modifiers={[font({ size: 14 }), foregroundStyle("#0A84FF"), onTapGesture(onFieldSettings), ...asButton("Field Settings")]}>Field Settings…</Text>
         ) : null}
       </VStack>
     </ScrollView>
@@ -1221,7 +1240,7 @@ function Editor({ state, shape, onChange, onSave, onSubmit, onFix, onCancel, onC
             size={32}
             color={state.error ? "#C7C7CC" : "#0A84FF"}
             onPress={state.error ? undefined : () => onSave?.(value.current)}
-            modifiers={[accessibilityLabel("Save")]}
+            modifiers={asButton("Save")}
           />
         )}
       </HStack>
@@ -1229,7 +1248,7 @@ function Editor({ state, shape, onChange, onSave, onSubmit, onFix, onCancel, onC
         <HStack spacing={10} modifiers={[padding({ bottom: 4 })]}>
           <Text modifiers={[font({ size: 13 }), foregroundStyle("#D70015")]}>{state.error.message}</Text>
           {state.error.fixLabel ? (
-            <Text modifiers={[font({ size: 13, weight: "semibold" }), foregroundStyle("#D70015"), onTapGesture(() => onFix?.())]}>{state.error.fixLabel}</Text>
+            <Text modifiers={[font({ size: 13, weight: "semibold" }), foregroundStyle("#D70015"), onTapGesture(() => onFix?.()), ...asButton(state.error.fixLabel)]}>{state.error.fixLabel}</Text>
           ) : null}
         </HStack>
       ) : null}
