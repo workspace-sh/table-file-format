@@ -5,7 +5,7 @@
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { appendFile, mkdir, open } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readTableRows } from "@workspace.sh/table-core/io";
@@ -18,6 +18,7 @@ import { settled } from "./heldFiles.ts";
 import { embedProblem, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, type EmbedRead, type EmbedTarget } from "./embed.ts";
 import type { PreviewStore } from "./embedPreview.ts";
 import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
+import { notIn } from "./editHistory.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
 import { largeTables } from "./nodeIndex.ts";
@@ -338,9 +339,15 @@ export async function appendHistory(tableDir: string, events: readonly EditEvent
   await writeAt(tableDir, () => appendEvents(tableDir, events));
 }
 
-async function appendEvents(tableDir: string, events: readonly EditEvent[]): Promise<void> {
+/** Events there was an attempt to write: the file is read for them when they're given again, and only then. */
+const attempted = new WeakSet<EditEvent>();
+
+async function appendEvents(tableDir: string, given: readonly EditEvent[]): Promise<void> {
   await mkdir(tableDir, { recursive: true });
   const path = join(tableDir, HISTORY_FILE);
+  const events = given.some((event) => attempted.has(event)) && existsSync(path) ? notIn(await readFile(path, "utf8"), given) : given;
+  if (events.length === 0) return;
+  for (const event of events) attempted.add(event);
   let unended = false;
   try {
     const file = await open(path, "r");

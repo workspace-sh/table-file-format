@@ -10,8 +10,19 @@ import type { KeyValueStore } from "./savedTables.ts";
 /** Where the store keeps every stored table's history: one entry, `bundle/table` to its NDJSON. */
 export const HISTORY_KEY = "table-demo:history";
 
-/** `text` followed by `events` as NDJSON, given a line end first when it has none. */
-function appended(text: string, events: readonly EditEvent[]): string {
+/**
+ * The events `text` doesn't have: one written before what followed it failed
+ * (packing a single file) is given again, as it was. By its whole line, so
+ * one cut short is written again.
+ */
+export function notIn(text: string, events: readonly EditEvent[]): EditEvent[] {
+  return events.filter((event) => !text.includes(serializeEditEvents([event]).trimEnd()));
+}
+
+/** `text` followed by those of `all` it doesn't have as NDJSON, given a line end first when it has none. */
+function appended(text: string, all: readonly EditEvent[]): string {
+  const events = notIn(text, all);
+  if (events.length === 0) return text;
   return text + (text.length > 0 && !text.endsWith("\n") ? "\n" : "") + serializeEditEvents(events);
 }
 
