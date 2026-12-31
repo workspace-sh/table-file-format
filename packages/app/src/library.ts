@@ -5,7 +5,7 @@
 // `./node` runs the same over node:fs.
 
 import { joinPath, readBundle, writeBundleTo, type ReadOptions, type TableFs } from "@workspace.sh/table-core/io";
-import { finishSave, savingBegins, savingEnds, type BundleMeta, type EditEvent, type ParsedBundle, type ParsedTable } from "@workspace.sh/table-core";
+import { finishSave, goneSince, inTableTurn, openedNow, savingBegins, savingEnds, type BundleMeta, type EditEvent, type ParsedBundle, type ParsedTable } from "@workspace.sh/table-core";
 
 import { bundleOf, fromBundle, tableNameOf, toBundle } from "./bundles.ts";
 
@@ -25,9 +25,14 @@ export interface Library {
    * A bundle not named here is a folder, edited where it is.
    */
   singleFiles?: Record<string, string>;
+  /** When it was read, by the tables erased since (`openedNow`): absent, it is from before any was. */
+  opened?: number;
   /** The bundles whose last save was cut short, and was ended as they were opened: a single file is to be packed again. */
   finished?: string[];
 }
+
+/** Whether a bundle of this library was erased whole since it was read: nothing more of it is written (table-core's goneTables). */
+export const isGone = (library: Library, bundle: string): boolean => goneSince(library.opened ?? 0, library.paths[bundle], library.singleFiles?.[bundle]);
 
 /** A bundle's key: its folder's name without `.table` (D37), unique among `taken`. */
 export function bundleKey(path: string, taken: Set<string>): string {
@@ -59,14 +64,14 @@ async function finishSavesIn(fs: TableFs, path: string): Promise<boolean> {
  * it when the two libraries are merged.
  */
 export async function openLibrary(fs: TableFs, paths: string[], held: Iterable<string> = [], options: ReadOptions = {}): Promise<Library> {
-  const library: Library = { tables: {}, bundles: {}, paths: {}, problems: {} };
+  const library: Library = { tables: {}, bundles: {}, paths: {}, problems: {}, opened: openedNow() };
   const taken = new Set<string>(held);
   for (const path of paths) {
     const key = bundleKey(path, taken);
     taken.add(key);
     let bundle: ParsedBundle;
     try {
-      if (await finishSavesIn(fs, path)) (library.finished ??= []).push(key);
+      if (await inTableTurn(path, () => finishSavesIn(fs, path))) (library.finished ??= []).push(key);
       bundle = await readBundle(fs, path, options);
     } catch (error) {
       library.problems[key] = [error instanceof Error ? error.message : String(error)];
@@ -91,7 +96,8 @@ export async function openLibrary(fs: TableFs, paths: string[], held: Iterable<s
  * edits; which bundles changed, and when to write, are the app's to say.
  * `saving` is the edits it gives each table, by its key, as its history has
  * them or will: said beside its files until both have them, so a save cut
- * short is ended when the table is next opened.
+ * short is ended when the table is next opened. One erased whole since it was
+ * read isn't written.
  */
 export async function writeLibraryBundle(
   fs: TableFs,
@@ -105,9 +111,12 @@ export async function writeLibraryBundle(
   if (!path) throw new Error(`no path for bundle ${JSON.stringify(key)}`);
   const mine = Object.keys(tables).flatMap((k) => (bundleOf(k) === key ? [[k, saving[k] ?? []] as const] : []));
   const dirOf = (k: string) => joinPath(path, "tables", tableNameOf(k));
-  for (const [k, events] of mine) await savingBegins(fs, dirOf(k), events);
-  await writeBundleTo(fs, path, toBundle(tables, bundles, key));
-  for (const [k, events] of mine) await savingEnds(fs, dirOf(k), events, "rows");
+  await inTableTurn(path, async () => {
+    if (isGone(library, key)) return;
+    for (const [k, events] of mine) await savingBegins(fs, dirOf(k), events);
+    await writeBundleTo(fs, path, toBundle(tables, bundles, key));
+    for (const [k, events] of mine) await savingEnds(fs, dirOf(k), events, "rows");
+  });
 }
 
 /**

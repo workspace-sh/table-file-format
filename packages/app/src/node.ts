@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readTableRows } from "@workspace.sh/table-core/io";
 import type { AppAction } from "./appState.ts";
-import { eventsToWrite, HISTORY_DIR, historyFileFor, joinedLines, parseAddress, rowsFileOrder, savingToHistory, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
+import { eventsToWrite, goneSince, HISTORY_DIR, inTableTurn, historyFileFor, joinedLines, parseAddress, rowsFileOrder, savingToHistory, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
 
 import { bundleOf, tableNameOf } from "./bundles.ts";
 import { firstTableOfFile } from "./tableFile.ts";
@@ -19,7 +19,7 @@ import { embedProblem, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, t
 import type { PreviewStore } from "./embedPreview.ts";
 import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
-import { attachmentName, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
+import { attachmentName, isGone, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
 import { largeTables, removeIndexBeside } from "./nodeIndex.ts";
 import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
@@ -142,7 +142,8 @@ async function pack(workDir: string, file: string): Promise<void> {
     finished.delete(workDir);
     throw error;
   }
-  utimesSync(`${workDir}.stamp`, began / 1000, began / 1000);
+  // Not packed, and its folder gone with it: erased whole meanwhile.
+  if (existsSync(`${workDir}.stamp`)) utimesSync(`${workDir}.stamp`, began / 1000, began / 1000);
 }
 
 /** One thing at a time to a file's working folder: never unpacked, read or packed while it's being written. */
@@ -263,7 +264,9 @@ export const syncedSingleFiles = {
   forget(path: string): Promise<void> {
     const file = resolve(path);
     return inTurn(file, async () => {
-      if (!onScreen.has(file)) await nodeFs.remove(workDirFor(singleFilesHome(), file));
+      // A view of one erased whole writes nothing more, so it needn't be waited for.
+      const dir = workDirFor(singleFilesHome(), file);
+      if (!onScreen.has(file) || goneSince(0, file)) await inTableTurn(dir, () => nodeFs.remove(dir));
     });
   },
 };
@@ -340,7 +343,7 @@ export async function discardSingleFileEdits(file: string): Promise<void> {
  * edits; which bundles changed, and when to write, are the app's to say.
  */
 export async function saveBundle(library: Library, tables: Record<string, ParsedTable>, bundles: Record<string, BundleMeta>, key: string, saving?: Record<string, EditEvent[]>): Promise<void> {
-  if (isLetGo(library)) return;
+  if (isLetGo(library) || isGone(library, key)) return;
   const write = () => writeLibraryBundle(nodeFs, library, tables, bundles, key, saving);
   const path = library.paths[key];
   if (path === undefined) return write();
@@ -514,7 +517,7 @@ export async function readEmbed({ address, baseDir, within }: EmbedTarget): Prom
 /** An embedded table's files on disk, for `./react`'s useEmbeddedTable: edits written where the file was read from, and each to its table's history. */
 export const embedFiles: EmbeddedTableFiles = {
   write: saveBundle,
-  appendHistory: async (library, key, events) => isLetGo(library) ? undefined : appendHistory(join(library.paths[bundleOf(key)]!, "tables", tableNameOf(key)), events),
+  appendHistory: async (library, key, events) => isLetGo(library) || isGone(library, bundleOf(key)) ? undefined : appendHistory(join(library.paths[bundleOf(key)]!, "tables", tableNameOf(key)), events),
 };
 
 /**

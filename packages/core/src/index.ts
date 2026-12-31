@@ -57,6 +57,7 @@ export { addressOf, missingForPublic, oneLine, type PublicPart } from "./formAbo
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
 export { ANSWERS_FILE, answerChange, answerOf, answers, answersBefore, answersText, dayOfTime, keptLonger, lastDay, lastDayOf, longerWords, shortened, withAnswers, type AnswerDue, parseAnswersText } from "./answers.js";
 export { AFTER_ERASING, afterErasing, ERASED_FILE, Erased, eraseChanges, erasedText, eraseInBundle, eraseRows, erasureOf, erasures, newErasures, parseErasedText, rowWith, withoutErased, type ToErase } from "./erase.js";
+export { goneSince, inTableTurn, onTableGone, openedNow, removeErasedTable } from "./goneTables.js";
 export { eraseInDocument, eraseInFolder, forgetErased, readErased, type EraseOptions, type Forgotten } from "./eraseFiles.js";
 export { alsoInRows, finishSave, onlySoFar, savingBegins, savingEnds, savingToHistory, withEdits } from "./saving.js";
 export { appendHistoryTo, eventsKept, eventsToWrite, notIn, historyFileFor, historyFilesOf, joinedLines, layoutHistory, readHistory } from "./historyFiles.js";

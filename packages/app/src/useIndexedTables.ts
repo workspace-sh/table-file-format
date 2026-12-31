@@ -113,6 +113,8 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
    * the next time the file is opened.
    */
   closeUnheld?: boolean;
+  /** Whether a bundle was erased whole since it was read (`isGone`): its rows are written nowhere. */
+  isGone?: (bundle: string) => boolean;
 }): IndexedTables<D> {
   const { state, dispatch, view, tell, openIndexDatabase, closeUnheld = false } = input;
   const hosts = useRef(new Map<string, Promise<D>>());
@@ -125,8 +127,8 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
   const unsaved = useRef(new Set<string>());
   // The screen has gone: what an index answers after isn't for anyone.
   const gone = useRef(false);
-  const latest = useRef({ tell, dispatch, tables: state.tables, openIndexDatabase });
-  latest.current = { tell, dispatch, tables: state.tables, openIndexDatabase };
+  const latest = useRef({ tell, dispatch, tables: state.tables, openIndexDatabase, isGone: input.isGone });
+  latest.current = { tell, dispatch, tables: state.tables, openIndexDatabase, isGone: input.isGone };
 
   /** A bundle's database, if there is one yet: the one its archive was read into, or the one this device kept from before. */
   const hostIf = useCallback((bundle: string): Promise<D> | undefined => {
@@ -394,7 +396,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
     async (tables: Record<string, ParsedTable>, later = false): Promise<boolean> => {
       let waits = false;
       for (const [key, table] of Object.entries(tables)) {
-        if (!table.indexed || !madeFor.current.has(key)) continue;
+        if (!table.indexed || !madeFor.current.has(key) || latest.current.isGone?.(bundleOf(key))) continue;
         const host = await hostOf(bundleOf(key));
         const was = madeFor.current.get(key)!;
         // Matched by id (D62): a field renamed is the same field, its values kept (#709).

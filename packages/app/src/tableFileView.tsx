@@ -28,9 +28,9 @@ import { linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedSh
 import { erasing, rowNameFor, rowTitleFor, sheetReaders } from "./edits.ts";
 import { formTables } from "./moveForm.ts";
 import { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
-import type { Library } from "./library.ts";
+import { isGone, type Library } from "./library.ts";
 import { LayoutView } from "./layoutView.tsx";
-import { useEmbeddedTable } from "./react.ts";
+import { useEmbeddedTable, useUntilErased } from "./react.ts";
 import type { IndexDatabase } from "./indexHost.ts";
 import { useFront } from "./useFront";
 import { useIndexedTables } from "./useIndexedTables.ts";
@@ -306,6 +306,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     view: derived.shown.view,
     tell: (heading, body) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } }),
     openIndexDatabase: index?.openIndexDatabase ?? noIndex,
+    isGone: (bundle) => isGone(shown.library, bundle),
   });
   const appliedIncoming = useRef(incoming?.n);
   useEffect(() => {
@@ -730,7 +731,8 @@ function ChromeUp({ chrome, onChrome }: { chrome: TableFileChrome; onChrome: (c:
   return null;
 }
 
-export function TableFileView({ read, ...props }: TableFileViewProps) {
+export function TableFileView({ read: given, ...props }: TableFileViewProps) {
+  const read = useUntilErased(given);
   if (read?.kind === "shown") {
     return <Opened key={`${read.library.paths[bundleOf(read.key)] ?? read.key}`} shown={read} {...props} />;
   }

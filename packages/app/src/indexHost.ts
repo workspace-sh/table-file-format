@@ -203,9 +203,10 @@ export interface IndexHost {
   /**
    * Erase from the copies kept here in the app's own space: those of a table by one of these names that hold any of
    * these rows. One nothing has open goes whole, to be made again from its file; one that is open is written without
-   * them, with any edits it was waiting to save, and its index made again.
+   * them, with any edits it was waiting to save, and its index made again. `whole`: the table was erased whole, and these
+   * are a few of its rows to know it by. A copy that has most of them goes, open or not.
    */
-  forgetErased(erased: ReadonlyMap<string, readonly Erasure[]>): Promise<void>;
+  forgetErased(erased: ReadonlyMap<string, readonly Erasure[]>, whole?: boolean): Promise<void>;
   /** How many times a bundle's rows have been written to its files here: taken before a pack, for `packedAs`. */
   rowWritesOf(bundle: string): number;
   /**
@@ -1517,12 +1518,23 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     return false;
   }
 
-  async function forgetErasedCopies(erased: ReadonlyMap<string, readonly Erasure[]>): Promise<void> {
+  async function namesMost(dir: string, rows: readonly Erasure[]): Promise<boolean> {
+    let has = 0;
+    for (const row of rows) if (await namesAny(dir, [row])) has++;
+    return has * 2 > rows.length;
+  }
+
+  async function forgetErasedCopies(erased: ReadonlyMap<string, readonly Erasure[]>, whole = false): Promise<void> {
     const kept = ((await fs.list(platform.home())) ?? []).filter((e) => e.directory && e.name.endsWith(BUNDLE_EXTENSION)).map((e) => e.name.slice(0, -BUNDLE_EXTENSION.length));
     for (const bundle of new Set([...kept, ...held.keys()])) {
       if (places.has(bundle)) continue;
       for (const [name, list] of erased) {
         const dir = tableDir(bundle, name);
+        if (whole) {
+          if (!(await namesMost(dir, list))) continue;
+          await removeFolder(bundle);
+          break;
+        }
         if (!waiting.has(`${bundle}/${name}`) && !(await namesAny(dir, list))) continue;
         if (!held.has(bundle)) {
           await removeFolder(bundle);

@@ -8,14 +8,14 @@
 // names; readEmbedWith finds the file over a platform's TableFs (`./node`'s
 // readEmbed is it over the disk, as Node sees it).
 
-import { addressedView, formatAddress, isTablePath, parseAddress, type Address, type BundleMeta, type EditEvent, type ParsedTable, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
+import { addressedView, formatAddress, inTableTurn, isTablePath, parseAddress, type Address, type BundleMeta, type EditEvent, type ParsedTable, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
 import { joinPath, type ReadOptions, type TableFs } from "@workspace.sh/table-core/io";
 import { boardColumns } from "@workspace.sh/table-ui/shared";
 
 import { addressTarget, bundleOf, otherFilesNamed, tableNameOf } from "./bundles.ts";
 import { settled, writesNoted } from "./heldFiles.ts";
 import { appendFolderHistory } from "./editHistory.ts";
-import { openLibrary, writeLibraryBundle, type Library } from "./library.ts";
+import { isGone, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
 
 /**
  * How much of the view is shown before it scrolls within itself, from the
@@ -351,7 +351,12 @@ async function readEmbedFrom(
 export function embedFilesWith(fs: TableFs): EmbeddedTableFiles {
   return {
     write: (library, tables, metas, bundle, saving) => writeLibraryBundle(fs, library, tables, metas, bundle, saving),
-    appendHistory: (library, key, events) => appendFolderHistory(fs, joinPath(library.paths[bundleOf(key)]!, "tables", tableNameOf(key)), events),
+    appendHistory: (library, key, events) => {
+      const path = library.paths[bundleOf(key)]!;
+      return inTableTurn(path, async () => {
+        if (!isGone(library, bundleOf(key))) await appendFolderHistory(fs, joinPath(path, "tables", tableNameOf(key)), events);
+      });
+    },
   };
 }
 
@@ -410,6 +415,7 @@ export async function withOtherFiles(fs: TableFs, library: Library, reading: Pic
     bundles: { ...library.bundles, ...others.bundles },
     paths: { ...library.paths, ...others.paths },
     problems: { ...library.problems, ...others.problems },
+    ...(library.opened === undefined ? {} : { opened: library.opened }),
   };
 }
 

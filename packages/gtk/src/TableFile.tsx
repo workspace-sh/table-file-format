@@ -11,9 +11,9 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { answerKept, keptForLonger, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { answerKept, keptForLonger, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
-import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
+import { storeFor, useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
 import { addressedView, formQuestionList, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
@@ -189,6 +189,7 @@ function Opened({
     view: drawn.shown.view,
     pathOf: (bundle) => shown.library.paths[bundle],
     openIndex: sharedOpen,
+    isGone: (bundle) => isGone(shown.library, bundle),
     tell: (heading, body) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } }),
   });
   saveIndexed.current = indexed.save;
@@ -539,7 +540,8 @@ function Opened({
 }
 
 export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages, extraCheckName, erase, keepsLonger }: TableFileProps) {
-  const [read, setRead] = useState<EmbedRead | null>(null);
+  const [given, setRead] = useState<EmbedRead | null>(null);
+  const read = useUntilErased(given);
   const [reading, setReading] = useState(0);
   useEffect(() => {
     let current = true;

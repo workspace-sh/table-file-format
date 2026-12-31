@@ -15,9 +15,10 @@ import { formQuestionList, textDirection, type BundleChange, type ParsedTable, t
 import { AskedOfViewContext, BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
 
 import { bundleOf } from "./bundles.ts";
+import { isGone } from "./library.ts";
 import type { Confirm } from "./confirm.ts";
 import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
-import { useEmbeddedTable, type SaveState } from "./react.ts";
+import { useEmbeddedTable, useUntilErased, type SaveState } from "./react.ts";
 import { derive } from "./appState.ts";
 import type { Row } from "@workspace.sh/table-core";
 import { useIndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
@@ -285,6 +286,7 @@ function Shown({
     view: drawn.shown.view,
     tell: (heading, body) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } }),
     openIndexDatabase: index?.openIndexDatabase ?? noIndex,
+    isGone: (bundle) => isGone(shown.library, bundle),
   });
   saveIndexed.current = indexed.save;
   // Changes made elsewhere, each set once, as it arrives: applied where the table stands.
@@ -408,10 +410,11 @@ function Shown({
 
 /** The drop-in, given a platform's frame and its default dialog. */
 export function TableEmbedWith(
-  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages, incoming, onSaving }: TableEmbedProps,
+  { read: given, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages, incoming, onSaving }: TableEmbedProps,
   Frame: EmbedFrame,
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
+  const read = useUntilErased(given, preview);
   // Drawn from its preview until the table is wanted, read and settled under it (embedHandover.ts).
   const { previewing, openAt: drawnAt, want, onPlace, typeAhead, more, add, added, restore, onSettled } = usePreviewHandover(read, preview, onWanted);
   const room = read === null && preview === null ? embedRoom(address, maxHeight, ROW_HEIGHT) : null;

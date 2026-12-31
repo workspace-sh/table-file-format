@@ -9,7 +9,7 @@
 // file to its own, and packing copies the files that didn't change as they
 // are, so a table of a million rows opens and saves for what its bytes cost.
 
-import { isAttachmentFile, packTableFileFrom, takeFromTableFile, unpackTableFileTo } from "@workspace.sh/table-core";
+import { goneSince, inTableTurn, isAttachmentFile, openedNow, packTableFileFrom, takeFromTableFile, unpackTableFileTo } from "@workspace.sh/table-core";
 import { joinPath, type TableFs } from "@workspace.sh/table-core/io";
 import type { Confirm } from "./confirm.ts";
 
@@ -35,6 +35,10 @@ export function workDirFor(home: string, path: string): string {
 
 const stampOf = (workDir: string) => `${workDir}.stamp`;
 
+/** When each working folder was last known to be made from its file, by the tables erased since (table-core's goneTables): one from before its file was is never packed. */
+const madeAt = new Map<string, number>();
+const isFrom = (workDir: string) => void madeAt.set(workDir, openedNow());
+
 /**
  * The working folder for a single file's `bytes`, made fresh from them
  * unless it was made from the same file before (`stamp`, which the platform
@@ -50,6 +54,7 @@ export async function unpackTableFile(
   opts: { attachmentsLater?: boolean } = {},
 ): Promise<void> {
   if (await unpackedFrom(fs, workDir, stamp)) return;
+  isFrom(workDir);
   await fs.remove(workDir);
   await fs.remove(leftOf(workDir));
   // A table's attachments stay in the file until they're drawn (takeAttachment): a zip's entries are
@@ -112,7 +117,10 @@ export async function dropLeft(fs: TableFs, workDir: string, places: Iterable<st
  * then it's read as it is, and the file itself needn't be read at all.
  */
 export async function unpackedFrom(fs: TableFs, workDir: string, stamp: string): Promise<boolean> {
-  return (await fs.readText(stampOf(workDir))) === stamp && (await fs.list(workDir)) !== null;
+  const since = openedNow();
+  const is = (await fs.readText(stampOf(workDir))) === stamp && (await fs.list(workDir)) !== null;
+  if (is) madeAt.set(workDir, since);
+  return is;
 }
 
 /**
@@ -145,8 +153,9 @@ export async function packTableFile(fs: TableFs, workDir: string, target: string
   await packTableFileFrom(fs, workDir, target, await leftInFile(fs, workDir));
 }
 
-/** After a pack, the stamp of the file as it now is: so the next open keeps the working folder. */
+/** The stamp of the file as it now is, after a pack or an unpacking of the app's own: so the next open keeps the working folder. */
 export async function restampTableFile(fs: TableFs, workDir: string, stamp: string): Promise<void> {
+  isFrom(workDir);
   await fs.writeText(stampOf(workDir), stamp);
 }
 
@@ -157,7 +166,8 @@ export async function restampTableFile(fs: TableFs, workDir: string, stamp: stri
  * files packs through one of these (the phones', the Macs', Linux's).
  * `stamp` says what a file is now (its size and time), `fsFor` the TableFs
  * a pack of it is written through (`replacingFs`, for a file the system gave
- * the app).
+ * the app). A file erased whole since its folder was made from it is not
+ * packed: that would bring it back.
  */
 export function singleFilePacker(
   fs: TableFs,
@@ -175,8 +185,11 @@ export function singleFilePacker(
     entry.done = (async () => {
       do {
         entry.again = false;
-        await packTableFile(fsFor(file), workDir, file, await stamp(file));
-        await restampTableFile(fs, workDir, await stamp(file));
+        await inTableTurn(file, async () => {
+          if (goneSince(madeAt.get(workDir) ?? 0, file)) return;
+          await packTableFile(fsFor(file), workDir, file, await stamp(file));
+          await restampTableFile(fs, workDir, await stamp(file));
+        });
       } while (entry.again);
     })().finally(() => {
       running.delete(file);

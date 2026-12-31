@@ -67,15 +67,17 @@ export function useIndexedTables(input: {
   pathOf: (bundle: string) => string | undefined;
   openIndex: (bundleDir: string) => IndexHost;
   tell: (heading: string, body?: string) => void;
+  /** Whether a bundle was erased whole since it was read: its rows are written nowhere. */
+  isGone?: (bundle: string) => boolean;
 }): IndexedTables {
-  const { state, dispatch, view, pathOf, openIndex, tell } = input;
+  const { state, dispatch, view, pathOf, openIndex, tell, isGone } = input;
   const latest = useRef({ pathOf, openIndex });
   latest.current = { pathOf, openIndex };
   const openIndexDatabase = useCallback((bundle: string) => {
     const path = latest.current.pathOf(bundle);
     return path ? nodeDatabase(latest.current.openIndex(path), path) : undefined;
   }, []);
-  const shared = useSharedIndexedTables({ state, dispatch, view, tell, openIndexDatabase, closeUnheld: true });
+  const shared = useSharedIndexedTables({ state, dispatch, view, tell, openIndexDatabase, closeUnheld: true, ...(isGone ? { isGone } : {}) });
 
   const sharedSave = shared.save;
   const save = useCallback(

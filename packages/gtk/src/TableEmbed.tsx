@@ -10,9 +10,9 @@ import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
-import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
+import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, isGone, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
 import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
-import { useEmbeddedTable } from "@workspace.sh/table-app/react";
+import { useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { DisplaySettingsProvider, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { basename } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -244,6 +244,7 @@ function Shown({
     view: drawn.shown.view,
     pathOf: (bundle) => shown.library.paths[bundle],
     openIndex: sharedOpen,
+    isGone: (bundle) => isGone(shown.library, bundle),
     tell: (heading, body) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } }),
   });
   saveIndexed.current = indexed.save;
@@ -348,9 +349,10 @@ function Shown({
 }
 
 export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, gutter = 0, onOpenLink, onOpen, previews, openIndex = openWorkerIndexHost }: TableEmbedProps) {
-  const [read, setRead] = useState<EmbedRead | null>(null);
+  const [given, setRead] = useState<EmbedRead | null>(null);
   // Drawn from its preview: until the table is read, which is when it's opened.
   const [previewed, setPreviewed] = useState<EmbedPreviewed | null>(null);
+  const read = useUntilErased(given, previewed);
   const [openedAt, setOpenedAt] = useState<OpenedAt | null>(null);
   const place = useRef<{ rowId?: string; field?: string } | null>(null);
   const pressed = useRef(false);

@@ -98,8 +98,10 @@ export function useCellFiles({
 
   const choose = (rowId: string, field: string, tableDir: string) => {
     const key = state.active;
+    const since = openedNow();
     void ask().then((source) => {
-      if (!source || !setCell) return;
+      // The table may have been erased while the file was chosen.
+      if (!source || !setCell || goneSince(since, tableDir)) return;
       try {
         const name = attachFile(tableDir, source);
         (attachedSince.current[key] ??= []).push(name);

@@ -5,7 +5,7 @@
 // do, for any host to share (Workspace's TableFileView among them), so no
 // host reads a large file's every row into memory to show it.
 
-import { isArchivedRowsFile, rawChunks, readTableArchive, readZipRaw, type RawZipEntry, type Row } from "@workspace.sh/table-core";
+import { isArchivedRowsFile, openedNow, rawChunks, readTableArchive, readZipRaw, type RawZipEntry, type Row } from "@workspace.sh/table-core";
 import type { Address } from "@workspace.sh/table-core";
 import { fromBundle } from "./bundles.ts";
 import { embedIn, type EmbedRead } from "./embed.ts";
@@ -88,10 +88,11 @@ export async function readLargeTableFile(
   address: Pick<Address, "tableName" | "viewId" | "extra"> = { extra: {} },
   taken: Iterable<string> = [],
 ): Promise<LargeDocument | null> {
+  const since = openedNow();
   const { opened, first } = await host.openZip(bytes, taken);
   if (!Object.values(opened.bundle.tables).some((t) => t.indexed)) return null;
   const folder = host.bundleDir(opened.key);
-  const library: Library = { tables: fromBundle(opened.key, opened.bundle), bundles: { [opened.key]: opened.bundle.meta }, paths: { [opened.key]: folder }, problems: {} };
+  const library: Library = { tables: fromBundle(opened.key, opened.bundle), bundles: { [opened.key]: opened.bundle.meta }, paths: { [opened.key]: folder }, problems: {}, opened: since };
   const keyed = Object.fromEntries(Object.entries(first).map(([table, rows]) => [table.includes("/") ? table : `${opened.key}/${table}`, rows]));
   return { read: embedIn(library, address, file, { readsIndex: true }), first: keyed, key: opened.key, folder };
 }

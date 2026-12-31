@@ -5,17 +5,17 @@
 // settings with the direction the viewer's language reads (derive's own rule). React is a peer
 // of this subpath only: the rest of table-app stays renderer-free.
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch } from "react";
-import { alsoInRows, newId, onlySoFar, stampEdits, textDirection, type BundleMeta, type EditChange, type EditEvent, type ParsedTable, type TextDirection } from "@workspace.sh/table-core";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
+import { alsoInRows, goneSince, newId, onlySoFar, onTableGone, openedNow, stampEdits, textDirection, type BundleMeta, type EditChange, type EditEvent, type ParsedTable, type TextDirection } from "@workspace.sh/table-core";
 import type { DisplaySettings } from "@workspace.sh/table-ui/shared";
 
 import { forViews, loadArrangements, saveArrangements } from "./arrangements.ts";
 import { derive, initialAppState, tableApp, viewCallbacks, type AppAction, type AppState, type Derived, type ViewCallbacks } from "./appState.ts";
 import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
-import type { EmbeddedTableFiles, EmbedShown } from "./embed.ts";
+import { embedProblem, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { heldFile, noteWriting, tellHeld } from "./heldFiles.ts";
 import { savingChanges, type EditLogState } from "./editLog.ts";
-import type { Library } from "./library.ts";
+import { isGone, type Library } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 import { saveSidebarPrefs } from "./sidebarPrefs.ts";
@@ -381,6 +381,21 @@ export function storeFor(store: KeyValueStore, path: string): KeyValueStore {
   return { getItem: (key) => store.getItem(at(key)), setItem: (key, value) => store.setItem(at(key), value), removeItem: (key) => store.removeItem(at(key)) };
 }
 
+/**
+ * What was read of a `.table`, until the table is erased whole, here or on
+ * another device: then that it was, in its place. A view of it goes, and what
+ * it still had to write isn't written. `previewed`: what is drawn while
+ * nothing has been read.
+ */
+export function useUntilErased(read: EmbedRead | null, previewed?: { path: string } | null): EmbedRead | null {
+  // A preview is of the table as it was when it was given.
+  const since = useMemo(openedNow, [previewed]);
+  const path = read?.kind === "shown" ? (read.library.singleFiles?.[bundleOf(read.key)] ?? read.library.paths[bundleOf(read.key)] ?? bundleOf(read.key)) : read === null ? previewed?.path : undefined;
+  const gone = useSyncExternalStore(onTableGone, () => (read?.kind === "shown" ? isGone(read.library, bundleOf(read.key)) : goneSince(since, path)));
+  if (!gone || path === undefined) return read;
+  return embedProblem(`“${path.replace(/\/+$/, "").split("/").pop()!.replace(/\.table$/i, "")}” was erased.`);
+}
+
 export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, locale?: string, store: KeyValueStore | null = null): EmbeddedTable {
   const { library } = shown;
   const { state, dispatch, display: own, flush, front, saving } = useTableApp(
@@ -399,6 +414,8 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
       write: async (bundles, tables, metas, _closed, saving) => {
         await Promise.all(
           bundles.map((bundle) => {
+            // Erased whole since it was read: nothing of it is written, whatever the host does after a write.
+            if (isGone(library, bundle)) return;
             const write = files.write(library, tables, metas, bundle, saving);
             // Another view reading this file now waits for it.
             for (const path of heldPaths(library, bundle)) noteWriting(path, write);
@@ -406,7 +423,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
           }),
         );
       },
-      ...(files.appendHistory ? { appendHistory: (key: string, events: EditEvent[]) => files.appendHistory!(library, key, events) } : {}),
+      ...(files.appendHistory ? { appendHistory: (key: string, events: EditEvent[]) => (isGone(library, bundleOf(key)) ? Promise.resolve() : files.appendHistory!(library, key, events)) } : {}),
     },
     locale,
   );
