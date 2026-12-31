@@ -11,9 +11,9 @@ import { FormView } from "./FormView.js";
 import { TableView, type GtkTableViewProps } from "./TableView.js";
 
 /** The table's own extras (its problem marks, the cell the keyboard is on) reach only a table. */
-type TableOnly = Pick<GtkTableViewProps, "problemCells" | "onFocusCell">;
+type TableOnly = Pick<GtkTableViewProps, "problemCells" | "onFocusCell" | "onMenuAsked" | "restorePlace">;
 
-export function LayoutView({ layout, problemCells, onFocusCell, ...props }: ViewProps & { layout: View["layout"] } & TableOnly) {
+export function LayoutView({ layout, problemCells, onFocusCell, onMenuAsked, ...props }: ViewProps & { layout: View["layout"] } & TableOnly) {
   switch (layout) {
     case "board":
       return <BoardView {...props} />;
@@ -28,6 +28,6 @@ export function LayoutView({ layout, problemCells, onFocusCell, ...props }: View
     case "form":
       return <FormView {...props} />;
     default:
-      return <TableView {...props} problemCells={problemCells} onFocusCell={onFocusCell} />;
+      return <TableView {...props} problemCells={problemCells} onFocusCell={onFocusCell} onMenuAsked={onMenuAsked} />;
   }
 }
