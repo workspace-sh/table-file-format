@@ -49,7 +49,7 @@ import {
   type FieldPlace,
 } from "./edits.ts";
 import { afterCellEdit, departedCount, type Departed } from "./departed.ts";
-import { indexChanges, logged, NO_EDIT_LOG, pruned, recorded, settledPages, written, type EditLogState } from "./editLog.ts";
+import { indexChanges, logged, NO_EDIT_LOG, pruned, recorded, saved, settledPages, written, type EditLogState } from "./editLog.ts";
 import { keptPrompt, withKeptLonger } from "./answerKept.ts";
 import { withErased } from "./erasing.ts";
 import { filesTree, type FilesTreeBundle } from "./filesTree.ts";
@@ -357,7 +357,8 @@ export type AppAction =
   | { type: "answer"; response: string; text?: string }
   | { type: "tell"; message: Telling }
   | { type: "told" }
-  | { type: "written"; bundles: string[]; tables?: Record<string, ParsedTable> }
+  /** `unsaved`: the edits its files were given with them (editLog.ts), as they were when the write began. */
+  | { type: "written"; bundles: string[]; tables?: Record<string, ParsedTable>; unsaved?: EditLogState["unsaved"] }
   /**
    * An indexed table's rows as they now are: how many, after a build or
    * after the edits up to `done` (an IndexWork's `n`) were made, which
@@ -1304,7 +1305,8 @@ function step(state: AppState, action: AppAction): AppState {
       const dirty = state.dirty.filter((b) => !action.bundles.includes(b) || stale(b));
       const now = Object.fromEntries(Object.entries(since ?? state.tables).filter(([k]) => action.bundles.includes(bundleOf(k)) && state.tables[k]));
       const onDisk = Object.entries(now).every(([k, t]) => state.onDisk[k] === t) ? state.onDisk : { ...state.onDisk, ...now };
-      return dirty.length === state.dirty.length && onDisk === state.onDisk ? state : { ...state, dirty, onDisk };
+      const editLog = action.unsaved ? saved(state.editLog, action.unsaved, Object.keys(now)) : state.editLog;
+      return dirty.length === state.dirty.length && onDisk === state.onDisk && editLog === state.editLog ? state : { ...state, dirty, onDisk, editLog };
     }
     case "reloaded":
       if (!state.tables[action.key]) return state;

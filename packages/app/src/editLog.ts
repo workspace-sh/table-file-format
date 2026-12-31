@@ -24,9 +24,15 @@ export interface EditLogState {
    * as the spec asks: one for a burst of typing, not one a save.
    */
   pages: Record<string, Record<string, string>>;
+  /**
+   * Edits to rows held here, by table, that its files don't have yet: said
+   * beside them as they're written (`savingEvents`), so a save cut short can
+   * be ended. Whether they're in its history or not.
+   */
+  unsaved: Record<string, EditChange[]>;
 }
 
-export const NO_EDIT_LOG: EditLogState = { on: false, pending: {}, pages: {} };
+export const NO_EDIT_LOG: EditLogState = { on: false, pending: {}, pages: {}, unsaved: {} };
 
 /** The fields that aren't stored: formulas, lookups and rollups. */
 const computedOf = (table: ParsedTable) => new Set(table.schema.fields.filter((f) => f.computed).map((f) => f.name));
@@ -92,6 +98,9 @@ function cellsByRow(cells: readonly CellFormula[] | undefined): Map<string, RowC
 
 const withPending = (log: EditLogState, key: string, changes: EditChange[]): EditLogState =>
   changes.length === 0 ? log : { ...log, pending: { ...log.pending, [key]: [...(log.pending[key] ?? []), ...changes] } };
+/** The same for edits the table's own files are to have too: those of an index are its to save. */
+const withEdited = (log: EditLogState, key: string, changes: EditChange[]): EditLogState =>
+  changes.length === 0 ? log : { ...withPending(log, key, changes), unsaved: { ...log.unsaved, [key]: [...(log.unsaved[key] ?? []), ...changes] } };
 
 /**
  * The log after an edit took the tables from `before` to `after`. Rows
@@ -116,7 +125,7 @@ export function recorded(
     for (const [key, table] of Object.entries(after)) {
       const was = before[key];
       if (!was || was === table || was.schema !== table.schema) continue;
-      if (!was.indexed && !table.indexed) next = withPending(next, key, rowsChanges(was, table));
+      if (!was.indexed && !table.indexed) next = withEdited(next, key, rowsChanges(was, table));
       if (was.bodies !== table.bodies) {
         const started = { ...(next.pages[key] ?? {}) };
         let any = false;
@@ -182,6 +191,7 @@ export function withoutErasedEdits(log: EditLogState, key: string, table: Pick<P
     const { [key]: _, ...others } = log.pending;
     next = { ...next, pending: kept.length > 0 ? { ...others, [key]: kept } : others };
   }
+  if (log.unsaved[key]) next = { ...next, unsaved: { ...next.unsaved, [key]: log.unsaved[key]!.map((c) => erased.event(c as EditEvent)).filter((c): c is EditEvent => c !== null) } };
   if (log.pages[key]) next = { ...next, pages: { ...log.pages, [key]: Object.fromEntries(Object.entries(log.pages[key]!).filter(([row]) => !erased.rows.has(row))) } };
   return next;
 }
@@ -194,9 +204,9 @@ export function logged(log: EditLogState, key: string, changes: EditChange[]): E
 /** A table that has gone (its file closed, the examples reset) takes what wasn't written with it. */
 export function pruned(log: EditLogState, tables: Record<string, ParsedTable>): EditLogState {
   const gone = (record: Record<string, unknown>) => Object.keys(record).some((key) => !(key in tables));
-  if (!gone(log.pending) && !gone(log.pages)) return log;
+  if (!gone(log.pending) && !gone(log.pages) && !gone(log.unsaved)) return log;
   const kept = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([key]) => key in tables));
-  return { ...log, pending: kept(log.pending), pages: kept(log.pages) };
+  return { ...log, pending: kept(log.pending), pages: kept(log.pages), unsaved: kept(log.unsaved) };
 }
 
 /**
@@ -219,7 +229,7 @@ export function settledPages(log: EditLogState, tables: Record<string, ParsedTab
     }
     if (Object.keys(waiting).length === Object.keys(started).length) continue;
     const { [key]: _, ...others } = next.pages;
-    next = withPending({ ...next, pages: Object.keys(waiting).length > 0 ? { ...others, [key]: waiting } : others }, key, changes);
+    next = withEdited({ ...next, pages: Object.keys(waiting).length > 0 ? { ...others, [key]: waiting } : others }, key, changes);
   }
   return next;
 }
@@ -231,6 +241,25 @@ export function written(log: EditLogState, key: string, count: number): EditLogS
   const { [key]: _, ...others } = log.pending;
   const left = pending.slice(count);
   return { ...log, pending: left.length > 0 ? { ...others, [key]: left } : others };
+}
+
+/** The log once a table's files have what it held when they began to be written (`saved`). */
+export function saved(log: EditLogState, unsaved: EditLogState["unsaved"], keys: readonly string[]): EditLogState {
+  let next = log;
+  for (const key of keys) {
+    const had = new Set(unsaved[key]);
+    const now = next.unsaved[key];
+    if (!now || had.size === 0) continue;
+    const left = now.filter((c) => !had.has(c));
+    const { [key]: _, ...others } = next.unsaved;
+    next = { ...next, unsaved: left.length > 0 ? { ...others, [key]: left } : others };
+  }
+  return next;
+}
+
+/** A table's edits its files are about to be given: with each page still being typed in as the one change it is so far. */
+export function savingChanges(log: EditLogState, key: string, table: ParsedTable | undefined): { edits: EditChange[]; typed: EditChange[] } {
+  return { edits: log.unsaved[key] ?? [], typed: Object.entries(log.pages[key] ?? {}).flatMap(([row, from]) => pageChange(row, from, table?.bodies?.[row]) ?? []) };
 }
 
 /** One row's cells' own formulas as history keeps them: each line without `id` and `field`, by the field's name. */

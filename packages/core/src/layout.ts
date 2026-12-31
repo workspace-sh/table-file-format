@@ -18,6 +18,7 @@
 //   │       ├── answers.ndjson    TableEntry.answers
 //   │       ├── erased.ndjson     TableEntry.erased
 //   │       ├── agreed.ndjson     TableEntry.agreed
+//   │       ├── saving.ndjson     TableEntry.saving (only during a save)
 //   │       ├── attachments/      TableEntry.attachments
 //   │       └── bodies/           TableEntry.bodies
 //   │           └── {title}--{row.id}.md   bodyFileName
@@ -115,6 +116,8 @@ export const TableEntry = {
   answers: "answers.ndjson",
   /** What was erased from it (section 15). Optional. */
   erased: "erased.ndjson",
+  /** What is being saved, until the rows and the history both have it. */
+  saving: "saving.ndjson",
   /** Form entries held for someone who can edit the table to add or delete (section 4, "Held entries"; D71). Optional. */
   held: "held.ndjson",
   /** What its forms' consents said, when a row says it agreed to one (section 4, "Text in a form"). Optional. */

@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readTableRows } from "@workspace.sh/table-core/io";
 import type { AppAction } from "./appState.ts";
-import { eventsToWrite, HISTORY_DIR, historyFileFor, joinedLines, parseAddress, rowsFileOrder, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
+import { eventsToWrite, HISTORY_DIR, historyFileFor, joinedLines, parseAddress, rowsFileOrder, savingToHistory, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
 
 import { bundleOf, tableNameOf } from "./bundles.ts";
 import { firstTableOfFile } from "./tableFile.ts";
@@ -108,6 +108,8 @@ export function openSingleFile(path: string, held: Iterable<string> = [], option
     const key = Object.keys(library.bundles)[0];
     if (key !== undefined) library.singleFiles = { [key]: file };
     readAs.set(library, { file, n: readings.get(file) ?? 0 });
+    // Its last save was cut short, and is ended in its folder: in the file too.
+    if (library.finished) await pack(workDir, file);
     return library;
   });
 }
@@ -337,9 +339,9 @@ export async function discardSingleFileEdits(file: string): Promise<void> {
  * core's writer (atomic per file, SPEC section 1). An app calls it after
  * edits; which bundles changed, and when to write, are the app's to say.
  */
-export async function saveBundle(library: Library, tables: Record<string, ParsedTable>, bundles: Record<string, BundleMeta>, key: string): Promise<void> {
+export async function saveBundle(library: Library, tables: Record<string, ParsedTable>, bundles: Record<string, BundleMeta>, key: string, saving?: Record<string, EditEvent[]>): Promise<void> {
   if (isLetGo(library)) return;
-  const write = () => writeLibraryBundle(nodeFs, library, tables, bundles, key);
+  const write = () => writeLibraryBundle(nodeFs, library, tables, bundles, key, saving);
   const path = library.paths[key];
   if (path === undefined) return write();
   await writeAt(path, write);
@@ -354,7 +356,7 @@ export async function saveBundle(library: Library, tables: Record<string, Parsed
  */
 export async function appendHistory(tableDir: string, events: readonly EditEvent[]): Promise<void> {
   if (events.length === 0) return;
-  await writeAt(tableDir, () => appendEvents(tableDir, events));
+  await writeAt(tableDir, () => savingToHistory(nodeFs, tableDir, events, () => appendEvents(tableDir, events)));
 }
 
 /** A table's history as its folder (`tableDir`) has it, its files one after another; undefined when it has none. */

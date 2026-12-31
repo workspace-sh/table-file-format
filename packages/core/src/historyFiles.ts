@@ -8,6 +8,7 @@ import { TableEntry } from "./layout.js";
 import { parseSchemaText } from "./parse-text.js";
 import { FIRST_ROWS_FILE, nameAfter, ROWS_FILE_BYTES, rowsFileOrder, utf8Length } from "./rowFiles.js";
 import { joinPath, type TableFs } from "./io.js";
+import { savingToHistory } from "./saving.js";
 import type { TableSchema } from "./types.js";
 
 /** Files' texts as one, a line end between where a file had none. */
@@ -98,7 +99,13 @@ export async function eventsToWrite(fs: Pick<TableFs, "readText">, tableDir: str
  * first when it has none. Given again after a try that failed, those that got
  * there aren't added twice.
  */
-export async function appendHistoryTo(fs: TableFs, tableDir: string, events: readonly EditEvent[], limit: number = ROWS_FILE_BYTES): Promise<void> {
+export function appendHistoryTo(fs: TableFs, tableDir: string, events: readonly EditEvent[], limit: number = ROWS_FILE_BYTES): Promise<void> {
+  return savingToHistory(fs, tableDir, events, () => addToHistory(fs, tableDir, events, limit));
+}
+
+/** The same, with nothing said of it first: for a save that's being ended (saving.ts). `again`: some may be there already. */
+export async function addToHistory(fs: TableFs, tableDir: string, events: readonly EditEvent[], limit: number = ROWS_FILE_BYTES, again = false): Promise<void> {
+  if (again) for (const event of events) attempted.add(event);
   const kept = await eventsToWrite(fs, tableDir, events, () => readHistory(fs, tableDir));
   if (kept.length === 0) return;
   const dir = joinPath(tableDir, TableEntry.history);
@@ -106,5 +113,8 @@ export async function appendHistoryTo(fs: TableFs, tableDir: string, events: rea
   const names = await historyFilesOf(fs, tableDir);
   const last = names.length > 0 ? ((await fs.readText(joinPath(dir, names.at(-1)!))) ?? "") : "";
   const name = historyFileFor(names, utf8Length(last), limit);
-  await fs.writeText(joinPath(dir, name), joinedLines([name === names.at(-1) ? last : "", serializeEditEvents(kept)]));
+  // Whole, then put in its place: ended in the middle of it, the history there was is still there.
+  const path = joinPath(dir, name);
+  await fs.writeText(`${path}.tmp`, joinedLines([name === names.at(-1) ? last : "", serializeEditEvents(kept)]));
+  await fs.rename(`${path}.tmp`, path);
 }

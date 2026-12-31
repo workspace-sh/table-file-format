@@ -146,8 +146,8 @@ export function embedIn(library: Library, address: Pick<Address, "tableName" | "
 
 /** Where an embedded table's file is, for the platform: how a bundle is written back, and how its history is added to. */
 export interface EmbeddedTableFiles {
-  /** Write one bundle of `tables` to where `library` read it from. */
-  write: (library: Library, tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, bundle: string) => Promise<void>;
+  /** Write one bundle of `tables` to where `library` read it from. `saving`: the edits this gives each table, said beside its files first. */
+  write: (library: Library, tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, bundle: string, saving?: Record<string, EditEvent[]>) => Promise<void>;
   /** Append events to the history of the table `key` (SPEC section 14). Absent: the platform keeps no history. */
   appendHistory?: (library: Library, key: string, events: EditEvent[]) => Promise<void>;
   /**
@@ -350,7 +350,7 @@ async function readEmbedFrom(
 /** An embedded table's files over a platform's TableFs: edits written where the file was read from, and each to its table's history. */
 export function embedFilesWith(fs: TableFs): EmbeddedTableFiles {
   return {
-    write: (library, tables, metas, bundle) => writeLibraryBundle(fs, library, tables, metas, bundle),
+    write: (library, tables, metas, bundle, saving) => writeLibraryBundle(fs, library, tables, metas, bundle, saving),
     appendHistory: (library, key, events) => appendFolderHistory(fs, joinPath(library.paths[bundleOf(key)]!, "tables", tableNameOf(key)), events),
   };
 }

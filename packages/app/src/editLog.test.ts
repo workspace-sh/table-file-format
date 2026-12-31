@@ -39,7 +39,7 @@ test("an app that doesn't write history keeps nothing, whatever is edited", () =
     { type: "updateBody", rowId: "xsdxifzn73ohismzm8q5uri8fe", content: "Text" },
     { type: "pagesSettled" },
   );
-  assert.deepEqual(s.editLog, { on: false, pending: {}, pages: {} });
+  assert.deepEqual(s.editLog, { on: false, pending: {}, pages: {}, unsaved: {} });
 });
 
 test("a cell edited is one set, from what it held to what it holds; the same value again is nothing", () => {
@@ -225,7 +225,7 @@ test("files opened and the examples reset aren't edits; what wasn't written for 
   assert.deepEqual(reset.editLog.pending, {});
   // An edit not yet written when they are reset, and a page being typed, go too: the files are new.
   const unwritten = run(edited, { type: "openPage", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, { type: "updateBody", rowId: "ryumw55g4nqi7ytmzrudb7fyru", content: "Typing" }, { type: "reset", fresh: examples() }, { type: "answer", response: "reset" });
-  assert.deepEqual(unwritten.editLog, { on: true, pending: {}, pages: {} });
+  assert.deepEqual(unwritten.editLog, { on: true, pending: {}, pages: {}, unsaved: {} });
   // Cancelled, they stay.
   const cancelled = run(edited, { type: "reset", fresh: examples() }, { type: "answer", response: "cancel" });
   assert.equal(kept(cancelled).length, 1);
@@ -345,7 +345,7 @@ test("an indexed table's pages are kept as any table's, and nothing is kept by a
     { type: "updateRow", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "owner", value: "sam" },
     { type: "indexed", key: KEY, count: 17, done: 1, back: { 1: { kind: "cell", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "owner", value: "leslie" } } },
   );
-  assert.deepEqual(off.editLog, { on: false, pending: {}, pages: {} });
+  assert.deepEqual(off.editLog, { on: false, pending: {}, pages: {}, unsaved: {} });
   // Another table's edits, made in the same breath, aren't taken for this one's.
   const two = run(indexedStart(), { type: "updateRow", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "owner", value: "sam" }, { type: "indexed", key: "crm/deals", count: 5, done: 1, back: { 1: { kind: "cell", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "owner", value: "x" } } });
   assert.deepEqual(two.editLog.pending, {});

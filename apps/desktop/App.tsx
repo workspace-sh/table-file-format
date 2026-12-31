@@ -104,6 +104,7 @@ import {
   spreadsheetText,
   tableNameOf,
   toBundle,
+  writeLibraryBundle,
   tooLargeToArchiveText,
   viewCallbacks,
   reviewCallbacks,
@@ -133,7 +134,7 @@ import { readBytes, writeBytes } from "./bytes";
 import { EmbedTest } from "./EmbedTest";
 import { desktopFs } from "./desktopFs";
 import { FileSystem } from "react-native-file-access";
-import { joinPath, writeBundleTo } from "@workspace.sh/table-core/io";
+import { joinPath } from "@workspace.sh/table-core/io";
 import { chooseMenuItem, copyText, firstResponder, focusSearch, menuTitles, onMenu, onQuit, onSearch, postClick, postCommand, postKey, postSearch, pressAlertButton, setSearchEnabled, postRightClick, postScroll, adoptToolbarInsets, setSearchText, setToolbarFilesMode, setToolbarLabel, toolbarInset, setUnsaved, setMenuItem, setUndo, setWindowTitle, setWindowWidth as resizeWindow } from "./menu";
 import { attachmentUrl } from "./attachments";
 import { fixtureAttachments } from "@workspace.sh/table-fixtures/native-attachments";
@@ -616,7 +617,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   );
   // An example is saved only once it's edited, so the app follows the examples
   // as they change until then; an opened folder's tables live in the folder.
-  writeRef.current = async (edited, all, metas, closed) => {
+  writeRef.current = async (edited, all, metas, closed, saving) => {
     const opened = new Set(Object.keys(stateRef.current.opened));
     // A table held in the index has no rows here: only what's left of it is kept in this store.
     // An example is kept only once it's edited (savedFrom).
@@ -636,7 +637,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
       // And a large single file's stamp beside its folder (folders.ts).
       await desktopFs.remove(`${bundleDir(bundle)}.stamp`);
     }
-    await folders.write(edited.filter((b) => opened.has(b)), all, metas);
+    await folders.write(edited.filter((b) => opened.has(b)), all, metas, saving);
     // A large table's rows, to the file beside its index; and the rest of a bundle kept as a
     // folder for one (its index's), so the folder is the whole .table. The writer leaves an
     // indexed table's rows file to the index.
@@ -644,7 +645,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
     // An opened single file holding a large table: its rows, saved above, packed back into it too.
     await folders.pack([...new Set(Object.entries(all).flatMap(([key, table]) => (table.indexed && opened.has(bundleOf(key)) ? [bundleOf(key)] : [])))]);
     const kept = new Set(Object.entries(all).flatMap(([key, table]) => (table.indexed && !opened.has(bundleOf(key)) ? [bundleOf(key)] : [])));
-    for (const bundle of kept) await writeBundleTo(desktopFs, bundleDir(bundle), toBundle(all, metas, bundle));
+    for (const bundle of kept) await writeLibraryBundle(desktopFs, { tables: {}, bundles: {}, paths: { [bundle]: bundleDir(bundle) }, problems: {} }, all, metas, bundle, saving);
   };
   // What reading last time's folders found wrong, once.
   useEffect(() => {

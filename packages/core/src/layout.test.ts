@@ -36,6 +36,7 @@ test("the names are SPEC section 1's", () => {
     history: "history",
     answers: "answers.ndjson",
     erased: "erased.ndjson",
+    saving: "saving.ndjson",
     held: "held.ndjson",
     agreed: "agreed.ndjson",
     attachments: "attachments",

@@ -34,6 +34,7 @@ import {
   type KeyValueStore,
   type Library,
 } from "@workspace.sh/table-app";
+import type { SavingEvents } from "@workspace.sh/table-app/react";
 import { desktopFs } from "./desktopFs";
 import { bundleDir, openZip, removeFolder, tablesHome } from "./indexHost";
 
@@ -223,14 +224,14 @@ export function useFolders({
   }, [store]);
 
   const write = useCallback(
-    async (keys: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>) => {
+    async (keys: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, saving?: SavingEvents) => {
       const library: Library = { tables: {}, bundles: {}, paths: latest.current.paths, problems: {} };
       await Promise.all(
         keys.map((key) => {
           const next = (queues.current[key] ?? Promise.resolve())
             .catch(() => {})
             .then(async () => {
-              await writeLibraryBundle(desktopFs, library, tables, metas, key);
+              await writeLibraryBundle(desktopFs, library, tables, metas, key, saving);
               // A single file: its working folder packed back into it.
               await packOne(key);
             })

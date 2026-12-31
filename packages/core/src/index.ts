@@ -58,6 +58,7 @@ export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, ta
 export { ANSWERS_FILE, answerChange, answerOf, answers, answersBefore, answersText, dayOfTime, keptLonger, lastDay, lastDayOf, longerWords, shortened, withAnswers, type AnswerDue, parseAnswersText } from "./answers.js";
 export { AFTER_ERASING, afterErasing, ERASED_FILE, Erased, eraseChanges, erasedText, eraseInBundle, eraseRows, erasureOf, erasures, newErasures, parseErasedText, rowWith, withoutErased, type ToErase } from "./erase.js";
 export { eraseInDocument, eraseInFolder, forgetErased, readErased, type EraseOptions, type Forgotten } from "./eraseFiles.js";
+export { alsoInRows, finishSave, onlySoFar, savingBegins, savingEnds, savingToHistory, withEdits } from "./saving.js";
 export { appendHistoryTo, eventsKept, eventsToWrite, notIn, historyFileFor, historyFilesOf, joinedLines, layoutHistory, readHistory } from "./historyFiles.js";
 export { AGREED_FILE, agreedChange, agreedText, agreedWording, agreedWordingOf, agreedWordings, parseAgreedText } from "./agreed.js";
 export { addHeldChanges, deleteHeldChanges, HELD_FIELDS, HELD_FILE, heldEntries, heldEntryOf, heldLine, heldTable, heldText, holdChange, MOST_HELD, parseHeldText } from "./held.js";

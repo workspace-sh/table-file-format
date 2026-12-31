@@ -43,6 +43,7 @@ async function textFiles(fs: TableFs, dir: string): Promise<{ path: string; kind
   for (const n of rowsFileOrder(await names(CELLS_DIR))) out.push({ path: `${CELLS_DIR}/${n}`, kind: "lines" });
   if (top.includes(TableEntry.held)) out.push({ path: TableEntry.held, kind: "lines" });
   if (top.includes(TableEntry.answers)) out.push({ path: TableEntry.answers, kind: "lines" });
+  if (top.includes(TableEntry.saving)) out.push({ path: TableEntry.saving, kind: "lines" });
   for (const n of rowsFileOrder(await names(TableEntry.history))) out.push({ path: `${TableEntry.history}/${n}`, kind: "lines" });
   for (const n of (await names(TableEntry.bodies)).sort()) if (rowIdOfBodyFile(n) !== null) out.push({ path: `${TableEntry.bodies}/${n}`, kind: "page" });
   return out;

@@ -48,6 +48,7 @@ crm.table/
 │   │   ├── history/          OPTIONAL: the table's edit history, in one or more files (section 14)
 │   │   ├── answers.ndjson    OPTIONAL: when each form answer came, and its last day (section 4, "What is kept of an answer")
 │   │   ├── erased.ndjson     OPTIONAL: what was erased (section 15)
+│   │   ├── saving.ndjson     only during a save, or after one cut short (section 14)
 │   │   ├── held.ndjson       OPTIONAL: form entries held for review (section 4, "Held entries")
 │   │   ├── agreed.ndjson     OPTIONAL: what forms' consents said (section 4, "Text in a form")
 │   │   ├── attachments/      OPTIONAL
@@ -2804,6 +2805,8 @@ One JSON object per line, in the order written. Every event has:
 - `id` (string): unique within the file.
 - `at` (string): RFC 3339 UTC timestamp.
 - `by` (string, optional): who wrote it, a name or a `did:key`. Opaque to the format.
+- `found` (`true`, optional): nobody recorded this as they did it. A writer
+  found the table so, and `at` is when. Who did it isn't known.
 - `op` (string): what happened, below.
 - `row` (string): the row's `id`.
 
@@ -2863,6 +2866,20 @@ Rules:
 - **It keeps old values.** `from` and `delete`'s `values` hold data
   that has since been changed or removed, so removing a row or page
   does not remove it from history. Erasing does (section 15).
+- **A save cut short is ended.** The rows and the history are separate
+  files, and an app can be ended between them. A writer that keeps both
+  SHOULD first write the events it is about to save to `saving.ndjson`,
+  beside them, whole (written under another name, then renamed), and remove it
+  once both have them. A `page` event there MAY have `saved`: the text the
+  page's file has from an earlier save of the same burst, which is no part of
+  the event. A reader that finds one, and may write, SHOULD end
+  that save: add to the history the events it lacks, as they are, and make
+  each edit in the table where the table is still as it was before it. A value
+  that is neither what an edit found nor what it left was changed by something
+  else since: it stays, and the history is given an event that says so, with
+  `"found": true` and no `by`, as nothing tells who did it or just when. What
+  was erased is taken out of this file as out of the history, and never put
+  back. The file is no part of the table: a reader MAY ignore it.
 - **Something erased is one line, in `erased.ndjson`.** An app that shows
   history shows that line where the events were: what was erased, the day
   and why, and nothing it said.
@@ -2947,6 +2964,7 @@ In this order:
    - `held.ndjson`: the entry, or its field's value, with its `earlier` values
      and its reasons' `details`, which can quote one;
    - `answers.ndjson`: the line of an erased row;
+   - `saving.ndjson`: as `history/`;
    - `history/`: every event of an erased row; for a field, its `set`,
      `formula` and `note` events, and its value in an `insert`'s or a
      `delete`'s `values` and `cells`. An event of a kind the writer doesn't

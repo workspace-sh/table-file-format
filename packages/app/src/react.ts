@@ -6,7 +6,7 @@
 // of this subpath only: the rest of table-app stays renderer-free.
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch } from "react";
-import { newId, stampEdits, textDirection, type BundleMeta, type EditChange, type EditEvent, type ParsedTable, type TextDirection } from "@workspace.sh/table-core";
+import { alsoInRows, newId, onlySoFar, stampEdits, textDirection, type BundleMeta, type EditChange, type EditEvent, type ParsedTable, type TextDirection } from "@workspace.sh/table-core";
 import type { DisplaySettings } from "@workspace.sh/table-ui/shared";
 
 import { forViews, loadArrangements, saveArrangements } from "./arrangements.ts";
@@ -14,6 +14,7 @@ import { derive, initialAppState, tableApp, viewCallbacks, type AppAction, type 
 import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
 import type { EmbeddedTableFiles, EmbedShown } from "./embed.ts";
 import { heldFile, noteWriting, tellHeld } from "./heldFiles.ts";
+import { savingChanges, type EditLogState } from "./editLog.ts";
 import type { Library } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import type { KeyValueStore } from "./savedTables.ts";
@@ -32,7 +33,7 @@ export interface TableAppAdapter {
    * `closed`: every bundle closed here, for the app to keep with its
    * saved tables (`Saved.closed`).
    */
-  write: (bundles: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, closed: string[]) => Promise<void | false>;
+  write: (bundles: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, closed: string[], saving: SavingEvents) => Promise<void | false>;
   /** How long after the last edit to write. 0 (the default) writes as soon as the edit shows. */
   delayMs?: number;
   /**
@@ -51,6 +52,9 @@ export interface TableAppAdapter {
   pageStillMs?: number;
 }
 
+/** The edits a write gives a table's files, by its key, as its history will have them: said beside them first (writeLibraryBundle). */
+export type SavingEvents = Record<string, EditEvent[]>;
+
 /** A page's stretch of typing is over once it has been still this long (SPEC section 14, coalescing). */
 export const PAGE_STILL_MS = 60_000;
 
@@ -64,6 +68,22 @@ export function eventsOf(changes: readonly EditChange[], editor?: string): EditE
     events.set(change, made);
     return made;
   });
+}
+
+/** What a write of these tables' files is to say of the edits it gives them. */
+export function savingEvents(state: Partial<Pick<AppState, "editLog">> & Pick<AppState, "tables">, bundles: readonly string[], editor?: string): SavingEvents {
+  const out: SavingEvents = {};
+  const { editLog } = state;
+  if (!editLog?.on) return out;
+  for (const key of new Set([...Object.keys(editLog.unsaved), ...Object.keys(editLog.pages)])) {
+    if (!bundles.includes(bundleOf(key))) continue;
+    const { edits, typed } = savingChanges(editLog, key, state.tables[key]);
+    const soFar = eventsOf(typed, editor);
+    onlySoFar(soFar);
+    const events = [...eventsOf(edits, editor), ...soFar];
+    if (events.length > 0) out[key] = events;
+  }
+  return out;
 }
 
 /**
@@ -111,7 +131,7 @@ export type SaveState =
   | { kind: "failed"; message: string; changedElsewhere?: string };
 
 /** What a write reads of the state. */
-type Writable = Pick<AppState, "dirty" | "tables" | "bundles"> & Partial<Pick<AppState, "closed">>;
+type Writable = Pick<AppState, "dirty" | "tables" | "bundles"> & Partial<Pick<AppState, "closed" | "editLog">>;
 
 /**
  * Write what's dirty now, and say it's written: true when it's all
@@ -120,7 +140,7 @@ type Writable = Pick<AppState, "dirty" | "tables" | "bundles"> & Partial<Pick<Ap
  */
 export async function writeNow(
   state: Writable,
-  adapter: Pick<TableAppAdapter, "write">,
+  adapter: Pick<TableAppAdapter, "write" | "editor">,
   dispatch: (action: AppAction) => void,
   onSaving: (saving: SaveState) => void,
 ): Promise<boolean> {
@@ -132,9 +152,9 @@ export async function writeNow(
   const { dirty: which, tables, bundles } = state;
   onSaving({ kind: "saving" });
   try {
-    const done = await adapter.write(which, tables, bundles, state.closed ?? []);
+    const done = await adapter.write(which, tables, bundles, state.closed ?? [], savingEvents(state, which, adapter.editor));
     // `tables` as written: a bundle edited again meanwhile stays to write.
-    if (done !== false) dispatch({ type: "written", bundles: which, tables });
+    if (done !== false) dispatch({ type: "written", bundles: which, tables, ...(state.editLog ? { unsaved: state.editLog.unsaved } : {}) });
     onSaving({ kind: "saved" });
     return done !== false;
   } catch (error) {
@@ -166,7 +186,7 @@ export function oneAtATime(write: TableAppAdapter["write"]): TableAppAdapter["wr
  */
 export function scheduleWrite(
   state: Writable,
-  adapter: Pick<TableAppAdapter, "write" | "delayMs">,
+  adapter: Pick<TableAppAdapter, "write" | "delayMs" | "editor">,
   dispatch: (action: AppAction) => void,
   onSaving: (saving: SaveState) => void,
 ): () => void {
@@ -238,10 +258,13 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   // editor that commits as its document closes): React drops a gone view's last update, the flush
   // doesn't. Applied once, so an edit is one change, whose event has one id and time.
   const dispatch = useCallback((action: AppAction) => {
-    const before = latestState.current.editLog.pending;
+    const { pending: before, unsaved: unsavedBefore } = latestState.current.editLog;
     latestState.current = tableApp(latestState.current, action);
     const { pending } = latestState.current.editLog;
     if (pending !== before) for (const changes of Object.values(pending)) eventsOf(changes, latest.current.editor);
+    // Those its own files are to have as well are waited for there, once its history has them (saving.ts in table-core).
+    const { unsaved } = latestState.current.editLog;
+    if (unsaved !== unsavedBefore) for (const changes of Object.values(unsaved)) alsoInRows(eventsOf(changes, latest.current.editor));
     setState(latestState.current);
   }, []);
 
@@ -253,7 +276,7 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   // Edited bundles, written a moment after the last edit.
   const [bundlesSaving, setSaving] = useState<SaveState>({ kind: "saved" });
   useEffect(
-    () => scheduleWrite(state, { write, delayMs: adapter.delayMs }, dispatch, setSaving),
+    () => scheduleWrite(state, { write, delayMs: adapter.delayMs, ...(adapter.editor ? { editor: adapter.editor } : {}) }, dispatch, setSaving),
     // The state's parts a write reads; a new edit reschedules it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.dirty, state.tables, state.bundles, adapter.delayMs],
@@ -373,10 +396,10 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
       }),
     {
       store,
-      write: async (bundles, tables, metas) => {
+      write: async (bundles, tables, metas, _closed, saving) => {
         await Promise.all(
           bundles.map((bundle) => {
-            const write = files.write(library, tables, metas, bundle);
+            const write = files.write(library, tables, metas, bundle, saving);
             // Another view reading this file now waits for it.
             for (const path of heldPaths(library, bundle)) noteWriting(path, write);
             return write;
