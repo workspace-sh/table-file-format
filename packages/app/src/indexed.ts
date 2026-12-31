@@ -32,6 +32,14 @@ import {
   type ValidationError,
   type View,
   type ViewRows,
+  applyChanges,
+  indexKey,
+  replaceRowRanges,
+  rowsPlaced,
+  placeBeside,
+  replaceCellLines,
+  type BundleChange,
+  type RowRange,
 } from "@workspace.sh/table-core";
 
 /** Tables with this many rows or more are read through the index. */
@@ -232,6 +240,116 @@ export async function makeIndexEdits(
   const all = await queryIndex(db, { name, schema: table.schema });
   if (!all) throw new Error(`no index for ${name}`);
   return { count: all.count, back };
+}
+
+/** What was changed elsewhere in a large table, taken into its index. */
+export interface TakenIn {
+  count: number;
+  /** Pages it changed, by row: what each reads now, null for none. */
+  pages: Record<string, string | null>;
+}
+
+/** A change to a row of a table: what an index takes in. The rest of a bundle's changes are held where its fields and views are. */
+export type RowChange = Extract<BundleChange, { op: "set" | "insert" | "delete" | "touch" | "move" | "page" | "cell" | "erase" }>;
+export const isRowChange = (c: BundleChange): c is RowChange => c.op === "set" || c.op === "insert" || c.op === "delete" || c.op === "touch" || c.op === "erase" || c.op === "move" || c.op === "page" || c.op === "cell";
+/** The row a change is of. */
+export const changedRow = (c: RowChange): string => (c.op === "erase" ? c.erasure.row : c.row);
+
+/**
+ * Take changes made elsewhere to a table's rows into its index, where it
+ * stands: the rows they name are read, changed just as rows in memory are
+ * (core's applyChanges, over those rows alone), and put back,
+ * each in its place. The index's key stays as it was: whether it's what its
+ * files hold is for whoever keeps those to say. `table.bodies`: the pages of
+ * the rows named. Null when the index can't be changed where it is, a formula
+ * reading other rows say, and is to be made again.
+ */
+export async function takeInChanges(db: SqlDriver, name: string, table: ParsedTable, changes: readonly RowChange[]): Promise<TakenIn | null> {
+  const { schema } = table;
+  const key = await indexKey(db, name);
+  if (key === null) return null;
+  // Put somewhere: a row added or moved, or one deleted that a later edit among these puts back.
+  const moved = new Set(changes.flatMap((c) => (c.op === "insert" || c.op === "move" || c.op === "delete" ? [c.row] : [])));
+  const anchors = changes.flatMap((c) => ((c.op === "insert" || c.op === "move") && c.after !== null ? [c.after] : []));
+  const near = await rowsPlaced(db, name, { ids: [...changes.map(changedRow), ...anchors], ends: moved.size > 0 });
+  // Between two of these rows there may be others: each such gap is a row of its own here, so what goes somewhere goes before it or after it.
+  const gaps = new Map<string, number>();
+  const rows: Row[] = [];
+  for (const { pos, row } of near.rows) {
+    if (moved.size > 0 && rows.length > 0) {
+      const gap = `\u0000${pos}`;
+      gaps.set(gap, pos);
+      rows.push({ id: gap });
+    }
+    rows.push(row);
+  }
+  const before: ParsedTable = { path: "", schema, views: [], meta: {}, rows, ...(near.cells.length > 0 ? { cells: near.cells } : {}), ...(table.bodies ? { bodies: table.bodies } : {}), ...(table.erased ? { erased: table.erased } : {}) };
+  const after = applyChanges({ path: "", meta: {}, tables: { [name]: before } }, changes.map((c) => ({ ...c, table: name }))).tables[name]!;
+
+  // Cells' own lines first: a row is worked out from them as it's put back.
+  const linesOf = (t: ParsedTable) => {
+    const out = new Map<string, CellFormula[]>();
+    for (const c of t.cells ?? []) out.set(c.id, [...(out.get(c.id) ?? []), c]);
+    return out;
+  };
+  const [had, has] = [linesOf(before), linesOf(after)];
+  const relined = [...new Set([...had.keys(), ...has.keys()])].filter((id) => JSON.stringify(had.get(id)) !== JSON.stringify(has.get(id)));
+  if (relined.length > 0) {
+    if (!cellsRowLocal(relined.flatMap((id) => has.get(id) ?? []))) return null;
+    await replaceCellLines(db, name, relined, relined.flatMap((id) => has.get(id) ?? []));
+  }
+
+  const at = new Map(near.rows.map(({ pos, row }) => [String(row.id), { pos, row }]));
+  const now = new Map(after.rows.map((r) => [String(r.id), r]));
+  const pages: Record<string, string | null> = {};
+  for (const id of new Set(changes.map(changedRow))) {
+    const [was, is] = [before.bodies?.[id], after.bodies?.[id]];
+    if (was !== is) pages[id] = is ?? null;
+  }
+  const pagesOf = (rows: readonly Row[]) => Object.fromEntries(rows.flatMap((r) => (String(r.id) in pages ? [[r.id, pages[String(r.id)] ?? ""]] : [])));
+  const touched = new Set([...relined, ...Object.keys(pages)]);
+  const ranges: RowRange[] = [];
+  for (const [id, { pos, row }] of at) {
+    const next = now.get(id);
+    const stays = next !== undefined && !moved.has(id);
+    if (stays && !touched.has(id) && JSON.stringify(next) === JSON.stringify(row)) continue;
+    ranges.push({ from: pos, before: pos + 1, rows: stays ? [next] : [], ...(stays ? { bodies: pagesOf([next]) } : {}) });
+  }
+  // Each run of rows put in: after a row, up to the one next to it, or after a gap, up to the row that ends it.
+  let into: (RowRange & { rows: Row[] }) | undefined;
+  const put = async (run: Row[], last: string | null) => {
+    if (run.length === 0) return;
+    const gap = last === null ? undefined : gaps.get(last);
+    const first = near.rows[0]?.pos;
+    let from: number;
+    let before: number | null;
+    if (last === null) [from, before] = [Math.min(1, first ?? 1), first ?? null];
+    else if (gap !== undefined) [from, before] = [((await placeBeside(db, name, gap, "before")) ?? 0) + 1, gap];
+    else [from, before] = [at.get(last)!.pos + 1, await placeBeside(db, name, at.get(last)!.pos, "after")];
+    // With nothing in the gap, before it and after it are one place.
+    if (into?.from === from && into.before === before) into.rows.push(...run);
+    else ranges.push((into = { from, before, rows: [...run] }));
+    into.bodies = pagesOf(into.rows);
+  };
+  let run: Row[] = [];
+  let last: string | null = null;
+  for (const row of after.rows) {
+    const id = String(row.id);
+    if (gaps.has(id) || (at.has(id) && !moved.has(id))) {
+      await put(run, last);
+      run = [];
+      last = id;
+    } else run.push(row);
+  }
+  await put(run, last);
+  try {
+    if (ranges.length > 0) await replaceRowRanges(db, { name, schema, key, ranges: ranges.sort((a, b) => a.from - b.from || (a.before ?? Infinity) - (b.before ?? Infinity)) });
+  } catch (error) {
+    console.warn(`${name}: what was changed elsewhere couldn't be taken into its index:`, error);
+    return null;
+  }
+  const all = await queryIndex(db, { name, schema });
+  return all && { count: all.count, pages };
 }
 
 // -- A table's rows as the bytes of its rows.ndjson: what an archive holds, and a browser's file storage ----

@@ -72,8 +72,9 @@ function stepsWithout(steps: readonly UndoStep[], on: string, key: string, erase
 /**
  * The app without what `more` says was erased from table `key`, which it then
  * says too, to be written: writing it takes it out of the table's files.
+ * `indexTold`: its index is told of it some other way (AppState.indexNews).
  */
-export function withErased(state: AppState, key: string, more: readonly Erasure[]): AppState {
+export function withErased(state: AppState, key: string, more: readonly Erasure[], indexTold = false): AppState {
   const was = state.tables[key];
   if (!was || was.loading) return state;
   const all = erasures(was.erased, more);
@@ -90,7 +91,7 @@ export function withErased(state: AppState, key: string, more: readonly Erasure[
     return left ? [{ ...w, ...left }] : [];
   });
   const byId = new Map(was.schema.fields.map((f) => [f.id, f.name]));
-  const fromIndex: IndexEdit[] = !was.indexed
+  const fromIndex: IndexEdit[] = !was.indexed || indexTold
     ? []
     : more.flatMap((e): IndexEdit[] => {
         if (e.field === undefined) return [{ kind: "remove", rowId: e.row }];

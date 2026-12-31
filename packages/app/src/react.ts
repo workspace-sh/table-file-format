@@ -503,7 +503,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
     if (!asOf) return;
     const stops = Object.keys(library.paths).map((bundle) => {
       const path = (bundle === bundleOf(shown.key) ? asOf.path : undefined) ?? library.singleFiles?.[bundle] ?? library.paths[bundle]!;
-      return asOf.changes.hear(path, asOf.n, (changes) => dispatch({ type: "changesApplied", bundle, changes }));
+      return asOf.changes.hear(path, asOf.n, (changes, at) => dispatch({ type: "changesApplied", bundle, changes, ...(at === undefined ? {} : { at }) }));
     });
     return () => stops.forEach((stop) => stop());
     // One reading of it, for as long as it's held.

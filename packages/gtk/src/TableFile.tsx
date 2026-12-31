@@ -11,12 +11,12 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { keptForLonger, keptOf, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, writingAfter, type Confirm, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { keptForLonger, keptOf, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, heardFrom, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, writingAfter, type Confirm, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
-import { addressedView, formQuestionList, newId, parseAddress, type BundleChange, type Fix, type ParsedTable } from "@workspace.sh/table-core";
+import { addressedView, formQuestionList, newId, parseAddress, type Fix, type ParsedTable } from "@workspace.sh/table-core";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -24,6 +24,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useCellFiles } from "./cellFiles.js";
 import { ChooseLayout } from "./ChooseLayout.js";
 
+import { useFileChanges, useLinkedChanges, type OnChanges } from "./elsewhere.js";
 import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
 import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
@@ -77,11 +78,8 @@ export interface TableFileProps {
    * told again as that changes, and told null as the file closes.
    */
   onNavigation?: (navigation: TableNavigation | null) => void;
-  /**
-   * Changes made to this file elsewhere (another device, another app), applied to the table on screen in place:
-   * each new `n` is applied once, keeping the view, scroll and selection.
-   */
-  incoming?: { changes: BundleChange[]; n: number };
+  /** Changes made to a file elsewhere, by its path, to apply where the table stands: the view, scroll and selection stay (elsewhere.ts). */
+  onChanges?: OnChanges;
   /**
    * Pictures on the web a gallery leads with: whether the reader has agreed to load from each one's site, and
    * how to ask (table-ui's ViewProps). Absent, they're shown as their addresses and never fetched.
@@ -128,7 +126,7 @@ function Opened({
   onOpenLink,
   chooseFile,
   onNavigation,
-  incoming,
+  onChanges,
   remoteImages,
   extraCheckName,
   erase,
@@ -139,7 +137,7 @@ function Opened({
   shown: EmbedShown;
   /** Read the file again, as it now is: what was held of it is let go. */
   onReadAgain: () => void;
-  incoming?: TableFileProps["incoming"];
+  onChanges: TableFileProps["onChanges"];
   remoteImages?: TableFileProps["remoteImages"];
   extraCheckName: string | undefined;
   erase: TableFileProps["erase"];
@@ -167,14 +165,7 @@ function Opened({
       dispatch({ type: "tell", message: { heading: "Your edits couldn’t be kept as a copy", body: error instanceof Error ? error.message : String(error) } }),
     );
   };
-  const appliedIncoming = useRef(incoming?.n);
-  useEffect(() => {
-    if (!incoming || incoming.n === appliedIncoming.current) return;
-    appliedIncoming.current = incoming.n;
-    dispatch({ type: "changesApplied", bundle: bundleOf(state.active), changes: incoming.changes });
-    // Each set of changes once, as it arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [incoming?.n]);
+  useLinkedChanges(shown, onChanges, dispatch);
   // One index per folder, shared with any other view of this file (an embed of it).
   const sharedOpen = useMemo(() => sharedIndexHosts(openIndex), [openIndex]);
   const indexed = useIndexedTables({
@@ -530,21 +521,23 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages, extraCheckName, erase, keepsLonger }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, onChanges, renderProblem, remoteImages, extraCheckName, erase, keepsLonger }: TableFileProps) {
+  const changes = useFileChanges(path, onChanges);
   const [given, setRead] = useState<EmbedRead | null>(null);
   const read = useUntilErased(given);
   const [reading, setReading] = useState(0);
   useEffect(() => {
     let current = true;
     setRead(null);
+    const from = changes.now();
     void readTableFile(path).then((result) => {
-      if (current) setRead(result);
+      if (current) setRead(heardFrom(result, changes, from, path));
     });
     return () => {
       current = false;
     };
   }, [path, reading]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} erase={erase} keepsLonger={keepsLonger} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} erase={erase} keepsLonger={keepsLonger} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (

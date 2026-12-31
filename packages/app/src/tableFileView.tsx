@@ -240,6 +240,8 @@ export interface TableFileIndex {
   openIndexDatabase: (bundle: string) => IndexDatabase;
   /** Its large tables' first rows by `bundle/table` key (readLargeTableFile's `first`), shown while the rest is read. */
   first?: Record<string, Row[]>;
+  /** Read the file again: a change made elsewhere can't be taken into its index where it stands. */
+  readAgain?: () => void;
 }
 
 /** What each layout's view adds, as a menu says it. */
@@ -274,14 +276,19 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
   // The host's step after a write whose rows wait for flush: taken then.
   const writtenWaits = useRef<[Library, string] | null>(null);
   const later = saveRowsWhen === "flushed";
+  const takenAt = useRef((_bundle: string): string | undefined => undefined);
   // Then the host's own step once the write is whole (a single file packed again).
   const writing = useMemo(
     () =>
-      writingAfter(files, async ({ library, tables, bundle }) => {
-        if (!index || !(await saveIndexed.current?.(tables, later))) return;
-        writtenWaits.current = [library, bundle];
-        return "waits";
-      }),
+      writingAfter(
+        files,
+        async ({ library, tables, bundle }) => {
+          if (!index || !(await saveIndexed.current?.(tables, later))) return;
+          writtenWaits.current = [library, bundle];
+          return "waits";
+        },
+        (bundle) => takenAt.current(bundle),
+      ),
     [files, index, later],
   );
   const { state, dispatch, front, derived, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
@@ -293,8 +300,10 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
     tell: (heading, body) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } }),
     openIndexDatabase: index?.openIndexDatabase ?? noIndex,
     isGone: (bundle) => isGone(shown.library, bundle),
+    ...(index?.readAgain ? { readAgain: index.readAgain } : {}),
   });
   saveIndexed.current = indexed.save;
+  takenAt.current = indexed.takenAt;
   flushIndexed.current = indexed.flush;
   useEffect(() => {
     if (!flush) return;
@@ -309,7 +318,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
         if (!waited) return;
         // Taken only once its rows are saved; a write since (still waiting) keeps its own.
         if (writtenWaits.current === waited) writtenWaits.current = null;
-        await files.written?.(...waited);
+        await files.written?.(...waited, takenAt.current(waited[1]));
       });
       return running;
     };

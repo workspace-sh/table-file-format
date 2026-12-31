@@ -424,7 +424,6 @@ describe("a file's tables, from its Tables menu", () => {
 describe("changes made elsewhere", () => {
   it("applies them to the table on screen, without opening it again", async () => {
     const { diffBundle } = await import("@workspace.sh/table-core");
-    const { useState } = await import("react");
     const path = join(root, "projects.table");
     const before = await readBundle(nodeFs, path);
     const after = structuredClone(before);
@@ -434,11 +433,13 @@ describe("changes made elsewhere", () => {
     const changes = diffBundle(before, after);
     let deliver: (() => void) | null = null;
     function Host() {
-      const [incoming, setIncoming] = useState<{ changes: typeof changes; n: number } | undefined>(undefined);
-      deliver = () => setIncoming({ changes, n: 1 });
+      const onChanges = (at: string, hear: (made: typeof changes) => void) => {
+        if (at === path) deliver = () => hear(changes);
+        return () => {};
+      };
       return (
         <GtkWindow defaultWidth={1000} defaultHeight={700}>
-          <TableFile path={path} {...(incoming ? { incoming } : {})} />
+          <TableFile path={path} onChanges={onChanges} />
         </GtkWindow>
       );
     }

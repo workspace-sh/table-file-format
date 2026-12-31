@@ -7,7 +7,7 @@
 
 import type { ParsedTable, Row, RowGroup, SqlDriver, View, ViewRows } from "@workspace.sh/table-core";
 
-import { indexedViewRows, makeIndexEdits, type IndexEdit } from "./indexed.ts";
+import { changedRow, indexedViewRows, makeIndexEdits, takeInChanges, type IndexEdit, type RowChange, type TakenIn } from "./indexed.ts";
 
 /** What of a table a worker needs to answer for it: not its rows, which it holds. */
 export type TableFacts = Pick<ParsedTable, "schema" | "bodies" | "indexed" | "erased">;
@@ -17,7 +17,9 @@ export type RowsRequest =
   | { ask: "rows" | "ids"; handle: number; start: number; end: number }
   | { ask: "placeOf" | "row"; handle: number; id: string }
   | { ask: "totals" | "groups" | "release"; handle: number }
-  | { ask: "edits"; name: string; table: TableFacts; edits: IndexEdit[] };
+  | { ask: "edits"; name: string; table: TableFacts; edits: IndexEdit[] }
+  /** Changes made elsewhere (takeInChanges): `null` answered when the index is to be made again. */
+  | { ask: "elsewhere"; name: string; table: TableFacts; changes: RowChange[] };
 
 interface Opened {
   handle: number;
@@ -67,6 +69,8 @@ export function rowsServer(db: SqlDriver, keep = 6): (request: RowsRequest) => P
         return undefined;
       case "edits":
         return makeIndexEdits(db, request.name, whole(request.table), request.edits);
+      case "elsewhere":
+        return takeInChanges(db, request.name, whole(request.table), request.changes);
     }
   };
 }
@@ -144,6 +148,14 @@ export async function remoteEdits(
     if (edit) back[edits[i]!.n] = edit;
   });
   return { count: made.count, back };
+}
+
+/** The page's side of changes made elsewhere: taken into the index where it is, or null when it's to be made again. */
+export function remoteChanges(ask: (request: RowsRequest) => Promise<unknown>, name: string, table: TableFacts, changes: RowChange[]): Promise<TakenIn | null> {
+  const { schema, bodies = {}, erased } = table;
+  // Of its pages, those of the rows named.
+  const pages = Object.fromEntries(changes.flatMap((c) => (bodies[changedRow(c)] === undefined ? [] : [[changedRow(c), bodies[changedRow(c)]!]])));
+  return ask({ ask: "elsewhere", name, table: { schema, bodies: pages, ...(erased ? { erased } : {}) }, changes }) as Promise<TakenIn | null>;
 }
 
 /**

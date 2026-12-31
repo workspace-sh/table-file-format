@@ -371,6 +371,18 @@ Not there yet on iOS for an indexed table: a build of 1,000,000 rows on a phone,
 
 A large table that arrives in a single file is held as iOS holds one (above): the index host's folder for it is the file's working folder in the app's own storage, its rows files kept as the file had them, and after each save it is packed back into the file where it is (db88c76). At launch the file is read again and the old folder removed. A large table opened as a folder is still read into memory (#435).
 
+### Changed on another device while it's open (31 Dec 2026)
+
+What another device changes in an indexed table that's open here is taken into its index where it stands, in the order it was told (`changesApplied`, then `takeInChanges`): the rows named are read out of the index, changed by core's `applyChanges` as rows in memory are, and put back in their places. The next snapshot comes with the rows on screen already read, as an edit's does, so nothing blanks and the list stays where it is.
+
+- **With edits made here.** What was told goes in before the edits waiting, and before a save writes any rows; a save under way is stopped by it and starts again with it. So a save here never writes back a row as it was before the other device changed it. Undo starts again, as in any table.
+- **A single file on iOS and the Mac.** The index is of a folder of the app's own, which is packed over the file. The host tells each set with the file's stamp as of it (`tell`'s `at`), and is given that back (`EmbeddedTableFiles.written`'s `takenAt`) once the folder holds the set, so that the pack is over a file whose changes it has. A change nobody told of is still refused as changed elsewhere.
+- **What was erased** (SPEC section 15) goes the same way, with every step kept to undo it, and the app's own folder is written again without it at once, or at the next flush where rows wait for one.
+- **On Linux** the index's key is the hash of its files, and stays as it was: the index is made again the next time the file is opened, unless a save came between.
+- **When it can't be taken in** (a formula reading other rows, a change of fields the index can't make in place), Linux makes the index again from the files, and the others read the file again when nothing here is unsaved.
+
+In Node, through the hook the apps use, three changes to a table of 100,000 rows (one changed, one added, one removed) are in the rows asked for within 10 ms. Not timed on a device.
+
 ### Cells' own formulas in the index (23 Oct 2026)
 
 A table whose cells have formulas of their own (D52) is held in its index like any other, as long as each formula reads only its own row. The index keeps every `cells/` line (`_cells`), works each row out with its own formulas as it's built or edited, keeps their results out of the row's stored JSON (they're never stored), puts them back as rows are read, and writes `cells/` back with the rows. Measured on the rig with `scripts/cells-index.mts`: the 1,000,000-row table, with 250,000 of its rows' `weighted` given a formula of its own, each different, against the same table with none:

@@ -65,7 +65,7 @@ import {
 } from "@workspace.sh/table-core";
 import { Erased, eraseInFolder, forgetErased, forgetInIndex, readErased } from "@workspace.sh/table-core";
 import { joinPath, readTable, writeBundleTo, type TableFs } from "@workspace.sh/table-core/io";
-import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, firstRowsInBytes, linesInBytes, pagesOf, readHeldRows, rowsHoldErased, type HeldRows, type IndexEdit } from "./indexed.ts";
+import { INDEXED_FROM, buildIndexFromBytes, canBeIndexed, changedRow, firstRowsInBytes, linesInBytes, pagesOf, readHeldRows, rowsHoldErased, type HeldRows, type IndexEdit } from "./indexed.ts";
 import { rowsServer, type RowsRequest } from "./remoteRows.ts";
 import { rowFilePlacer, rowFileStarts, setRowFileStarts, type RowFileStart } from "./rowFilesIndexed.ts";
 import { openArchive, type OpenedBundle } from "./tableFiles.ts";
@@ -1429,24 +1429,25 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
       peek: (name, start, end) => asked(({ driver }) => rowsBeingBuilt(driver, name, start, end)),
       // An edit waits for a build of its bundle; a read is answered between the build's statements.
       rows: (request) => {
-        if (request.ask !== "edits") return asked(({ serve }) => serve(request));
+        if (request.ask !== "edits" && request.ask !== "elsewhere") return asked(({ serve }) => serve(request));
         const inPlaceBundle = places.has(bundle);
         // Counted as it's asked, before its turn: a save under way sees it at once.
         const table = `${bundle}/${request.name}`;
         edited.set(table, (edited.get(table) ?? 0) + 1);
         // The rows it changes, where they were and where they are: the files holding them are written again.
-        const ids = [...new Set(request.edits.flatMap((e) => (e.kind === "cell" || e.kind === "add" || e.kind === "remove" || e.kind === "restore" ? [e.rowId] : [])))];
+        const ids = [...new Set(request.ask === "elsewhere" ? request.changes.map(changedRow) : request.edits.flatMap((e) => (e.kind === "cell" || e.kind === "add" || e.kind === "remove" || e.kind === "restore" ? [e.rowId] : [])))];
         return afterBuild(bundle, () =>
           asked(async ({ driver, serve }) => {
             const before = await rowPlaces(driver, request.name, ids);
             const markedBefore = inPlaceBundle ? await lastMark(driver, request.name) : 0;
             const made = await serve(request);
             const places = new Set([...before, ...(await rowPlaces(driver, request.name, ids))]);
-            if (places.size > 0) {
+            if (places.size > 0 && !(inPlaceBundle && request.ask === "elsewhere")) {
               await driver.exec(DIRTY);
               for (const pos of places) await driver.run("insert into _dirtyrows(tbl, pos) values(?, ?)", [request.name, pos]);
             }
-            if (inPlaceBundle) await notePending(driver, request.name, request.edits, markedBefore);
+            // Changed elsewhere, where it is: its files have it already, and are taken as they are when it's next saved.
+            if (inPlaceBundle && request.ask === "edits") await notePending(driver, request.name, request.edits, markedBefore);
             return made;
           }),
         );

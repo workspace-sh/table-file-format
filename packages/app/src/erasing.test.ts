@@ -109,10 +109,11 @@ test("erased on another device: gone from the table on screen, its undo, and ano
   const after = run(held, { type: "changesApplied", bundle: "x", changes });
   assert.deepEqual(rows(after).map((r) => r.id), ["b"]);
   assert.doesNotMatch(everything(after), /Marigold/);
-  // A large table, whose rows are in its index: the host reads it again, and nothing here can put it back.
+  // A large table, whose rows are in its index: the index is told, its rows are written again, and nothing here can put it back.
   const large: AppState = { ...held, tables: { ...held.tables, "x/t": { ...held.tables["x/t"]!, rows: [], indexed: { count: 2, version: 1 } } }, undo: { "x/t": { past: [{ name: "Delete Row", rows: { n: 1, forth: { kind: "remove", rowId: "a" }, back: { kind: "restore", rowId: "a", row: { id: "a", name: "Marigold" }, at: 1 } } }], future: [] } } };
   const told = run(large, { type: "changesApplied", bundle: "x", changes });
-  assert.deepEqual(told.undo["x/t"], { past: [], future: [] });
+  assert.equal(told.undo["x/t"], undefined);
+  assert.deepEqual([told.indexNews.map((n) => n.changes.map((c) => c.op)), told.dirty], [[["erase"]], ["x"]]);
   assert.doesNotMatch(JSON.stringify([told.undo, told.indexWork]), /Marigold/);
 });
 
@@ -138,6 +139,10 @@ test("a row deleted elsewhere while it's being edited here stays on screen, to b
   assert.deepEqual(rows(run(edited, told(table(), gone))).map((r) => r.id), ["a", "b"]);
   const written = run(edited, { type: "written", bundles: ["x"], tables: edited.tables });
   assert.deepEqual(rows(run(written, told(written.tables["x/t"]!, gone))).map((r) => r.id), ["b"]);
+  // In a large table too, while the edit waits for its index.
+  const large = start();
+  const typed = run({ ...large, tables: { "x/t": { ...large.tables["x/t"]!, rows: [], indexed: { count: 2, version: 1 } } } }, { type: "updateRow", rowId: "a", field: "name", value: "Mari" });
+  assert.deepEqual(run(typed, told(table(), gone)).indexNews, []);
   // Erased, it goes whatever was being typed.
   const erased = eraseRows(table(), [{ row: "a" }], ON);
   assert.deepEqual(rows(run(edited, told(table(), erased))).map((r) => r.id), ["b"]);

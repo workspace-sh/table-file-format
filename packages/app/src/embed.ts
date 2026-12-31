@@ -156,9 +156,12 @@ export interface EmbeddedTableFiles {
   /**
    * After a write of `bundle` is whole, a large table's rows from its index
    * included: for a host that keeps a single-file `.table` as a working
-   * folder, to pack it back into the file then (singleFile.ts).
+   * folder, to pack it back into the file then (singleFile.ts). `takenAt`:
+   * what that file was as of the last change made elsewhere the folder now
+   * holds, where it's a folder only this table's index writes: packed over
+   * the file as it was then, nothing is lost.
    */
-  written?: (library: Library, bundle: string) => Promise<void>;
+  written?: (library: Library, bundle: string, takenAt?: string) => Promise<void>;
 }
 
 /**
@@ -180,13 +183,15 @@ export function writingWithin(files: EmbeddedTableFiles, around: (library: Libra
  * These files, with `then` after each write of a bundle: for what else is
  * written once its files are (a large table's rows, from its index); and then
  * the host's own step (`written`), unless `then` says it's to wait (`"waits"`).
+ * `takenAt`: what the bundle's single file was as of the last change made elsewhere
+ * its folder has by then, for that step.
  */
-export function writingAfter(files: EmbeddedTableFiles, then: (asked: BundleWrite) => Promise<void | "waits">): EmbeddedTableFiles {
+export function writingAfter(files: EmbeddedTableFiles, then: (asked: BundleWrite) => Promise<void | "waits">, takenAt?: (bundle: string) => string | undefined): EmbeddedTableFiles {
   return {
     ...files,
     write: async (asked) => {
       await files.write(asked);
-      if ((await then(asked)) !== "waits") await files.written?.(asked.library, asked.bundle);
+      if ((await then(asked)) !== "waits") await files.written?.(asked.library, asked.bundle, takenAt?.(asked.bundle));
     },
   };
 }
