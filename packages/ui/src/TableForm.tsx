@@ -49,7 +49,7 @@ import {
   firstTyped,
   initialDrafts,
 } from "./formFill";
-import type { FormAction, FormHandle, FormLead } from "./formPicture";
+import { valuesNow, type FormAction, type FormHandle, type FormLead } from "./formPicture";
 import { formInformation, INFORMATION, type AnswerFactsOf, type FormInformation, type InformationRow } from "./formInformation";
 import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { Away } from "./internal/Away";
@@ -206,7 +206,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   }, [tell, goTo]);
 
   useEffect(() => {
-    if (handle) handle.current = { send };
+    if (handle) handle.current = { send, values: () => valuesNow(latest.current) };
   }, [handle, send]);
   // Once, as it opens: the first field takes the keyboard.
   useEffect(() => {

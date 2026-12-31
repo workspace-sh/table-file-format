@@ -7,14 +7,14 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import { newId, stampEdits, textDirection, type BundleMeta, type EditChange, type EditEvent, type ParsedTable, type TextDirection } from "@workspace.sh/table-core";
-import type { DisplaySettings } from "@workspace.sh/table-ui/shared";
+import { keepTyped, type DisplaySettings } from "@workspace.sh/table-ui/shared";
 
 import { changesElsewhere, type ChangesElsewhere } from "./changesElsewhere.ts";
 import { forViews, loadArrangements, saveArrangements } from "./arrangements.ts";
 import { derive, initialAppState, tableApp, viewCallbacks, type AppAction, type AppState, type Derived, type ViewCallbacks } from "./appState.ts";
 import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
 import type { EmbeddedTableFiles, EmbedShown } from "./embed.ts";
-import { heldFile, inTurnAt, noteWriting, tellHeld } from "./heldFiles.ts";
+import { heldFile, inTurnAt, noteWriting, settled, tellHeld, writesUnderWay } from "./heldFiles.ts";
 import type { Library } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import type { KeyValueStore } from "./savedTables.ts";
@@ -191,7 +191,9 @@ export async function flushNow(
 ): Promise<boolean> {
   const settled = tableApp(state, { type: "pagesSettled" });
   if (settled !== state) dispatch({ type: "pagesSettled" });
-  const written = await writeNow(state, adapter, dispatch, onSaving);
+  // A bundle with an edit still to be made in a large table's index is one to write: writing it makes that first.
+  const dirty = [...new Set([...state.dirty, ...state.indexWork.map((w) => bundleOf(w.key))])];
+  const written = await writeNow(dirty.length === state.dirty.length ? state : { ...state, dirty }, adapter, dispatch, onSaving);
   const logged = await writeHistoryNow(settled, adapter, dispatch, sent, onHistoryFailed);
   return written && logged;
 }
@@ -219,6 +221,11 @@ export interface TableApp {
   front: (active: boolean) => Promise<void>;
 }
 
+const latestStates = new WeakMap<object, () => AppState>();
+
+/** The state behind useTableApp's `dispatch`, with everything dispatched so far, drawn or not: what's typed is saved as its editor goes, and nothing is drawn after that. Undefined for another dispatch. */
+export const stateNow = (dispatch: object): AppState | undefined => latestStates.get(dispatch)?.();
+
 /**
  * An app's state in table-app's reducer, from `init` (initialAppState and
  * whatever the app lays over it), with the effects every app runs.
@@ -245,6 +252,8 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
     if (pending !== before) for (const changes of Object.values(pending)) eventsOf(changes, latest.current.editor);
     setState(latestState.current);
   }, []);
+
+  latestStates.set(dispatch, () => latestState.current);
 
   // This viewer's own settings, kept as they change. Arrangements only of views that still exist.
   useEffect(() => saveSidebarPrefs(store, state.sidebar), [store, state.sidebar]);
@@ -301,8 +310,10 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   const failing = useRef(false);
   failing.current = saving.kind === "failed" && !saving.changedElsewhere;
   const front = useCallback(async (active: boolean) => {
-    const { dirty, editLog } = latestState.current;
-    const left = dirty.length > 0 || Object.keys(editLog.pending).length > 0 || Object.keys(editLog.pages).length > 0;
+    // What's typed in a cell and not entered, too: this may be the last there is time for.
+    if (!active) keepTyped();
+    const { dirty, editLog, indexWork } = latestState.current;
+    const left = dirty.length > 0 || indexWork.length > 0 || Object.keys(editLog.pending).length > 0 || Object.keys(editLog.pages).length > 0;
     if (!failing.current) {
       if (!active && left) await flush();
       return;
@@ -313,7 +324,24 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
     };
     await said((failed) => flushNow(latestState.current, { ...latest.current, write }, dispatch, quietly, sent.current, failed));
   }, [flush]);
+  useEffect(() => {
+    fronts.add(front);
+    return () => void fronts.delete(front);
+  }, [front]);
   return { state, dispatch, display, saving, flush, front };
+}
+
+const fronts = new Set<(active: boolean) => Promise<void>>();
+
+/**
+ * The app is about to end, or its window to close: what's typed anywhere is
+ * kept, and every table on screen written. Resolves once it's all in its
+ * files, or couldn't be. Views that have gone are waited for by `settled`.
+ */
+export async function writeEverything(): Promise<void> {
+  keepTyped();
+  await Promise.all([...fronts].map((front) => front(false).catch(() => {})));
+  await Promise.all(writesUnderWay().map(settled));
 }
 
 /** A table held for drawing inside something else: what a drop-in's views are given. */

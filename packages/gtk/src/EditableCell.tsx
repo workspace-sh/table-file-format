@@ -23,7 +23,7 @@ import {
 } from "@gtkx/jsx/gtk";
 import { enumOptions, FormulaError, type Field, type ParsedTable } from "@workspace.sh/table-core";
 import { pillClass, styles, useDark } from "./theme.js";
-import { type GridEditEnd, inputHints, cellFormulaText, FORMULA_PREFIX, commitDraft, type CellFormulaEntry, currencySymbolOf, dateOfStored, draftOf, editorKind, localDate, storedOfDate, type DateKind, relatesMany, relationOptions, relationToggled, useDisplaySettings, EMPTY_TEXT } from "@workspace.sh/table-ui/shared";
+import { type GridEditEnd, inputHints, cellFormulaText, FORMULA_PREFIX, commitDraft, type CellFormulaEntry, currencySymbolOf, dateOfStored, draftOf, editorKind, localDate, storedOfDate, type DateKind, relatesMany, relationOptions, relationToggled, useDisplaySettings, EMPTY_TEXT, useTyped } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
 import { DayCalendar } from "./DayCalendar.js";
@@ -99,10 +99,25 @@ function ChoiceEditor({
   const ref = useSelected<Gtk.DropDown>(at, labels.join("\u0000"));
   const dark = useDark();
   const colors = choices ? null : [undefined, ...enumOptions(field).map((o) => o.color)];
+  // A new choice's name: added as the entry is left, by Enter or any other way but Escape.
+  const typed = useRef("");
+  const ended = useRef(false);
+  const addTyped = () => {
+    const name = typed.current.trim();
+    if (ended.current || !name) return;
+    ended.current = true;
+    onAdd!(name);
+  };
+  useTyped(naming, { finish: addTyped }, ended);
   const keys = (
     <>
-      <GtkEventControllerFocus onLeave={() => onClose("done")} />
-      <GtkEventControllerKey onKeyPressed={(keyval) => (keyval === Gdk.KEY_Escape ? (onClose("escape"), true) : false)} />
+      <GtkEventControllerFocus
+        onLeave={() => {
+          onClose("done");
+          if (naming) addTyped();
+        }}
+      />
+      <GtkEventControllerKey onKeyPressed={(keyval) => (keyval === Gdk.KEY_Escape ? ((ended.current = true), onClose("escape"), true) : false)} />
     </>
   );
   if (naming) {
@@ -113,11 +128,11 @@ function ChoiceEditor({
         }}
         hexpand
         placeholderText="New choice"
-        onActivate={(entry) => {
-          const name = entry.getText().trim();
-          if (!name) return;
+        onChanged={(entry) => (typed.current = entry.getText())}
+        onActivate={() => {
+          if (!typed.current.trim()) return;
           onClose("done");
-          onAdd!(name);
+          addTyped();
         }}
         controllers={keys}
       />
@@ -185,6 +200,8 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
   // Once saved or cancelled, the focus leaving as the entry goes away
   // mustn't save the draft again.
   const closed = useRef(false);
+  // What the cell had when what's being typed was first kept with the edit still open.
+  const before = useRef<{ value: unknown; own: string | undefined } | null>(null);
   const entry = useRef<Gtk.Entry | null>(null);
   // Typed over what was there: the cursor goes after it, not selecting it.
   const typedOver = useRef(false);
@@ -251,6 +268,7 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
     if (kind === "readonly") return;
     closed.current = false;
     queried.current = null;
+    before.current = null;
     typedOver.current = text !== undefined;
     // A cell with its own formula is edited as that formula (D52), in the reader's syntax, its `=` before the entry.
     const own = text === undefined && formula?.own !== undefined;
@@ -321,16 +339,22 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
   };
 
   // Gone while it's edited (its row scrolled far out of the rows built, or the table closed): what
-  // was typed is saved, as the keyboard leaving the cell would save it.
-  const editingNow = useRef(editing);
-  editingNow.current = editing;
-  const commitNow = useRef(commit);
-  commitNow.current = commit;
-  useEffect(
-    () => () => {
-      if (editingNow.current) commitNow.current(draftNow.current, "blur");
+  // was typed is saved, as the keyboard leaving the cell would save it. The window left: saved, and
+  // still open; cancelled after, the cell has what it had before.
+  useTyped(
+    editing,
+    {
+      finish: () => void commit(draftNow.current, "blur"),
+      keep: () => {
+        const raw = draftNow.current;
+        const result = commitDraft(field, value, asFormula ? FORMULA_PREFIX + raw : raw, "blur", queried.current, formula);
+        if (result.kind !== "save" && result.kind !== "formula") return;
+        before.current ??= { value, own: formula?.own };
+        if (result.kind === "save") onCommit(result.value);
+        else formula?.onSet(result.expr);
+      },
     },
-    [],
+    closed,
   );
 
   const shown = <CellValue field={field} value={value} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={lines} xalign={xalign} />;
@@ -452,6 +476,11 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
               onKeyPressed={(keyval, _code, state) => {
                 if (keyval === Gdk.KEY_Escape) {
                   close();
+                  // Kept while the window was away: what was there before it is put back.
+                  const had = before.current;
+                  before.current = null;
+                  if (had && had.own !== undefined) formula?.onSet(had.own);
+                  else if (had) onCommit(had.value);
                   onEditEnd?.("escape");
                   return true;
                 }

@@ -124,7 +124,6 @@ export default function TableScreen() {
     // Android: only a formula (a formula column's, or a cell's own) leaves its cell, for the bar above the keyboard; every other cell edits in place.
     formulasOnly: !GLASS,
     ownFormulas: !GLASS,
-    drafts: app?.drafts,
   });
   // Android's formula bar, while it's open: room under the table for a low cell to scroll clear of it.
   const formulaRoom = !GLASS && glass.props.state.kind === "editing" ? glass.reserve : 0;
@@ -197,12 +196,9 @@ export default function TableScreen() {
   if (!app || !callbacks) return null;
   const { state, dispatch, derived, labelOf, indexed } = app;
   back.current.go = () => {
-    // A formula half written in the bar above the keyboard: Back closes it as Cancel does (the
-    // first Back, while the keyboard is up, puts the keyboard away).
-    if (glass.props.state.kind === "editing") {
-      glass.props.onCancel?.();
-      return true;
-    }
+    // A formula half written in the bar above the keyboard: Back closes it, keeping what's typed (✕ is what
+    // cancels). The first Back, while the keyboard is up, puts the keyboard away.
+    if (glass.leave()) return true;
     if (!derived.canGoBack) return false;
     dispatch({ type: "back" });
     return true;

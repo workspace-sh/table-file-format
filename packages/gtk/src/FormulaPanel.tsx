@@ -7,8 +7,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { AdwActionRow, AdwDialog, AdwHeaderBar, AdwPreferencesGroup, AdwSwitchRow, AdwToolbarView } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
 import { printFormula, type ComputeOptions, type Field, type Grid, type ParsedTable, type Row } from "@workspace.sh/table-core";
-import { explainFormula, formulaDraftOf, LOOP_ITERATION, loopNote, useDisplaySettings } from "@workspace.sh/table-ui/shared";
-import { useState } from "react";
+import { explainFormula, FORMULA_DIALECT, formulaDraftOf, storedAsTyped, useTyped, LOOP_ITERATION, loopNote, useDisplaySettings } from "@workspace.sh/table-ui/shared";
+import { useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
 import { columnsFor, FormulaEntry } from "./FormulaEntry.js";
 
@@ -55,15 +55,37 @@ export function FormulaPanel({ field, row, fields, relatedTables, onSave, onClos
   const byName = new Map(fields.map((f) => [f.name, f]));
   const status = explained.status;
   const canSave = rowOnly ? !!onSaveRow && explained.saveRow !== undefined : !!onSave && !!explained.save;
+  // Saved, or closed by its ✕ or Escape, which let go of what's typed. The table left with it open: kept as it stands (D65).
+  const ended = useRef(false);
+  const [opened] = useState(draft);
+  const before = useRef<(() => void) | null>(null);
+  const keep = () => {
+    const expr = storedAsTyped(draft, fields.map((f) => f.name), grid);
+    if (rowOnly) {
+      before.current ??= () => onSaveRow?.(own ?? null);
+      onSaveRow?.(explained.saveRow ?? expr);
+    } else {
+      before.current ??= () => onSave?.({ computed: field.computed });
+      onSave?.(explained.save ?? { computed: { expr, dialect: FORMULA_DIALECT } });
+    }
+  };
+  useTyped(!!onSave && draft !== opened, { finish: keep, keep }, ended);
+  const closed = () => {
+    // Kept while the window was away, and then let go of: what was there before is put back.
+    if (!ended.current) before.current?.();
+    ended.current = true;
+    onClose();
+  };
   const save = () => {
     if (!canSave) return;
+    ended.current = true;
     if (rowOnly) onSaveRow!(explained.saveRow!);
     else onSave!(explained.save!);
     onClose();
   };
 
   return (
-    <AdwDialog title={field.title ?? field.name} contentWidth={460} onClosed={onClose}>
+    <AdwDialog title={field.title ?? field.name} contentWidth={460} onClosed={closed}>
       <AdwToolbarView
         topBar={<AdwHeaderBar />}
         bottomBar={
@@ -72,6 +94,7 @@ export function FormulaPanel({ field, row, fields, relatedTables, onSave, onClos
               <GtkButton
                 label="Use the Column's Formula"
                 onClicked={() => {
+                  ended.current = true;
                   onSaveRow(null);
                   onClose();
                 }}

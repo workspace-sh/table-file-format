@@ -697,7 +697,7 @@ test("viewCallbacks dispatch the named actions, with the adapter's ids", () => {
     { type: "deleteRow", rowId: "xsdxifzn73ohismzm8q5uri8fe" },
     { type: "openPage", rowId: "ryumw55g4nqi7ytmzrudb7fyru" },
     { type: "follow", target: { key: "crm/deals", viewId: "hnmryzi51j6jz", openBody: null } },
-    { type: "addChoice", name: "status", value: "New" },
+    { type: "addChoice", name: "status", value: "New", table: start().active },
   ]);
 });
 
