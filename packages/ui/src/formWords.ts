@@ -400,7 +400,12 @@ function lengthWords(iso: string, locale?: string): string | null {
   try {
     const said = (["year", "month", "week", "day", "hour", "minute", "second"] as const).flatMap((unit, i) => {
       const n = parts[i + 1];
-      return n === undefined ? [] : [new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(Number(n.replace(",", ".")))];
+      if (n === undefined) return [];
+      const count = Number(n.replace(",", "."));
+      const format = new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" });
+      // The iPhone's gives every count its singular: "3 month".
+      if (/^en\b/.test(format.resolvedOptions().locale)) return [`${new Intl.NumberFormat(locale).format(count)} ${unit}${count === 1 ? "" : "s"}`];
+      return [format.format(count)];
     });
     return said.length > 0 ? said.join(" ") : null;
   } catch {

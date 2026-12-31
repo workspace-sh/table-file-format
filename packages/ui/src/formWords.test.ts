@@ -76,3 +76,14 @@ test("a link within the form stays a link, and is never an address", () => {
   assert.equal(linksWithin("[a](#b)"), true);
   assert.equal(linksWithin("![a](#b) [c](https://example.org/#d)"), false);
 });
+
+test("a length of time is plural where it should be, though the device's own words aren't", (t) => {
+  const Real = Intl.NumberFormat;
+  // As an iPhone's Hermes says a unit: always in the singular.
+  t.mock.method(Intl, "NumberFormat", function (locale?: string, options?: Intl.NumberFormatOptions) {
+    const made = new Real(locale, options);
+    return options?.style === "unit" ? { format: (n: number) => `${n} ${options.unit}`, resolvedOptions: () => made.resolvedOptions() } : made;
+  } as never);
+  const said = (time: string) => formFormat("en-GB").bound("duration", time);
+  assert.deepEqual(["P3M", "P1M", "P1Y", "P2Y6M", "P1DT2H"].map(said), ["3 months", "1 month", "1 year", "2 years 6 months", "1 day 2 hours"]);
+});
