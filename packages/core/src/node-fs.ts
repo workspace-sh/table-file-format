@@ -19,8 +19,21 @@ export const nodeFs: TableFs = {
     }
   },
   writeText: (path, content) => writeFile(path, content),
-  // rename(2): replaces an existing target atomically.
-  rename: (from, to) => rename(from, to),
+  // rename(2): replaces an existing target atomically. On the disk first, or a power cut could leave an empty file
+  // where the old one was; and read by whoever read the one it takes the place of.
+  async rename(from, to) {
+    const now = await stat(to).catch(() => null);
+    const file = await open(from, "r");
+    try {
+      if ((await file.stat()).isFile()) {
+        if (now?.isFile()) await file.chmod(now.mode & 0o777);
+        await file.sync();
+      }
+    } finally {
+      await file.close();
+    }
+    await rename(from, to);
+  },
   mkdir: async (path) => {
     await mkdir(path, { recursive: true });
   },
