@@ -433,9 +433,13 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
   };
   // The address it opened at starts its history; one asked for later is a step.
   const opened = useRef(false);
+  // Whether it's at the view it opens on. Before that the state is still on the file's first view, which a host
+  // mustn't hear of: one that's a form put the page's title away and back as the table opened.
+  const [placed, setPlaced] = useState(false);
   useEffect(() => {
     if (at) goTo(at.address, !opened.current);
     opened.current = true;
+    setPlaced(true);
     // Each request once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at?.n]);
@@ -578,7 +582,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
   return (
     <DisplaySettingsProvider value={shownDisplay}>
       {chrome?.(file)}
-      {onChrome ? <ChromeUp chrome={file} onChrome={onChrome} /> : null}
+      {onChrome && placed ? <ChromeUp chrome={file} onChrome={onChrome} /> : null}
       <AskedOfViewContext.Provider value={asked}>
       <OptionsInBar.Provider value={optionsInBar === true}>
       <LayoutView
