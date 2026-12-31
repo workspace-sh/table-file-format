@@ -10,7 +10,7 @@
 // are, so a table of a million rows opens and saves for what its bytes cost.
 
 import { isAttachmentFile, packTableFileFrom, takeFromTableFile, unpackTableFileTo } from "@workspace.sh/table-core";
-import { joinPath, type TableFs } from "@workspace.sh/table-core/io";
+import { joinPath, replaceWhole, type TableFs } from "@workspace.sh/table-core/io";
 import type { Confirm } from "./confirm.ts";
 
 /** A short, stable name for a path, for its working folder: FNV-1a, 32 bits, as hex. */
@@ -187,47 +187,25 @@ export function singleFilePacker(
 }
 
 /**
- * `fs`, telling `seen` the bytes a pack of `target` writes (beside it, as
- * `<target>.tmp`, before renaming it over): the packed file's, for its
- * `archiveStamp` (IndexHost.packedAs), without reading the file back.
+ * `fs`, telling `seen` the bytes a pack of `target` writes: the packed
+ * file's, for its `archiveStamp` (IndexHost.packedAs), without reading the file back.
  */
 export function watchingPackFs(fs: TableFs, target: string, seen: (bytes: Uint8Array) => void): TableFs {
-  const staged = `${target}.tmp`;
   return {
     ...fs,
-    async writeBytes(path, bytes) {
-      if (path === staged) seen(bytes);
-      await fs.writeBytes!(path, bytes);
+    async replace(path, bytes) {
+      if (path === target) seen(bytes);
+      await replaceWhole(fs, path, bytes);
     },
   };
 }
 
 /**
- * `fs`, except that a pack's last step (the file written to `<target>.tmp`
- * and renamed over `target`) is one `replace` of the target with its bytes
- * instead: a file the system gave the app (iOS's document picker) is the
+ * `fs`, except that a pack writes `target` with one `replace` of it: a file the system gave the app (iOS's document picker) is the
  * app's to replace, the folder it's in isn't.
  */
 export function replacingFs(fs: TableFs, target: string, replace: (bytes: Uint8Array) => Promise<void>): TableFs {
-  const staged = `${target}.tmp`;
-  let pending: Uint8Array | null = null;
-  return {
-    ...fs,
-    async writeBytes(path, bytes) {
-      if (path === staged) pending = bytes;
-      else await fs.writeBytes!(path, bytes);
-    },
-    async rename(from, to) {
-      if (from !== staged || !pending) return fs.rename(from, to);
-      const bytes = pending;
-      pending = null;
-      await replace(bytes);
-    },
-    async remove(path) {
-      if (path === staged) pending = null;
-      else await fs.remove(path);
-    },
-  };
+  return { ...fs, replace: (path, bytes) => (path === target ? replace(bytes) : replaceWhole(fs, path, bytes)) };
 }
 
 /**

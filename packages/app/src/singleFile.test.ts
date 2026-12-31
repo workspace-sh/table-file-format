@@ -144,9 +144,8 @@ test("replacingFs writes a pack's file in one replace, and leaves everything els
   const r = replacingFs(m, "/docs/a.table", async (bytes) => {
     replaced.push(bytes);
   });
-  await r.writeBytes!("/docs/a.table.tmp", new Uint8Array([1, 2]));
-  await r.writeBytes!("/docs/other.bin", new Uint8Array([3]));
-  await r.rename("/docs/a.table.tmp", "/docs/a.table");
+  await r.replace!("/docs/a.table", new Uint8Array([1, 2]));
+  await r.replace!("/docs/other.bin", new Uint8Array([3]));
   assert.deepEqual(replaced.map((b) => [...b]), [[1, 2]]);
   assert.deepEqual([...(await m.readBytes!("/docs/other.bin"))!], [3]);
   assert.equal(await m.readBytes!("/docs/a.table.tmp"), null);
