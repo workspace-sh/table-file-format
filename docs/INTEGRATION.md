@@ -271,9 +271,17 @@ file for good (SPEC section 15).
   undone, so ask, and wait a few seconds, before you do. It leaves the undo
   of every table without it. A history the app keeps itself is
   `eraseStoredHistory`'s.
+- **With a table view:** give it `erase` (`TableFileView`, table-gtk's
+  `TableFile`), for whoever may, and a row's and a cell's menu offer it. The
+  view asks first; `erase` then says what to erase, and erasing it is yours.
+- **Changes you keep:** `new Erased(erased, schema).change(change)` gives one
+  back without what was erased, or null.
 - **An index** forgets when its host's `ensure` next runs, which makes it
   again: run it straight after. Save an index's rows before the bundle's other
   files, so its host doesn't take the erasure for a change made elsewhere.
+- **Copies your app keeps** elsewhere: `forgetErased` of the index host for
+  the large tables in its own folders, `removeIndexesOf` for an index beside a
+  table's files (Node), and `clear` of `previewFiles`.
 
 ## Minimum viable reader (non-JS consumers)
 
