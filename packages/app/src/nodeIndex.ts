@@ -14,7 +14,7 @@ import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 
 import { canBeIndexed, INDEXED_FROM, pagesOf } from "./indexed.ts";
 import { rowFilePlacer, rowFileStarts, setRowFileStarts } from "./rowFilesIndexed.ts";
-import { NOT_TAKEN_IN, rowsServer, type RowsRequest } from "./remoteRows.ts";
+import { FILES_CHANGED, NOT_TAKEN_IN, rowsServer, type RowsRequest } from "./remoteRows.ts";
 
 /** What an app asks of a bundle's index: the indexer's SqlDriver, and the work on files that goes with it. */
 export interface IndexHost extends SqlDriver {
@@ -113,6 +113,42 @@ export function mayHoldRows(tableDir: string, rows: number): boolean {
     return false;
   }
 }
+
+/** A file as it is, without reading it: its size, its time to the finest the system gives, and which it is, as one put in its place is another whatever the clock says. */
+const stampOf = (path: string, name: string): string => {
+  const s = statSync(path, { bigint: true });
+  return `${name}=${s.size}.${s.mtimeNs}.${s.ino}`;
+};
+const oneOf = (stamps: string[]): string => [...stamps].sort().join("\n");
+/** What a save of a table's rows would write over (its rows files, its cells' own formulas, formatVersion 1's one file), as it is now: the same again means nothing has written it since. */
+const filesStamp = (tableDir: string): string => {
+  const inside = (dir: string) => (existsSync(join(tableDir, dir)) ? rowsFileOrder(readdirSync(join(tableDir, dir))).map((name) => `${dir}/${name}`) : []);
+  const legacy = existsSync(join(tableDir, LEGACY_ROWS_FILE)) ? [LEGACY_ROWS_FILE] : [];
+  return oneOf([...inside(ROWS_DIR), ...inside(CELLS_DIR), ...legacy].map((name) => stampOf(join(tableDir, name), name)));
+};
+
+/**
+ * The files of each table in the `.table` folder at `dir`, as they are now:
+ * said with a change made elsewhere to it (ChangesElsewhere.tell's `at`), for
+ * its index to know one it hasn't been told of. Undefined where it can't be said.
+ */
+export function tablesStamp(dir: string): string | undefined {
+  try {
+    const tables = readdirSync(join(dir, "tables"), { withFileTypes: true }).filter((e) => e.isDirectory());
+    return JSON.stringify(Object.fromEntries(tables.map((e) => [e.name, filesStamp(join(dir, "tables", e.name))])));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Of `tablesStamp`'s, one table's. */
+const stampIn = (at: string | undefined, name: string): string | undefined => {
+  try {
+    return at === undefined ? undefined : (JSON.parse(at) as Record<string, string>)[name];
+  } catch {
+    return undefined;
+  }
+};
 
 const bodyFiles = (tableDir: string): string[] => {
   try {
@@ -331,14 +367,16 @@ async function writeWhatWasLeft(db: SqlDriver, name: string, tableDir: string, s
  * letters in the middle), and a file left without rows removed. Each file
  * is written beside itself and renamed over it, and only once every file
  * is written. `stop` is asked before each piece: true leaves the files as
- * they were, and gives false.
+ * they were, and gives false. `from`: what they're to be still as they're
+ * replaced (filesStamp), or it throws FILES_CHANGED and leaves them; `now`
+ * hears what they are after.
  */
 export async function saveTableRows(
   db: SqlDriver,
   name: string,
   tableDir: string,
   omit: string[] = [],
-  options: { stop?: () => boolean; batchSize?: number; limit?: number } = {},
+  options: { stop?: () => boolean; batchSize?: number; limit?: number; from?: string; now?: (stamp: string) => void } = {},
 ): Promise<boolean> {
   const limit = options.limit ?? ROWS_FILE_BYTES;
   const schema = JSON.parse(readFileSync(join(tableDir, "schema.json"), "utf8")) as TableSchema;
@@ -407,22 +445,32 @@ export async function saveTableRows(
   const names = written.map((w) => w.name);
   await db.exec(SAVING);
   await db.run("insert or replace into _saving(tbl, files, at) values(?, ?, ?)", [name, JSON.stringify(names), Date.now()]);
+  // Cells' own formulas (D52), out of the index into cells/: one file, or none when there are none.
+  const cellsText = await storedCellsText(db, { name, schema });
+  // From here to the last file in its place nothing else here runs: what's looked at is what's written over.
+  if (options.from !== undefined && filesStamp(tableDir) !== options.from) {
+    for (const n of names) rmSync(join(dir, staged(n)), { force: true });
+    await db.run("delete from _saving where tbl = ?", [name]);
+    throw new Error(FILES_CHANGED);
+  }
+  // Taken before they're put there: one written over since is then seen to be another.
+  const put = names.map((n) => stampOf(join(dir, staged(n)), `${ROWS_DIR}/${n}`));
   // Files left without rows go, and formatVersion 1's rows.ndjson, now in rows/.
   putInPlace(dir, names);
   rmSync(join(tableDir, LEGACY_ROWS_FILE), { force: true });
-  await setRowFileStarts(db, name, written);
-  // Cells' own formulas (D52), out of the index into cells/: one file, or none when there are none.
-  const cellsText = await storedCellsText(db, { name, schema });
   const cellsDir = join(tableDir, CELLS_DIR);
   if (cellsText) {
     mkdirSync(cellsDir, { recursive: true });
     writeFileSync(join(cellsDir, `${FIRST_ROWS_FILE}.tmp`), cellsText);
+    put.push(stampOf(join(cellsDir, `${FIRST_ROWS_FILE}.tmp`), `${CELLS_DIR}/${FIRST_ROWS_FILE}`));
     renameSync(join(cellsDir, `${FIRST_ROWS_FILE}.tmp`), join(cellsDir, FIRST_ROWS_FILE));
   }
   if (existsSync(cellsDir)) {
     for (const old of readdirSync(cellsDir)) if (!cellsText || old !== FIRST_ROWS_FILE) rmSync(join(cellsDir, old), { force: true });
     if (!cellsText) rmSync(cellsDir, { recursive: true, force: true });
   }
+  options.now?.(oneOf(put));
+  await setRowFileStarts(db, name, written);
   return true;
 }
 
@@ -502,8 +550,14 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
   const unwritten = new Map<string, Extract<RowsRequest, { ask: "edits" }>[]>();
   // Tables whose files have something changed elsewhere that their index hasn't: written nowhere until it's built again.
   const behind = new Set<string>();
+  // What each table's files were when its index last had what's in them: as it was made, took in a change, or wrote them.
+  const stamps = new Map<string, string>();
+  const dirs = new Map<string, string>();
   const built = async (name: string, tableDir: string, onProgress?: (done: number, total: number) => void): Promise<number> => {
     behind.add(name);
+    // Before they're read: written meanwhile, they differ from this.
+    const from = filesStamp(tableDir);
+    dirs.set(name, tableDir);
     let count = await buildTableIndex(db, name, tableDir, onProgress);
     // Every one there is by then, one made meanwhile included.
     for (let i = 0; i < (unwritten.get(name)?.length ?? 0); i++) {
@@ -515,20 +569,28 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
       count = ((await serve({ ...asked, edits: mine })) as { count: number }).count;
     }
     behind.delete(name);
+    stamps.set(name, from);
     return count;
   };
   // Saves under way: closing waits for them, so none is cut off by its own app.
   const saving = new Set<Promise<void>>();
   async function saveNow(name: string, tableDir: string, rows: boolean, omit?: string[], wholeFile?: boolean): Promise<boolean> {
     if (behind.has(name)) throw new Error(NOT_TAKEN_IN);
+    const from = stamps.get(name);
+    const asSeen = () => {
+      if (stamps.has(name) && filesStamp(tableDir) !== stamps.get(name)) throw new Error(FILES_CHANGED);
+    };
+    asSeen();
     const had = edits.get(name) ?? 0;
     const written = unwritten.get(name)?.length ?? 0;
     const editedSince = () => !wholeFile && (edits.get(name) ?? 0) !== had;
     // Read through `db`: a piece of rows in each turn, the rest of what's asked between them.
-    if (rows && !(await saveTableRows(db, name, tableDir, omit, { stop: editedSince, ...(saveBatch ? { batchSize: saveBatch } : {}) }))) return false;
+    if (rows && !(await saveTableRows(db, name, tableDir, omit, { stop: editedSince, ...(saveBatch ? { batchSize: saveBatch } : {}), ...(from === undefined ? {} : { from }), now: (stamp) => void stamps.set(name, stamp) }))) return false;
     if (rows) unwritten.get(name)?.splice(0, written);
     const keys = await fileKeys(tableDir);
     const key = keys.content;
+    // Written since by something else: what was just read isn't what this wrote.
+    asSeen();
     // The rows are in the files whatever happens next; an edit since has given the index another key.
     if (rows) await filesAre(db, name, keys);
     // Stamped in one turn with the last look, so no edit comes between them:
@@ -553,6 +615,10 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
         behind.add(name);
         return serve(request).then((made) => {
           if (made && !was) behind.delete(name);
+          // It has all they hold only if they're still as they were with this in them: written since, there's more to come.
+          const at = stampIn(request.at, name);
+          const dir = dirs.get(name);
+          if (made && at !== undefined && dir !== undefined && filesStamp(dir) === at) stamps.set(name, at);
           return made;
         });
       }
@@ -574,9 +640,14 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
     async ensure(name, tableDir, onProgress) {
       const schema = JSON.parse(readFileSync(join(tableDir, "schema.json"), "utf8")) as TableSchema;
       if (!behind.has(name)) await writeWhatWasLeft(db, name, tableDir, schema);
+      const from = filesStamp(tableDir);
       const fresh = !behind.has(name) && !(await isIndexStale(db, name, await tableContentKey(tableDir)));
       const held = fresh ? await queryIndex(db, { name, schema }) : null;
-      if (held) return held.count;
+      if (held) {
+        stamps.set(name, from);
+        dirs.set(name, tableDir);
+        return held.count;
+      }
       const count = await built(name, tableDir, onProgress);
       // The build is in the file itself, not left in its journal beside it.
       await db.exec("pragma wal_checkpoint(truncate)");

@@ -44,6 +44,43 @@ export function noteWriting(path: string, write: Promise<unknown>): void {
   });
 }
 
+const turns = new Map<string, Promise<void>>();
+let placeOf = (path: string): string => {
+  if (!path.startsWith("file://")) return path;
+  try {
+    return decodeURIComponent(path.slice("file://".length));
+  } catch {
+    return path.slice("file://".length);
+  }
+};
+
+/** What makes one path of the ways a file's can be written, where the platform knows more (a folder reached through a link). */
+export function turnsAt(place: (path: string) => string): void {
+  placeOf = place;
+}
+
+/**
+ * Write the table at `path` (a single file's own path, else its folder) in
+ * its turn: one write at a time, whether a view's save or a sync's, so
+ * neither is made over the other. A sync tells its views what it wrote in the
+ * same turn, and the save after it has that. Reads wait for it (`settled`).
+ * Never from inside another turn at the same table, which would wait for itself.
+ */
+export function inTurnAt<T>(path: string, write: () => Promise<T>): Promise<T> {
+  const place = placeOf(path).replace(/\/+$/, "");
+  const done = (turns.get(place) ?? Promise.resolve()).then(write);
+  const after = done.then(
+    () => undefined,
+    () => undefined,
+  );
+  turns.set(place, after);
+  void after.then(() => {
+    if (turns.get(place) === after) turns.delete(place);
+  });
+  noteWriting(path, done);
+  return done;
+}
+
 /** When every write of the file at `path` that was under way has ended. */
 export function settled(path: string): Promise<void> {
   return writing.get(path) ?? Promise.resolve();
