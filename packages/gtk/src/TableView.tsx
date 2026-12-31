@@ -71,7 +71,6 @@ import {
   ADD_FIELD_WIDTH,
   SQUEEZED_CELL_WIDTH,
   type FieldAction,
-  type RowAction,
   resizedColumnWidth,
   rowHeightOf,
   snappedRowHeight,
@@ -98,6 +97,7 @@ import { styles, tintClass, useDark } from "./theme.js";
 import { useRowColors } from "./rowColors.js";
 import { drawnOf, NO_LIMIT, scrollerHeight, useEmbedded } from "./embedded.js";
 import { gridKeyOf } from "./gridKeys.js";
+import { isMenuKey, rowMenu } from "./RowMenu.js";
 import { Steady } from "./steady.js";
 
 /** The web grid's rule for the chrome: its two outer borders. */
@@ -235,45 +235,6 @@ function Cell({
       {children}
     </GtkBox>
   );
-}
-
-/** The row menu's entries, by what the table was given to do. */
-/** The row's own action for each of table-ui/shared's row actions. */
-const ROW_ACTION: Record<RowAction["id"], string> = {
-  // A held answer's ("To review").
-  "add-to-table": "row.add",
-  // Never listed here: GTK has no sheet to change an answer in, so it is added and then changed.
-  "change-and-add": "row.change",
-  "open-page": "row.open",
-  "add-page": "row.open",
-  "insert-above": "row.above",
-  "insert-below": "row.below",
-  "cell-note": "row.note",
-  // Never listed here: a cell's formula is typed in the cell, so no onCellFormula is passed.
-  "cell-formula": "row.formula",
-  "merge-cells": "row.merge",
-  // Never listed here yet: GTK's grid has no range selection.
-  "merge-range": "row.merge-range",
-  "unmerge-cells": "row.unmerge",
-  "hide-row": "row.hide",
-  "fit-row": "row.fit",
-  "reset-row-height": "row.reset-height",
-  delete: "row.delete",
-  erase: "row.erase",
-  "erase-cell": "row.erase-cell",
-  kept: "row.kept",
-};
-
-/**
- * The row menu: table-ui/shared's rowActions, with the same labels as
- * on the web, the Mac and phones, in sections: the page, inserting,
- * deleting.
- */
-function rowMenu(actions: RowAction[]): MenuItem[] {
-  const section = (ids: RowAction["id"][]) => actions.filter((a) => ids.includes(a.id)).map((a) => ({ label: a.label, action: ROW_ACTION[a.id] }));
-  return [section(["add-to-table"]), section(["open-page", "add-page", "cell-note", "merge-cells", "unmerge-cells"]), section(["insert-above", "insert-below"]), section(["hide-row", "fit-row", "reset-row-height"]), section(["kept"]), section(["delete"]), section(["erase-cell", "erase"])]
-    .filter((items) => items.length > 0)
-    .map((items) => ({ section: items }));
 }
 
 /**
@@ -592,14 +553,14 @@ export type GtkTableViewProps = ViewProps & {
   onScrollPlace?: (top: ScrollPlace) => void;
   /**
    * `edit`: a cell of text is opened to type in, as the press that chose it would have, with `text` typed in it.
-   * `menu`: the menu of the cell's row is opened, or with a field alone, of its header.
+   * `menu`: the menu of the cell's row, or a card's, is opened, or with a field alone, of its header.
    */
   restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean; text?: string; menu?: boolean } | null;
   /**
-   * For a table drawn from its preview: a cell or a header was right-clicked. Given, no menu is opened
+   * For a table drawn from its preview: a cell, a header or a card (its row alone) was right-clicked. Given, no menu is opened
    * here, where nothing in one would do anything: the table that takes its place opens it (`restorePlace.menu`).
    */
-  onMenuAsked?: (at: { rowId?: string; field: string }) => void;
+  onMenuAsked?: (at: { rowId?: string; field?: string }) => void;
   /** Cells that break the table's rules, as `row\u0000field`: marked, to be found. */
   problemCells?: ReadonlySet<string>;
   /** The cell the keyboard is on, as it moves: null when none is. */
@@ -1604,7 +1565,7 @@ export function TableView({
     const focus = (cells.current.values().next().value?.getRoot() as Gtk.Window | undefined)?.getFocus();
     const key = [...cells.current].find(([, widget]) => widget === focus)?.[0];
     // The Menu key, or Shift+F10: the row's menu, as a right-click opens it.
-    if (key && (keyval === Gdk.KEY_Menu || (keyval === Gdk.KEY_F10 && (state & Gdk.ModifierType.SHIFT_MASK) !== 0))) {
+    if (key && isMenuKey(keyval, state)) {
       const menu = rowMenus.current.get(key.split("\u0000")[0]!);
       if (!menu) return false;
       menu();

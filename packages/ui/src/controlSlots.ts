@@ -7,7 +7,9 @@
 import type { TableFormProps } from "./formPicture";
 import type { ViewProps } from "./viewProps";
 import type { ComponentType, ForwardRefExoticComponent, ReactElement, ReactNode, RefAttributes } from "react";
+import type { View } from "@workspace.sh/table-core";
 import type { AnchorRect } from "./internal/anchorRect";
+import { hiddenPatch } from "./viewEdit";
 
 /** An entry of a menu the platform draws: a row's, or a column's. */
 interface Action<Id extends string> {
@@ -539,6 +541,38 @@ export function rowActions(
   if (onEraseCell) actions.push({ id: "erase-cell", label: "Erase Cell…", symbol: ERASE, destructive: true, onSelect: onEraseCell });
   if (onEraseRow) actions.push({ id: "erase", label: "Erase Row…", symbol: ERASE, destructive: true, onSelect: () => onEraseRow(rowId) });
   return actions;
+}
+
+/**
+ * What a row shown as a card offers (a gallery's, a board's, a list's, a calendar's entry): the
+ * row's own menu, without what only a table has (its height, its cells, a place to insert at).
+ */
+export function cardActions(
+  rowId: string,
+  view: Pick<View, "hidden">,
+  can: {
+    bodies?: Record<string, string> | undefined;
+    onOpenBody?: ((rowId: string) => void) | undefined;
+    onDeleteRow?: ((rowId: string) => void) | undefined;
+    onUpdateView?: ((patch: Partial<View>) => void) | undefined;
+    onAddToTable?: ((rowIds: string[]) => void) | undefined;
+    onChangeAndAdd?: ((rowId: string) => void) | undefined;
+    onErase?: ViewProps["onErase"] | undefined;
+    kept?: ViewProps["kept"] | undefined;
+  },
+): RowAction[] {
+  const { bodies, onOpenBody, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd, onErase, kept } = can;
+  return rowActions(rowId, {
+    ...(onOpenBody ? { onOpenBody } : {}),
+    hasBody: bodies?.[rowId] !== undefined,
+    ...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {}),
+    ...(onChangeAndAdd ? { onChangeAndAdd } : {}),
+    // Held answers aren't hidden: they're added or deleted.
+    ...(onUpdateView && !onAddToTable ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {}),
+    ...(onDeleteRow ? { onDeleteRow } : {}),
+    ...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {}),
+    ...keptIn(kept, [rowId]),
+  });
 }
 
 const KEPT = { sf: "calendar.badge.clock", material: "event" };
