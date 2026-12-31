@@ -101,11 +101,10 @@ export interface CellEditSession {
   /** Save. Refused, the edit stays open with the reason (the draft can't be held). */
   save(text: string): { ok: true } | { ok: false; error: { message: string; fix?: string; replace?: string } };
   /**
-   * Save only if it would save as it stands, with nothing to say about it
-   * (the app is going to the background): true when saved. Otherwise
-   * nothing is said or remembered, and the edit stays open.
+   * Save what's typed as it stands and stay open: the app is being left, and
+   * may not come back. Cancelled after, the cell has what it had before.
    */
-  saveIfClean?(text: string): boolean;
+  keep?(text: string): void;
   /**
    * Empty the cell and end the edit, as the Delete key does on the web: a
    * single choice, a single link or a date, which have nothing to type away.
@@ -114,9 +113,8 @@ export interface CellEditSession {
   /** A formula's working with `draft`, for the editor to show on request. */
   details?(draft: string): FormulaDetails;
   /**
-   * The edit left unfinished (a tap on another cell): a formula is saved as it stands when it
-   * reads, error and all, so its cells show what's wrong. False when it doesn't read: nothing is
-   * stored, and the edit is discarded.
+   * The edit left unfinished (a tap on another cell, the table left): what's typed is saved as it stands, and its
+   * cell says what's wrong with it. False when there's nothing typed to save (a link, picked).
    */
   leave?(text: string): boolean;
   /** Discard the edit. */

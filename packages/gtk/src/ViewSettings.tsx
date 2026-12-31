@@ -102,7 +102,9 @@ import { StringList } from "./StringList.js";
 import { startAt } from "./startAt.js";
 import { growWithText } from "./textHeight.js";
 import { useSelected } from "./useSelected.js";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTyped } from "@workspace.sh/table-ui/shared";
+import { TypedRow } from "./TypedRow.js";
 
 const label = (f: Field) => f.title ?? f.name;
 
@@ -366,6 +368,9 @@ export function ViewSettings({ view, older, schema, onChange, onDelete, onClose,
     onAddField?.(madeField);
     setDraft(null);
   };
+  // Cancelled: what's typed and not yet taken goes with the rest. A question written and not added is, as it's closed.
+  const cancelled = useRef(false);
+  useTyped(!!madeField, { finish: () => madeField && onAddField?.(madeField) }, cancelled);
   const arrange = onArrange ?? onChange;
   const choices = viewFieldChoices(schema);
   const chartable = chartFields(choices.live);
@@ -392,10 +397,10 @@ export function ViewSettings({ view, older, schema, onChange, onDelete, onClose,
   return (
     <AdwDialog title="View Settings" contentWidth={560} contentHeight={640} onClosed={onClose}>
       {/* Changes are made as they're chosen; Cancel puts the view back as it was when this opened. */}
-      <AdwToolbarView topBar={<AdwHeaderBar start={onCancel ? <GtkButton label="Cancel" onClicked={onCancel} /> : undefined} />}>
+      <AdwToolbarView topBar={<AdwHeaderBar start={onCancel ? <GtkButton label="Cancel" onClicked={() => ((cancelled.current = true), onCancel())} /> : undefined} />}>
         <AdwPreferencesPage>
           <AdwPreferencesGroup key={revision}>
-            <AdwEntryRow title="Name" text={view.name} showApplyButton onApply={(row) => onChange({ name: row.getText() })} />
+            <TypedRow title="Name" text={view.name} cancelled={cancelled} onApply={(name) => onChange({ name })} />
             <Choice
               title="Layout"
               options={layouts}

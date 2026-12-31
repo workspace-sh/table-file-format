@@ -85,16 +85,7 @@ export interface GlassEditorOptions {
   ownFormulas?: boolean;
   /** No search at rest: the host has nothing to search yet (a document). */
   noSearch?: boolean;
-  /**
-   * Where an edit the app was sent away from is kept, by cell, when it
-   * couldn't be saved as it stood: it's there again when that cell is next
-   * edited, after a relaunch too.
-   */
-  drafts?: { get(cell: string): string | null; set(cell: string, draft: string | null): void };
 }
-
-/** A cell, as drafts are kept by. */
-const cellOf = (s: CellEditSession) => `${s.rowId}\u0000${s.name}`;
 
 /** Roughly how tall the editor stands above the keyboard, by what it shows. */
 function editorHeight(s: CellEditSession): number {
@@ -114,7 +105,7 @@ const EXPANDED = 300;
 /** Under the navigation bar: a cell above this is hidden behind it. */
 const TOP = 112;
 
-export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScrollBy, cellsLowerBy, formulasOnly, ownFormulas, noSearch, drafts, cellFix }: GlassEditorOptions) {
+export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScrollBy, cellsLowerBy, formulasOnly, ownFormulas, noSearch, cellFix }: GlassEditorOptions) {
   const [selection, setSelection] = useState<CellEditorSelection | null>(null);
   const [session, setSession] = useState<CellEditSession | null>(null);
   // The edit's removable prefix (a cell's own formula's "="), until the reader takes it away.
@@ -148,8 +139,6 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
   // from outside React's render.
   const typed = useRef("");
   const open = useRef<CellEditSession | null>(null);
-  const kept = useRef(drafts);
-  kept.current = drafts;
 
   const editor = useMemo<CellEditor>(
     () => ({
@@ -160,17 +149,14 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
       begin: (next) => {
         // A cell's own formula is a session with its `=` as a prefix that can be dropped.
         if (formulasOnly && next.mode !== "formula" && !(ownFormulas && next.dropPrefix)) return false;
-        // A draft kept when the app last went away from this cell: the edit starts from it.
-        const draft = next.choices || next.date ? null : (kept.current?.get(cellOf(next)) ?? null);
-        const started = draft !== null && draft !== next.initial ? { ...next, initial: draft } : next;
-        open.current = started;
-        typed.current = started.initial;
-        setSession(started);
+        open.current = next;
+        typed.current = next.initial;
+        setSession(next);
         setPrefixKept(true);
         setSearching(false);
         setMany(next.selectedMany ?? []);
         setShownDate(next.date?.shown ?? "");
-        setStatus(next.mode === "formula" || started !== next ? next.change(started.initial) : {});
+        setStatus(next.mode === "formula" ? next.change(next.initial) : {});
         return true;
       },
       end: (key) => {
@@ -242,9 +228,8 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
     [formulasOnly, ownFormulas],
   );
 
-  // Saved, discarded or handed on: its draft, if it had one, goes.
+  // Saved, discarded or handed on.
   const close = () => {
-    if (open.current) kept.current?.set(cellOf(open.current), null);
     open.current = null;
     setSession(null);
     setStatus({});
@@ -379,14 +364,6 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
       if (s) setStatus(s.change(text));
     },
     onSave: (text) => save(text),
-    // Sent away mid-edit: saved only if it saves as it stands; otherwise nothing is said, the edit
-    // stays open, and what's typed is kept as a draft, for a relaunch too.
-    onBackground: (text) => {
-      const s = open.current;
-      if (!s || s.choices || s.date) return;
-      if (text !== s.initial && s.saveIfClean?.(text)) close();
-      else if (text !== s.initial) kept.current?.set(cellOf(s), text);
-    },
     // Empty a single choice, link or date, and close: there's nothing left to edit.
     onClear: () => {
       open.current?.clear?.();
@@ -445,10 +422,22 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
     },
   };
 
+  // The edit left without ✕ or Save (Back, a tap on empty space): kept as it stands, as a tap on another cell keeps it.
+  const leave = (): boolean => {
+    const s = open.current;
+    if (!s) return false;
+    if (s.choices || s.date || !s.leave?.(typed.current)) s.cancel();
+    close();
+    Keyboard.dismiss();
+    return true;
+  };
+
   return {
     editor,
     bar,
     props,
+    /** Finish the edit under way, keeping what's typed: Android's Back. False when there's none. */
+    leave,
     /** The selected cell as the table reported it, for a host that says it in a form of its own (the Mac's inspector). */
     selection,
     /** Open the selected cell's field settings, as the bar's info does; false where the schema can't be edited. */
@@ -463,13 +452,9 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
     // one edit before opening the next, and dropping the room between them
     // would let the table spring back before the next cell is revealed.
     reserve: session || selection ? Math.max(session ? editorHeight(session) : 76, laidOut) + (session?.choices || session?.date ? 0 : keyboard) : 0,
-    /** A tap on empty space: save what was typed, close the editor, and deselect. */
+    /** A tap on empty space: keep what was typed, close the editor, and deselect. */
     dismiss: () => {
-      const s = open.current;
-      if (s) {
-        if (!s.choices && !s.date) save(typed.current);
-        else close();
-      }
+      leave();
       setSearching(false);
       Keyboard.dismiss();
       commands.current?.deselect();

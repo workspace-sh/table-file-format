@@ -50,7 +50,8 @@ import {
   EMPTY_TEXT,
 } from "./display";
 import type { ViewProps } from "./viewProps";
-import { cellFormulaText, commitDraft, storedAsTyped, currencySymbolOf, FORMULA_PREFIX, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled } from "./cellEdit";
+import { cellFormulaText, commitDraft, storedAsTyped, currencySymbolOf, FORMULA_PREFIX, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled, type Commit } from "./cellEdit";
+import { useTyped } from "./typing";
 import { isBlankValue } from "./fieldEdit";
 import { explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaInputCells, viewGrid } from "./formulaCell";
 import { useCellEditor, type CellEditSession } from "./cellEditor";
@@ -2676,6 +2677,8 @@ function EditableCell({
   // Once the edit is saved or cancelled, the input's blur (which fires as
   // it goes away) mustn't save the draft again over what was chosen.
   const closed = useRef(false);
+  // Saved or cancelled, said at once (useTyped). Not a cell given another row (below): that edit is still to be finished.
+  const ended = useRef(false);
   const inputRef = useRef<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null>(null);
   // Long text (a markdown string) is written in a box over the cell, where
   // lines have room; the cell itself is a row high. Measured from the cell.
@@ -2699,7 +2702,8 @@ function EditableCell({
   // one adds to it. Opened any other way, the whole value is selected.
   const caretAtEnd = useRef(false);
   // Given another row's cell (a recycled row): start again, as a new cell
-  // would. Closed, so the old input's blur as it goes saves nothing.
+  // would. Closed, so the old input's blur as it goes doesn't save to this one:
+  // what was typed there is saved to the row it was typed in (useTyped).
   const [heldFor, setHeldFor] = useState(rowKey);
   if (heldFor !== rowKey) {
     setHeldFor(rowKey);
@@ -2745,12 +2749,14 @@ function EditableCell({
   const startEdit = (text?: string, startFormula = false) => {
     if (editOutside?.(text, startFormula)) return;
     closed.current = false;
+    ended.current = false;
     caretAtEnd.current = text !== undefined;
     // A cell with its own formula is edited as that formula (D52), in the reader's syntax, its `=` outside the box.
     const own = text === undefined && formula?.own !== undefined;
     // Asked to start one (Android's Cell Formula…): an empty formula, its `=` outside the box.
     const starting = startFormula && formula !== undefined;
     setAsFormula(own || starting);
+    before.current = null;
     setDraft(starting ? "" : (text ?? (own ? cellFormulaText(formula!.own!, formula!.grid, formula!.syntax) : draftOf(value))));
     setProblem(null);
     queried.current = null;
@@ -2781,6 +2787,7 @@ function EditableCell({
       return false;
     }
     closed.current = true;
+    ended.current = true;
     setEditing(false);
     setProblem(null);
     if (result.kind === "dropped") return false;
@@ -2791,9 +2798,34 @@ function EditableCell({
 
   const cancel = () => {
     closed.current = true;
+    ended.current = true;
     setEditing(false);
     setProblem(null);
+    // Kept while the app was away: what was there before it is put back.
+    const had = before.current;
+    before.current = null;
+    if (had && had.own !== undefined) formula?.onSet(had.own);
+    else if (had) onCommit(had.value);
   };
+
+  // What the cell had when what's being typed was first kept with the edit still open (keepTyped).
+  const before = useRef<{ value: unknown; own: string | undefined } | null>(null);
+  useTyped(
+    editing,
+    {
+      // As a tap on another cell leaves it: the table left, another view shown, or its row scrolled away.
+      finish: () => void commit(draft, "blur"),
+      keep: () => {
+        const result = commitDraft(field, value, asFormula ? FORMULA_PREFIX + draft : draft, "blur", queried.current, formula);
+        if (result.kind !== "save" && result.kind !== "formula") return;
+        before.current ??= { value, own: formula?.own };
+        if (result.kind === "save") onCommit(result.value);
+        else formula?.onSet(result.expr);
+      },
+    },
+    ended,
+    rowKey,
+  );
 
   useEffect(() => {
     if (!autoEdit || readOnly) return;
@@ -3272,6 +3304,8 @@ function ListCell({
     void measureAnchor(anchor.current).then((r) => void (measuredAtPress.current = r));
   };
   const openPicker = async () => {
+    ended.current = false;
+    beforeKept.current = null;
     setText(listText(value));
     const ready = measuredAtPress.current;
     measuredAtPress.current = null;
@@ -3288,9 +3322,28 @@ function ListCell({
     if (open) optionRefs.current[0]?.focus?.();
   }, [open]);
   const close = (how: EditEnd) => {
+    ended.current = true;
     setOpen(false);
     onEditEnd?.(how);
   };
+  // A plain list, typed: kept as any cell's typing is.
+  const ended = useRef(false);
+  const typedList = () => {
+    const next = listFromText(text);
+    if (listText(next) !== listText(value)) onCommit(next);
+  };
+  const beforeKept = useRef<{ value: unknown } | null>(null);
+  useTyped(
+    open && options.length === 0,
+    {
+      finish: typedList,
+      keep: () => {
+        if (listText(listFromText(text)) !== listText(value)) beforeKept.current ??= { value };
+        typedList();
+      },
+    },
+    ended,
+  );
   // Up and down move between choices; Space or Enter toggles (the
   // button's own); Escape closes; Tab closes and moves across.
   const onPickerKey = (e: KeyEventLike) => {
@@ -3326,8 +3379,10 @@ function ListCell({
   if (!open) return shown;
   if (options.length === 0) {
     const commit = () => {
+      if (ended.current) return;
+      ended.current = true;
       setOpen(false);
-      onCommit(listFromText(text));
+      typedList();
     };
     return (
       <html.input
@@ -3349,7 +3404,11 @@ function ListCell({
           if (e.key === "Enter") {
             commit();
             onEditEnd?.("enter");
-          } else if (e.key === "Escape") close("escape");
+          } else if (e.key === "Escape") {
+            const had = beforeKept.current;
+            close("escape");
+            if (had) onCommit(had.value);
+          }
         }}
         style={styles.cellInput}
       />
@@ -3928,12 +3987,27 @@ export function TableView({
   const [barFormula, setBarFormula] = useState<{ rowId: string; name: string; draft: string } | null>(null);
   const barSession = useRef<CellEditSession | null>(null);
   const barSeq = useRef(0);
-  // Another view or table on screen (or this one gone): the open edit ends
-  // with it, discarded. Without this the editor kept editing a field that
-  // was no longer shown. Not saved: by now the app's active table may be
-  // another, and a save writes to the active table.
+  // Another view or table on screen (or this one gone): the open edit ends with it, kept as typed, in the table
+  // it was typed in (an edit says which). Without this the editor kept editing a field that was no longer shown.
+  const barTyped = barDraft?.text ?? barFormula?.draft;
+  useTyped(
+    barTyped !== undefined,
+    {
+      finish: () => {
+        const open = barSession.current;
+        if (!open) return;
+        if (!open.leave?.(barTyped!)) open.cancel();
+        barSession.current = null;
+        editor?.end(open.key);
+      },
+      keep: () => barSession.current?.keep?.(barTyped!),
+    },
+    undefined,
+    `${view.id}\u0000${tableKey ?? ""}`,
+  );
   useEffect(
     () => () => {
+      // A choice or a date, saved as it was picked: nothing typed.
       const open = barSession.current;
       if (!open) return;
       barSession.current = null;
@@ -5542,14 +5616,16 @@ export function TableView({
     if (field.computed) {
       if (!schemaEditable) return false;
       const g = grid ? { ...grid, here: rowId } : undefined;
+      // The column's formula as it is now: what was kept while the app was away is what the next save is a change to.
+      let has = field;
       const explain = (draft: string) =>
-        explainFormula({ field, row, fields: schema.fields, draft, editable: true, grid: g, allRows, computeOptions: { tables: relatedTables, self: tableKey } });
+        explainFormula({ field: has, row, fields: schema.fields, draft, editable: true, grid: g, allRows, computeOptions: { tables: relatedTables, self: tableKey } });
       const initial = formulaDraftOf(field, g, formulaSyntax);
       // The draft a problem was last said about: entered again, it's kept.
       let asked: string | null = null;
       const keepAsTyped = (t: string): { ok: true } => {
         const expr = storedAsTyped(t, schema.fields.map((f) => f.name), g);
-        if (expr !== (field.computed?.expr ?? "")) onUpdateField!(name, { computed: { expr, dialect: FORMULA_DIALECT } });
+        if (expr !== (has.computed?.expr ?? "")) onUpdateField!(name, { computed: { expr, dialect: FORMULA_DIALECT } });
         setBarFormula(null);
         barSession.current = null;
         return { ok: true };
@@ -5597,12 +5673,20 @@ export function TableView({
           barSession.current = null;
           return { ok: true };
         },
-        saveIfClean: (t) => explain(t).status?.kind !== "error" && session.save(t).ok,
+        keep: (t) => {
+          const ex = explain(t);
+          const expr = storedAsTyped(t, schema.fields.map((f) => f.name), g);
+          const patch = ex.status?.kind === "error" ? (expr !== (has.computed?.expr ?? "") ? { computed: { expr, dialect: FORMULA_DIALECT } } : undefined) : ex.save;
+          if (!patch) return;
+          onUpdateField!(name, patch);
+          has = { ...has, ...patch };
+        },
         // Left unfinished (a tap on another cell): kept as it stands, its cells saying what's wrong (D65).
         leave: (t) => keepAsTyped(t).ok,
         cancel: () => {
           setBarFormula(null);
           barSession.current = null;
+          if (has !== field) onUpdateField!(name, { computed: field.computed });
         },
         next: () => {},
       };
@@ -5623,6 +5707,14 @@ export function TableView({
         onSetCellFormula && !askedHere.has(name) && kind === "text" && !dated
           ? { fields: schema.fields, ...(grid ? { grid: { ...grid, here: rowId } } : {}), ...(own !== undefined ? { own } : {}) }
           : undefined;
+      // What the cell holds now: what was kept while the app was away is what the next save is a change to.
+      let has: unknown = row[name];
+      let kept = false;
+      const typedAs = (t: string, how: "key" | "blur", asked: string | null) => commitDraft(field, has, prefixed ? FORMULA_PREFIX + t : t, how, asked, cellFormula);
+      const put = (r: Commit) => {
+        if (r.kind === "save") onUpdateRow!(rowId, name, r.value);
+        if (r.kind === "formula") onSetCellFormula?.(rowId, name, r.expr);
+      };
       // Its own formula, its `=` drawn as the bar's prefix and put back on saving.
       // Or one started empty (Android's Cell Formula…), its `=` the prefix as for one it has.
       const starting = startFormula && cellFormula !== undefined;
@@ -5724,36 +5816,35 @@ export function TableView({
             return { ok: true };
           }
           // The `=` put back, unless the reader dropped it: then what's left is a value.
-          const r = commitDraft(field, row[name], prefixed ? FORMULA_PREFIX + t : t, "key", queried, cellFormula);
+          const r = typedAs(t, "key", queried);
           if (r.kind === "problem") {
             queried = r.queried;
             return { ok: false, error: { message: r.check.message, ...(r.check.suggestion ? { replace: r.check.suggestion } : {}) } };
           }
           setBarDraft(null);
           barSession.current = null;
-          if (r.kind === "save") onUpdateRow!(rowId, name, r.value);
-          if (r.kind === "formula") onSetCellFormula?.(rowId, name, r.expr);
+          put(r);
           return { ok: true };
         },
-        saveIfClean: (t) => {
-          if (linksOne) return false;
-          // Asked about afresh (no draft queried before): a problem or a question means it isn't saved.
-          const r = commitDraft(field, row[name], prefixed ? FORMULA_PREFIX + t : t, "key", null, cellFormula);
-          if (r.kind === "problem") return false;
-          setBarDraft(null);
-          barSession.current = null;
-          if (r.kind === "save") onUpdateRow!(rowId, name, r.value);
-          if (r.kind === "formula") onSetCellFormula?.(rowId, name, r.expr);
-          return true;
+        keep: (t) => {
+          if (linksOne) return;
+          const r = typedAs(t, "blur", queried);
+          if (r.kind !== "save" && r.kind !== "formula") return;
+          put(r);
+          kept = true;
+          has = r.kind === "save" ? r.value : has;
+          if (cellFormula) {
+            if (r.kind === "formula") cellFormula.own = r.expr;
+            else delete cellFormula.own;
+          }
         },
         // Left unfinished (a tap on another cell): kept as typed, as leaving a cell on the web keeps it (D65).
         leave: (t) => {
           if (linksOne) return false;
-          const r = commitDraft(field, row[name], prefixed ? FORMULA_PREFIX + t : t, "blur", queried, cellFormula);
+          const r = typedAs(t, "blur", queried);
           setBarDraft(null);
           barSession.current = null;
-          if (r.kind === "save") onUpdateRow!(rowId, name, r.value);
-          if (r.kind === "formula") onSetCellFormula?.(rowId, name, r.expr);
+          put(r);
           return true;
         },
         // Emptied as the Delete key does (the value goes, not ""), required or not:
@@ -5770,6 +5861,7 @@ export function TableView({
         cancel: () => {
           setBarDraft(null);
           barSession.current = null;
+          if (kept) put(own !== undefined ? { kind: "formula", expr: own } : { kind: "save", value: row[name] });
         },
         // Return: down a row, still editing, as a spreadsheet does.
         next: () => {

@@ -7,6 +7,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import type React from "react";
+import { useTyped } from "./typing";
 import { html, css } from "react-strict-dom";
 import { Select, Toggle, usePlatformControls } from "./PlatformControls";
 import type { ChartBucket, ChartType, Field, FilterOperator, TableSchema, View, ViewFilter, ViewFormSection, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
@@ -189,16 +190,30 @@ export function ViewSettings({
     setTextDraft(null);
   };
   const addingText: AddingText = { draft: textDraft, ready: !!textPatch, set: setTextDraft, add: addText };
-  // Done keeps a question written and not yet added; Cancel drops it with the rest.
-  const done = () => {
+  // Done keeps a question written and not yet added, and so does leaving the table; Cancel drops it with the rest.
+  const ended = useRef(false);
+  const takeTyped = () => {
     if (madeField) onAddField?.(madeField);
     // Text written and not yet added is kept too.
     if (textDraft) {
       const patch = addTextPatch(view, textDraft);
       if (patch) onChange(patch);
     }
+  };
+  const done = () => {
+    ended.current = true;
+    takeTyped();
     onClose?.();
   };
+  const cancel = onCancel && (() => {
+    ended.current = true;
+    onCancel();
+  });
+  useTyped(!!madeField || !!textPatch, { finish: takeTyped }, ended);
+  // Typed in again, where the settings stay open after Done (a Mac's inspector).
+  useEffect(() => {
+    ended.current = false;
+  }, [draft, textDraft]);
   // Words with nothing to make a column of yet (a choice with no options): Done waits.
   const unfinished = !!draft && draft.words.trim() !== "" && !madeField;
   const adding: AddingQuestion | undefined = onAddField ? { draft, ready: !!madeField, set: setDraft, add: addQuestion } : undefined;
@@ -805,7 +820,7 @@ export function ViewSettings({
         cancel={
           opened || openedText || openedAbout
             ? { label: "Back", onPress: () => (opened ? setEditing(null) : openedText ? setEditingText(null) : setAboutOpen(false)), back: true }
-            : onCancel && { label: "Cancel", onPress: onCancel }
+            : cancel && { label: "Cancel", onPress: cancel }
         }
         confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
@@ -826,7 +841,7 @@ export function ViewSettings({
       <SheetControl
         size="settings"
         title="View settings"
-        cancel={onCancel && { label: "Cancel", onPress: onCancel }}
+        cancel={cancel && { label: "Cancel", onPress: cancel }}
         confirm={{ label: "Done", onPress: done, disabled: unfinished }}
         dismissible
         onDismiss={done}

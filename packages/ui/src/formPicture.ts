@@ -101,6 +101,8 @@ export interface FormLead {
 /** What a sheet around a form asks of it. */
 export interface FormHandle {
   send: () => void;
+  /** What's filled in now, sent or not: as sending it would say it, unchecked. */
+  values: () => Record<string, unknown>;
 }
 
 /** The keyboard a text answer asks for, by the names SwiftUI's UIKit and AppKit share. */
@@ -271,6 +273,10 @@ export function draftNow(mode: "date" | "time" | "datetime", d: Date = new Date(
   return mode === "date" ? day : mode === "time" ? time : `${day}T${time}`;
 }
 
+/** What a form being filled in says now (FormHandle.values). */
+export const valuesNow = ({ state, context }: { state: FormState; context: { form: FormDefinition; locale?: string } }): Record<string, unknown> =>
+  entryValues(askedForm(context.form, state.drafts, context.locale), state.drafts, context.locale);
+
 /** A form, filled in on a native platform: its picture and what to do with an action. */
 export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail, facts, onOpen }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
@@ -357,7 +363,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
   }, [tell, goTo]);
 
   useEffect(() => {
-    if (handle) handle.current = { send };
+    if (handle) handle.current = { send, values: () => valuesNow(latest.current) };
   }, [handle, send]);
 
   const trailRef = useRef(trail);

@@ -1583,6 +1583,18 @@ wrong.
   in the cell itself, "Formula can't be read", so it's never an empty cell
   with no reason.
 - **Undo** puts back what was there before, as for any edit.
+- **Only the person cancels** (31 Dec 2026). ✕, Escape and a settings' Cancel
+  let go of what's typed; nothing else does. Leaving the table (Back, another
+  table or view, its file or window closed, the app quitting), or the editor
+  going for any other reason, finishes the edit as a tap on another cell does,
+  in the table it was typed in: a cell, a list, a formula, a column's or a
+  view's name, a choice or a question not yet added. An editor holding a draft
+  says so with `useTyped` (table-ui's `typing.ts`).
+- **The app or its window leaving the front** saves what's typed and leaves
+  the editor open (`keepTyped`), so it's there whether the app comes back or
+  is ended. Coming back, typing goes on; cancelling then puts back what was
+  there before. The others see what was typed so far meanwhile. An unfinished
+  draft kept only on the device was the other way, and was found by nobody.
 
 Considered and not taken: Excel's and Airtable's, refusing until it's fixed
 or cancelled, which is the lock or the loss; and a mix (keep what reads,

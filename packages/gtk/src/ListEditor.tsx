@@ -7,7 +7,7 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkCheckButton, GtkEntry, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkMenuButton, GtkPopover } from "@gtkx/jsx/gtk";
 import { enumOptions, type Field, type ParsedTable } from "@workspace.sh/table-core";
-import { listFromText, listItems, listText, listToggled } from "@workspace.sh/table-ui/shared";
+import { listFromText, listItems, listText, listToggled, useTyped } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
 
@@ -74,6 +74,22 @@ function TypedList({ field, value, onCommit, relatedTables, lines, xalign }: Lis
     const next = listFromText(text);
     if (listText(next) !== listText(value)) onCommit(next);
   };
+  // As typed so far, for its table left or its window left with it open; cancelled after, what it had is put back.
+  const typed = useRef("");
+  const before = useRef<{ value: unknown } | null>(null);
+  useTyped(
+    editing,
+    {
+      finish: () => commit(typed.current),
+      keep: () => {
+        const next = listFromText(typed.current);
+        if (listText(next) === listText(value)) return;
+        before.current ??= { value };
+        onCommit(next);
+      },
+    },
+    closed,
+  );
   if (!editing) {
     return (
       <GtkBox
@@ -82,6 +98,8 @@ function TypedList({ field, value, onCommit, relatedTables, lines, xalign }: Lis
           <GtkGestureClick
             onReleased={() => {
               closed.current = false;
+              typed.current = listText(value);
+              before.current = null;
               setEditing(true);
             }}
           />
@@ -99,6 +117,7 @@ function TypedList({ field, value, onCommit, relatedTables, lines, xalign }: Lis
       maxWidthChars={1}
       text={listText(value)}
       placeholderText="a, b, c"
+      onChanged={(e) => (typed.current = e.getText())}
       onActivate={(e) => commit(e.getText())}
       controllers={
         <>
@@ -108,6 +127,7 @@ function TypedList({ field, value, onCommit, relatedTables, lines, xalign }: Lis
               if (keyval !== Gdk.KEY_Escape) return false;
               closed.current = true;
               setEditing(false);
+              if (before.current) onCommit(before.current.value);
               return true;
             }}
           />
