@@ -9,6 +9,7 @@
 // file to its own, and packing copies the files that didn't change as they
 // are, so a table of a million rows opens and saves for what its bytes cost.
 
+import { tellCopied } from "./heldFiles.ts";
 import { goneSince, inTableTurn, isAttachmentFile, openedNow, packTableFileFrom, takeFromTableFile, unpackTableFileTo } from "@workspace.sh/table-core";
 import { joinPath, replaceWhole, type TableFs } from "@workspace.sh/table-core/io";
 import type { Confirm } from "./confirm.ts";
@@ -244,6 +245,7 @@ export async function keepEditsAsCopy(fs: TableFs, workDir: string, target: stri
   // Attachments never taken out are carried from the file as it now is: the one they came from has been written over.
   await packTableFileFrom(fs, workDir, copy, await leftInFile(fs, workDir), target);
   await takeFileAsItIs(fs, workDir);
+  tellCopied(workDir);
   return copy;
 }
 

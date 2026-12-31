@@ -31,6 +31,24 @@ export function tellHeld(path: string, name: string, table: ParsedTable, from: o
   for (const listener of listeners.get(path) ?? []) listener(name, table, from);
 }
 
+const copied = new Map<string, Set<() => void>>();
+
+/** Hear when edits made in the folder at `path` that its file couldn't be given are kept in a copy (keepEditsAsCopy). Returns the way to stop. */
+export function editsCopied(path: string, listener: () => void): () => void {
+  let held = copied.get(path);
+  if (!held) copied.set(path, (held = new Set()));
+  held.add(listener);
+  return () => {
+    held!.delete(listener);
+    if (held!.size === 0) copied.delete(path);
+  };
+}
+
+/** Tell the views of it: they have nothing left to save. */
+export function tellCopied(path: string): void {
+  for (const listener of [...(copied.get(path) ?? [])]) listener();
+}
+
 /** A write of the file at `path` under way: a read of it waits for this. */
 export function noteWriting(path: string, write: Promise<unknown>): void {
   writes += 1;

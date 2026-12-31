@@ -392,6 +392,8 @@ export type AppAction =
   | { type: "answer"; response: string; text?: string }
   | { type: "tell"; message: Telling }
   | { type: "told" }
+  /** A bundle's edits that its files don't have are kept in a copy: none of them is still to be written. */
+  | { type: "editsInCopy"; bundle: string }
   /** `unsaved`: the edits its files were given with them (editLog.ts), as they were when the write began. */
   | { type: "written"; bundles: string[]; tables?: Record<string, ParsedTable>; unsaved?: EditLogState["unsaved"] }
   /**
@@ -1396,6 +1398,11 @@ function step(state: AppState, action: AppAction): AppState {
       const onDisk = Object.entries(now).every(([k, t]) => state.onDisk[k] === t) ? state.onDisk : { ...state.onDisk, ...now };
       const editLog = action.unsaved ? saved(state.editLog, action.unsaved, Object.keys(now)) : state.editLog;
       return dirty.length === state.dirty.length && onDisk === state.onDisk && editLog === state.editLog ? state : { ...state, dirty, onDisk, editLog };
+    }
+    case "editsInCopy": {
+      const others = <T>(of: Record<string, T>) => Object.fromEntries(Object.entries(of).filter(([key]) => bundleOf(key) !== action.bundle));
+      const { pending, pages, unsaved } = state.editLog;
+      return { ...state, dirty: state.dirty.filter((b) => b !== action.bundle), editLog: { ...state.editLog, pending: others(pending), pages: others(pages), unsaved: others(unsaved) } };
     }
     case "editsWait":
       return { ...state, dirty: marked(state.dirty, bundleOf(action.key)) };

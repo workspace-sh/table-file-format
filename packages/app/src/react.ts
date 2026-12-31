@@ -14,7 +14,7 @@ import { forViews, loadArrangements, saveArrangements } from "./arrangements.ts"
 import { derive, initialAppState, tableApp, viewCallbacks, type AppAction, type AppState, type Derived, type ViewCallbacks } from "./appState.ts";
 import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
 import { embedProblem, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
-import { heldFile, inTurnAt, noteWriting, settled, tellHeld, writesUnderWay } from "./heldFiles.ts";
+import { editsCopied, heldFile, inTurnAt, noteWriting, settled, tellHeld, writesUnderWay } from "./heldFiles.ts";
 import { savingChanges, type EditLogState } from "./editLog.ts";
 import { isGone, type Library, type SavingEvents } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
@@ -247,6 +247,8 @@ export interface TableApp {
    * once it's written, or fails for another reason. Resolves when done.
    */
   front: (active: boolean) => Promise<void>;
+  /** A bundle's edits that weren't saved are in a copy now: there is nothing of it left to write, or to say. */
+  inCopy: (bundle: string) => void;
 }
 
 const latestStates = new WeakMap<object, () => AppState>();
@@ -359,7 +361,13 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
     fronts.add(front);
     return () => void fronts.delete(front);
   }, [front]);
-  return { state, dispatch, display, saving, flush, front };
+  const inCopy = useCallback((bundle: string) => {
+    dispatch({ type: "editsInCopy", bundle });
+    if (latestState.current.dirty.length > 0) return;
+    setSaving({ kind: "saved" });
+    setHistoryFailed(null);
+  }, []);
+  return { state, dispatch, display, saving, flush, front, inCopy };
 }
 
 const fronts = new Set<(active: boolean) => Promise<void>>();
@@ -475,7 +483,7 @@ export function embeddedAdapter(library: Library, files: EmbeddedTableFiles, els
 export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, locale?: string, store: KeyValueStore | null = null): EmbeddedTable {
   const { library } = shown;
   const elsewhere = useRef(new ToldSince());
-  const { state, dispatch, display: own, flush, front, saving } = useTableApp(
+  const { state, dispatch, display: own, flush, front, saving, inCopy } = useTableApp(
     () =>
       initialAppState({
         tables: library.tables,
@@ -534,6 +542,14 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.tables]);
+
+  // Edits its file couldn't be given, kept in a copy beside it, whoever asked for that.
+  useEffect(() => {
+    const stops = Object.entries(library.paths).map(([bundle, path]) => editsCopied(path, () => inCopy(bundle)));
+    return () => stops.forEach((stop) => stop());
+    // The file's paths don't change while it is held.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // What is changed elsewhere in the file, and in those its relations name, from when it began to be read: applied where the table stands.
   useEffect(() => {

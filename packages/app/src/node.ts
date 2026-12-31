@@ -324,6 +324,8 @@ export const syncedSingleFiles = {
     return inTurn(file, async () => {
       await writeWhatIsLeft(dir);
       const copy = isFile ? await settleWorkDir(nodeFs, dir, file, () => stampOf(file), pack) : null;
+      // In the file, or in the copy: nothing of it is left to be saved.
+      if (isFile) tellSaving(file, null);
       if (onScreen.has(file)) {
         // Those edits are in the copy now. A view goes on from what the file holds, which it's told (the app's sync says so).
         if (copy !== null && (!statSync(dir, { throwIfNoEntry: false }) || (await removeIndexBeside(dir)))) {

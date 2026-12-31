@@ -12,7 +12,7 @@ import type { AppAction } from "./appState.ts";
 import { embedFilesWith, embedIn, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { isGone, openLibrary, type Library } from "./library.ts";
 import { useEmbeddedTable, useUntilErased } from "./react.ts";
-import { singleFilePacker, unpackTableFile } from "./singleFile.ts";
+import { settleWorkDir, singleFilePacker, unpackTableFile } from "./singleFile.ts";
 import { renderHook, settle } from "./testing/hook.ts";
 
 type Memory = ReturnType<typeof memoryFs> & Required<Pick<TableFs, "readBytes" | "writeBytes">>;
@@ -211,4 +211,32 @@ test("a place is one place however it's spelt, and an erasure is of what was ope
   // A file chosen for one of its cells meanwhile is inside it.
   assert.ok(goneSince(since, "/var/mobile/My Tables/x.table/tables/t/attachments"));
   assert.ok(!goneSince(since, "/var/mobile/My Tables"));
+});
+
+test("edits its file couldn't be given, once they're in a copy: nothing is unsaved, and nothing more is written", async () => {
+  const place = await make(true);
+  let tried = 0;
+  const readOnly: TableFs = {
+    ...place.fs,
+    rename: async (from, to) => {
+      if (to !== place.path) return place.fs.rename(from, to);
+      tried++;
+      throw new Error("EACCES: permission denied, open '/x.table'");
+    },
+  };
+  const { view } = await opened(place, readOnly);
+  await act(async () => view.current().dispatch(EDITS[0]!));
+  await settle();
+  assert.deepEqual(view.current().saving, { kind: "failed", message: "You don’t have permission to change this file." });
+  let copy: string | null = null;
+  await act(async () => void (copy = await settleWorkDir(readOnly, place.dir, place.path, () => stampOf(place.fs)(place.path), singleFilePacker(readOnly, stampOf(place.fs)))));
+  await settle();
+  assert.ok(copy !== null && (await place.fs.readBytes(copy)));
+  assert.equal(view.current().saving.kind, "saved");
+  assert.deepEqual([view.current().state.dirty, view.current().state.editLog.pending], [[], {}]);
+  const before = tried;
+  await act(async () => void (await view.current().front(false), await view.current().front(true), await view.current().flush()));
+  assert.equal(tried, before);
+  assert.equal(view.current().saving.kind, "saved");
+  await view.unmount();
 });
