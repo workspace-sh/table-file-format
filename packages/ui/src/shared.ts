@@ -37,4 +37,4 @@ export * from "./formFill";
 export { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormFormat, type FormRun, type FormWords } from "./formWords";
 export { formInformation, INFORMATION, nameInWords, personalDetails, rowWords, type AnswerFacts, type AnswerFactsOf, type Asker, type FormInformation, type InformationRow } from "./formInformation";
 // A form as a platform draws it with its own controls (SwiftUI, AppKit, GTK): what's on screen, and what is done in it.
-export { draftNow, formPictureOf, useFormPicture, type FormPicture, type PictureAction, type PictureLink, type PictureRow, type PictureSection, type TableFormProps, type FormAnswer } from "./formPicture";
+export { draftNow, formPictureOf, useFormPicture, type FormPicture, type PictureAction, type PictureLink, type PictureRow, type PictureSection, type FormHandle, type TableFormProps, type FormAnswer } from "./formPicture";
