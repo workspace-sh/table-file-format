@@ -55,6 +55,8 @@ export async function unpackTableFile(
   opts: { attachmentsLater?: boolean } = {},
 ): Promise<void> {
   if (await unpackedFrom(fs, workDir, stamp)) return;
+  // Never over edits the file doesn't have: what becomes of those is settled first (finishLastSave).
+  if ((await fs.readText(marksOf(workDir))) !== null) throw new Error("Edits to it that were never saved are still here.");
   isFrom(workDir);
   await fs.remove(workDir);
   await fs.remove(leftOf(workDir));
@@ -63,6 +65,81 @@ export async function unpackTableFile(
   const left = await unpackTableFileTo(fs, bytes, workDir, opts.attachmentsLater ? isAttachmentFile : undefined);
   if (left.length > 0) await fs.writeText(leftOf(workDir), JSON.stringify(left));
   await fs.writeText(stampOf(workDir), stamp);
+}
+
+/** Beside a working folder: that it holds edits its file doesn't, and which file that is. */
+const marksOf = (workDir: string) => `${workDir}.unsaved`;
+
+/** Each working folder marked since this app started, and how many times: a pack takes the mark away only if there have been none since it began. */
+const marks = new Map<string, number>();
+const marksNow = (workDir: string): number | null => marks.get(workDir) ?? null;
+
+async function unmark(fs: TableFs, workDir: string): Promise<void> {
+  marks.delete(workDir);
+  await fs.remove(marksOf(workDir));
+}
+
+/** The person has let go of what is at `path`, a file or a folder of them, and of any edits it hadn't got: nothing is made of those when the app next starts. `target`: a marked file as `path` would say it. */
+export async function forgetEditsIn(fs: TableFs, home: string, path: string, asPath: (target: string) => string = (target) => target): Promise<void> {
+  for (const { workDir, target } of await marked(fs, home)) {
+    const at = asPath(target);
+    if (at === path || at.startsWith(`${path.replace(/\/+$/, "")}/`)) await unmark(fs, workDir);
+  }
+}
+
+/**
+ * Edits are about to be written in the working folder of the single file
+ * `target`: said beside it first, so that an app ended before they're packed
+ * into the file knows of them when it next starts (`savesLeft`). Taken away
+ * by the pack that has them all (`singleFilePacker`). `target`: as it will be
+ * found again then.
+ */
+export async function markEdits(fs: TableFs, workDir: string, target: string): Promise<void> {
+  const before = marks.get(workDir);
+  marks.set(workDir, (before ?? 0) + 1);
+  if (before !== undefined) return;
+  try {
+    await fs.mkdir(workDir.slice(0, workDir.lastIndexOf("/")));
+    await fs.writeText(marksOf(workDir), JSON.stringify({ target }));
+  } catch (error) {
+    marks.delete(workDir);
+    throw error;
+  }
+}
+
+/** The file whose edits an earlier run of the app left in this working folder; null for none. One small read, or none. */
+export async function saveLeft(fs: TableFs, workDir: string): Promise<string | null> {
+  return marks.has(workDir) ? null : markedFor(fs, workDir);
+}
+
+async function markedFor(fs: TableFs, workDir: string): Promise<string | null> {
+  try {
+    const { target } = JSON.parse((await fs.readText(marksOf(workDir))) ?? "{}") as { target?: unknown };
+    return typeof target === "string" ? target : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every working folder in `home` with edits an earlier run of the app left unsaved, and the file each is of. No table is read. */
+export async function savesLeft(fs: TableFs, home: string): Promise<{ workDir: string; target: string }[]> {
+  return (await marked(fs, home)).filter(({ workDir }) => !marks.has(workDir));
+}
+
+async function marked(fs: TableFs, home: string): Promise<{ workDir: string; target: string }[]> {
+  const out: { workDir: string; target: string }[] = [];
+  const look = async (dir: string, deeper: boolean): Promise<void> => {
+    for (const { name, directory } of (await fs.list(dir)) ?? []) {
+      const at = joinPath(dir, name);
+      if (directory && deeper && !name.endsWith(".table")) await look(at, false);
+      if (directory || !name.endsWith(".unsaved")) continue;
+      const workDir = at.slice(0, -".unsaved".length);
+      const target = await markedFor(fs, workDir);
+      if (target !== null) out.push({ workDir, target });
+    }
+  };
+  await look(home, true);
+  return out;
 }
 
 /** Beside a working folder: the files its single file still holds and it doesn't, by their places in it. */
@@ -174,6 +251,8 @@ export function singleFilePacker(
   fs: TableFs,
   stamp: (file: string) => string | Promise<string>,
   fsFor: (file: string) => TableFs = () => fs,
+  /** Whether a working folder has edits its files don't yet (a large table's, in its index). */
+  holdsMore: (workDir: string) => Promise<boolean> = async () => false,
 ): (workDir: string, file: string) => Promise<void> {
   const running = new Map<string, { done: Promise<void>; again: boolean }>();
   return (workDir, file) => {
@@ -186,11 +265,14 @@ export function singleFilePacker(
     entry.done = (async () => {
       do {
         entry.again = false;
+        const upTo = marksNow(workDir);
         await inTableTurn(file, async () => {
           if (goneSince(madeAt.get(workDir) ?? 0, file)) return;
           await packTableFile(fsFor(file), workDir, file, await stamp(file));
           await restampTableFile(fs, workDir, await stamp(file));
         });
+        // All of them are in it, unless there have been more since.
+        if (upTo !== null && marksNow(workDir) === upTo && !(await holdsMore(workDir))) await unmark(fs, workDir);
       } while (entry.again);
     })().finally(() => {
       running.delete(file);
@@ -313,6 +395,70 @@ export async function takeFileAsItIs(fs: TableFs, workDir: string): Promise<void
   await fs.remove(workDir);
   await fs.remove(stampOf(workDir));
   await fs.remove(leftOf(workDir));
+  await unmark(fs, workDir);
+}
+
+/** The folder a file with unsaved edits is in can't be looked in now: another disk's, or one the app must be let into again. */
+export class OutOfReach extends Error {
+  constructor() {
+    super("The folder it’s in can’t be reached just now.");
+    this.name = "OutOfReach";
+  }
+}
+
+/** Where disks and places the app is let into are: found, it says nothing of what was in one. */
+const ROOTS = /^(file:\/\/)?(\/private)?(\/Volumes|\/media(\/[^/]+)?|\/mnt|\/run(\/media(\/[^/]+)?)?)?$/;
+
+/** The place of a file that has gone; where its folder has too, the file's name in the nearest folder above that is still there. */
+async function whereItWas(fs: TableFs, target: string): Promise<string> {
+  const name = target.slice(target.lastIndexOf("/") + 1);
+  for (let dir = target.slice(0, target.lastIndexOf("/")); !ROOTS.test(dir); dir = dir.slice(0, dir.lastIndexOf("/"))) {
+    if ((await fs.list(dir)) !== null) return joinPath(dir, name);
+  }
+  throw new OutOfReach();
+}
+
+/**
+ * Finish a save the app was ended in the middle of (`saveLeft`): the edits
+ * packed into their file; or, where that has changed since or has gone, kept
+ * as a copy beside it, whose path is returned. Never let go. Throws, with
+ * the working folder as it was, where neither can be done now. `stamp`: the
+ * file's as it is, null when it isn't there.
+ */
+export async function finishSave(
+  fs: TableFs,
+  workDir: string,
+  target: string,
+  { stamp, pack }: { stamp: () => Promise<string | null>; pack: (workDir: string, target: string) => Promise<void> },
+): Promise<string | null> {
+  if ((await fs.list(workDir)) === null) {
+    await unmark(fs, workDir);
+    return null;
+  }
+  const now = await stamp();
+  const beside = now === null ? await whereItWas(fs, target) : target;
+  // Of this run from here on: the pack that has them takes the mark away.
+  marks.set(workDir, 1);
+  try {
+    if (now !== null && (await unpackedFrom(fs, workDir, now))) {
+      await pack(workDir, target);
+      return null;
+    }
+    if (now !== null) {
+      const bytes = await fs.readBytes!(target);
+      // Ended after they were packed, and before that was noted.
+      if (bytes !== null && (await isInFile(fs, workDir, bytes))) {
+        await restampTableFile(fs, workDir, now);
+        await unmark(fs, workDir);
+        return null;
+      }
+    }
+    return await keepEditsAsCopy(fs, workDir, beside);
+  } catch (error) {
+    // Still to be done, at the next asking.
+    marks.delete(workDir);
+    throw error;
+  }
 }
 
 /**

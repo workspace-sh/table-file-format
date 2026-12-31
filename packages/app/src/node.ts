@@ -21,7 +21,7 @@ import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, isGone, openLibrary, writeLibraryBundle, type BundleWrite, type Library } from "./library.ts";
 import { largeTables, removeIndexBeside, tablesStamp, writeWhatIsLeft } from "./nodeIndex.ts";
-import { keepEditsAsCopy, settleWorkDir, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
+import { finishSave, forgetEditsIn, keepEditsAsCopy, markEdits, saveLeft, savesLeft, settleWorkDir, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 import { whyNot } from "./whyNot.ts";
 
@@ -159,19 +159,21 @@ export interface NotSaved {
   error: unknown;
   kept: boolean;
 }
-const savingListeners = new Set<(path: string, failed: NotSaved | null) => void>();
+type SavingListener = (path: string, failed: NotSaved | null, copy?: string) => void;
+const savingListeners = new Set<SavingListener>();
 /**
  * Hear each save of a table's file from a view come out: why it failed, or
  * null once its edits are in it (or were let go, or kept as a copy). For a
- * host to say a failed one once the view it was made in has gone. Returns
- * what stops it.
+ * host to say a failed one once the view it was made in has gone. `copy`:
+ * where edits an earlier run left unsaved were kept, the file having changed
+ * or gone since, which nobody was asked. Returns what stops it.
  */
-export function onTableSaving(listener: (path: string, failed: NotSaved | null) => void): () => void {
+export function onTableSaving(listener: SavingListener): () => void {
   savingListeners.add(listener);
   return () => void savingListeners.delete(listener);
 }
-const tellSaving = (path: string, failed: NotSaved | null): void => {
-  for (const listener of [...savingListeners]) listener(path, failed);
+const tellSaving = (path: string, failed: NotSaved | null, copy?: string): void => {
+  for (const listener of [...savingListeners]) listener(path, failed, copy);
 };
 
 const tellSaved = (path: string): void => {
@@ -218,14 +220,28 @@ async function finishLastSave(file: string, workDir: string): Promise<string | n
   if (finished.has(workDir)) return null;
   let copy: string | null = null;
   const packedAt = statSync(`${workDir}.stamp`, { throwIfNoEntry: false })?.mtimeMs;
-  if (packedAt !== undefined && writtenSince(workDir, packedAt)) {
-    if (await unpackedFrom(nodeFs, workDir, stampOf(file))) await pack(workDir, file);
-    else copy = await keepEditsAsCopy(nodeFs, workDir, file);
-    tellSaving(file, null);
+  if ((await saveLeft(nodeFs, workDir)) !== null || (packedAt !== undefined && writtenSince(workDir, packedAt))) {
+    const there = async () => (statSync(file, { throwIfNoEntry: false })?.isFile() ? stampOf(file) : null);
+    copy = await finishSave(nodeFs, workDir, file, { stamp: there, pack });
+    tellSaving(file, null, copy ?? undefined);
   }
   finished.add(workDir);
   return copy;
 }
+
+/**
+ * As an app starts: finish every save an earlier run was ended in the
+ * middle of, said by `onTableSaving` as it comes out. No table is read to
+ * find them, and one that can't be finished stays to be.
+ */
+export async function finishLastSaves(): Promise<void> {
+  for (const { workDir, target } of await savesLeft(nodeFs, singleFilesHome())) {
+    await inTurn(target, () => finishLastSave(target, workDir)).catch((error: unknown) => tellSaving(target, { error, kept: true }));
+  }
+}
+
+/** What is at `path`, a file or a folder, was put in the Trash by the person here, and what wasn't saved in it with it: nothing is made of that later. */
+export const editsWentWith = (path: string): Promise<void> => forgetEditsIn(nodeFs, singleFilesHome(), resolve(path));
 
 /** Whether anything of the document's in `dir` was written after `time`. Its index is written as it's read. */
 function writtenSince(dir: string, time: number): boolean {
@@ -396,6 +412,7 @@ async function writeAt(path: string, write: () => Promise<void>): Promise<void> 
   const held = dir === undefined ? undefined : singleFiles.get(dir);
   if (!held || dir === undefined) return write();
   return inTurn(held.target, async () => {
+    await markEdits(nodeFs, dir, held.target);
     await write();
     await pack(dir, held.target);
   });

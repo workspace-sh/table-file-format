@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closeSync, cpSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -420,13 +420,27 @@ test("an edit the app was ended before saving is still there when the same file 
       const { opened } = await host.openZip(archive, [], 1000);
       const db = host.openIndexDatabase(opened.key);
       const count = await db.ensure("tasks", schema);
-      return { db, count, rows: join(host.bundleDir(opened.key), "tables", "tasks", "rows", "0001.ndjson") };
+      return { db, count, key: opened.key, rows: join(host.bundleDir(opened.key), "tables", "tasks", "rows", "0001.ndjson") };
     };
     const first = await open(join(dir, "home"));
     assert.equal(await first.db.unsaved!("tasks"), false);
     await first.db.rows({ ask: "edits", name: "tasks", table: { schema }, edits: [{ kind: "cell", rowId: "r7", field: "title", value: "Not saved yet" }, { kind: "add", rowId: "r-new" }] });
     // Ended here: what's on the disk is all there is.
     cpSync(join(dir, "home"), join(dir, "left"), { recursive: true });
+
+    // Written without the table being opened, for its folder to be packed.
+    cpSync(join(dir, "home"), join(dir, "unopened"), { recursive: true });
+    const unopened = createIndexHost(nodePlatform(join(dir, "unopened")));
+    assert.equal(await unopened.holdsEdits(first.key), true);
+    await unopened.writeEditsLeft(first.key);
+    assert.equal(await unopened.holdsEdits(first.key), false);
+    const written = parseRowsText(readFileSync(join(unopened.bundleDir(first.key), "tables", "tasks", "rows", "0001.ndjson"), "utf8"), []);
+    assert.equal(written.length, 3001);
+    assert.equal(written.find((r) => r.id === "r7")!.title, "Not saved yet");
+    // Nor is one whose rows aren't all there taken for whole.
+    writeFileSync(join(unopened.bundleDir(first.key), "tables", "tasks", "rows", "0001.ndjson"), "");
+    await assert.rejects(unopened.writeEditsLeft(first.key), /aren’t whole/);
+    await unopened.openIndexDatabase(first.key).close();
 
     const again = await open(join(dir, "left"));
     assert.equal(again.count, 3001);
