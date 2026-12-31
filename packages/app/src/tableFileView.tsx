@@ -469,12 +469,14 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   });
   const started = optionsInBar && !editsOff && !reviewing ? startOf(table, tableNameOf(state.active)) : null;
   const opensRows = !editsOff && !reviewing && !table.indexed && view.layout !== "table";
+  // A held answer, to be changed and then added.
+  const changesHeld = reviewing && !editsOff;
   // Gone once it's deleted, here or on another device.
   const edited = editing === null ? undefined : table.rows.find((r) => r.id === editing);
   // Closed for good then: the row put back by Undo doesn't open it again.
   useEffect(() => {
-    if (editing !== null && (!edited || !opensRows)) setEditing(null);
-  }, [editing, edited, opensRows]);
+    if (editing !== null && (!edited || !(opensRows || changesHeld))) setEditing(null);
+  }, [editing, edited, opensRows, changesHeld]);
   const filtered = filteredRows(state, derived, dispatch);
   // A form's rows are its answers, which Send adds: what's added to the form itself is a question, in its settings.
   const addQuestion = () => {
@@ -598,7 +600,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         // A large table's rows: from its index, or as many as are read so far while it's made.
         {...(indexed.source ?? indexed.reading ? { source: (indexed.source ?? indexed.reading)! } : {})}
         {...(editsOff ? {} : reviewing ? reviewCallbacks(dispatch) : callbacks)}
-        {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows, onChangeAndAdd: setEditing } : {})}
+        {...(changesHeld ? { onSelectRows: setSelectedRows, onChangeAndAdd: setEditing } : {})}
         {...(view.layout === "form" && !editsOff && !reviewing ? { onAddQuestion: addQuestion } : {})}
         {...(attach && !editsOff && !reviewing ? { onAttachFile: attachFile } : {})}
         // Away from the table, a row opens whole: a card, an event, a list's row, an answer.
@@ -635,7 +637,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           }}
         />
       ) : null}
-      {edited && reviewing && !editsOff ? (
+      {edited && changesHeld ? (
         <EditRow
           key={edited.id}
           title={rowNameFor(derived.stored, edited.id) ?? "Answer"}
