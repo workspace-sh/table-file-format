@@ -118,6 +118,24 @@ export interface FormWords {
     addedWhenShared: string;
   };
 
+  /** The way out of what's opened over the form. */
+  close: string;
+
+  /** A form shown a step at a time. */
+  steps: {
+    start: string;
+    next: string;
+    back: string;
+    /** "Question 4 of 9": the pages there are now, which change as follow-ups come and go. */
+    question(n: number, of: number): string;
+    section(n: number, of: number): string;
+    /** What the line across the top is, read out. */
+    progress: string;
+    /** Over the last step, and under it. */
+    last: string;
+    lastNote: string;
+  };
+
   /** Above the send button: how many answers have a problem, with each listed under it. */
   summary(count: number): string;
   /** What to do about a question with no answer. */
@@ -231,6 +249,19 @@ export const FORM_WORDS: FormWords = {
     mayGive: (details) => `Your ${listed(details, "and")} ${details.length > 1 ? "are" : "is"} asked for, but you can leave ${details.length > 1 ? "them" : "it"} out.`,
     more: "More about this form",
     addedWhenShared: "When this form is shared, people are also told here where their answers go and what they can do about them.",
+  },
+
+  close: "Close",
+
+  steps: {
+    start: "Start",
+    next: "Next",
+    back: "Back",
+    question: (n, of) => `Question ${n} of ${of}`,
+    section: (n, of) => `Section ${n} of ${of}`,
+    progress: "How far along you are",
+    last: "That’s everything",
+    lastNote: "Send your answers, or go back to change them.",
   },
 
   summary: (n) => `${answers(n)} another look`,
@@ -416,9 +447,12 @@ function lengthWords(iso: string, locale?: string): string | null {
   const parts = /^P(?:([\d.,]+)Y)?(?:([\d.,]+)M)?(?:([\d.,]+)W)?(?:([\d.,]+)D)?(?:T(?:([\d.,]+)H)?(?:([\d.,]+)M)?(?:([\d.,]+)S)?)?$/.exec(iso);
   if (!parts) return null;
   try {
+    // English in its own words: iOS's engine writes "3 month".
+    const english = /^en\b/i.test(new Intl.NumberFormat(locale).resolvedOptions().locale);
+    const count = (n: number, unit: string) => (english ? `${new Intl.NumberFormat(locale).format(n)} ${unit}${n === 1 ? "" : "s"}` : new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(n));
     const said = (["year", "month", "week", "day", "hour", "minute", "second"] as const).flatMap((unit, i) => {
       const n = parts[i + 1];
-      return n === undefined ? [] : [new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(Number(n.replace(",", ".")))];
+      return n === undefined ? [] : [count(Number(n.replace(",", ".")), unit)];
     });
     return said.length > 0 ? said.join(" ") : null;
   } catch {

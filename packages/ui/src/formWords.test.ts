@@ -76,3 +76,9 @@ test("a link within the form stays a link, and is never an address", () => {
   assert.equal(linksWithin("[a](#b)"), true);
   assert.equal(linksWithin("![a](#b) [c](https://example.org/#d)"), false);
 });
+
+test("a length of time is counted in words, one or many", () => {
+  const said = (iso: string, locale = "en-GB") => formFormat(locale).bound("duration", iso);
+  assert.deepEqual(["P1Y", "P3M", "P1DT2H", "P0D"].map((iso) => said(iso)), ["1 year", "3 months", "1 day 2 hours", "0 days"]);
+  assert.equal(said("P3M", "es"), "3 meses");
+});

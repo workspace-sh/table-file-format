@@ -374,7 +374,7 @@ export type FormEvent =
   /** Focus left the question: what's wrong with it can be said now. */
   | { type: "leave"; at: string; unfinished?: boolean }
   /** Send was pressed and something isn't right: everything wrong is said. */
-  | { type: "tried" }
+  | { type: "tried"; /** The questions it's said of: those on one step. Absent: all of them. */ only?: readonly string[] }
   | { type: "sending" }
   | { type: "answered"; answer: FormAnswer }
   | { type: "another" };
@@ -495,8 +495,11 @@ export function formReduce(state: FormState, event: FormEvent, context: FormCont
       if (trouble.code === "value.required" && !state.typing[event.at] && !left.said[event.at]) return left;
       return { ...left, said: { ...left.said, [event.at]: trouble.code } };
     }
-    case "tried":
-      return { ...state, typing: {}, failed: null, said: Object.fromEntries(formTroubles(state, context).map((t) => [t.at, t.code])) };
+    case "tried": {
+      const { only } = event;
+      const said = Object.fromEntries(formTroubles(state, context).flatMap((t) => (!only || only.includes(t.at) ? [[t.at, t.code]] : [])));
+      return { ...state, typing: {}, failed: null, said: only ? { ...Object.fromEntries(Object.entries(state.said).filter(([at]) => !only.includes(at))), ...said } : said };
+    }
     case "sending":
       return { ...state, typing: {}, said: {}, failed: null, phase: "sending" };
     case "answered": {

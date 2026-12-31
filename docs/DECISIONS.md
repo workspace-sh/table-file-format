@@ -1824,3 +1824,23 @@ when the question is asked.
 **Unreadable is shown, and not required.** `hold` rules fail towards a
 person looking; a condition on a question fails towards asking, since an
 answer never given can't be got back.
+
+## D73: a form shown a step at a time
+
+Decided 31 Dec 2026 (#1147). A form can say it's shown a section or a
+question at a time (`form.pages`). One page stays the default.
+
+**How it's shown, and nothing else.** An entry is the same either way, so a
+form can be changed over while it's open, and a reader that doesn't know the
+key loses nothing by showing one page.
+
+**No jumps.** Survey tools with pages send people from one to another by
+their answers. A question's `when` (D72) already decides what's asked, and a
+page nobody is asked anything on is passed over.
+
+**Sections make the pages.** A form already has titled text among its
+questions, so a page needs no element of its own.
+
+**Choosing an answer doesn't go on.** Some tools go to the next question as
+soon as a choice is pressed. A slip then can't be seen, and it's a change of
+page nobody asked for (WCAG 2.2, 3.2.2). Next is pressed.
