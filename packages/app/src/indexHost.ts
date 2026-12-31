@@ -207,6 +207,12 @@ export interface IndexHost {
    * are a few of its rows to know it by. A copy that has most of them goes, open or not.
    */
   forgetErased(erased: ReadonlyMap<string, readonly Erasure[]>, whole?: boolean): Promise<void>;
+  /**
+   * Let go of the copies kept here in the app's own space of a table that holds most of these rows, which stays where it
+   * is. Edits its index holds are written to the copy's files first, and then `settle` is given its folder, to save what
+   * its own file hasn't got; where that throws, the copy stays.
+   */
+  letGo(known: ReadonlyMap<string, readonly Erasure[]>, settle: (folder: string) => Promise<void>): Promise<void>;
   /** How many times a bundle's rows have been written to its files here: taken before a pack, for `packedAs`. */
   rowWritesOf(bundle: string): number;
   /**
@@ -1525,10 +1531,35 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     return has * 2 > rows.length;
   }
 
-  async function forgetErasedCopies(erased: ReadonlyMap<string, readonly Erasure[]>, whole = false): Promise<void> {
+  /** The bundles kept here, open or not, but for those indexed where they are. */
+  async function copiesHere(): Promise<string[]> {
     const kept = ((await fs.list(platform.home())) ?? []).filter((e) => e.directory && e.name.endsWith(BUNDLE_EXTENSION)).map((e) => e.name.slice(0, -BUNDLE_EXTENSION.length));
-    for (const bundle of new Set([...kept, ...held.keys()])) {
-      if (places.has(bundle)) continue;
+    return [...new Set([...kept, ...held.keys()])].filter((bundle) => !places.has(bundle));
+  }
+
+  async function letGo(known: ReadonlyMap<string, readonly Erasure[]>, settle: (folder: string) => Promise<void>): Promise<void> {
+    for (const bundle of await copiesHere()) {
+      let mine = false;
+      for (const [name, rows] of known) mine ||= rows.length > 0 && (await namesMost(tableDir(bundle, name), rows));
+      if (!mine) continue;
+      for (const { name, directory } of (await fs.list(joinPath(bundleDir(bundle), "tables"))) ?? []) {
+        if (!directory) continue;
+        // Only a table with an index can have edits its files haven't.
+        const waits = await inTurn(async () => {
+          const { driver } = await open(bundle);
+          return (await indexKey(driver, name)) !== null && (await unsaved(driver, name));
+        });
+        if (!waits) continue;
+        const { schema } = await readTable(fs, tableDir(bundle, name), { rows: "later" });
+        if (!(await openIndexDatabase(bundle).save(name, schema, true))) throw new Error(`${name}'s last edits couldn't be written`);
+      }
+      await settle(bundleDir(bundle));
+      await removeFolder(bundle);
+    }
+  }
+
+  async function forgetErasedCopies(erased: ReadonlyMap<string, readonly Erasure[]>, whole = false): Promise<void> {
+    for (const bundle of await copiesHere()) {
       for (const [name, list] of erased) {
         const dir = tableDir(bundle, name);
         if (whole) {
@@ -1559,5 +1590,5 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     }
   }
 
-  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, forgetErased: forgetErasedCopies, rowWritesOf, packedAs };
+  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, forgetErased: forgetErasedCopies, letGo, rowWritesOf, packedAs };
 }

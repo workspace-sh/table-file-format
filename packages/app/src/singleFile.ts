@@ -269,6 +269,62 @@ export async function keepEditsAsCopy(fs: TableFs, workDir: string, target: stri
   return copy;
 }
 
+/** Never the document's own: a table's index, and a file still being written. */
+const notItsOwn = (name: string): boolean => /^index\.sqlite|\.tmp$|^\.tmp-|^\.gitignore$/.test(name);
+
+/** Every file of the document in `dir`, by its place there. */
+async function filesOf(fs: TableFs, dir: string, at = ""): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of (await fs.list(at === "" ? dir : joinPath(dir, at))) ?? []) {
+    const place = at === "" ? entry.name : `${at}/${entry.name}`;
+    if (entry.directory) out.push(...(await filesOf(fs, dir, place)));
+    else if (!notItsOwn(entry.name)) out.push(place);
+  }
+  return out;
+}
+
+const sameBytes = (a: Uint8Array | null, b: Uint8Array | null): boolean => a !== null && b !== null && a.byteLength === b.byteLength && a.every((byte, i) => byte === b[i]);
+
+/** Whether everything in the working folder is in the file it's for, whose bytes these are. Read, not told by dates: an app that ended before a pack said nothing. */
+async function isInFile(fs: TableFs, workDir: string, bytes: Uint8Array): Promise<boolean> {
+  const beside = `${workDir}.check`;
+  await fs.remove(beside);
+  try {
+    await unpackTableFileTo(fs, bytes, beside);
+    const [here, there, left] = [await filesOf(fs, workDir), await filesOf(fs, beside), await leftInFile(fs, workDir)];
+    const has = new Set(here);
+    if (!there.every((place) => has.has(place) || left.has(place))) return false;
+    if (here.length > there.length) return false;
+    for (const place of here) if (!sameBytes(await fs.readBytes!(joinPath(workDir, place)), await fs.readBytes!(joinPath(beside, place)))) return false;
+    return true;
+  } finally {
+    await fs.remove(beside);
+  }
+}
+
+/**
+ * Before a working folder is let go of for good: any edit in it that its
+ * file hasn't got is saved into the file (`pack`), or, where the file has
+ * changed since or can't be written, kept as a copy beside it
+ * (keepEditsAsCopy). The copy's path, or null where none was needed. Throws,
+ * with the folder as it was, where neither can be done.
+ */
+export async function settleWorkDir(fs: TableFs, workDir: string, target: string, stamp: () => string | Promise<string>, pack: (workDir: string, target: string) => Promise<void>): Promise<string | null> {
+  if ((await fs.list(workDir)) === null) return null;
+  const bytes = await fs.readBytes!(target);
+  // The file itself is gone: somebody deleted it, and its folder isn't it.
+  if (bytes === null || (await isInFile(fs, workDir, bytes))) return null;
+  if (await unpackedFrom(fs, workDir, await stamp())) {
+    try {
+      await pack(workDir, target);
+      return null;
+    } catch {
+      // Kept beside it, then.
+    }
+  }
+  return keepEditsAsCopy(fs, workDir, target);
+}
+
 /**
  * After ChangedElsewhere, let the edits go: the working folder removed, so
  * opening the file again unpacks it as it now is.

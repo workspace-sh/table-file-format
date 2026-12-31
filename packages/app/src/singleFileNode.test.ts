@@ -10,6 +10,7 @@ import { readBundle, readTable, writeBundleTo } from "@workspace.sh/table-core/i
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
 import { appendHistory, discardSingleFileEdits, keepSingleFileEdits, onTableSaved, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
+import { utimesSync } from "node:fs";
 import { ChangedElsewhere } from "./singleFile.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { withCell } from "./edits.ts";
@@ -311,4 +312,68 @@ test("an edit tried once into a single file, and erased before it's tried again,
     rmSync(dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+/** A file in a workspace, its working folder in this test's own cache, and one cell of it. */
+async function inWorkspace(run: (at: { dir: string; file: string; titleIn: (file: string) => Promise<unknown>; type: (title: string) => Promise<void>; folder: string }) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), "table-leaving-"));
+  const cache = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = join(dir, "cache");
+  try {
+    const file = join(dir, "projects.table");
+    writeFileSync(file, await bundleToArchive("projects", await readBundle(nodeFs, join(fixtures, "projects.table"))));
+    const folder = (await syncedSingleFiles.open(file))!.dir;
+    const rows = join(folder, "tables", "tasks", "rows", "0001.ndjson");
+    const at = existsSync(rows) ? rows : join(folder, "tables", "tasks", "rows.ndjson");
+    // Written in the working folder, and the app ended before it was packed.
+    const type = async (title: string) => writeFileSync(at, readFileSync(at, "utf8").replace(/"title":"[^"]*"/, `"title":${JSON.stringify(title)}`));
+    const titleIn = async (path: string) => (await readTableArchive(new Uint8Array(readFileSync(path)))).tables.tasks!.rows[0]!.title;
+    await run({ dir, file, titleIn, type, folder });
+  } finally {
+    if (cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = cache;
+    chmodSync(dir, 0o755);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a file whose workspace leaves has what was never packed into it saved first, and its working folder goes", async () => {
+  await inWorkspace(async ({ dir, file, titleIn, type, folder }) => {
+    const before = readFileSync(file);
+    assert.equal(await syncedSingleFiles.leave(file), null);
+    assert.equal(existsSync(folder), false);
+    assert.deepEqual(readFileSync(file), before, "with nothing to save, the file isn't touched");
+    await syncedSingleFiles.open(file);
+    await type("Typed last");
+    assert.equal(await syncedSingleFiles.leave(file), null);
+    assert.equal(await titleIn(file), "Typed last");
+    assert.equal(existsSync(folder), false);
+    assert.deepEqual(readdirSync(dir).filter((n) => n.endsWith(".table")), ["projects.table"]);
+  });
+});
+
+test("one changed since elsewhere keeps both: what was here is a copy beside it", async () => {
+  await inWorkspace(async ({ dir, file, titleIn, type, folder }) => {
+    await type("Typed last");
+    const other = await readBundle(nodeFs, join(fixtures, "projects.table"));
+    other.tables.tasks!.rows[0]!.title = "From elsewhere";
+    writeFileSync(file, await bundleToArchive("projects", other));
+    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    const copy = await syncedSingleFiles.leave(file);
+    assert.equal(copy, join(dir, "projects (edited here).table"));
+    assert.deepEqual([await titleIn(file), await titleIn(copy!)], ["From elsewhere", "Typed last"]);
+    assert.equal(existsSync(folder), false);
+  });
+});
+
+test("where neither can be written, nothing goes", { skip: process.getuid?.() === 0 }, async () => {
+  await inWorkspace(async ({ dir, file, type, folder }) => {
+    await type("Typed last");
+    chmodSync(dir, 0o555);
+    await assert.rejects(syncedSingleFiles.leave(file));
+    assert.match(readFileSync(join(folder, "tables", "tasks", existsSync(join(folder, "tables", "tasks", "rows")) ? "rows/0001.ndjson" : "rows.ndjson"), "utf8"), /Typed last/);
+    chmodSync(dir, 0o755);
+    assert.equal(await syncedSingleFiles.leave(file), null, "tried again, it's saved");
+    assert.equal(existsSync(folder), false);
+  });
 });

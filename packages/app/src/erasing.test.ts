@@ -250,6 +250,34 @@ test("a value typed into an indexed table's erased field names the erasure, and 
   }
 });
 
+test("the app's own folder of a large table is let go of only once its last edits are written, and saved where they belong", async () => {
+  const { dir, bundle } = await onDisk();
+  try {
+    const many = Array.from({ length: 3000 }, (_, i): Row => ({ id: `x${i}`, name: `Row ${i} ${"x".repeat(400)}` }));
+    const archive = await bundleToArchive("x", { ...(await readBundle(nodeFs, bundle)), tables: { t: table({ rows: many }) } });
+    const home = join(dir, "home");
+    const first = createIndexHost(platformIn(dir));
+    await first.openZip(archive, [], 1000);
+    const name = readdirSync(home)[0]!.replace(/\.table$/, "");
+    const db = first.openIndexDatabase(name);
+    await db.ensure("t", schema);
+    // In the index, and the app ended before it was in any file.
+    await db.rows({ ask: "edits", name: "t", table: { schema }, edits: [{ kind: "cell", rowId: "x0", field: "name", value: "Typed last" }] });
+    await db.close();
+    const host = createIndexHost(platformIn(dir));
+    const known = (...rows: string[]) => new Map([["t", rows.map((row) => ({ id: row, row, on: "", reason: "chosen" as const }))]]);
+    await host.letGo(known("y1", "y2"), async () => assert.fail("another table's"));
+    await assert.rejects(host.letGo(known("x1", "x2"), async () => { throw new Error("no room"); }), /no room/);
+    assert.equal(readdirSync(home).length, 1, "not saved, it stays");
+    let saved = "";
+    await host.letGo(known("x1", "x2"), async (folder) => { saved = bytesUnder(join(folder, "tables")); });
+    assert.match(saved, /Typed last/);
+    assert.deepEqual(readdirSync(home), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the app's own folders of large tables forget it: one that is closed goes, one that is open is written and indexed again, and another table's stays", async () => {
   const { dir, bundle } = await onDisk();
   try {

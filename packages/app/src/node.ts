@@ -20,8 +20,8 @@ import type { PreviewStore } from "./embedPreview.ts";
 import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, isGone, openLibrary, writeLibraryBundle, type BundleWrite, type Library } from "./library.ts";
-import { largeTables, removeIndexBeside, tablesStamp } from "./nodeIndex.ts";
-import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
+import { largeTables, removeIndexBeside, tablesStamp, writeWhatIsLeft } from "./nodeIndex.ts";
+import { keepEditsAsCopy, settleWorkDir, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 
 export { bundleKey, type Library } from "./library.ts";
@@ -187,14 +187,16 @@ const finished = new Set<string>();
  * keep them. Without this, the file would go on without them, and the next
  * change to it would let them go.
  */
-async function finishLastSave(file: string, workDir: string): Promise<void> {
-  if (finished.has(workDir)) return;
+async function finishLastSave(file: string, workDir: string): Promise<string | null> {
+  if (finished.has(workDir)) return null;
+  let copy: string | null = null;
   const packedAt = statSync(`${workDir}.stamp`, { throwIfNoEntry: false })?.mtimeMs;
   if (packedAt !== undefined && writtenSince(workDir, packedAt)) {
     if (await unpackedFrom(nodeFs, workDir, stampOf(file))) await pack(workDir, file);
-    else await keepEditsAsCopy(nodeFs, workDir, file);
+    else copy = await keepEditsAsCopy(nodeFs, workDir, file);
   }
   finished.add(workDir);
+  return copy;
 }
 
 /** Whether anything of the document's in `dir` was written after `time`. Its index is written as it's read. */
@@ -277,6 +279,27 @@ export const syncedSingleFiles = {
       const dir = workDirFor(singleFilesHome(), file);
       await write(dir);
       await pack(dir, file);
+    });
+  },
+  /**
+   * The workspace the `.table` at `path` is in has left this device. What's kept here of it goes, its index and a
+   * file's working folder, and never an edit: one the index holds is written to the files first, and one a file hasn't
+   * got is saved into it, or kept as a copy beside it, whose path is given. Throws, with everything as it was, where
+   * that can't be done.
+   */
+  async leave(path: string): Promise<string | null> {
+    const file = resolve(path);
+    const isFile = statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+    const dir = isFile ? workDirFor(singleFilesHome(), file) : file;
+    if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return null;
+    return inTurn(file, async () => {
+      await writeWhatIsLeft(dir);
+      const copy = isFile ? await settleWorkDir(nodeFs, dir, file, () => stampOf(file), pack) : null;
+      if (onScreen.has(file)) return copy;
+      if (statSync(dir, { throwIfNoEntry: false }) && !(await removeIndexBeside(dir))) throw new Error(`${basename(file)}’s index is open`);
+      if (isFile) await inTableTurn(dir, () => takeFileAsItIs(nodeFs, dir));
+      finished.delete(dir);
+      return copy;
     });
   },
   /** Remove a file's working folder, the file being gone: something in it was erased. */

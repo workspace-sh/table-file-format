@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { alterIndex, builtPlace, rowIdOfBodyFile, buildIndex, buildSearchIndex, CELLS_DIR, fillIndex, FIRST_ROWS_FILE, parseCellsText, storedCellsText, type CellFormula, type ParsedTable, LEGACY_ROWS_FILE, rowsBeingBuilt, rowsPlaced, rowsFileOrder, ROWS_DIR, ROWS_FILE_BYTES, isIndexStale, checkOf, indexCheck, indexKey, type IndexCheck, queryIndex, setIndexKey, storedRowLines, storedRows, type Row, type SqlDriver, type TableSchema, type View } from "@workspace.sh/table-core";
 import { type Erasure, Erased, forgetErased, forgetInIndex, parseErasedText, TableEntry } from "@workspace.sh/table-core";
+import { readTable } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 
@@ -365,6 +366,22 @@ async function writeWhatWasLeft(db: SqlDriver, name: string, tableDir: string, s
   await filesAre(db, name, written);
   // Nothing but its rows had changed: the index is the files'. Else it's made again from them, which now have the edits.
   if (now.content === agreed.content) await setIndexKey(db, name, written.content);
+}
+
+/** The edits the index beside the bundle in `dir` holds and its files don't, written to them: for a bundle about to lose its index. */
+export async function writeWhatIsLeft(dir: string): Promise<void> {
+  const path = join(dir, "index.sqlite");
+  if (!existsSync(path) || !existsSync(join(dir, "tables"))) return;
+  const db = openNodeDatabase(path);
+  try {
+    for (const entry of readdirSync(join(dir, "tables"), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const tableDir = join(dir, "tables", entry.name);
+      await writeWhatWasLeft(db, entry.name, tableDir, (await readTable(nodeFs, tableDir, { rows: "later" })).schema);
+    }
+  } finally {
+    db.close();
+  }
 }
 
 /** What a table's `erased.ndjson` says; null when there's none. */
