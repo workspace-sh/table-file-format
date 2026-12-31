@@ -24,7 +24,11 @@ public class TableFilesModule: Module {
     Name("TableFiles")
 
     // A form scrolled to a question (TableScrollTo.swift), for Expo UI's forms.
-    OnCreate { registerTableScrollTo() }
+    OnCreate {
+      registerTableScrollTo()
+      // A document the app was ended in the middle of writing, before any is read.
+      WholeFile.putBackCutShort()
+    }
 
     /// The phone was shaken, and nothing that edits text (which has its own Undo) took the shake.
     Events("onShake")
@@ -131,6 +135,16 @@ public class TableFilesModule: Module {
     AsyncFunction("replace") { (from: String, to: String) in
       do {
         try WholeFile.placeCoordinated(URL(fileURLWithPath: from), over: URL(fileURLWithPath: to))
+      } catch {
+        throw Exception(name: "ERR_TABLE_FILES_RENAME", description: error.localizedDescription)
+      }
+    }
+
+    /// Many of them in one folder, `from` and `to` in pairs: flushed together, moved in order, and one change to it.
+    AsyncFunction("replaceAll") { (from: [String], to: [String], folder: String) in
+      do {
+        try WholeFile.placeAllCoordinated(
+          zip(from, to).map { (staged: URL(fileURLWithPath: $0), over: URL(fileURLWithPath: $1)) }, in: URL(fileURLWithPath: folder))
       } catch {
         throw Exception(name: "ERR_TABLE_FILES_RENAME", description: error.localizedDescription)
       }
