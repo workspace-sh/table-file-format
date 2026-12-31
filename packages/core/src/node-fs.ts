@@ -9,6 +9,29 @@ import type { TableFs } from "./io.js";
 
 const missing = (err: unknown) => (err as NodeJS.ErrnoException).code === "ENOENT";
 
+/** How many files are flushed at once: together, a disk writes them in far fewer goes. */
+const TOGETHER = 64;
+
+/**
+ * The finished file `from`, ready to take the place of `to`: on the disk
+ * first, or a power cut could leave an empty file where the old one was; and
+ * read by whoever read the one it takes the place of.
+ */
+async function prepare(from: string, to: string): Promise<void> {
+  const now = await stat(to).catch(() => null);
+  const file = await open(from, "r");
+  try {
+    if (!(await file.stat()).isFile()) return;
+    // A stick or a server that keeps no permissions has none to pass on; one that can't flush has nothing to wait for.
+    if (now?.isFile()) await file.chmod(now.mode & 0o777).catch(() => {});
+    await file.sync().catch((err: unknown) => {
+      if (!["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "ENOTTY"].includes(String((err as NodeJS.ErrnoException).code))) throw err;
+    });
+  } finally {
+    await file.close();
+  }
+}
+
 export const nodeFs: TableFs = {
   async readText(path) {
     try {
@@ -19,20 +42,14 @@ export const nodeFs: TableFs = {
     }
   },
   writeText: (path, content) => writeFile(path, content),
-  // rename(2): replaces an existing target atomically. On the disk first, or a power cut could leave an empty file
-  // where the old one was; and read by whoever read the one it takes the place of.
+  // rename(2): replaces an existing target atomically.
   async rename(from, to) {
-    const now = await stat(to).catch(() => null);
-    const file = await open(from, "r");
-    try {
-      if ((await file.stat()).isFile()) {
-        if (now?.isFile()) await file.chmod(now.mode & 0o777);
-        await file.sync();
-      }
-    } finally {
-      await file.close();
-    }
+    await prepare(from, to);
     await rename(from, to);
+  },
+  async renameAll(_dir, moves) {
+    for (let at = 0; at < moves.length; at += TOGETHER) await Promise.all(moves.slice(at, at + TOGETHER).map((m) => prepare(m.from, m.to)));
+    for (const { from, to } of moves) await rename(from, to);
   },
   mkdir: async (path) => {
     await mkdir(path, { recursive: true });

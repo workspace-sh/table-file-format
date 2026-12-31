@@ -42,6 +42,12 @@ export interface TableFs {
    * meet this: a crash between them loses the file.
    */
   rename(from: string, to: string): Promise<void>;
+  /**
+   * Many such moves in the folder `dir`, in order, where doing them together is
+   * quicker than one by one: every staged file on the disk before the first is
+   * moved. Each is still atomic; all of them aren't.
+   */
+  renameAll?(dir: string, moves: readonly { from: string; to: string }[]): Promise<void>;
   /** Make a directory and any missing parents. Not an error if it exists. */
   mkdir(path: string): Promise<void>;
   /** A directory's entries, in any order (the reader sorts), or null when there's no such directory. */
@@ -613,9 +619,8 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   const erasedSince = async () => (await fs.readText(joinPath(dir, TableEntry.erased))) !== erasedFile;
   try {
     // ---- Commit: atomic per-file renames. No content writes happen here.
-    for (const { tmp, target } of staged) {
-      await fs.rename(tmp, target);
-    }
+    if (fs.renameAll && staged.length > 1) await fs.renameAll(dir, staged.map(({ tmp, target }) => ({ from: tmp, to: target })));
+    else for (const { tmp, target } of staged) await fs.rename(tmp, target);
 
     // ---- Trim: deletions strictly after every rename has landed.
     if (rowsWritten) {

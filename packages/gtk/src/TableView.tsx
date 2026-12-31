@@ -590,8 +590,16 @@ export interface ScrollPlace {
  */
 export type GtkTableViewProps = ViewProps & {
   onScrollPlace?: (top: ScrollPlace) => void;
-  /** `edit`: a cell of text is opened to type in, as the press that chose it would have, with `text` typed in it. */
-  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean; text?: string } | null;
+  /**
+   * `edit`: a cell of text is opened to type in, as the press that chose it would have, with `text` typed in it.
+   * `menu`: the menu of the cell's row is opened, or with a field alone, of its header.
+   */
+  restorePlace?: { place: { rowId?: string; field?: string; top?: ScrollPlace }; n: number; edit?: boolean; text?: string; menu?: boolean } | null;
+  /**
+   * For a table drawn from its preview: a cell or a header was right-clicked. Given, no menu is opened
+   * here, where nothing in one would do anything: the table that takes its place opens it (`restorePlace.menu`).
+   */
+  onMenuAsked?: (at: { rowId?: string; field: string }) => void;
   /** Cells that break the table's rules, as `row\u0000field`: marked, to be found. */
   problemCells?: ReadonlySet<string>;
   /** The cell the keyboard is on, as it moves: null when none is. */
@@ -640,6 +648,7 @@ export function TableView({
   onPlace,
   onScrollPlace,
   restorePlace,
+  onMenuAsked,
   onTypeAhead,
   problemCells,
   onFocusCell,
@@ -1493,6 +1502,16 @@ export function TableView({
   };
   // A cell to take the keyboard if the rows a restored scroll built include it: going to it mustn't move the table again.
   const focusIfBuilt = useRef<GridPlace | null>(null);
+  // A menu to open once its row's cell has the keyboard (what the menu offers depends on the cell), or its header is there.
+  const [, setMenuAsked] = useState(0);
+  const menuWhenThere = useRef<{ rowId?: string; field: string } | null>(null);
+  useEffect(() => {
+    const at = menuWhenThere.current;
+    if (!at || (at.rowId !== undefined && focusedCell !== cellKey(at.rowId, at.field))) return;
+    menuWhenThere.current = null;
+    if (at.rowId !== undefined) rowMenus.current.get(at.rowId)?.();
+    else headerMenus.current.get(at.field)?.popup();
+  });
   // How far down to put the table back. A view just shown isn't laid out yet (its scroller has no
   // length to scroll), so this waits until it is: tried now, and again as the scroller grows.
   restoreTopNow.current = () => {
@@ -1508,6 +1527,11 @@ export function TableView({
   useEffect(() => {
     const place = restorePlace?.place;
     if (!place) return;
+    if (restorePlace.menu && place.field) {
+      menuWhenThere.current = { field: place.field, ...(place.rowId !== undefined ? { rowId: place.rowId } : {}) };
+      // Looked for as the table is next drawn: at once, for a header.
+      setMenuAsked((n) => n + 1);
+    }
     let current = true;
     void (async () => {
       const col = place.field ? fields.indexOf(place.field) : -1;
@@ -1564,6 +1588,17 @@ export function TableView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source]);
+  // What a right-click on a preview is on: the cell or the header at that point.
+  const askForMenu = (gesture: Gtk.GestureClick, x: number, y: number) => {
+    const at = gesture.getWidget()?.pick(x, y, Gtk.PickFlags.DEFAULT);
+    if (!at) return;
+    const holds = (widget: Gtk.Widget | null) => !!widget && (at === widget || at.isAncestor(widget));
+    const cell = [...cells.current].find(([, widget]) => holds(widget))?.[0].split("\u0000");
+    const field = cell?.[1] ?? [...headerMenus.current].find(([, button]) => holds(button.getParent()))?.[0];
+    if (field === undefined) return;
+    gesture.setState(Gtk.EventSequenceState.CLAIMED);
+    onMenuAsked?.({ field, ...(cell ? { rowId: cell[0]! } : {}) });
+  };
   const onGridKey = (keyval: number, state: number): boolean => {
     // Only a cell itself: typing in an editor, or on a button in a cell, is theirs.
     const focus = (cells.current.values().next().value?.getRoot() as Gtk.Window | undefined)?.getFocus();
@@ -2146,7 +2181,12 @@ export function TableView({
         marginEnd={sideMargin}
         marginTop={frameMargin}
         marginBottom={frameMargin}
-        controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, state) => onGridKey(keyval, state)} />}
+        controllers={
+          <>
+            <GtkEventControllerKey onKeyPressed={(keyval, _code, state) => onGridKey(keyval, state)} />
+            {onMenuAsked ? <GtkGestureClick button={3} propagationPhase={Gtk.PropagationPhase.CAPTURE} onPressed={(_n, x, y, self) => askForMenu(self, x, y)} /> : null}
+          </>
+        }
       >
         {header}
         <GtkOverlay overlays={<>{merges.length > 0 ? <GtkFixed>{mergeBoxes}</GtkFixed> : null}{columnLines()}</>}>

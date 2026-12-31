@@ -21,6 +21,7 @@ import { useFileChanges, useLinkedChanges, type OnChanges } from "./elsewhere.js
 import { EmbeddedContext } from "./embedded.js";
 import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
+import type { GtkTableViewProps } from "./TableView.js";
 import { TableDialogs } from "./TableDialogs.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
 import { openWorkerIndexHost } from "./indexed/indexClient.js";
@@ -123,6 +124,8 @@ interface OpenedAt {
   pressed: { current: boolean };
   /** What was typed on the preview's chosen cell before the table took its place: the table's edit starts with it. */
   typed: { current: string };
+  /** Right-clicked: the menu asked for opens on the table. */
+  menu: { current: boolean };
   more: boolean;
 }
 
@@ -140,6 +143,7 @@ function Preview({
   readOnly,
   onOpen,
   onPlace,
+  onMenuAsked,
   onTypeAhead,
 }: {
   readOnly: boolean;
@@ -151,6 +155,8 @@ function Preview({
   onOpen: (how: { more?: boolean; pressed?: boolean }) => void;
   /** The cell chosen. It may be said after `onOpen`, as choosing it is what opens the table. */
   onPlace: ViewProps["onPlace"];
+  /** A cell or a header right-clicked, for the table that takes its place to open the menu of. */
+  onMenuAsked: NonNullable<GtkTableViewProps["onMenuAsked"]>;
   /** A key typed on the chosen cell, for the table that takes its place. */
   onTypeAhead: NonNullable<ViewProps["onTypeAhead"]>;
 }) {
@@ -195,6 +201,7 @@ function Preview({
             tableKey={tableName}
             {...offered}
             onPlace={onPlace}
+            onMenuAsked={onMenuAsked}
             onOpenRelation={onOpenLink ? follow : undefined}
           />
         </GtkBox>
@@ -270,7 +277,7 @@ function Shown({
       : embedLeftOut(shown.size, derived.shown.view, derived.shown.rows, table.schema);
   // The cell chosen in the preview is chosen here, once.
   const restorePlace = useMemo(
-    () => (openedAt?.place.current ? { place: openedAt.place.current, n: 1, edit: openedAt.pressed.current, ...(openedAt.typed.current ? { text: openedAt.typed.current } : {}) } : null),
+    () => (openedAt?.place.current ? { place: openedAt.place.current, n: 1, edit: openedAt.pressed.current && !openedAt.menu.current, menu: openedAt.menu.current, ...(openedAt.typed.current ? { text: openedAt.typed.current } : {}) } : null),
     // The table is read once, so what was typed is all there is by the time it's drawn.
     [openedAt],
   );
@@ -363,14 +370,20 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const place = useRef<{ rowId?: string; field?: string } | null>(null);
   const pressed = useRef(false);
   const typed = useRef("");
+  const menu = useRef(false);
   const open = (how: { more?: boolean; pressed?: boolean } = {}) => {
     pressed.current ||= how.pressed === true;
-    setOpenedAt((before) => before ?? { place, pressed, typed, more: how.more === true });
+    setOpenedAt((before) => before ?? { place, pressed, typed, menu, more: how.more === true });
   };
   const typeAhead = (key: string) => {
     typed.current = key === "Backspace" ? [...typed.current].slice(0, -1).join("") : typed.current + key;
     // Typing is what a press would have opened it for.
     open({ pressed: true });
+  };
+  const menuAsked: NonNullable<GtkTableViewProps["onMenuAsked"]> = (at) => {
+    place.current = at;
+    menu.current = true;
+    open();
   };
   useEffect(() => {
     let current = true;
@@ -411,6 +424,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
     place.current = null;
     pressed.current = false;
     typed.current = "";
+    menu.current = false;
   }
 
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
@@ -418,7 +432,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const drawn = read ?? previewed;
   return (
     <GtkBox name="table-embed" orientation={Gtk.Orientation.VERTICAL} spacing={6} hexpand>
-      {read === null && previewed ? <Preview readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} onTypeAhead={typeAhead} /> : null}
+      {read === null && previewed ? <Preview readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} onMenuAsked={menuAsked} onTypeAhead={typeAhead} /> : null}
       {read?.kind === "shown" ? <Shown openedAt={openedAt} key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`} shown={read} maxHeight={maxHeight} locale={locale} readOnly={readOnly} gutter={gutter} openIndex={openIndex} onOpenLink={onOpenLink} onChanges={onChanges} /> : null}
       {read?.kind === "problem" ? (
         <GtkBox name="table-embed-problem" cssClasses={[styles.embedProblem]}>

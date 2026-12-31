@@ -34,6 +34,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
@@ -45,7 +46,6 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.typedarray.Uint8Array
 import java.io.File
 import java.io.FileOutputStream
-import java.io.SyncFailedException
 import java.security.MessageDigest
 import kotlinx.coroutines.launch
 
@@ -275,6 +275,14 @@ class TableFilesModule : Module() {
     AsyncFunction("replace") { from: String, to: String ->
       moveOver(File(from), File(to))
     }
+
+    /// Many of them in one folder, `from` and `to` in pairs: all on the disk before the first is moved, in order.
+    AsyncFunction("replaceAll") { from: List<String>, to: List<String>, _: String ->
+      from.parallelStream().forEach { path -> java.io.RandomAccessFile(path, "rw").use { flush(it.fd) } }
+      from.zip(to).forEach { (staged, over) ->
+        if (!File(staged).renameTo(File(over))) throw TableFilesException("Couldn't move $staged to $over.")
+      }
+    }
   }
 
   private fun giveBack(uri: Uri) {
@@ -392,9 +400,7 @@ class TableFilesModule : Module() {
       FileOutputStream(it.fileDescriptor).use { out ->
         out.write(data)
         out.flush()
-        try {
-          out.fd.sync()
-        } catch (_: SyncFailedException) {
+        if (!flush(out.fd)) {
           // A provider's pipe can't be synced: what it took is checked instead, where it can say.
           // (statSize is -1 for a pipe, which says nothing of its length.)
           val size = it.statSize
@@ -443,9 +449,21 @@ class TableFilesModule : Module() {
     return uri.lastPathSegment?.substringAfterLast('/') ?: "document"
   }
 
+  /// What was written, on its storage. False for what can't be asked to flush (a pipe, some cards and servers);
+  /// any other failure is a write that may not be there, and throws.
+  private fun flush(file: java.io.FileDescriptor): Boolean {
+    try {
+      Os.fsync(file)
+      return true
+    } catch (e: ErrnoException) {
+      if (e.errno !in listOf(OsConstants.EINVAL, OsConstants.ENOTSUP, OsConstants.EOPNOTSUPP, OsConstants.ENOSYS, OsConstants.ENOTTY)) throw e
+      return false
+    }
+  }
+
   /// `from` in the place of `to`, on the disk first: a file renamed over another before that is an empty one after a power cut.
   private fun moveOver(from: File, to: File) {
-    if (from.isFile) java.io.RandomAccessFile(from, "rw").use { it.fd.sync() }
+    if (from.isFile) java.io.RandomAccessFile(from, "rw").use { flush(it.fd) }
     if (!from.renameTo(to)) throw TableFilesException("Couldn't move $from to $to.")
   }
 
@@ -454,7 +472,7 @@ class TableFilesModule : Module() {
     val staged = File(file.parentFile, ".${file.name}.writing")
     FileOutputStream(staged).use { out ->
       out.write(data)
-      out.fd.sync()
+      flush(out.fd)
     }
     if (!staged.renameTo(file)) throw TableFilesException("${file.name} couldn't be saved.")
   }
