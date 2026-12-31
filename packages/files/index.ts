@@ -24,6 +24,10 @@ export interface HeldDocument {
 
 type TableFilesModule = {
   rename(from: string, to: string): void;
+  /** The same, off the JavaScript thread; on Apple's, one change to whatever else has the file (iCloud, Files). */
+  replace(from: string, to: string): Promise<void>;
+  /** Many of those in one folder: `from` and `to` in pairs, in order, flushed together first. */
+  replaceAll(from: string[], to: string[], folder: string): Promise<void>;
   shakeToUndoEnabled(): boolean;
   requestOrientation(to: string): void;
   pickDocument(types: string[]): Promise<HeldDocument | null>;
@@ -129,9 +133,19 @@ export function nativeStamp(path: string): string | null | undefined {
   return Native?.stamp ? Native.stamp(path) : undefined;
 }
 
-/** Move the file at `from` over `to` (paths, not URLs), replacing it atomically. */
+/** Move the file at `from` over `to` (paths, not URLs), replacing it atomically, on the disk first. What the system keeps for the old one (when it was made, its tags) stays. */
 export function renameOver(from: string, to: string): void {
   native().rename(from, to);
+}
+
+/** {@link renameOver}, off the JavaScript thread. */
+export function replaceWith(from: string, to: string): Promise<void> {
+  return native().replace(from, to);
+}
+
+/** Many files staged in `folder` (paths, not URLs), each over its own, in order: on the disk together first, and one change to the folder. */
+export function replaceAllIn(folder: string, moves: readonly { from: string; to: string }[]): Promise<void> {
+  return native().replaceAll(moves.map((m) => m.from), moves.map((m) => m.to), folder);
 }
 
 /**

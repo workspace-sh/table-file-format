@@ -24,7 +24,11 @@ public class TableFilesModule: Module {
     Name("TableFiles")
 
     // A form scrolled to a question (TableScrollTo.swift), for Expo UI's forms.
-    OnCreate { registerTableScrollTo() }
+    OnCreate {
+      registerTableScrollTo()
+      // A document the app was ended in the middle of writing, before any is read.
+      WholeFile.putBackCutShort()
+    }
 
     /// The phone was shaken, and nothing that edits text (which has its own Undo) took the shake.
     Events("onShake")
@@ -117,10 +121,32 @@ public class TableFilesModule: Module {
       return "\(st.st_size):\(m.tv_sec).\(m.tv_nsec):\(c.tv_sec).\(c.tv_nsec):\(st.st_ino)"
     }
 
-    /// Move the file at `from` to `to` (file-system paths, not URLs), replacing what is there.
+    /// Move the file at `from` to `to` (file-system paths, not URLs), replacing what is there. On the disk
+    /// first, and what the system keeps for the old one (when it was made, its tags) goes on with it.
     Function("rename") { (from: String, to: String) in
-      if Darwin.rename(from, to) != 0 {
-        throw Exception(name: "ERR_TABLE_FILES_RENAME", description: String(cString: strerror(errno)))
+      do {
+        try WholeFile.place(URL(fileURLWithPath: from), over: URL(fileURLWithPath: to))
+      } catch {
+        throw Exception(name: "ERR_TABLE_FILES_RENAME", description: error.localizedDescription)
+      }
+    }
+
+    /// The same, off the JavaScript thread, and as one change to whatever else has the file.
+    AsyncFunction("replace") { (from: String, to: String) in
+      do {
+        try WholeFile.placeCoordinated(URL(fileURLWithPath: from), over: URL(fileURLWithPath: to))
+      } catch {
+        throw Exception(name: "ERR_TABLE_FILES_RENAME", description: error.localizedDescription)
+      }
+    }
+
+    /// Many of them in one folder, `from` and `to` in pairs: flushed together, moved in order, and one change to it.
+    AsyncFunction("replaceAll") { (from: [String], to: [String], folder: String) in
+      do {
+        try WholeFile.placeAllCoordinated(
+          zip(from, to).map { (staged: URL(fileURLWithPath: $0), over: URL(fileURLWithPath: $1)) }, in: URL(fileURLWithPath: folder))
+      } catch {
+        throw Exception(name: "ERR_TABLE_FILES_RENAME", description: error.localizedDescription)
       }
     }
   }
@@ -189,17 +215,9 @@ enum TableDocuments {
 
   static func write(_ bytes: Data, to path: String) throws {
     lock.lock(); let url = open[path] ?? URL(fileURLWithPath: path); lock.unlock()
-    var coordination: NSError?
-    var failure: Error?
-    NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordination) { target in
-      do {
-        try bytes.write(to: target, options: .atomic)
-      } catch {
-        // Where a file stands alone (its folder isn't the app's to write in), in place.
-        do { try bytes.write(to: target) } catch { failure = error }
-      }
-    }
-    if let error = coordination ?? failure {
+    do {
+      try WholeFile.writeCoordinated(bytes, to: url)
+    } catch {
       throw Exception(name: "ERR_TABLE_FILES_WRITE", description: error.localizedDescription)
     }
   }
