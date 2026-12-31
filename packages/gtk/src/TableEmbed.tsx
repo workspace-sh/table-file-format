@@ -10,13 +10,14 @@ import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
-import { bundleOf, changesElsewhere, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, embedPath, heardFrom, heldFile, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
+import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, embedPath, heardFrom, heldFile, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
 import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
 import { useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { DisplaySettingsProvider, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { basename } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useFileChanges, useLinkedChanges, type OnChanges } from "./elsewhere.js";
 import { EmbeddedContext } from "./embedded.js";
 import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
@@ -26,7 +27,7 @@ import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { IndexedView } from "./indexed/IndexedView.js";
 import { sharedIndexHosts } from "./indexed/sharedHosts.js";
 import { useIndexedTables } from "./indexed/useIndexedTables.js";
-import { formatAddress, formQuestionList, textDirection, type BundleChange, type ParsedTable, type Row } from "@workspace.sh/table-core";
+import { formatAddress, formQuestionList, textDirection, type ParsedTable, type Row } from "@workspace.sh/table-core";
 import { styles } from "./theme.js";
 
 const overs = new Map<number, string>();
@@ -78,12 +79,8 @@ export interface TableEmbedProps extends EmbedTarget {
    * and read when it's pressed or scrolled. Absent: it's read.
    */
   previews?: PreviewStore;
-  /**
-   * Hear the changes made to the file at `path` (a single file's own path, else its folder) by anything but the
-   * views here: another device, a share's guest, another app. Each set, already in the files, is applied where the
-   * table stands. Returns the way to stop. Absent: it's shown as it was read.
-   */
-  onChanges?: (path: string, hear: (changes: BundleChange[]) => void) => () => void;
+  /** Changes made to a file elsewhere, by its path, to apply where the table stands (elsewhere.ts). */
+  onChanges?: OnChanges;
   /** A bundle's index, for a table too large to hold in memory: in a worker of its own unless given (a test's, in this thread). */
   openIndex?: (bundleDir: string) => IndexHost;
 }
@@ -244,13 +241,7 @@ function Shown({
   };
   const { state, dispatch, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale);
   useShowsSingleFiles(shown.library);
-  // And the files its relations name: a linked row's name is theirs. (Its own file is heard from when it began to be read: `asOf`.)
-  useEffect(() => {
-    const others = Object.entries(shown.library.paths).filter(([bundle]) => bundle !== bundleOf(shown.key));
-    const stops = others.map(([bundle, path]) => onChanges?.(path, (changes) => dispatch({ type: "changesApplied", bundle, changes })));
-    return () => stops.forEach((stop) => stop?.());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useLinkedChanges(shown, onChanges, dispatch);
   // One index per folder, shared with every other view of this file (the file opened as a document, another embed).
   const sharedOpen = useMemo(() => sharedIndexHosts(openIndex), [openIndex]);
   const indexed = useIndexedTables({
@@ -365,10 +356,7 @@ function Shown({
 export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, gutter = 0, onOpenLink, onOpen, previews, onChanges, openIndex = openWorkerIndexHost }: TableEmbedProps) {
   // What's changed elsewhere in the file it names, from before it's read.
   const file = embedPath({ address, baseDir });
-  const [changes] = useState(() => changesElsewhere());
-  const listen = useRef(onChanges);
-  listen.current = onChanges;
-  useEffect(() => (file === null ? undefined : listen.current?.(file, (each) => changes.tell(file, each))), [file, changes]);
+  const changes = useFileChanges(file, onChanges);
   const [read, setRead] = useState<EmbedRead | null>(null);
   // Drawn from its preview: until the table is read, which is when it's opened.
   const [previewed, setPreviewed] = useState<EmbedPreviewed | null>(null);

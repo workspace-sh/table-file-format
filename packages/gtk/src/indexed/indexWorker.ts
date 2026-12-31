@@ -104,7 +104,7 @@ const writes = (request: IndexRequest): boolean =>
   request.op === "exec" ||
   request.op === "batch" ||
   request.op === "close" ||
-  (request.op === "rows" && request.request.ask === "edits");
+  (request.op === "rows" && (request.request.ask === "edits" || request.request.ask === "elsewhere"));
 
 // Saves, one at a time: each has a table's `rows.ndjson` to itself.
 let saving: Promise<unknown> = Promise.resolve();

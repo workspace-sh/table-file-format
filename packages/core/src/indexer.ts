@@ -2135,3 +2135,47 @@ export async function rowPlaces(db: SqlDriver, name: string, ids: string[]): Pro
 export function indexSource(table: ParsedTable, name: string, key: string): BuildOptions {
   return { name, schema: table.schema, rows: table.rows, bodies: table.bodies, key };
 }
+
+/** A row as the index stores it, and its place in the file order. */
+export interface PlacedRow {
+  pos: number;
+  row: Row;
+}
+
+/** Some of a table's rows as they're stored, by id, each with its place in the file's order, and what their cells hold of their own. `ends`: the first and the last of the table too. */
+export async function rowsPlaced(db: SqlDriver, name: string, of: { ids: readonly string[]; ends?: boolean }): Promise<{ rows: PlacedRow[]; cells: CellFormula[] }> {
+  const n = await tableNumber(db, name, false);
+  if (n === null) throw new Error(`no index for ${name}`);
+  const found = new Map<number, Row>();
+  const take = (rows: Record<string, SqlValue>[]) => {
+    for (const r of rows) found.set(num(r.pos), JSON.parse(r.j as string) as Row);
+  };
+  const ids = [...new Set(of.ids)];
+  for (let i = 0; i < ids.length; i += 500) {
+    const some = ids.slice(i, i + 500);
+    take(await db.all(`select pos, j from r${n} where id in (${some.map(() => "?").join(", ")})`, some));
+  }
+  if (of.ends) {
+    take(await db.all(`select pos, j from r${n} order by pos limit 1`));
+    take(await db.all(`select pos, j from r${n} order by pos desc limit 1`));
+  }
+  const rows = [...found].sort((a, b) => a[0] - b[0]).map(([pos, row]) => ({ pos, row }));
+  return { rows, cells: await cellLinesOf(db, n, rows.map((r) => String(r.row.id))) };
+}
+
+/** The place of the row next to `pos`, on one side of it; null when there's none. */
+export async function placeBeside(db: SqlDriver, name: string, pos: number, side: "before" | "after"): Promise<number | null> {
+  const n = await tableNumber(db, name, false);
+  const at = (await db.all(side === "after" ? `select min(pos) as p from r${n} where pos > ?` : `select max(pos) as p from r${n} where pos < ?`, [pos]))[0]?.p;
+  return at === null || at === undefined ? null : num(at);
+}
+
+/** What some rows' cells hold of their own (D52, D57), every line of theirs: in place of what the index had. The rows are worked out again by whoever puts them in it. */
+export async function replaceCellLines(db: SqlDriver, name: string, ids: readonly string[], lines: readonly CellFormula[]): Promise<void> {
+  const n = await tableNumber(db, name, false);
+  if (n === null) throw new Error(`no index for ${name}`);
+  await cellsTable(db);
+  for (const id of ids) await db.run("delete from _cells where n = ? and id = ?", [n, id]);
+  let seq = num((await db.all("select coalesce(max(seq), 0) as m from _cells where n = ?", [n]))[0]!.m);
+  for (const line of lines) await db.run("insert into _cells(n, seq, id, field, line) values(?, ?, ?, ?, ?)", [n, ++seq, line.id, line.field, cellLine(line)]);
+}

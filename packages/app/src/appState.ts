@@ -51,7 +51,7 @@ import {
 import { afterCellEdit, departedCount, type Departed } from "./departed.ts";
 import { indexChanges, logged, NO_EDIT_LOG, pruned, recorded, settledPages, written, type EditLogState } from "./editLog.ts";
 import { filesTree, type FilesTreeBundle } from "./filesTree.ts";
-import type { IndexEdit } from "./indexed.ts";
+import { isRowChange, type IndexEdit, type RowChange } from "./indexed.ts";
 import { addressLive, goBack, goForward, NO_HISTORY, viewAddress, visited, type History, type Place } from "./history.ts";
 import { leaving } from "./leaving.ts";
 import type { Library } from "./library.ts";
@@ -173,6 +173,13 @@ export interface AppState {
    */
   indexWork: IndexWork[];
   /**
+   * Changes made elsewhere to rows of tables held in the index, for the app
+   * to take in there, in the order they were told; and how many ever were,
+   * which numbers them.
+   */
+  indexNews: IndexNews[];
+  newsTold: number;
+  /**
    * What undo puts back, for each table: a step for each edit to its rows,
    * its fields or its views, newest last, and what redo puts back after an
    * undo. Where you are (the cell selected, the view, the page open) isn't
@@ -218,6 +225,15 @@ const UNDO_ROWS = 2_000_000;
 
 /** One edit to a row of an indexed table; `n` counts them. */
 export type IndexWork = { n: number; key: string } & IndexEdit;
+
+/** One set of changes made elsewhere to a table held in the index. `at`: what its single file was then (ChangesElsewhere.tell). `fields`: it changed the table's fields too, so its index is to answer for those first. */
+export interface IndexNews {
+  n: number;
+  key: string;
+  changes: RowChange[];
+  at?: string;
+  fields?: true;
+}
 
 /** One of the Display controls' choices. */
 export interface DisplayChoice {
@@ -332,7 +348,7 @@ export type AppAction =
    * is still to write. Undo for those tables starts again, as it holds whole
    * tables and would take the other side's edit back with it.
    */
-  | { type: "changesApplied"; bundle: string; changes: BundleChange[] }
+  | { type: "changesApplied"; bundle: string; changes: BundleChange[]; at?: string }
   /**
    * Close a file: asks first, then it leaves what's held and is marked to
    * write (closing.ts). `fromFolder` is for an app that knows better than
@@ -359,6 +375,8 @@ export type AppAction =
   /** Put back every row the toast counted, as they were before, as one step (#598). */
   | { type: "putBackDeparted" }
   | { type: "indexed"; key: string; count: number; done?: number; back?: Record<number, IndexEdit> }
+  /** The changes made elsewhere numbered up to `n` are in the index: how many rows it has now, and the pages they changed. */
+  | { type: "newsTaken"; key: string; n: number; count: number; pages: Record<string, string | null> }
   /**
    * A table read again, to hold in place of the one held: an indexed table
    * whose index couldn't be made, now in memory. `held` says why, on the
@@ -427,6 +445,8 @@ export function initialAppState(input: AppStart): AppState {
     dirty: [],
     closed: input.closed ?? [],
     indexWork: [],
+    indexNews: [],
+    newsTold: 0,
     undo: {},
     editLog: input.writesHistory ? { ...NO_EDIT_LOG, on: true } : NO_EDIT_LOG,
     departed: null,
@@ -695,6 +715,12 @@ function stepBack(state: AppState, from: "past" | "future"): AppState {
     dirty,
     undo: moved({ name: step.name, table: now, ...run, ...(others ? { others } : {}), ...(gone.length > 0 ? { gone } : {}) }),
   };
+}
+
+/** A table held in the index, for a change to what's here of it: its rows aren't, and stay the index's. */
+function withoutIndex(table: ParsedTable): ParsedTable {
+  const { indexed: _, ...rest } = table;
+  return { ...rest, rows: [] };
 }
 
 /** A stretch of edits is over (the page being typed in was closed): the next edit like it is its own step. */
@@ -1222,12 +1248,25 @@ function step(state: AppState, action: AppAction): AppState {
       const keys = Object.keys(state.tables).filter((k) => bundleOf(k) === action.bundle);
       if (keys.length === 0 || action.changes.length === 0) return state;
       const held = Object.fromEntries(keys.map((k) => [k.slice(prefix.length), state.tables[k]!]));
+      // A table held in the index has no rows here: what's changed of them is the index's to take in (indexNews).
+      const elsewhere = (c: BundleChange) => c.table !== null && !!held[c.table]?.indexed && isRowChange(c);
+      const here = Object.fromEntries(Object.entries(held).map(([name, t]) => [name, t.indexed ? withoutIndex(t) : t]));
       let next: ParsedBundle;
       try {
-        next = applyChanges({ path: action.bundle, meta: state.bundles[action.bundle] ?? {}, tables: held }, action.changes);
+        next = applyChanges({ path: action.bundle, meta: state.bundles[action.bundle] ?? {}, tables: here }, action.changes.filter((c) => !elsewhere(c)));
       } catch {
-        // Its rows aren't in memory (a large table's index): the host reads it again.
+        // One whose rows are still to be read (`loading`).
         return state;
+      }
+      const news: IndexNews[] = [];
+      for (const [name, was] of Object.entries(held)) {
+        const now = next.tables[name];
+        if (!was.indexed || !now) continue;
+        const rows = action.changes.filter((c): c is RowChange => c.table === name && elsewhere(c));
+        const fields = now !== here[name] && JSON.stringify(now.schema) !== JSON.stringify(was.schema);
+        next.tables[name] = now === here[name] ? was : { ...now, rows: was.rows, indexed: was.indexed };
+        if (rows.length === 0 && !fields) continue;
+        news.push({ n: state.newsTold + news.length + 1, key: `${prefix}${name}`, changes: rows, ...(action.at !== undefined ? { at: action.at } : {}), ...(fields ? { fields: true as const } : {}) });
       }
       const tables = { ...state.tables };
       const changed: string[] = [];
@@ -1252,7 +1291,9 @@ function step(state: AppState, action: AppAction): AppState {
         ...state,
         tables,
         bundles: { ...state.bundles, [action.bundle]: next.meta },
-        undo: without(state.undo, [...changed, ...gone]),
+        undo: without(state.undo, [...changed, ...gone, ...news.map((n) => n.key)]),
+        indexNews: [...state.indexNews.filter((n) => !gone.includes(n.key)), ...news],
+        newsTold: state.newsTold + news.length,
         ...(gone.length > 0 ? { viewIds: without(state.viewIds, gone) } : {}),
         ...(left ? { active, openPage: null } : {}),
       };
@@ -1264,17 +1305,41 @@ function step(state: AppState, action: AppAction): AppState {
       const dirty = state.dirty.filter((b) => !action.bundles.includes(b) || stale(b));
       return dirty.length === state.dirty.length ? state : { ...state, dirty };
     }
-    case "reloaded":
+    case "newsTaken": {
+      const table = state.tables[action.key];
+      const indexNews = state.indexNews.filter((n) => n.key !== action.key || n.n > action.n);
+      if (!table?.indexed) return { ...state, indexNews };
+      const { checked, restore } = table.indexed;
+      const bodies = { ...table.bodies };
+      for (const [id, page] of Object.entries(action.pages)) {
+        if (page === null) delete bodies[id];
+        else bodies[id] = page;
+      }
+      const indexed = {
+        count: action.count,
+        version: table.indexed.version + 1,
+        ...(restore ? { restore } : {}),
+        // Its rows' check is from before this.
+        ...(checked ? { checked: checked !== "checking" && !checked.stale ? { ...checked, stale: true as const } : checked } : {}),
+      };
+      return { ...state, indexNews, tables: { ...state.tables, [action.key]: { ...table, indexed, ...(Object.keys(action.pages).length > 0 ? { bodies } : {}) } } };
+    }
+    case "reloaded": {
       if (!state.tables[action.key]) return state;
-      return {
+      // Told while its rows weren't here to change: made to them now.
+      const told = action.table.indexed ? [] : state.indexNews.filter((n) => n.key === action.key);
+      const next: AppState = {
         ...state,
         tables: { ...state.tables, [action.key]: action.table },
         ...(action.held !== undefined || state.held?.[action.key] !== undefined
           ? { held: { ...without(state.held ?? {}, [action.key]), ...(action.held !== undefined ? { [action.key]: action.held } : {}) } }
           : {}),
         indexWork: state.indexWork.filter((w) => w.key !== action.key),
+        indexNews: state.indexNews.filter((n) => n.key !== action.key),
         undo: without(state.undo, [action.key]),
       };
+      return told.reduce((s, { changes }) => tableApp(s, { type: "changesApplied", bundle: bundleOf(action.key), changes }), next);
+    }
     case "rowsRead": {
       const table = state.tables[action.key];
       if (!table?.loading) return state;
@@ -1440,6 +1505,7 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
         viewIds: without(state.viewIds, gone),
         undo: without(state.undo, gone),
         indexWork: state.indexWork.filter((w) => bundleOf(w.key) !== bundle),
+        indexNews: state.indexNews.filter((n) => bundleOf(n.key) !== bundle),
         openedDirs: Object.fromEntries(Object.entries(state.openedDirs).filter(([id]) => !inIt(id))),
         shownFile: state.shownFile?.bundle === bundle ? null : state.shownFile,
         // Written away: the app removes what it kept of it.
@@ -1469,6 +1535,7 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
         tables: without(state.tables, [key]),
         viewIds: without(state.viewIds, [key]),
         indexWork: state.indexWork.filter((w) => w.key !== key),
+        indexNews: state.indexNews.filter((n) => n.key !== key),
         dirty: marked(state.dirty, bundleOf(key)),
         // Taken back from the table then on screen, the one it could be asked from.
         undo: isDeletedWhole(table)

@@ -291,7 +291,7 @@ test("a save takes turns, and an edit made while it writes stops it: the file st
     await edit("wpzuom5b9k3k4g6co658ozwerw", "Second");
     assert.equal(await stopped, false);
     assert.deepEqual(rowsOnDisk(s.tasks), before, "the file is as it was");
-    assert.equal(existsSync(join(s.tasks, "rows", "0001.ndjson.tmp")), false);
+    assert.equal(existsSync(join(s.tasks, "rows", "0001.ndjson.index.tmp")), false);
     assert.equal(await stale(), true, "and the index isn't said to be fresh for it");
 
     // Asked again with nothing coming into it: both edits are written, a piece a turn.
@@ -784,7 +784,7 @@ test("a save cut short while its files were being put in place is finished when 
     await host.run("insert or replace into _saving(tbl, files, at) values(?, ?, ?)", ["tasks", JSON.stringify(["0001.ndjson"]), Date.now()]);
     const left = killed(s.bundle);
     const tasks = join(left, "tables", "tasks");
-    renameSync(join(tasks, "rows", "0001.ndjson"), join(tasks, "rows", "0001.ndjson.tmp"));
+    renameSync(join(tasks, "rows", "0001.ndjson"), join(tasks, "rows", "0001.ndjson.index.tmp"));
     const again = openIndexHost(left);
     await again.ensure("tasks", tasks);
     assert.equal(readFileSync(join(tasks, "rows", "0001.ndjson"), "utf8"), saved);

@@ -19,6 +19,7 @@ import { useEmbedPreview } from "./embedPreviewHook.ts";
 import { useChangesElsewhere, useEmbeddedTable } from "./react.ts";
 import { renderHook, settle, settleUntil } from "./testing/hook.ts";
 
+const AT0 = "/docs/people.table";
 const people: ParsedTable = {
   path: "",
   schema: { fields: [{ id: "f1", name: "name", type: "string" }, { id: "f2", name: "town", type: "string" }] },
@@ -177,4 +178,54 @@ test("told by the host in its own way of writing a path, for as long as the page
   await h.unmount();
   await page.unmount();
   assert.equal(tell, null);
+});
+
+test("what's said again leaves only its last: a page open for a week keeps no more than what changed, and any reading of it is brought up to date by that", async () => {
+  let seed = 3;
+  const random = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * n);
+  for (let go = 0; go < 40; go++) {
+    const changes = changesElsewhere();
+    const whole: BundleChange[][] = [];
+    let now = { path: AT0, meta: {}, tables: { people } } as ParsedBundle;
+    // What a reading at each moment had.
+    const read = [now];
+    for (let step = 0; step < 60; step++) {
+      const rows = now.tables.people!.rows;
+      const any = () => rows[random(Math.max(1, rows.length))]?.id ?? "nobody";
+      const next = ((): Row[] => {
+        switch (random(12)) {
+          case 0:
+            return [...rows.slice(0, 1), { id: `n${step}`, name: `New ${step}` }, ...rows.slice(1)];
+          case 1:
+            return rows.filter((r) => r.id !== any());
+          case 2:
+            return [...rows].reverse();
+          default: {
+            const id = any();
+            return rows.map((r) => (r.id === id ? { ...r, [random(2) ? "name" : "town"]: `Said ${step}` } : r));
+          }
+        }
+      })();
+      const views = random(3) ? now.tables.people!.views : [{ ...now.tables.people!.views[0]!, name: `View ${step}` }];
+      // Now and then "town" goes, or is back.
+      const fields = people.schema.fields.filter((f) => f.name !== "town");
+      const has = now.tables.people!.schema.fields.some((f) => f.name === "town");
+      const schema = random(8) ? now.tables.people!.schema : { ...people.schema, fields: has ? fields : [...fields, { id: "f_town", name: "town", type: "string" as const }] };
+      const kept = schema.fields.some((f) => f.name === "town") ? next : next.map(({ town: _, ...r }) => r as Row);
+      const made = diffBundle(now, { ...now, tables: { people: { ...now.tables.people!, schema, rows: kept, views } } });
+      now = applyChanges(now, made);
+      whole.push(made);
+      changes.tell(AT0, made);
+      read.push(now);
+    }
+    for (const n of [0, 1, random(60), random(60), 59, 60]) {
+      let mine = read[n]!;
+      changes.hear(AT0, n, (each) => (mine = applyChanges(mine, each)))();
+      assert.deepEqual([mine.tables.people!.rows, mine.tables.people!.views], [now.tables.people!.rows, now.tables.people!.views], `${go}, read at ${n}`);
+    }
+    assert.ok(changes.kept() <= whole.flat().length);
+  }
+  const typing = changesElsewhere();
+  for (let i = 0; i < 10_000; i++) typing.tell(AT0, [{ op: "set", table: "people", row: "a", field: "name", to: `Typed ${i}` }]);
+  assert.deepEqual([typing.kept(), typing.now()], [1, 10_000]);
 });

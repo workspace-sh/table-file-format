@@ -275,9 +275,12 @@ async function filesAre(db: SqlDriver, name: string, keys: FileKeys): Promise<vo
   await db.run("delete from _saving where tbl = ?", [name]);
 }
 
+/** A file being written out of the index, beside the one it's for: named apart from core's writer's, as a sync may be writing the same file. */
+const staged = (name: string): string => `${name}.index.tmp`;
+
 /** Put the files of a save in place of the ones there: each `.tmp` over its file, and what's in none of them removed. */
 function putInPlace(dir: string, names: readonly string[]): void {
-  for (const name of names) if (existsSync(join(dir, `${name}.tmp`))) renameSync(join(dir, `${name}.tmp`), join(dir, name));
+  for (const name of names) if (existsSync(join(dir, staged(name)))) renameSync(join(dir, staged(name)), join(dir, name));
   const kept = new Set(names);
   for (const old of rowsFileOrder(readdirSync(dir))) if (!kept.has(old)) rmSync(join(dir, old), { force: true });
 }
@@ -296,8 +299,8 @@ async function writeWhatWasLeft(db: SqlDriver, name: string, tableDir: string, s
   if (cut) {
     const names = JSON.parse(cut.files as string) as string[];
     // A file still waiting to be replaced, and written by something else since: that one is the truth.
-    const since = names.some((n) => existsSync(join(dir, `${n}.tmp`)) && existsSync(join(dir, n)) && statSync(join(dir, n)).mtimeMs > Number(cut.at));
-    if (since) for (const n of names) rmSync(join(dir, `${n}.tmp`), { force: true });
+    const since = names.some((n) => existsSync(join(dir, staged(n))) && existsSync(join(dir, n)) && statSync(join(dir, n)).mtimeMs > Number(cut.at));
+    if (since) for (const n of names) rmSync(join(dir, staged(n)), { force: true });
     else {
       putInPlace(dir, names);
       interrupted = true;
@@ -363,7 +366,7 @@ export async function saveTableRows(
     await file.close();
   };
   const start = async (file: string) => {
-    out = await open(join(dir, `${file}.tmp`), "w");
+    out = await open(join(dir, staged(file)), "w");
   };
   let stopped = false;
   try {
@@ -393,11 +396,11 @@ export async function saveTableRows(
   } catch (error) {
     // The folder gone, the disk full: the files are as they were, and the edits are still in the index.
     await (out as FileHandle | null)?.close().catch(() => {});
-    for (const w of written) rmSync(join(dir, `${w.name}.tmp`), { force: true });
+    for (const w of written) rmSync(join(dir, staged(w.name)), { force: true });
     throw error;
   }
   if (stopped) {
-    for (const w of written) rmSync(join(dir, `${w.name}.tmp`), { force: true });
+    for (const w of written) rmSync(join(dir, staged(w.name)), { force: true });
     return false;
   }
   // Said first, so that an app ended between two of them has it finished when the table is next opened (writeWhatWasLeft).
@@ -518,7 +521,8 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
   }
   return {
     rows: (request) => {
-      if (request.ask === "edits") edits.set(request.name, (edits.get(request.name) ?? 0) + 1);
+      // A save under way has read some rows from before it: stopped, and made again after.
+      if (request.ask === "edits" || request.ask === "elsewhere") edits.set(request.name, (edits.get(request.name) ?? 0) + 1);
       return serve(request);
     },
     peek: (name, start, end) => rowsBeingBuilt(whole, name, start, end),
