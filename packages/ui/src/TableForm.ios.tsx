@@ -34,6 +34,7 @@ import {
   tag,
   textContentType,
   textInputAutocapitalization,
+  monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 
 import { PageGutter } from "./pageGutter";
@@ -380,7 +381,7 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
     section.help || section.room || section.wrong ? (
       <VStack alignment="leading" spacing={4}>
         {section.help ? <Text>{section.help}</Text> : null}
-        {section.room ? <Text modifiers={section.room.over ? [RED] : []}>{section.room.text}</Text> : null}
+        {section.room ? <Text modifiers={[accessibilityLabel(section.room.spoken), monospacedDigit(), ...(section.room.over ? [RED] : [])]}>{section.room.text}</Text> : null}
         {section.wrong ? <Wrong text={section.wrong} /> : null}
       </VStack>
     ) : undefined;

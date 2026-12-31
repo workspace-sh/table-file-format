@@ -73,6 +73,8 @@ export interface FormWords {
   /** Where a date is picked with the platform's own control, which always shows one: the switch that says one is given. */
   giveDate: Record<"date" | "time" | "datetime", string>;
   charactersLeft(left: number): string;
+  /** The same where there's only room for the count: "740/1,000". It's spoken as `charactersLeft`. */
+  charactersOf(left: number, most: number): string;
   charactersOver(over: number): string;
 
   /** What someone is told before they send (formInformation.ts). A name or a detail in these is already written as it goes in a sentence. */
@@ -184,8 +186,9 @@ export const FORM_WORDS: FormWords = {
   localTime: "In your local time.",
   onePerLine: "Put each one on its own line.",
   giveDate: { date: "Choose a date", time: "Choose a time", datetime: "Choose a date and time" },
-  charactersLeft: (n) => (n === 1 ? "1 character left" : `${n} characters left`),
-  charactersOver: (n) => (n === 1 ? "1 character too many" : `${n} characters too many`),
+  charactersOf: (left, most) => `${left.toLocaleString("en")}/${most.toLocaleString("en")}`,
+  charactersLeft: (n) => (n === 1 ? "1 character left" : `${n.toLocaleString("en")} characters left`),
+  charactersOver: (n) => (n === 1 ? "1 character too many" : `${n.toLocaleString("en")} characters too many`),
 
   information: {
     title: "About this form and your answers",
