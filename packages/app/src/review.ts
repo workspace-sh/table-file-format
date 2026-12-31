@@ -39,17 +39,17 @@ export function floodedForm(table: ParsedTable): { form: string; extraCheck: boo
   return view ? { form: view.id, extraCheck: view.form?.extra_check === true } : null;
 }
 
-/** A reason's code in a person's words, as its pill and its group say it. */
+/** A reason's code in a person's words, as its pill and its group say it: short enough to be read in a pill on a phone. */
 export function reasonWords(code: string): string {
   switch (code) {
     case "entry.held-by-rule":
       return "Matches your hold rule";
     case "email.repeated":
-      return "Someone has already answered with this email address";
+      return "Repeats an email";
     case "value.unique":
     case "key.primary":
     case "key.unique":
-      return "A row has this value already, and each has to have its own";
+      return "Repeats a value";
     case "entry.many":
       return "Many answers at once";
     case "entry.closed":
