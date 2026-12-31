@@ -19,6 +19,7 @@ import type { Library } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 import { saveSidebarPrefs } from "./sidebarPrefs.ts";
+import { whyNot } from "./whyNot.ts";
 
 /** Where an app keeps what the reducer holds. */
 export interface TableAppAdapter {
@@ -140,7 +141,7 @@ export async function writeNow(
     return done !== false;
   } catch (error) {
     const elsewhere = error instanceof Error && error.name === "ChangedElsewhere" ? (error as Error & { target: string }).target : undefined;
-    onSaving({ kind: "failed", message: error instanceof Error ? error.message : String(error), ...(elsewhere ? { changedElsewhere: elsewhere } : {}) });
+    onSaving({ kind: "failed", message: whyNot(error), ...(elsewhere ? { changedElsewhere: elsewhere } : {}) });
     return false;
   }
 }
@@ -277,7 +278,7 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   const said = useCallback((write: (failed: (error: unknown) => void) => Promise<boolean>) => {
     historyWrites.current = historyWrites.current.then(async () => {
       let message: string | null = null;
-      const written = await write((error) => (message = error instanceof Error ? error.message : String(error)));
+      const written = await write((error) => (message = whyNot(error)));
       setHistoryFailed(message);
       return written;
     });

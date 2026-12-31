@@ -9,7 +9,7 @@ import { readTableArchive, serializeEditEvents, stampEdits } from "@workspace.sh
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
-import { appendHistory, discardSingleFileEdits, keepSingleFileEdits, onTableSaved, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
+import { appendHistory, discardSingleFileEdits, keepSingleFileEdits, onTableSaved, onTableSaving, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
 import { ChangedElsewhere } from "./singleFile.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { withCell } from "./edits.ts";
@@ -177,6 +177,27 @@ test("a sync and an open table edit one working folder, and neither takes the ot
     // At once: one after the other, and the file whole.
     await Promise.all([open.save("a"), sync("b"), open.save("c"), sync("d")]);
     assert.equal(await titleIn(file), "d");
+  });
+});
+
+test("a save that didn't reach the file is told, with why, until one does", async () => {
+  await withFile(async ({ file, titleIn, view }) => {
+    const open = await view();
+    const told: [string, string | null, boolean?][] = [];
+    const stop = onTableSaving((path, failed) => told.push(failed ? [path, String((failed.error as { code?: string }).code), failed.kept] : [path, null]));
+    chmodSync(file, 0o444);
+    await assert.rejects(open.save("Not in it"));
+    assert.deepEqual(told, [[file, "EACCES", true]], "the edits are still in the working folder");
+    assert.notEqual(await titleIn(file), "Not in it");
+    // Opened again, it's shown with them.
+    const again = await openSingleFile(file);
+    assert.equal(again.tables[`${Object.keys(again.bundles)[0]!}/tasks`]!.rows.find((r) => r.id === ROW)!.title, "Not in it");
+    assert.deepEqual(told.at(-1), [file, "EACCES", true]);
+    chmodSync(file, 0o644);
+    await open.save("In it");
+    stop();
+    assert.deepEqual(told.at(-1), [file, null]);
+    assert.equal(await titleIn(file), "In it");
   });
 });
 

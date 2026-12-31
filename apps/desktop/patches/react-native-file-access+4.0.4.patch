@@ -2,7 +2,7 @@ diff --git a/node_modules/react-native-file-access/ios/FileAccess.swift b/node_m
 index cb39f3e..f0c8796 100644
 --- a/node_modules/react-native-file-access/ios/FileAccess.swift
 +++ b/node_modules/react-native-file-access/ios/FileAccess.swift
-@@ -245,12 +245,24 @@ public class FileAccess : NSObject {
+@@ -245,12 +245,29 @@ public class FileAccess : NSObject {
      @objc(mv:withTarget:withResolver:withRejecter:)
      public func mv(source: String, target: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) -> Void {
          DispatchQueue.global().async {
@@ -14,6 +14,11 @@ index cb39f3e..f0c8796 100644
 +            // removes the target and then moves (two steps), and a crash between them loses the
 +            // file. .table's writer stages each file as *.tmp and renames it over its target
 +            // (core's TableFs contract, SPEC section 1, D24). No fallback: a failure is reported.
++            // One nobody may write stays as it is, though its folder would let another take its place.
++            let now = open(target.path(), O_WRONLY | O_NONBLOCK)
++            if now >= 0 { close(now) } else if [EACCES, EPERM, EROFS].contains(errno) {
++                return reject("ERR", "Failed to rename '\(source)' to '\(target)'. \(String(cString: strerror(errno)))", nil)
++            }
 +            // On the disk first: a file renamed over another before that is an empty one after a power cut.
 +            let staged = open(source.path(), O_RDONLY)
 +            if staged >= 0 {

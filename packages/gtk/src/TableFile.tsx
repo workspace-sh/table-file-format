@@ -11,7 +11,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, heardFrom, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, heardFrom, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, whyNot, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -153,7 +153,7 @@ function Opened({
   /** A single file changed elsewhere: the edits kept as a copy beside it or let go, and either way it's read again. */
   const settleElsewhere = (file: string, how: "copy" | "discard") => {
     void (how === "copy" ? keepSingleFileEdits(file) : discardSingleFileEdits(file)).then(onReadAgain, (error: unknown) =>
-      dispatch({ type: "tell", message: { heading: "Your edits couldn’t be kept as a copy", body: error instanceof Error ? error.message : String(error) } }),
+      dispatch({ type: "tell", message: { heading: "Your edits couldn’t be kept as a copy", body: whyNot(error) } }),
     );
   };
   useLinkedChanges(shown, onChanges, dispatch);
