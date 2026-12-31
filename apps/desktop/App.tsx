@@ -1,3 +1,4 @@
+import { keepTyped } from "@workspace.sh/table-ui/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { html, css } from "react-strict-dom";
 import { AppState, ScrollView, Settings } from "react-native";
@@ -608,6 +609,8 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   useEffect(
     () =>
       onQuit(async () => {
+        // A cell being typed in, too.
+        keepTyped();
         if ((await flush()) || quitFailed.current) return true;
         quitFailed.current = true;
         return false;

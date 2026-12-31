@@ -239,6 +239,16 @@ export interface IndexNews {
   when?: number;
 }
 
+/**
+ * The table, and view, an edit was made in, where that may no longer be what's
+ * on screen: what was typed is saved as its editor goes, which is after
+ * another table or view was gone to. Absent: the one on screen.
+ */
+export interface InTable {
+  table?: string;
+  view?: string;
+}
+
 /** One of the Display controls' choices. */
 export interface DisplayChoice {
   kind: DisplaySettingKind;
@@ -264,13 +274,13 @@ export type AppAction =
   // this viewer's own arrangements).
   | { type: "settings"; open: boolean; revert?: boolean }
   // Edits to the view on screen: ViewProps' callbacks, one to one
-  | { type: "updateRow"; rowId: string; field: string; value: unknown }
+  | ({ type: "updateRow"; rowId: string; field: string; value: unknown } & InTable)
   /** Several of a row's columns, as one edit. */
   | { type: "editRow"; rowId: string; values: Record<string, unknown> }
   /** Fixes a person chose for the table's problems (table-core's problemsOf), made as one edit called `name`. */
   | { type: "applyFixes"; fixes: Fix[]; name: string }
   /** A cell given its own formula (D52), in the stored form; null takes it away. */
-  | { type: "setCellFormula"; rowId: string; field: string; expr: string | null }
+  | ({ type: "setCellFormula"; rowId: string; field: string; expr: string | null } & InTable)
   /** A cell's note (D57); empty takes it away. */
   | { type: "setCellNote"; rowId: string; field: string; note: string }
   /** The table's loops worked out by repeating (D60); null, a loop is #REF!. */
@@ -296,22 +306,22 @@ export type AppAction =
   // `table`: the table it's in, when that may no longer be the one on
   // screen (a page saved as it's typed, its last save landing after a move).
   | { type: "updateBody"; rowId: string; content: string; table?: string }
-  | { type: "updateField"; name: string; patch: Partial<Field> }
-  | { type: "addField"; field: Field; place?: FieldPlace }  /**
+  | ({ type: "updateField"; name: string; patch: Partial<Field> } & InTable)
+  | ({ type: "addField"; field: Field; place?: FieldPlace } & InTable)  /**
    * The field's name (its key) becomes `to`, everywhere it's used: its
    * rows, views and cells, and every formula that reads it, in its table
    * or another of its file (renameField). Its id and title stay.
    */
-  | { type: "renameField"; name: string; to: string }
+  | ({ type: "renameField"; name: string; to: string } & InTable)
 
   | { type: "moveField"; name: string; delta: -1 | 1 }
   // A field's settings, cancelled: the schema as they opened, version and all.
   | { type: "restoreSchema"; schema: TableSchema }
-  | { type: "addChoice"; name: string; value: string }
+  | ({ type: "addChoice"; name: string; value: string } & InTable)
   | { type: "removeChoice"; name: string; value: string }
   | { type: "deleteField"; name: string }
   | { type: "deleteFields"; names: string[] }
-  | { type: "updateView"; patch: Partial<View> }
+  | ({ type: "updateView"; patch: Partial<View> } & InTable)
   /** A new table nothing has been done with, made what it is to be (creating.ts's startedAs). */
   | { type: "startAs"; layout: ViewLayout }
   | { type: "addView"; id: string }
@@ -501,9 +511,21 @@ export function viewIdOf(state: Pick<AppState, "tables" | "viewIds">, key: strin
 }
 
 export function tableApp(state: AppState, action: AppAction): AppState {
-  let next = step(state, action);
+  let next = "view" in action && typeof action.view === "string" ? stepIn(state, action.table ?? state.active, action.view, action) : "table" in action && typeof action.table === "string" && action.type !== "updateBody" ? stepIn(state, action.table, undefined, action) : step(state, action);
   if (action.type === "changesApplied" && action.told !== undefined) next = { ...next, told: action.told };
   return next === state ? state : settle(state, next, action);
+}
+
+/** An edit made in a table or a view that's no longer on screen: made there, and what's on screen stays. One that has gone takes nothing. */
+function stepIn(state: AppState, table: string, view: string | undefined, action: AppAction): AppState {
+  if (!state.tables[table]) return state;
+  const now = viewIdOf(state, table);
+  const there = view === undefined || view === now ? state : { ...state, viewIds: { ...state.viewIds, [table]: view } };
+  if (view !== undefined && viewIdOf(there, table) !== view) return state;
+  if (table === state.active && there === state) return step(state, action);
+  const made = step({ ...there, active: table }, action);
+  if (made === there || (made.tables === state.tables && made.indexWork === state.indexWork)) return state;
+  return { ...made, active: state.active, viewIds: there === state ? made.viewIds : state.viewIds, place: state.place, openPage: state.openPage };
 }
 
 // The four rules, after every action: the table on screen is a held one;
@@ -1830,23 +1852,26 @@ export type ViewCallbacks = Required<
  * file is the app's own (it picks a file and copies it), so it isn't here.
  */
 export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => void, newId: () => string): ViewCallbacks {
+  // Whose they are: what's typed is saved as its editor goes, when another table may be on screen.
+  const table = state.active;
+  const view = viewIdOf(state, table);
   return {
-    onUpdateRow: (rowId, field, value) => dispatch({ type: "updateRow", rowId, field, value }),
-    onSetCellFormula: (rowId, field, expr) => dispatch({ type: "setCellFormula", rowId, field, expr }),
+    onUpdateRow: (rowId, field, value) => dispatch({ type: "updateRow", rowId, field, value, table }),
+    onSetCellFormula: (rowId, field, expr) => dispatch({ type: "setCellFormula", rowId, field, expr, table }),
     onSetIteration: (iteration) => dispatch({ type: "setIteration", iteration }),
     onAskMerge: (rowId, field) => dispatch({ type: "askMerge", rowId, field }),
     onMergeCells: (from, to) => dispatch({ type: "mergeCells", from, to }),
     onUnmerge: (rowId, field) => dispatch({ type: "unmerge", rowId, field }),
     onAskCellNote: (rowId, field, note) => dispatch({ type: "askCellNote", rowId, field, ...(note !== undefined ? { note } : {}) }),
-    onUpdateField: (name, patch) => dispatch({ type: "updateField", name, patch }),
-    ...(state.tables[state.active] && !state.tables[state.active]!.loading ? { onRenameField: (name: string, to: string) => dispatch({ type: "renameField", name, to }) } : {}),
-    onAddEnumValue: (name, value) => dispatch({ type: "addChoice", name, value }),
+    onUpdateField: (name, patch) => dispatch({ type: "updateField", name, patch, table }),
+    ...(state.tables[state.active] && !state.tables[state.active]!.loading ? { onRenameField: (name: string, to: string) => dispatch({ type: "renameField", name, to, table }) } : {}),
+    onAddEnumValue: (name, value) => dispatch({ type: "addChoice", name, value, table }),
     onRemoveEnumValue: (name, value) => dispatch({ type: "removeChoice", name, value }),
     onDeleteField: (name) => dispatch({ type: "deleteField", name }),
     onDeleteFields: (names) => dispatch({ type: "deleteFields", names }),
     onMoveField: (name, delta) => dispatch({ type: "moveField", name, delta }),
     onRestoreSchema: (schema) => dispatch({ type: "restoreSchema", schema }),
-    onAddField: (field, place) => dispatch({ type: "addField", field, place }),
+    onAddField: (field, place) => dispatch({ type: "addField", field, place, table }),
     onAddRow: (values, agreed) => {
       const id = newId();
       dispatch({ type: "addRow", id, ...(values ? { values } : {}), ...(agreed ? { agreed } : {}) });
@@ -1855,7 +1880,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
     onDeleteRow: (rowId) => dispatch({ type: "deleteRow", rowId }),
     onDeleteRows: (rowIds) => dispatch({ type: "deleteRows", rowIds }),
     onOpenBody: (rowId) => dispatch({ type: "openPage", rowId }),
-    onUpdateView: (patch) => dispatch({ type: "updateView", patch }),
+    onUpdateView: (patch) => dispatch({ type: "updateView", patch, table, ...(view === undefined ? {} : { view }) }),
     onOpenRelation: (address) => {
       const target = addressTarget(address, state.tables, state.bundles, bundleOf(state.active));
       if (target) dispatch({ type: "follow", target });

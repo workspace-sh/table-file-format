@@ -17,6 +17,7 @@ import {
   AdwToolbarView,
 } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
+import { FORMULA_DIALECT, storedAsTyped, useTyped } from "@workspace.sh/table-ui/shared";
 import { defaultAlignFor, enumOptions, renameProblem, type CompileResult, type EnumOption, type Field, type Grid } from "@workspace.sh/table-core";
 import {
   addableChoices,
@@ -46,9 +47,10 @@ import {
   deprecatedPatch,
   formulaPlaceholder,
 } from "@workspace.sh/table-ui/shared";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { columnsFor, FormulaEntry } from "./FormulaEntry.js";
 import { StringList } from "./StringList.js";
+import { TypedRow } from "./TypedRow.js";
 import { useSelected } from "./useSelected.js";
 import { pillClass, styles, useDark } from "./theme.js";
 
@@ -130,6 +132,17 @@ export function FieldEditor({ field, fieldIndex, totalFields, fields, onUpdate, 
   const [choiceDraft, setChoiceDraft] = useState("");
   const [formulaDraft, setFormulaDraft] = useState(() => (field.computed ? formulaDraftOf(field, grid, display.formulaSyntax) : ""));
   const formula = field.computed ? fieldFormula(field, fields, formulaDraft, grid) : null;
+  // Cancelled: what's typed and not yet taken goes with the rest. Closed any other way, it's taken.
+  const cancelled = useRef(false);
+  const formulaTyped = field.computed !== undefined && formulaDraft !== formulaDraftOf(field, grid, display.formulaSyntax);
+  const takeTyped = () => {
+    if (formulaTyped) onUpdate(formula?.save ?? { computed: { expr: storedAsTyped(formulaDraft, fields.map((f) => f.name), grid), dialect: FORMULA_DIALECT } });
+    const choice = newChoice(field, choiceDraft);
+    if (choice === null) return;
+    onAddChoice(choice);
+    setChoiceDraft("");
+  };
+  useTyped(formulaTyped || choiceDraft.trim() !== "", { finish: takeTyped, keep: takeTyped }, cancelled);
   const format = formatState(field, fields, display);
   const auto = alignLabel(defaultAlignFor(field.type), rtl).toLowerCase();
   const dark = useDark();
@@ -143,7 +156,7 @@ export function FieldEditor({ field, fieldIndex, totalFields, fields, onUpdate, 
       <AdwToolbarView
         topBar={
           // Changes are made as they're chosen; Cancel puts the field back as it was when this opened.
-          <AdwHeaderBar start={onCancel ? <GtkButton label="Cancel" onClicked={onCancel} /> : undefined} />
+          <AdwHeaderBar start={onCancel ? <GtkButton label="Cancel" onClicked={() => ((cancelled.current = true), onCancel())} /> : undefined} />
         }
       >
         <AdwPreferencesPage>
@@ -155,22 +168,21 @@ export function FieldEditor({ field, fieldIndex, totalFields, fields, onUpdate, 
             }
           >
             {onRename ? (
-              <AdwEntryRow
+              <TypedRow
                 title="Name"
                 text={field.name}
-                showApplyButton
                 cssClasses={nameProblem ? ["error"] : []}
-                onChanged={() => setNameProblem(null)}
-                onApply={(row) => {
-                  const to = row.getText();
+                onChange={() => setNameProblem(null)}
+                cancelled={cancelled}
+                onApply={(to) => {
                   const problem = renameProblem({ schema: { fields } }, field.name, to);
                   if (problem) setNameProblem(problem);
                   else if (to !== field.name) onRename(to);
                 }}
               />
             ) : null}
-            <AdwEntryRow title="Title" text={field.title ?? ""} showApplyButton onApply={(row) => onUpdate({ title: row.getText() || undefined })} />
-            <AdwEntryRow title="Description" text={field.description ?? ""} showApplyButton onApply={(row) => onUpdate({ description: row.getText() || undefined })} />
+            <TypedRow title="Title" text={field.title ?? ""} cancelled={cancelled} onApply={(text) => onUpdate({ title: text || undefined })} />
+            <TypedRow title="Description" text={field.description ?? ""} cancelled={cancelled} onApply={(text) => onUpdate({ description: text || undefined })} />
           </AdwPreferencesGroup>
 
           {formula ? (
@@ -282,11 +294,11 @@ export function FieldEditor({ field, fieldIndex, totalFields, fields, onUpdate, 
                   }
                   rows={
                     <>
-                      <AdwEntryRow
+                      <TypedRow
                         title="Label"
                         text={o.label ?? ""}
-                        showApplyButton
-                        onApply={(row) => setChoices(choices.map((c, j) => (j === i ? choiceLabel(c, row.getText()) : c)))}
+                        cancelled={cancelled}
+                        onApply={(text) => setChoices(choices.map((c, j) => (j === i ? choiceLabel(c, text) : c)))}
                       />
                       <Combo title="Colour" options={CHOICE_COLOURS} value={o.color ?? "none"} onChange={(c) => setChoices(choices.map((x, j) => (j === i ? choiceColour(x, c) : x)))} />
                     </>

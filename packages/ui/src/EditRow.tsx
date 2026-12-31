@@ -14,6 +14,7 @@ import { usePlatformControls } from "./PlatformControls";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { changedProblems, rowChanges } from "./rowEdit";
 import { TableForm } from "./TableForm";
+import { useTyped } from "./typing";
 import { addingView } from "./viewEdit";
 
 export interface EditRowProps {
@@ -42,16 +43,33 @@ export function EditRow({ title, row, view, schema, onSave, page, onDelete, adds
   const initial = useMemo(() => Object.fromEntries((asked.fields ?? []).flatMap((n) => (was[n] === undefined || was[n] === null ? [] : [[n, was[n]]]))), [asked, was]);
   const handle = useRef<FormHandle | null>(null);
   const [typed, setTyped] = useState(false);
+  // The table left with this up (its file or window closed, the app sent away from): what's typed is kept, as a cell's
+  // is, each column as it stands (D65). Not a held answer's, which keeping would add to the table: that's asked for.
+  const ended = useRef(false);
+  const kept = useRef<ReadonlySet<string>>(new Set());
+  /** What changed, and what was kept before and is as it was again. */
+  const changesTo = (values: Record<string, unknown>) => ({ ...Object.fromEntries([...kept.current].map((n) => [n, was[n]])), ...rowChanges(was, asked.fields ?? [], values) });
+  const keep = () => {
+    const changes = changesTo(handle.current?.values() ?? {});
+    if (!handle.current || Object.keys(changes).length === 0) return;
+    kept.current = new Set([...kept.current, ...Object.keys(changes)]);
+    onSave(changes);
+  };
+  useTyped((typed || kept.current.size > 0) && !adds, { finish: keep, keep }, ended);
   // Leaving drops what was changed, so that is asked about first.
   const leaving = (then: () => void) => {
     if (!typed) return then();
     void confirmDestructive({ title: "Discard your changes?", message: "The row stays as it was.", confirm: "Discard", cancel: "Keep Editing" }).then((yes) => {
-      if (yes) then();
+      if (!yes) return;
+      ended.current = true;
+      // Kept while the app was away: put back as it was.
+      if (kept.current.size > 0) onSave(Object.fromEntries([...kept.current].map((n) => [n, was[n]])));
+      then();
     });
   };
   const tail: FormAction[] = [
     ...(page ? [{ label: page.exists ? "Open Page" : "Add Page", onPress: () => leaving(page.open) }] : []),
-    ...(onDelete ? [{ label: "Delete", destructive: true, onPress: onDelete }] : []),
+    ...(onDelete ? [{ label: "Delete", destructive: true, onPress: () => ((ended.current = true), onDelete()) }] : []),
   ];
   const body: ReactNode = (
     <Drawn
@@ -63,7 +81,8 @@ export function EditRow({ title, row, view, schema, onSave, page, onDelete, adds
       tail={tail}
       check={(values, given) => changedProblems(was, values, checkEntry(form, values, given))}
       onSubmit={async (values) => {
-        const changes = rowChanges(was, asked.fields ?? [], values);
+        const changes = changesTo(values);
+        ended.current = true;
         if (adds || Object.keys(changes).length > 0) onSave(changes);
         onClose();
         return { ok: true };
@@ -76,7 +95,7 @@ export function EditRow({ title, row, view, schema, onSave, page, onDelete, adds
       fill
       title={title}
       cancel={{ label: "Cancel", onPress: () => leaving(onClose) }}
-      confirm={{ label: adds ? "Add to Table" : "Done", onPress: () => (typed || adds ? handle.current?.send() : onClose()) }}
+      confirm={{ label: adds ? "Add to Table" : "Done", onPress: () => (typed || adds || kept.current.size > 0 ? handle.current?.send() : onClose()) }}
       dismissible={!typed}
       onDismiss={() => leaving(onClose)}
     >

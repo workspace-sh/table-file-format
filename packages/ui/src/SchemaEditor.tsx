@@ -14,7 +14,9 @@ import {
 } from "@workspace.sh/table-core";
 import { Portal } from "./internal/Portal";
 import { PLATFORM_OS } from "./internal/platformOS";
-import { expectsReference, explainFormula, formulaDraftOf, formulaStatus, formulaPlaceholder, LOOP_ITERATION, loopNote } from "./formulaCell";
+import { storedAsTyped } from "./cellEdit";
+import { useTyped } from "./typing";
+import { expectsReference, explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaStatus, formulaPlaceholder, LOOP_ITERATION, loopNote } from "./formulaCell";
 import {
   addableChoices,
   kindOf,
@@ -742,11 +744,14 @@ export function SchemaFieldEditor({
   const { Sheet: SheetControl, SettingsForm } = usePlatformControls();
   const display = useDisplaySettings();
   const [enumDraft, setEnumDraft] = useState("");
+  // Cancelled: what's typed and not yet taken goes with the rest.
+  const cancelled = useRef(false);
   // The field as it opened, for Cancel to put back: its changes are made as
   // they're chosen, and Done keeps them.
   const [before] = useState(field);
   const [beforeIndex] = useState(fieldIndex);
   const cancel = () => {
+    cancelled.current = true;
     if (onCancel) return onCancel();
     // A rename isn't put back here: it changed more than this field (Undo takes it back whole).
     const { name: _renamed, ...patch } = revertPatch(before, field);
@@ -805,6 +810,22 @@ export function SchemaFieldEditor({
     onAddEnumValue(value);
     setEnumDraft("");
   };
+
+  // Closed any other way (its Close, a click outside, the table left): the name, the formula and a choice typed and not
+  // entered are taken, as leaving a cell takes it. A formula that can't be read is kept as typed, its cells saying so (D65).
+  const names = (fields ?? []).map((f) => f.name);
+  const formulaTyped = field.computed !== undefined && formulaDraft !== printFormula(field.computed.expr, { grid, syntax: formulaSyntax });
+  const takeTyped = () => {
+    if (formulaTyped) {
+      const expr = storedAsTyped(formulaDraft, names, grid);
+      if (formulaEdit?.save) saveFormula();
+      else if (expr !== field.computed!.expr) onUpdate({ computed: { expr, dialect: FORMULA_DIALECT } });
+    }
+    submitEnumValue();
+    // Last: the others go by the name it has.
+    rename();
+  };
+  useTyped(nameDraft !== field.name || formulaTyped || enumDraft.trim() !== "", { finish: takeTyped, keep: takeTyped }, cancelled);
 
   // The field's choices written back, each as { value, label?, color? } (SPEC "enum").
   const setChoices = (next: EnumOption[]) => onUpdate(choicesPatch(field, next));
@@ -1210,8 +1231,8 @@ export function SchemaFieldEditor({
     // The name and formula are typed into a platform's own fields, which have no "leaving the box"
     // to take them on: Done takes them, as closing the sheet does, and waits while the name can't be.
     const done = () => {
-      rename();
-      saveFormula();
+      takeTyped();
+      cancelled.current = true;
       onClose();
     };
     return (
@@ -1688,10 +1709,41 @@ export function FormulaCellPanel({
   const [draft, setDraft] = useState(() => (own !== undefined ? printFormula(own, { grid, syntax: formulaSyntax }) : formulaDraftOf(field, grid, formulaSyntax)));
   const explained = explainFormula({ field, row, fields, draft, editable: !!onSave, grid, allRows, computeOptions, rowOnly, ...(own !== undefined ? { own } : {}) });
   const { compiled, changed, thisRow, otherRows, preview } = explained;
+  // The draft that needs no saving: as it opened, or as last saved.
+  const [settled, setSettled] = useState(draft);
   const save = () => {
     if (rowOnly && onSaveRow && explained.saveRow) onSaveRow(explained.saveRow);
     else if (!rowOnly && onSave && explained.save) onSave(explained.save);
+    else return;
+    ended.current = true;
+    setSettled(draft);
   };
+  // Nothing typed is waiting: saved, or let go of.
+  const ended = useRef(false);
+  const type = (text: string) => {
+    ended.current = false;
+    setDraft(text);
+  };
+  const before = useRef<(() => void) | null>(null);
+  // Escape: what's typed goes, and what was there before it was kept (the app left meanwhile) is put back.
+  const cancel = () => {
+    ended.current = true;
+    before.current?.();
+    onClose();
+  };
+  // Closed any other way (Close, a click outside, the table left): kept as it stands, as any cell's is (D65).
+  const keep = () => {
+    const expr = storedAsTyped(draft, fields.map((f) => f.name), grid);
+    if (rowOnly && onSaveRow) {
+      before.current ??= () => onSaveRow(own ?? null);
+      onSaveRow(explained.saveRow ?? expr);
+    } else if (!rowOnly && onSave) {
+      before.current ??= () => onSave({ computed: field.computed });
+      onSave(explained.save ?? { computed: { expr, dialect: FORMULA_DIALECT } });
+    }
+    setSettled(draft);
+  };
+  useTyped(!!onSave && draft !== settled, { finish: keep, keep }, ended);
   const input = useRef<HTMLInputElement | null>(null);
   // A click outside the panel closes it, unless the formula is waiting for
   // something to work on and the click is on a cell: then the cell's
@@ -1705,7 +1757,7 @@ export function FormulaCellPanel({
         // The page's point, as the window shows it.
         const reference = referenceAt(e.pageX - window.scrollX, e.pageY - window.scrollY);
         if (reference) {
-          setDraft(draft.slice(0, start) + reference + draft.slice(end));
+          type(draft.slice(0, start) + reference + draft.slice(end));
           const at = start + reference.length;
           requestAnimationFrame(() => {
             el.focus();
@@ -1746,10 +1798,10 @@ export function FormulaCellPanel({
               dir="auto"
               type="text"
               value={draft}
-              onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
+              onChange={(e: { target: { value: string } }) => type(e.target.value)}
               onKeyDown={(e: { key: string }) => {
                 if (e.key === "Enter") save();
-                if (e.key === "Escape") onClose();
+                if (e.key === "Escape") cancel();
               }}
               style={[styles.input, styles.formulaInput]}
             />
@@ -1830,7 +1882,13 @@ export function FormulaCellPanel({
             </html.button>
           )}
           {own !== undefined && onSaveRow && (
-            <html.button onClick={() => onSaveRow(null)} style={styles.button}>
+            <html.button
+              onClick={() => {
+                ended.current = true;
+                onSaveRow(null);
+              }}
+              style={styles.button}
+            >
               Use the column's formula
             </html.button>
           )}

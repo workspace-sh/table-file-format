@@ -8,7 +8,7 @@ import * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog, AdwDialog, AdwHeaderBar, AdwToolbarView, AdwWindowTitle } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkLabel, GtkScrolledWindow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
-import { pageSave } from "@workspace.sh/table-ui/shared";
+import { pageSave, useTyped } from "@workspace.sh/table-ui/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { bodyFileName } from "@workspace.sh/table-core";
 
@@ -60,8 +60,8 @@ export function RowPage({ rowId, rowTitle, content, onSave, onClose }: RowPagePr
     return () => clearTimeout(timer.current);
   }, [draft, next, flush]);
 
-  // Closed some other way (the app moved on): keep what was typed.
-  useEffect(() => flush, [flush]);
+  // Closed some other way (the app moved on), or its window left while it's typed: keep what was typed.
+  useTyped(next === "save", { finish: flush, keep: flush });
 
   const done = () => {
     if (pageSave(latest.current.saved, latest.current.draft) === "ask") {

@@ -305,6 +305,19 @@ for (const kind of ["device", "beside"] as const) {
     await h.unmount();
   });
 
+  test(`${kind}: an edit made as the table is left, never drawn, is saved`, async (t) => {
+    const at = await place(t, kind);
+    const { h, still } = await drawn(at);
+    await still();
+    const { dispatch } = h.current();
+    await act(async () => {
+      dispatch({ type: "updateRow", rowId: "r2", field: "title", value: "Typed" });
+      void h.unmount();
+    });
+    for (let i = 0; i < 100 && (await at.saved())[2]!["title"] !== "Typed"; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal((await at.saved())[2]!["title"], "Typed");
+  });
+
   test(`${kind}: a view, a page and a field changed elsewhere are too`, async (t) => {
     const at = await place(t, kind);
     const { h, until, still } = await drawn(at);
