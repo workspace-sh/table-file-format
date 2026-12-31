@@ -106,6 +106,26 @@ describe("a single-file .table as a document, on Linux", () => {
     await waitFor(() => expect(screen.queryByText("Your changes aren’t saved yet")).toBeNull());
   }, 60_000);
 
+  it("left with edits that couldn't be saved, and opened again: still said, and saved when tried again", async () => {
+    await show();
+    await screen.findAllByText("Atlas Freight");
+    chmodSync(file, 0o444);
+    await rename("Atlas Freight", "Atlas Shipping");
+    await waitFor(() => screen.findByText("Your changes aren’t saved yet"), { timeout: 15000 });
+    await cleanup();
+    await show();
+    await screen.findAllByText("Atlas Shipping");
+    await screen.findByText("Your changes aren’t saved yet");
+    expect(await companiesIn(file)).not.toContain("Atlas Shipping");
+    // Still not writable: it goes on saying so.
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Try Again" }));
+    await screen.findByText("Your changes aren’t saved yet");
+    chmodSync(file, 0o644);
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Try Again" }));
+    await waitFor(async () => expect(await companiesIn(file)).toContain("Atlas Shipping"), { timeout: 15000 });
+    await waitFor(() => expect(screen.queryByText("Your changes aren’t saved yet")).toBeNull());
+  }, 60_000);
+
   it("a history that can't be written, though the table is: said once, and written when the window is come back to", async () => {
     await show();
     await screen.findAllByText("Atlas Freight");

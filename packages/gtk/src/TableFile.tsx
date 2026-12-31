@@ -12,14 +12,14 @@ import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
 import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, heardFrom, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, whyNot, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
-import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
+import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, notSavedOf, onTableSaving, packSingleFile, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
 import { addressedView, formQuestionList, newId, parseAddress, type Fix, type ParsedTable } from "@workspace.sh/table-core";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useCellFiles } from "./cellFiles.js";
 import { ChooseLayout } from "./ChooseLayout.js";
@@ -150,6 +150,10 @@ function Opened({
   };
   const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
   useShowsSingleFiles(shown.library);
+  // Edits from before it was opened, which still can't be saved: in its folder, and shown, though nothing has been changed here.
+  const single = shown.library.singleFiles?.[bundleOf(shown.key)];
+  const from = shown.library.paths[bundleOf(shown.key)];
+  const before = useSyncExternalStore(onTableSaving, () => (single === undefined ? null : notSavedOf(single)));
   /** A single file changed elsewhere: the edits kept as a copy beside it or let go, and either way it's read again. */
   const settleElsewhere = (file: string, how: "copy" | "discard") => {
     void (how === "copy" ? keepSingleFileEdits(file) : discardSingleFileEdits(file)).then(onReadAgain, (error: unknown) =>
@@ -323,6 +327,7 @@ function Opened({
         controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}
       >
         {saving.kind !== "failed" ? null : saving.changedElsewhere ? <ChangedElsewhereBar file={saving.changedElsewhere} onAnswer={settleElsewhere} /> : <NotSavedBar message={saving.message} onTryAgain={() => void flush()} />}
+        {saving.kind !== "failed" && before?.kept && from !== undefined ? <NotSavedBar message={whyNot(before.error)} onTryAgain={() => void packSingleFile(from).catch(() => {})} /> : null}
         <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={6} marginBottom={6}>
           {keys.length > 1 || !lookOnly ? (
             <TablesMenu

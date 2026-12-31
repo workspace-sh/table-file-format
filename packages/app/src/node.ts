@@ -171,7 +171,12 @@ export function onTableSaving(listener: SavingListener): () => void {
   savingListeners.add(listener);
   return () => void savingListeners.delete(listener);
 }
+const notSaved = new Map<string, NotSaved>();
+/** What the last save of the table's file at `path` from a view failed on, with nothing saved since: null when it's saved. */
+export const notSavedOf = (path: string): NotSaved | null => notSaved.get(resolve(path)) ?? null;
 const tellSaving = (path: string, failed: NotSaved | null, copy?: string): void => {
+  if (failed === null) notSaved.delete(path);
+  else notSaved.set(path, failed);
   for (const listener of [...savingListeners]) listener(path, failed, copy);
 };
 
