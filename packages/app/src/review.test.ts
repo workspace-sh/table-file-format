@@ -71,7 +71,7 @@ test("its Reason reads as words, its choices the codes, so a saved filter or gro
   assert.equal(reason.title, "Reason");
   assert.deepEqual(
     (reason.categories as { value: string; label: string }[]).map((o) => [o.value, o.label]),
-    [["email.repeated", "Someone has already answered with this email address"], ["entry.many", "Many answers at once"]],
+    [["email.repeated", "Repeats an email"], ["entry.many", "Many answers at once"]],
   );
   assert.equal(shown.schema.fields.find((f) => f.name === HELD_FIELDS.form)!.categories!.length, 1);
   assert.deepEqual((shown.schema.fields.find((f) => f.name === HELD_FIELDS.form)!.categories as { label: string }[])[0]!.label, "Sign up");
@@ -79,7 +79,7 @@ test("its Reason reads as words, its choices the codes, so a saved filter or gro
   const t = table();
   assert.equal(reviewTable(t), reviewTable(t));
   assert.equal(reasonWords("entry.held-by-rule"), "Matches your hold rule");
-  assert.equal(reasonWords("value.unique"), "A row has this value already, and each has to have its own");
+  assert.equal(reasonWords("value.unique"), "Repeats a value");
   assert.equal(reasonWords("value.maxLength"), "Doesn't fit the form now");
   assert.equal(reasonWords("someone.elses"), "Another reason");
 });
