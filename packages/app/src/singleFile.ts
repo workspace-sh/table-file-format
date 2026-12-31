@@ -10,7 +10,7 @@
 // are, so a table of a million rows opens and saves for what its bytes cost.
 
 import { tellCopied } from "./heldFiles.ts";
-import { goneSince, inTableTurn, isAttachmentFile, openedNow, packTableFileFrom, takeFromTableFile, unpackTableFileTo } from "@workspace.sh/table-core";
+import { eraseInFolder, goneSince, inTableTurn, isAttachmentFile, openedNow, packTableFileFrom, takeFromTableFile, unpackTableFileTo, readErased } from "@workspace.sh/table-core";
 import { joinPath, replaceWhole, type TableFs } from "@workspace.sh/table-core/io";
 import type { Confirm } from "./confirm.ts";
 
@@ -322,14 +322,72 @@ export async function copyPathFor(fs: TableFs, target: string): Promise<string> 
  * file itself left as it now is. The working folder is let go, so opening
  * the file again shows it as it is.
  */
-export async function keepEditsAsCopy(fs: TableFs, workDir: string, target: string): Promise<string> {
-  const copy = await copyPathFor(fs, target);
+export async function keepEditsAsCopy(
+  fs: TableFs,
+  workDir: string,
+  target: string,
+  /** `beside`: where, the file and its folder having gone; `noted`: the file's own working folder, where that isn't this one. */
+  { beside = target, noted = workDir }: { beside?: string; noted?: string } = {},
+): Promise<string> {
+  await withoutErased(fs, workDir, target);
+  const copy = await copyPathFor(fs, beside);
+  // Before there is one: it holds what the table did, so whatever is erased from that is looked for in it.
+  await noteCopy(fs, noted, target, copy);
   // Attachments never taken out are carried from the file as it now is: the one they came from has been written over.
   await packTableFileFrom(fs, workDir, copy, await leftInFile(fs, workDir), target);
   await takeFileAsItIs(fs, workDir);
   tellCopied(workDir);
   return copy;
 }
+
+/** What the file at `target` says was erased from it, taken out of the working folder too, and said there: a copy made of that isn't a way back for it. */
+async function withoutErased(fs: TableFs, workDir: string, target: string): Promise<void> {
+  const bytes = await fs.readBytes!(target);
+  if (bytes === null) return;
+  const said = `${workDir}.erased`;
+  await fs.remove(said);
+  try {
+    await unpackTableFileTo(fs, bytes, said, (inside) => !inside.endsWith("/erased.ndjson"));
+    for (const { name, directory } of (await fs.list(joinPath(said, "tables"))) ?? []) {
+      if (!directory || (await fs.readText(joinPath(workDir, "tables", name, "schema.json"))) === null) continue;
+      const { erased } = await readErased(fs, joinPath(said, "tables", name));
+      if (!erased?.length) continue;
+      const attached = `tables/${name}/attachments/`;
+      const left = [...(await leftInFile(fs, workDir))].flatMap((inside) => (inside.startsWith(attached) ? [inside.slice(attached.length)] : []));
+      const stays = new Set((await eraseInFolder(fs, joinPath(workDir, "tables", name), erased, { left })).left);
+      await dropLeft(fs, workDir, left.flatMap((file) => (stays.has(file) ? [] : [attached + file])));
+    }
+  } finally {
+    await fs.remove(said);
+  }
+}
+
+/** Beside a working folder: the copies made of its file's edits, by where they are from the file, and when. */
+const copiesNote = (workDir: string) => `${workDir}.copies`;
+
+async function noteCopy(fs: TableFs, workDir: string, target: string, copy: string): Promise<void> {
+  const inside = target.slice(copy.lastIndexOf("/") + 1);
+  const made = [...(await notedCopies(fs, workDir)), { up: inside.split("/").length - 1, name: copy.slice(copy.lastIndexOf("/") + 1), at: Date.now() }];
+  await fs.mkdir(workDir.slice(0, workDir.lastIndexOf("/")));
+  await fs.writeText(copiesNote(workDir), JSON.stringify(made));
+}
+
+async function notedCopies(fs: TableFs, workDir: string): Promise<{ up: number; name: string; at: number }[]> {
+  try {
+    return JSON.parse((await fs.readText(copiesNote(workDir))) ?? "[]") as { up: number; name: string; at: number }[];
+  } catch {
+    return [];
+  }
+}
+
+/** The copies made of edits to `target` that it couldn't be given, where they were made, and when: they hold what it held. One renamed since isn't known. */
+export async function copiesOf(fs: TableFs, workDir: string, target: string): Promise<{ path: string; at: number }[]> {
+  const folders = target.split("/").slice(0, -1);
+  return (await notedCopies(fs, workDir)).map(({ up, name, at }) => ({ path: joinPath(folders.slice(0, folders.length - up).join("/"), name), at }));
+}
+
+/** Whether a working folder has edits its file doesn't, from this run of the app or an earlier one. */
+export const holdsUnsaved = async (fs: TableFs, workDir: string): Promise<boolean> => (await markedFor(fs, workDir)) !== null && (await fs.list(workDir)) !== null;
 
 /** Never the document's own: a table's index, and a file still being written. */
 const notItsOwn = (name: string): boolean => /^index\.sqlite|\.tmp$|^\.tmp-|^\.gitignore$/.test(name);
@@ -371,7 +429,7 @@ async function isInFile(fs: TableFs, workDir: string, bytes: Uint8Array): Promis
  * (keepEditsAsCopy). The copy's path, or null where none was needed. Throws,
  * with the folder as it was, where neither can be done.
  */
-export async function settleWorkDir(fs: TableFs, workDir: string, target: string, stamp: () => string | Promise<string>, pack: (workDir: string, target: string) => Promise<void>): Promise<string | null> {
+export async function settleWorkDir(fs: TableFs, workDir: string, target: string, stamp: () => string | Promise<string>, pack: (workDir: string, target: string) => Promise<void>, noted?: string): Promise<string | null> {
   if ((await fs.list(workDir)) === null) return null;
   const bytes = await fs.readBytes!(target);
   // The file itself is gone: somebody deleted it, and its folder isn't it.
@@ -384,7 +442,7 @@ export async function settleWorkDir(fs: TableFs, workDir: string, target: string
       // Kept beside it, then.
     }
   }
-  return keepEditsAsCopy(fs, workDir, target);
+  return keepEditsAsCopy(fs, workDir, target, noted === undefined ? {} : { noted });
 }
 
 /**
@@ -429,7 +487,7 @@ export async function finishSave(
   fs: TableFs,
   workDir: string,
   target: string,
-  { stamp, pack }: { stamp: () => Promise<string | null>; pack: (workDir: string, target: string) => Promise<void> },
+  { stamp, pack, noted }: { stamp: () => Promise<string | null>; pack: (workDir: string, target: string) => Promise<void>; /** keepEditsAsCopy's. */ noted?: string },
 ): Promise<string | null> {
   if ((await fs.list(workDir)) === null) {
     await unmark(fs, workDir);
@@ -445,6 +503,7 @@ export async function finishSave(
       return null;
     }
     if (now !== null) {
+      await withoutErased(fs, workDir, target);
       const bytes = await fs.readBytes!(target);
       // Ended after they were packed, and before that was noted.
       if (bytes !== null && (await isInFile(fs, workDir, bytes))) {
@@ -453,7 +512,7 @@ export async function finishSave(
         return null;
       }
     }
-    return await keepEditsAsCopy(fs, workDir, beside);
+    return await keepEditsAsCopy(fs, workDir, target, { beside, ...(noted === undefined ? {} : { noted }) });
   } catch (error) {
     // Still to be done, at the next asking.
     marks.delete(workDir);

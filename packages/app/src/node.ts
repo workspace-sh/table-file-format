@@ -21,7 +21,7 @@ import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, isGone, openLibrary, writeLibraryBundle, type BundleWrite, type Library } from "./library.ts";
 import { largeTables, removeIndexBeside, tablesStamp, writeWhatIsLeft } from "./nodeIndex.ts";
-import { finishSave, forgetEditsIn, keepEditsAsCopy, markEdits, saveLeft, savesLeft, settleWorkDir, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
+import { copiesOf as copiesMade, finishSave, forgetEditsIn, holdsUnsaved, keepEditsAsCopy, markEdits, saveLeft, savesLeft, settleWorkDir, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 import { whyNot } from "./whyNot.ts";
 
@@ -358,12 +358,33 @@ export const syncedSingleFiles = {
       return copy;
     });
   },
-  /** Remove a file's working folder, the file being gone: something in it was erased. */
-  forget(path: string): Promise<void> {
+  /** Write in a file's working folder and leave it there, for the save that is still to be made of it. Nothing when there's none. */
+  inFolder(path: string, write: (dir: string) => Promise<void>): Promise<void> {
+    const file = resolve(path);
+    return inTurn(file, async () => {
+      const dir = workDirFor(singleFilesHome(), file);
+      if (statSync(dir, { throwIfNoEntry: false })?.isDirectory()) await write(dir);
+    });
+  },
+  /** The copies made of edits the file at `path` couldn't be given. */
+  async copies(path: string): Promise<{ path: string; at: number }[]> {
+    const file = resolve(path);
+    return copiesMade(nodeFs, workDirFor(singleFilesHome(), file), file);
+  },
+  /**
+   * Remove a file's working folder, the file being gone: something in it was erased. Edits in it that were never saved
+   * are kept in a copy where `erase` takes out of them what that was; without it, all of it was.
+   */
+  forget(path: string, erase?: (dir: string) => Promise<void>): Promise<void> {
     const file = resolve(path);
     return inTurn(file, async () => {
       // A view of one erased whole writes nothing more, so it needn't be waited for.
       const dir = workDirFor(singleFilesHome(), file);
+      if (erase && (await holdsUnsaved(nodeFs, dir))) {
+        await erase(dir);
+        const copy = await finishSave(nodeFs, dir, file, { stamp: async () => null, pack });
+        return tellSaving(file, null, copy ?? undefined);
+      }
       if (!onScreen.has(file) || goneSince(0, file)) await inTableTurn(dir, () => nodeFs.remove(dir));
     });
   },
