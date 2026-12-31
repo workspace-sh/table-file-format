@@ -205,7 +205,7 @@ import { CellLink } from "./internal/CellLink";
 import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
-import { cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
+import { cardActions, cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
 import { AddRow, type Adding } from "./AddRow";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
@@ -7165,7 +7165,13 @@ export function BoardView({
   relatedTables,
   onOpenRelation,
   onWidest,
+  onDeleteRow,
+  onAddToTable,
+  onChangeAndAdd,
 }: ViewProps) {
+  const { RowActions } = usePlatformControls();
+  /** A card's menu: its row's (cardActions). */
+  const menuOf = (rowId: string) => cardActions(rowId, view, { bodies, onOpenBody, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd });
   const [adding, setAdding] = useState<Adding | null>(null);
   // From the bar, into the first column; the form asks which.
   useAskedOfView("add", () => addCard(board.keys[0]));
@@ -7584,30 +7590,32 @@ export function BoardView({
                 : undefined
             }
           >
-            <html.div
-              ref={cardRefOf(row.id)}
-              onClick={() => {
-                cards.setFocusId(row.id);
-                onOpenBody?.(row.id);
-              }}
-              style={[
-                styles.boardCardWrapper,
-                canDrag && styles.draggableHandle,
-                cards.focusId === row.id && styles.cardFocused,
-                draggedRowId === row.id && styles.cardDragging,
-                dropSlot?.id === row.id && (dropSlot.after ? styles.dropAfter : styles.dropBefore),
-              ]}
-            >
-              <Card
-                tint={colorsOf(row).row}
-                row={row}
-                fields={fields}
-                fieldMap={fieldMap}
-                relatedTables={relatedTables}
-                onOpenRelation={onOpenRelation}
-                hasBody={!!bodies?.[row.id]}
-              />
-            </html.div>
+            <RowActions actions={menuOf(row.id)} title={fields[0] ? rowTitle(row, fields[0]) : undefined}>
+              <html.div
+                ref={cardRefOf(row.id)}
+                onClick={() => {
+                  cards.setFocusId(row.id);
+                  onOpenBody?.(row.id);
+                }}
+                style={[
+                  styles.boardCardWrapper,
+                  canDrag && styles.draggableHandle,
+                  cards.focusId === row.id && styles.cardFocused,
+                  draggedRowId === row.id && styles.cardDragging,
+                  dropSlot?.id === row.id && (dropSlot.after ? styles.dropAfter : styles.dropBefore),
+                ]}
+              >
+                <Card
+                  tint={colorsOf(row).row}
+                  row={row}
+                  fields={fields}
+                  fieldMap={fieldMap}
+                  relatedTables={relatedTables}
+                  onOpenRelation={onOpenRelation}
+                  hasBody={!!bodies?.[row.id]}
+                />
+              </html.div>
+            </RowActions>
           </DragHandle>
         ))}
         {groupRows.length > drawnIn(key).length ? (
@@ -7739,7 +7747,14 @@ export function GalleryView({
   onOpenRelation,
   onAttachFile,
   remoteImages,
+  onDeleteRow,
+  onUpdateView,
+  onAddToTable,
+  onChangeAndAdd,
 }: ViewProps) {
+  const { RowActions } = usePlatformControls();
+  /** A card's menu: its row's (cardActions). */
+  const menuOf = (rowId: string) => cardActions(rowId, view, { bodies, onOpenBody, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd });
   const [adding, setAdding] = useState<Adding | null>(null);
   useAskedOfView("add", () => setAdding({ title: "New", initial: {} }));
   const end = usePinnedAdd(onAddRow ? { labelAt: () => "New", add: () => setAdding({ title: "New", initial: {} }), away: false, settles: false } : null);
@@ -7851,126 +7866,128 @@ export function GalleryView({
           <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
           <NearCard>
           {() => (
-          <html.div
-            ref={cards.cardRef(row.id)}
-            onClick={() => {
-              cards.setFocusId(row.id);
-              onEditRow?.(row.id);
-            }}
-            style={[
-              styles.galleryCardLook,
-              tintOf(colorsOf(row).row),
-              cards.focusId === row.id && styles.cardFocused,
-            ]}
-          >
-            {leadPicture ? (
-              // The picture fills the card's head. Where files can be attached it opens as the cell's does.
-              onAttachFile && galleryField ? (
-                <html.button aria-label={`Open ${pictureName}`} style={styles.galleryPictureButton} onClick={() => onAttachFile(row.id, galleryField, pictureName)}>
-                  <NearPage aspectRatio={16 / 9}>{leadPicture}</NearPage>
-                </html.button>
-              ) : (
-                <NearPage aspectRatio={16 / 9}>{leadPicture}</NearPage>
-              )
-            ) : wanted ? (
-              // Asked for and not drawn: the site is gone, or what came back isn't a picture.
-              <html.div role="img" aria-label="Picture unavailable" style={[styles.galleryNoPicture, styles.galleryWebPicture]}>
-                <html.div style={styles.galleryUnavailable}>
-                  <PictureMark />
-                  <html.span style={styles.galleryUnavailableText}>Picture Unavailable</html.span>
-                </html.div>
-              </html.div>
-            ) : webPicture ? (
-              // A picture on the web not yet allowed: its place kept, and a way to ask. Never its address as text.
-              remoteImages?.ask ? (
-                <html.button
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  ref={(el: any) => {
-                    picturePlaces.current[row.id] = el;
-                  }}
-                  aria-label={`Load picture from ${webHost(webPicture)}`}
-                  style={[styles.galleryNoPicture, styles.galleryAddPicture, styles.galleryWebPicture]}
-                  onClick={async () => {
-                    const at = (await measureAnchor(picturePlaces.current[row.id])) ?? undefined;
-                    const yes = await remoteImages.ask!(webPicture, at, webPictures);
-                    if (yes) setAsked((n) => n + 1);
-                  }}
-                >
-                  {/* As a document's web image waits: a chip saying what a tap does, and where from. */}
-                  {/* A row (div), not text (span): inside text the icon's gap and centring are ignored. */}
-                  <html.div style={styles.galleryLoadChip}>
-                    <PictureMark />
-                    <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? rowTitle(row, titleField) : "picture"}`}</html.span>
-                  </html.div>
-                </html.button>
-              ) : (
-                <html.div style={styles.galleryNoPicture} />
-              )
-            ) : pictureField ? (
-              // No picture to draw: its place kept, holding the file's name when it isn't an image
-              // (or isn't found), or, empty where files can be attached, a way to add one.
-              onAttachFile ? (
-                <html.button
-                  style={[styles.galleryNoPicture, styles.galleryAddPicture]}
-                  onClick={() => onAttachFile(row.id, pictureField, pictureName || undefined)}
-                >
-                  {pictureName ? <html.span dir="auto">{pictureName}</html.span> : "+ Add picture"}
-                </html.button>
-              ) : (
-                <html.div style={styles.galleryNoPicture}>{pictureName ? <html.span dir="auto">{pictureName}</html.span> : null}</html.div>
-              )
-            ) : null}
-            <html.div style={styles.galleryBody}>
-              {galleryField && !pictureField && !webPicture ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
-              {/* The first field is the card's heading; the rest sit under it on a quiet line, each as its cell shows it. */}
-              {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{rowTitle(row, titleField)}</html.span> : null}
-              {(() => {
-                // Short values share a line, a dot between each; a sentence (a long piece of
-                // plain text) takes a line of its own, with no dot to lead it. Empty ones are left out.
-                const filled = metaFields.filter((name) => row[name] !== undefined && row[name] !== null && row[name] !== "");
-                const isSentence = (name: string) => {
-                  const v = row[name];
-                  return typeof v === "string" && !fieldMap.get(name)?.format && v.length > GALLERY_INLINE_CHARS;
-                };
-                const inline = filled.filter((name) => !isSentence(name));
-                const own = filled.filter(isSentence);
-                const value = (name: string) => (
-                  <html.div style={styles.galleryMetaValue}>
-                    <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
-                  </html.div>
-                );
-                return (
-                  <>
-                    {inline.length > 0 ? (
-                      <html.div style={styles.galleryMeta}>
-                        {inline.map((name, i) => (
-                          <html.div key={name} style={styles.galleryMetaItem}>
-                            {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
-                            {value(name)}
-                          </html.div>
-                        ))}
-                      </html.div>
-                    ) : null}
-                    {own.map((name) => (
-                      <Fragment key={name}>{value(name)}</Fragment>
-                    ))}
-                  </>
-                );
-              })()}
-              {excerpt && (
-                hasBody && onOpenBody ? (
-                  <html.button
-                    onClick={() => onOpenBody(row.id)}
-                    style={[styles.bodyExcerpt, styles.bodyExcerptButton]}
-                  >
-                    {excerpt}
+          <RowActions fill actions={menuOf(row.id)} title={titleField ? rowTitle(row, titleField) : undefined}>
+            <html.div
+              ref={cards.cardRef(row.id)}
+              onClick={() => {
+                cards.setFocusId(row.id);
+                onEditRow?.(row.id);
+              }}
+              style={[
+                styles.galleryCardLook,
+                tintOf(colorsOf(row).row),
+                cards.focusId === row.id && styles.cardFocused,
+              ]}
+            >
+              {leadPicture ? (
+                // The picture fills the card's head. Where files can be attached it opens as the cell's does.
+                onAttachFile && galleryField ? (
+                  <html.button aria-label={`Open ${pictureName}`} style={styles.galleryPictureButton} onClick={() => onAttachFile(row.id, galleryField, pictureName)}>
+                    <NearPage aspectRatio={16 / 9}>{leadPicture}</NearPage>
                   </html.button>
                 ) : (
-                  <html.span style={styles.bodyExcerpt}>{excerpt}</html.span>
+                  <NearPage aspectRatio={16 / 9}>{leadPicture}</NearPage>
                 )
-              )}
+              ) : wanted ? (
+                // Asked for and not drawn: the site is gone, or what came back isn't a picture.
+                <html.div role="img" aria-label="Picture unavailable" style={[styles.galleryNoPicture, styles.galleryWebPicture]}>
+                  <html.div style={styles.galleryUnavailable}>
+                    <PictureMark />
+                    <html.span style={styles.galleryUnavailableText}>Picture Unavailable</html.span>
+                  </html.div>
+                </html.div>
+              ) : webPicture ? (
+                // A picture on the web not yet allowed: its place kept, and a way to ask. Never its address as text.
+                remoteImages?.ask ? (
+                  <html.button
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    ref={(el: any) => {
+                      picturePlaces.current[row.id] = el;
+                    }}
+                    aria-label={`Load picture from ${webHost(webPicture)}`}
+                    style={[styles.galleryNoPicture, styles.galleryAddPicture, styles.galleryWebPicture]}
+                    onClick={async () => {
+                      const at = (await measureAnchor(picturePlaces.current[row.id])) ?? undefined;
+                      const yes = await remoteImages.ask!(webPicture, at, webPictures);
+                      if (yes) setAsked((n) => n + 1);
+                    }}
+                  >
+                    {/* As a document's web image waits: a chip saying what a tap does, and where from. */}
+                    {/* A row (div), not text (span): inside text the icon's gap and centring are ignored. */}
+                    <html.div style={styles.galleryLoadChip}>
+                      <PictureMark />
+                      <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? rowTitle(row, titleField) : "picture"}`}</html.span>
+                    </html.div>
+                  </html.button>
+                ) : (
+                  <html.div style={styles.galleryNoPicture} />
+                )
+              ) : pictureField ? (
+                // No picture to draw: its place kept, holding the file's name when it isn't an image
+                // (or isn't found), or, empty where files can be attached, a way to add one.
+                onAttachFile ? (
+                  <html.button
+                    style={[styles.galleryNoPicture, styles.galleryAddPicture]}
+                    onClick={() => onAttachFile(row.id, pictureField, pictureName || undefined)}
+                  >
+                    {pictureName ? <html.span dir="auto">{pictureName}</html.span> : "+ Add picture"}
+                  </html.button>
+                ) : (
+                  <html.div style={styles.galleryNoPicture}>{pictureName ? <html.span dir="auto">{pictureName}</html.span> : null}</html.div>
+                )
+              ) : null}
+              <html.div style={styles.galleryBody}>
+                {galleryField && !pictureField && !webPicture ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
+                {/* The first field is the card's heading; the rest sit under it on a quiet line, each as its cell shows it. */}
+                {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{rowTitle(row, titleField)}</html.span> : null}
+                {(() => {
+                  // Short values share a line, a dot between each; a sentence (a long piece of
+                  // plain text) takes a line of its own, with no dot to lead it. Empty ones are left out.
+                  const filled = metaFields.filter((name) => row[name] !== undefined && row[name] !== null && row[name] !== "");
+                  const isSentence = (name: string) => {
+                    const v = row[name];
+                    return typeof v === "string" && !fieldMap.get(name)?.format && v.length > GALLERY_INLINE_CHARS;
+                  };
+                  const inline = filled.filter((name) => !isSentence(name));
+                  const own = filled.filter(isSentence);
+                  const value = (name: string) => (
+                    <html.div style={styles.galleryMetaValue}>
+                      <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} inColumn />
+                    </html.div>
+                  );
+                  return (
+                    <>
+                      {inline.length > 0 ? (
+                        <html.div style={styles.galleryMeta}>
+                          {inline.map((name, i) => (
+                            <html.div key={name} style={styles.galleryMetaItem}>
+                              {i > 0 ? <html.span style={styles.galleryMetaDot}>·</html.span> : null}
+                              {value(name)}
+                            </html.div>
+                          ))}
+                        </html.div>
+                      ) : null}
+                      {own.map((name) => (
+                        <Fragment key={name}>{value(name)}</Fragment>
+                      ))}
+                    </>
+                  );
+                })()}
+                {excerpt && (
+                  hasBody && onOpenBody ? (
+                    <html.button
+                      onClick={() => onOpenBody(row.id)}
+                      style={[styles.bodyExcerpt, styles.bodyExcerptButton]}
+                    >
+                      {excerpt}
+                    </html.button>
+                  ) : (
+                    <html.span style={styles.bodyExcerpt}>{excerpt}</html.span>
+                  )
+                )}
+              </html.div>
             </html.div>
-          </html.div>
+          </RowActions>
           )}
           </NearCard>
           </html.div>
@@ -8001,7 +8018,13 @@ export function ListView({
   onUpdateView,
   relatedTables,
   onOpenRelation,
+  onDeleteRow,
+  onAddToTable,
+  onChangeAndAdd,
 }: ViewProps) {
+  const { RowActions } = usePlatformControls();
+  /** A card's menu: its row's (cardActions). */
+  const menuOf = (rowId: string) => cardActions(rowId, view, { bodies, onOpenBody, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd });
   const [adding, setAdding] = useState<Adding | null>(null);
   useAskedOfView("add", () => setAdding({ title: "New", initial: {} }));
   const end = usePinnedAdd(onAddRow ? { labelAt: () => "New", add: () => setAdding({ title: "New", initial: {} }), away: false, settles: false } : null);
@@ -8108,48 +8131,50 @@ export function ListView({
                 : undefined
             }
           >
-            <html.div
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              ref={(el: any) => {
-                cards.cardRef(row.id)(el);
-                dropReg?.ref(el);
-              }}
-              onClick={() => {
-                cards.setFocusId(row.id);
-                onOpenBody?.(row.id);
-              }}
-              style={[
-                styles.listItem,
-                tintOf(colorsOf(row).row),
-                cards.focusId === row.id && styles.listItemFocused,
-                touchViewport && styles.listItemTouch,
-                i === listed.length - 1 && styles.listItemLast,
-                canDrag && styles.draggableHandle,
-                draggedRowId === row.id && styles.listItemDragging,
-                isDropTarget && styles.listItemDropTarget,
-              ]}
-            >
-              {/* The badge beside the title, not inside it: on native a span is a
-                  Text, and one nested in it loses its margin. */}
-              <html.div style={styles.listItemTitle}>
-                <html.span dir="auto" style={styles.listItemTitleText}>
-                  {titleField ? formatValue(row[titleField]) : ""}
-                </html.span>
-                {bodies?.[row.id] ? (
-                  <BodyBadge besideTitle onClick={onOpenBody ? () => onOpenBody(row.id) : undefined} />
-                ) : null}
-              </html.div>
-              {secondaryFields.map((name) => (
-                <html.div key={name} style={styles.listItemSecondary}>
-                  <CellValue
-                    field={fieldMap.get(name)}
-                    value={row[name]}
-                    relatedTables={relatedTables}
-                    onOpenRelation={onOpenRelation}
-                  />
+            <RowActions actions={menuOf(row.id)} title={titleField ? rowTitle(row, titleField) : undefined}>
+              <html.div
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                ref={(el: any) => {
+                  cards.cardRef(row.id)(el);
+                  dropReg?.ref(el);
+                }}
+                onClick={() => {
+                  cards.setFocusId(row.id);
+                  onOpenBody?.(row.id);
+                }}
+                style={[
+                  styles.listItem,
+                  tintOf(colorsOf(row).row),
+                  cards.focusId === row.id && styles.listItemFocused,
+                  touchViewport && styles.listItemTouch,
+                  i === listed.length - 1 && styles.listItemLast,
+                  canDrag && styles.draggableHandle,
+                  draggedRowId === row.id && styles.listItemDragging,
+                  isDropTarget && styles.listItemDropTarget,
+                ]}
+              >
+                {/* The badge beside the title, not inside it: on native a span is a
+                    Text, and one nested in it loses its margin. */}
+                <html.div style={styles.listItemTitle}>
+                  <html.span dir="auto" style={styles.listItemTitleText}>
+                    {titleField ? formatValue(row[titleField]) : ""}
+                  </html.span>
+                  {bodies?.[row.id] ? (
+                    <BodyBadge besideTitle onClick={onOpenBody ? () => onOpenBody(row.id) : undefined} />
+                  ) : null}
                 </html.div>
-              ))}
-            </html.div>
+                {secondaryFields.map((name) => (
+                  <html.div key={name} style={styles.listItemSecondary}>
+                    <CellValue
+                      field={fieldMap.get(name)}
+                      value={row[name]}
+                      relatedTables={relatedTables}
+                      onOpenRelation={onOpenRelation}
+                    />
+                  </html.div>
+                ))}
+              </html.div>
+            </RowActions>
           </DragHandle>
           </Fragment>
         );
@@ -8212,10 +8237,12 @@ function AddEntry({ label, card, onPress }: { label: string; card?: boolean; onP
   );
 }
 
-export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow, allRows }: ViewProps) {
+export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow, allRows, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd }: ViewProps) {
+  /** A card's menu: its row's (cardActions). */
+  const menuOf = (rowId: string) => cardActions(rowId, view, { bodies, onOpenBody, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd });
   const colorsOf = useRowColors(view, schema);
   const calField = view.calendar_field;
-  const { ChooseOne, CalendarControls, DateInput: DateInputControl, Select: SelectControl } = usePlatformControls();
+  const { RowActions, ChooseOne, CalendarControls, DateInput: DateInputControl, Select: SelectControl } = usePlatformControls();
   const searching = !!searchQuery;
   // A phone on its side keeps the grid clear of the Dynamic Island: the page's margin holds the safe area.
   const turned = useViewportWidth() > useCompactSide();
@@ -8450,17 +8477,19 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
   /** An entry on its own line, in a day's list or the agenda. */
   const entryLine = (entry: CalendarEntry, day: string) => (
     <DragHandle key={`${entry.row.id}-${day}`} {...dragProps(entry.row.id)}>
-      <html.button
-        onClick={() => onOpenBody?.(entry.row.id)}
-        style={[styles.calendarRow, dragged?.id === entry.row.id && styles.cardDragging]}
-      >
-        <html.span style={[styles.calendarRowDot, styles.calendarMark(markOf(entry.row))]} />
-        <html.span dir="auto" style={[styles.calendarLineTitle, styles.calendarRowTitle]}>{labelOf(entry.row)}</html.span>
-        {bodies?.[entry.row.id] ? <BodyBadge /> : null}
-        <html.span style={styles.calendarRowTime}>
-          {entry.start !== entry.end ? `Day ${daysBetween(entry.start, day) + 1} of ${daysBetween(entry.start, entry.end) + 1}` : (entry.time ?? "all-day")}
-        </html.span>
-      </html.button>
+      <RowActions actions={menuOf(entry.row.id)} title={labelOf(entry.row)}>
+        <html.button
+          onClick={() => onOpenBody?.(entry.row.id)}
+          style={[styles.calendarRow, dragged?.id === entry.row.id && styles.cardDragging]}
+        >
+          <html.span style={[styles.calendarRowDot, styles.calendarMark(markOf(entry.row))]} />
+          <html.span dir="auto" style={[styles.calendarLineTitle, styles.calendarRowTitle]}>{labelOf(entry.row)}</html.span>
+          {bodies?.[entry.row.id] ? <BodyBadge /> : null}
+          <html.span style={styles.calendarRowTime}>
+            {entry.start !== entry.end ? `Day ${daysBetween(entry.start, day) + 1} of ${daysBetween(entry.start, entry.end) + 1}` : (entry.time ?? "all-day")}
+          </html.span>
+        </html.button>
+      </RowActions>
     </DragHandle>
   );
 
@@ -8481,23 +8510,25 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
               ]}
             >
               <DragHandle {...dragProps(s.entry.row.id)}>
-                <html.button
-                  onClick={() => {
-                    barClicked.current = false;
-                    onOpenBody?.(s.entry.row.id);
-                  }}
-                  style={[
-                    styles.calendarBar,
-                    s.span === 1 && !s.continuesBefore && !s.continuesAfter ? styles.calendarBarSingle : tintOf(colorsOf(s.entry.row).row),
-                    s.continuesBefore && styles.calendarBarFromBefore,
-                    s.continuesAfter && styles.calendarBarIntoNext,
-                    dragged?.id === s.entry.row.id && styles.cardDragging,
-                  ]}
-                >
-                  <html.span style={[styles.calendarTick, styles.calendarMark(markOf(s.entry.row))]} />
-                  <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(s.entry.row)}</html.span>
-                  {s.entry.time ? <html.span style={styles.calendarBarTime}>{s.entry.time}</html.span> : null}
-                </html.button>
+                <RowActions actions={menuOf(s.entry.row.id)} title={labelOf(s.entry.row)}>
+                  <html.button
+                    onClick={() => {
+                      barClicked.current = false;
+                      onOpenBody?.(s.entry.row.id);
+                    }}
+                    style={[
+                      styles.calendarBar,
+                      s.span === 1 && !s.continuesBefore && !s.continuesAfter ? styles.calendarBarSingle : tintOf(colorsOf(s.entry.row).row),
+                      s.continuesBefore && styles.calendarBarFromBefore,
+                      s.continuesAfter && styles.calendarBarIntoNext,
+                      dragged?.id === s.entry.row.id && styles.cardDragging,
+                    ]}
+                  >
+                    <html.span style={[styles.calendarTick, styles.calendarMark(markOf(s.entry.row))]} />
+                    <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(s.entry.row)}</html.span>
+                    {s.entry.time ? <html.span style={styles.calendarBarTime}>{s.entry.time}</html.span> : null}
+                  </html.button>
+                </RowActions>
               </DragHandle>
               {canEdit && view.calendar_end_field && !s.continuesAfter ? (
                 <html.div style={styles.calendarBarEnd}>
@@ -8714,13 +8745,15 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
                   return (
                     <html.div key={t.entry.row.id} style={[styles.calendarEventPlace, styles.calendarEventAt(top, height, `${(t.column / t.columns) * 100}%`, `${100 / t.columns}%`)]}>
                       <DragHandle {...dragProps(t.entry.row.id)}>
-                        <html.button
-                          onClick={() => onOpenBody?.(t.entry.row.id)}
-                          style={[styles.calendarEvent, styles.calendarWeekHeight(height), tintOf(colorsOf(t.entry.row).row), styles.calendarEventEdge(markOf(t.entry.row)), dragged?.id === t.entry.row.id && styles.cardDragging]}
-                        >
-                          <html.span style={styles.calendarBarTime}>{t.entry.time}</html.span>
-                          <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(t.entry.row)}</html.span>
-                        </html.button>
+                        <RowActions actions={menuOf(t.entry.row.id)} title={labelOf(t.entry.row)}>
+                          <html.button
+                            onClick={() => onOpenBody?.(t.entry.row.id)}
+                            style={[styles.calendarEvent, styles.calendarWeekHeight(height), tintOf(colorsOf(t.entry.row).row), styles.calendarEventEdge(markOf(t.entry.row)), dragged?.id === t.entry.row.id && styles.cardDragging]}
+                          >
+                            <html.span style={styles.calendarBarTime}>{t.entry.time}</html.span>
+                            <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(t.entry.row)}</html.span>
+                          </html.button>
+                        </RowActions>
                       </DragHandle>
                     </html.div>
                   );
@@ -8756,10 +8789,12 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
           <html.div style={styles.calendarAgendaDay}>
             <html.span style={styles.calendarAgendaHead}>No Date</html.span>
             {undated.map((row) => (
-              <html.button key={row.id} onClick={() => onOpenBody?.(row.id)} style={styles.calendarRow}>
-                <html.span style={[styles.calendarRowDot, styles.calendarMark(markOf(row))]} />
-                <html.span dir="auto" style={[styles.calendarLineTitle, styles.calendarRowTitle]}>{labelOf(row)}</html.span>
-              </html.button>
+              <RowActions key={row.id} actions={menuOf(row.id)} title={labelOf(row)}>
+                <html.button onClick={() => onOpenBody?.(row.id)} style={styles.calendarRow}>
+                  <html.span style={[styles.calendarRowDot, styles.calendarMark(markOf(row))]} />
+                  <html.span dir="auto" style={[styles.calendarLineTitle, styles.calendarRowTitle]}>{labelOf(row)}</html.span>
+                </html.button>
+              </RowActions>
             ))}
           </html.div>
         ) : null}
@@ -8783,9 +8818,11 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
             <html.div style={styles.calendarUndatedList}>
               {undated.map((row) => (
                 <DragHandle key={row.id} {...dragProps(row.id)}>
-                  <html.button onClick={() => onOpenBody?.(row.id)} style={[styles.calendarUndatedChip, tintOf(colorsOf(row).row), dragged?.id === row.id && styles.cardDragging]}>
-                    <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(row)}</html.span>
-                  </html.button>
+                  <RowActions actions={menuOf(row.id)} title={labelOf(row)}>
+                    <html.button onClick={() => onOpenBody?.(row.id)} style={[styles.calendarUndatedChip, tintOf(colorsOf(row).row), dragged?.id === row.id && styles.cardDragging]}>
+                      <html.span dir="auto" style={styles.calendarBarTitle}>{labelOf(row)}</html.span>
+                    </html.button>
+                  </RowActions>
                 </DragHandle>
               ))}
             </html.div>

@@ -1390,6 +1390,13 @@ function renderView(
     relatedTables: cb.relatedTables,
     onOpenRelation: cb.onOpenRelation,
   };
+  // A card's menu has what its row's has in a table.
+  const cards = {
+    ...common,
+    onDeleteRow: cb.onDeleteRow,
+    onUpdateView: cb.onUpdateView,
+    onAddToTable: cb.onAddToTable,
+  };
   switch (view.layout) {
     case "board":
       return (
@@ -1401,8 +1408,7 @@ function renderView(
           onAddRow={cb.onAddRow}
           onUpdateRow={cb.onUpdateRow}
           onOpenBody={cb.onOpenBody}
-          onUpdateView={cb.onUpdateView}
-          {...common}
+          {...cards}
         />
       );
     case "gallery":
@@ -1415,7 +1421,7 @@ function renderView(
           onOpenBody={cb.onOpenBody}
           onAddRow={cb.onAddRow}
           onAttachFile={cb.onAttachFile}
-          {...common}
+          {...cards}
         />
       );
     case "list":
@@ -1427,8 +1433,7 @@ function renderView(
           bodies={bodies}
           onAddRow={cb.onAddRow}
           onOpenBody={cb.onOpenBody}
-          onUpdateView={cb.onUpdateView}
-          {...common}
+          {...cards}
         />
       );
     case "calendar":
@@ -1441,7 +1446,7 @@ function renderView(
           onAddRow={cb.onAddRow}
           onUpdateRow={cb.onUpdateRow}
           onOpenBody={cb.onOpenBody}
-          {...common}
+          {...cards}
         />
       );
     case "chart":
