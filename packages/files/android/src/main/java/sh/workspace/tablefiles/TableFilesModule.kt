@@ -268,7 +268,12 @@ class TableFilesModule : Module() {
 
     /// Move the file at `from` to `to` (paths, not URLs), replacing what is there, in one step.
     Function("rename") { from: String, to: String ->
-      if (!File(from).renameTo(File(to))) throw TableFilesException("Couldn't move $from to $to.")
+      moveOver(File(from), File(to))
+    }
+
+    /// The same, off the JavaScript thread.
+    AsyncFunction("replace") { from: String, to: String ->
+      moveOver(File(from), File(to))
     }
   }
 
@@ -436,6 +441,12 @@ class TableFilesModule : Module() {
       // Fall back to the URI's own last part.
     }
     return uri.lastPathSegment?.substringAfterLast('/') ?: "document"
+  }
+
+  /// `from` in the place of `to`, on the disk first: a file renamed over another before that is an empty one after a power cut.
+  private fun moveOver(from: File, to: File) {
+    if (from.isFile) java.io.RandomAccessFile(from, "rw").use { it.fd.sync() }
+    if (!from.renameTo(to)) throw TableFilesException("Couldn't move $from to $to.")
   }
 
   private fun replace(file: File, data: ByteArray) {

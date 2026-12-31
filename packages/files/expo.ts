@@ -14,7 +14,7 @@ import { BundleEntry } from "@workspace.sh/table-core";
 import type { TableFs } from "@workspace.sh/table-core/io";
 import { expoDriver } from "@workspace.sh/table-core/sqlite-expo";
 import { createIndexHost } from "@workspace.sh/table-app";
-import { hasTableFiles, nativeStamp, renameOver } from "./index";
+import { hasTableFiles, nativeStamp, replaceWith } from "./index";
 
 /** A `file://` URL as the path the file system knows it by. */
 export const pathOfUri = (uri: string): string => decodeURIComponent(uri.replace(/^file:\/\//, ""));
@@ -113,7 +113,7 @@ export const expoFs: TableFs = {
   async rename(from, to) {
     wrote(to);
     if (hasTableFiles) {
-      renameOver(pathOfUri(from), pathOfUri(to));
+      await replaceWith(pathOfUri(from), pathOfUri(to));
       return;
     }
     // A build without the native module: the old one removed, then the
