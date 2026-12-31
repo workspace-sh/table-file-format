@@ -19,7 +19,7 @@ import { embedProblem, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, t
 import type { PreviewStore } from "./embedPreview.ts";
 import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
-import { attachmentName, isGone, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
+import { attachmentName, isGone, openLibrary, writeLibraryBundle, type BundleWrite, type Library } from "./library.ts";
 import { largeTables, removeIndexBeside } from "./nodeIndex.ts";
 import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
@@ -342,9 +342,10 @@ export async function discardSingleFileEdits(file: string): Promise<void> {
  * core's writer (atomic per file, SPEC section 1). An app calls it after
  * edits; which bundles changed, and when to write, are the app's to say.
  */
-export async function saveBundle(library: Library, tables: Record<string, ParsedTable>, bundles: Record<string, BundleMeta>, key: string, saving?: Record<string, EditEvent[]>): Promise<void> {
+export async function saveBundle(asked: BundleWrite): Promise<void> {
+  const { library, bundle: key } = asked;
   if (isLetGo(library) || isGone(library, key)) return;
-  const write = () => writeLibraryBundle(nodeFs, library, tables, bundles, key, saving);
+  const write = () => writeLibraryBundle(nodeFs, asked);
   const path = library.paths[key];
   if (path === undefined) return write();
   await writeAt(path, write);

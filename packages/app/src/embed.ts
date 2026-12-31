@@ -16,7 +16,7 @@ import { addressTarget, bundleOf, otherFilesNamed, tableNameOf } from "./bundles
 import type { AsOf, ChangesElsewhere } from "./changesElsewhere.ts";
 import { settled, writesNoted } from "./heldFiles.ts";
 import { appendFolderHistory } from "./editHistory.ts";
-import { isGone, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
+import { isGone, openLibrary, writeLibraryBundle, type BundleWrite, type Library } from "./library.ts";
 
 /**
  * How much of the view is shown before it scrolls within itself, from the
@@ -149,8 +149,8 @@ export function embedIn(library: Library, address: Pick<Address, "tableName" | "
 
 /** Where an embedded table's file is, for the platform: how a bundle is written back, and how its history is added to. */
 export interface EmbeddedTableFiles {
-  /** Write one bundle of `tables` to where `library` read it from. `saving`: the edits this gives each table, said beside its files first. */
-  write: (library: Library, tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, bundle: string, saving?: Record<string, EditEvent[]>) => Promise<void>;
+  /** Write one bundle to where its library read it from (writeLibraryBundle). */
+  write: (asked: BundleWrite) => Promise<void>;
   /** Append events to the history of the table `key` (SPEC section 14). Absent: the platform keeps no history. */
   appendHistory?: (library: Library, key: string, events: EditEvent[]) => Promise<void>;
   /**
@@ -162,17 +162,31 @@ export interface EmbeddedTableFiles {
 }
 
 /**
- * These files, with `then` after each write of a bundle: for what else is
- * written once its files are (a large table's rows, from its index).
+ * These files, each write of them (of a bundle, or of a table's history)
+ * made by `around`, which says when, or whether, to `go`. The one way to wrap
+ * a host's files: what is asked of them goes past `around` untouched, so
+ * nothing of it can be left out.
  */
-export function writingAfter(files: EmbeddedTableFiles, then: (bundle: string, tables: Record<string, ParsedTable>) => Promise<void>): EmbeddedTableFiles {
+export function writingWithin(files: EmbeddedTableFiles, around: (library: Library, go: () => Promise<void>) => Promise<void>): EmbeddedTableFiles {
+  const { appendHistory } = files;
   return {
     ...files,
-    // Every argument handed on: one left out here is a promise the files don't know they were to keep.
-    write: async (...given) => {
-      await files.write(...given);
-      const [, tables, , bundle] = given;
-      await then(bundle, tables);
+    write: (asked) => around(asked.library, () => files.write(asked)),
+    ...(appendHistory ? { appendHistory: (library, key, events) => around(library, () => appendHistory(library, key, events)) } : {}),
+  };
+}
+
+/**
+ * These files, with `then` after each write of a bundle: for what else is
+ * written once its files are (a large table's rows, from its index); and then
+ * the host's own step (`written`), unless `then` says it's to wait (`"waits"`).
+ */
+export function writingAfter(files: EmbeddedTableFiles, then: (asked: BundleWrite) => Promise<void | "waits">): EmbeddedTableFiles {
+  return {
+    ...files,
+    write: async (asked) => {
+      await files.write(asked);
+      if ((await then(asked)) !== "waits") await files.written?.(asked.library, asked.bundle);
     },
   };
 }
@@ -400,7 +414,7 @@ export function heardFrom(read: EmbedRead, changes: ChangesElsewhere, n: number,
 /** An embedded table's files over a platform's TableFs: edits written where the file was read from, and each to its table's history. */
 export function embedFilesWith(fs: TableFs): EmbeddedTableFiles {
   return {
-    write: (library, tables, metas, bundle, saving) => writeLibraryBundle(fs, library, tables, metas, bundle, saving),
+    write: (asked) => writeLibraryBundle(fs, asked),
     appendHistory: (library, key, events) => {
       const path = library.paths[bundleOf(key)]!;
       return inTableTurn(path, async () => {

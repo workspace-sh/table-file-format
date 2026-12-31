@@ -177,7 +177,7 @@ test("each way of writing refuses by itself, whatever asks it: the files, the hi
     await removeErasedTable(place.path, () => place.fs.remove(place.path));
     const was = left(place);
     const files = embedFilesWith(place.fs);
-    await files.write(library, library.tables, library.bundles, "x");
+    await files.write({ library, tables: library.tables, metas: library.bundles, bundle: "x", saving: {} });
     await files.appendHistory!(library, "x/t", [{ id: "e1", at: "2027-01-01T00:00:00Z", op: "set", row: "a", field: "name", from: "Ada", to: "Marigold" }]);
     if (single) await pack(place.dir, place.path);
     assert.deepEqual(left(place), was);

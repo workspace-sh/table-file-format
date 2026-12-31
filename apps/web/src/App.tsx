@@ -522,7 +522,8 @@ export function App() {
     // it's edited, so the demo follows the examples as they change until then.
     {
       store: browserStore(),
-      write: async (edited, tables, bundles, closed) => {
+      // Kept in this browser whole or not at all, never in a table's own files: there's nothing to say beside them.
+      write: async ({ bundles: edited, tables, metas: bundles, closed }) => {
         // A table held in the index has no rows here: only what's left of it is kept in this store.
         // An example is kept only once it's edited (savedFrom).
         save(browserStore(), savedFrom(tables, bundles, closed, EXAMPLES));

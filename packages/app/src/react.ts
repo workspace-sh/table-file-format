@@ -16,7 +16,7 @@ import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
 import { embedProblem, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { heldFile, noteWriting, tellHeld } from "./heldFiles.ts";
 import { savingChanges, type EditLogState } from "./editLog.ts";
-import { isGone, type Library } from "./library.ts";
+import { isGone, type Library, type SavingEvents } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 import { saveSidebarPrefs } from "./sidebarPrefs.ts";
@@ -26,7 +26,7 @@ export interface TableAppAdapter {
   /** Where the viewer's sidebar, arrangements and display settings are kept; null keeps them only while the app runs. */
   store: KeyValueStore | null;
   /**
-   * Write the bundles edited, as `tables` and `metas` hold them. Resolves
+   * Write the bundles edited (AppWrite), as `tables` and `metas` hold them. Resolves
    * once they're written; `false` when the app held the write back (a
    * reset under way), so they stay to write. A rejection is shown as
    * `saving`'s failure, and they stay to write. A bundle given that
@@ -34,7 +34,7 @@ export interface TableAppAdapter {
    * `closed`: every bundle closed here, for the app to keep with its
    * saved tables (`Saved.closed`).
    */
-  write: (bundles: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, closed: string[], saving: SavingEvents) => Promise<void | false>;
+  write: (asked: AppWrite) => Promise<void | false>;
   /** How long after the last edit to write. 0 (the default) writes as soon as the edit shows. */
   delayMs?: number;
   /**
@@ -53,8 +53,15 @@ export interface TableAppAdapter {
   pageStillMs?: number;
 }
 
-/** The edits a write gives a table's files, by its key, as its history will have them: said beside them first (writeLibraryBundle). */
-export type SavingEvents = Record<string, EditEvent[]>;
+/** An app's write, whole, as each bundle's is (BundleWrite): an app gives `writeLibraryBundle` its `saving`, or the types refuse it. */
+export interface AppWrite {
+  /** The bundles edited. */
+  readonly bundles: string[];
+  readonly tables: Record<string, ParsedTable>;
+  readonly metas: Record<string, BundleMeta>;
+  readonly closed: string[];
+  readonly saving: SavingEvents;
+}
 
 /** A page's stretch of typing is over once it has been still this long (SPEC section 14, coalescing). */
 export const PAGE_STILL_MS = 60_000;
@@ -153,7 +160,7 @@ export async function writeNow(
   const { dirty: which, tables, bundles } = state;
   onSaving({ kind: "saving" });
   try {
-    const done = await adapter.write(which, tables, bundles, state.closed ?? [], savingEvents(state, which, adapter.editor));
+    const done = await adapter.write({ bundles: which, tables, metas: bundles, closed: state.closed ?? [], saving: savingEvents(state, which, adapter.editor) });
     // `tables` as written: a bundle edited again meanwhile stays to write.
     if (done !== false) dispatch({ type: "written", bundles: which, tables, ...(state.editLog ? { unsaved: state.editLog.unsaved } : {}) });
     onSaving({ kind: "saved" });
@@ -173,8 +180,8 @@ export async function writeNow(
  */
 export function oneAtATime(write: TableAppAdapter["write"]): TableAppAdapter["write"] {
   let last: Promise<unknown> = Promise.resolve();
-  return (...asked) => {
-    const done = last.then(() => write(...asked));
+  return (asked) => {
+    const done = last.then(() => write(asked));
     last = done.catch(() => {});
     return done;
   };
@@ -252,7 +259,7 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   // The latest adapter, so a write that fires later uses it.
   const latest = useRef(adapter);
   latest.current = adapter;
-  const [write] = useState(() => oneAtATime((...a) => latest.current.write(...a)));
+  const [write] = useState(() => oneAtATime((asked) => latest.current.write(asked)));
   const latestState = useRef(state);
   // Each action is applied to the latest state at once, and React is handed what it came to, so
   // what is still to write is known even when the view goes in the same moment as an edit (an
@@ -409,6 +416,26 @@ export function useUntilErased(read: EmbedRead | null, previewed?: { path: strin
   return embedProblem(`“${path.replace(/\/+$/, "").split("/").pop()!.replace(/\.table$/i, "")}” was erased.`);
 }
 
+/** How an app of its own (TableAppAdapter) writes a file read for drawing in place: what useEmbeddedTable writes by. */
+export function embeddedAdapter(library: Library, files: EmbeddedTableFiles): Pick<TableAppAdapter, "write" | "appendHistory"> {
+  const { appendHistory } = files;
+  return {
+    write: async ({ bundles, tables, metas, saving }) => {
+      await Promise.all(
+        bundles.map((bundle) => {
+          // Erased whole since it was read: nothing of it is written, whatever the host does after a write.
+          if (isGone(library, bundle)) return;
+          const write = files.write({ library, tables, metas, bundle, saving });
+          // Another view reading this file now waits for it.
+          for (const path of heldPaths(library, bundle)) noteWriting(path, write);
+          return write;
+        }),
+      );
+    },
+    ...(appendHistory ? { appendHistory: (key, events) => (isGone(library, bundleOf(key)) ? Promise.resolve() : appendHistory(library, key, events)) } : {}),
+  };
+}
+
 export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, locale?: string, store: KeyValueStore | null = null): EmbeddedTable {
   const { library } = shown;
   const { state, dispatch, display: own, flush, front, saving } = useTableApp(
@@ -424,19 +451,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
       }),
     {
       store,
-      write: async (bundles, tables, metas, _closed, saving) => {
-        await Promise.all(
-          bundles.map((bundle) => {
-            // Erased whole since it was read: nothing of it is written, whatever the host does after a write.
-            if (isGone(library, bundle)) return;
-            const write = files.write(library, tables, metas, bundle, saving);
-            // Another view reading this file now waits for it.
-            for (const path of heldPaths(library, bundle)) noteWriting(path, write);
-            return write;
-          }),
-        );
-      },
-      ...(files.appendHistory ? { appendHistory: (key: string, events: EditEvent[]) => (isGone(library, bundleOf(key)) ? Promise.resolve() : files.appendHistory!(library, key, events)) } : {}),
+      ...embeddedAdapter(library, files),
     },
     locale,
   );

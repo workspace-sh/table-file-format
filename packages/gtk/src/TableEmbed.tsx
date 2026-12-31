@@ -235,7 +235,7 @@ function Shown({
 }) {
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<(bundles: string[], tables: Record<string, ParsedTable>) => Promise<void>>(async () => {});
-  const files = writingAfter(embedFiles, (bundle, tables) => saveIndexed.current([bundle], tables));
+  const files = writingAfter(embedFiles, ({ bundle, tables }) => saveIndexed.current([bundle], tables));
   const { state, dispatch, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale);
   useShowsSingleFiles(shown.library);
   // And the files its relations name: a linked row's name is theirs. (Its own file is heard from when it began to be read: `asOf`.)

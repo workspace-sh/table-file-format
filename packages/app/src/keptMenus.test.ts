@@ -61,7 +61,7 @@ const says = (n: number) => new Date(Date.now() + n * DAY).toLocaleDateString("e
 async function onDisk(more = 0) {
   const root = mkdtempSync(join(tmpdir(), "kept-menus-"));
   const folder = join(root, "Folder.table");
-  await writeLibraryBundle(nodeFs, { tables: {}, bundles: {}, paths: { x: folder }, problems: {} }, { "x/people": people(more) }, { x: { tables: ["people"] } }, "x");
+  await writeLibraryBundle(nodeFs, { library: { tables: {}, bundles: {}, paths: { x: folder }, problems: {} }, tables: { "x/people": people(more) }, metas: { x: { tables: ["people"] } }, bundle: "x", saving: {} });
   const { tables, bundles } = await openLibrary(nodeFs, [folder]);
   const bytes = await bundleToArchive("File", { path: folder, meta: bundles["Folder"]!, tables: { people: tables["Folder/people"]! } });
   const file = join(root, "File.table");

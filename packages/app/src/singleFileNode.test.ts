@@ -34,7 +34,7 @@ test("a single-file .table opened in Node is edited in its working folder and pa
     // An edit saved: in the file, which stays a single file.
     const tasks = `${key}/tasks`;
     const edited = { ...library.tables, [tasks]: withCell(library.tables[tasks]!, "ytjc8tj8w8ftnbf9h86s5k9jfk", "title", "Packed") };
-    await saveBundle(library, edited, library.bundles, key);
+    await saveBundle({ library, tables: edited, metas: library.bundles, bundle: key, saving: {} });
     assert.equal(statSync(file).isFile(), true);
     const after = await readTableArchive(new Uint8Array(readFileSync(file)));
     assert.equal(after.tables.tasks!.rows.find((r) => r.id === "ytjc8tj8w8ftnbf9h86s5k9jfk")!.title, "Packed");
@@ -91,7 +91,7 @@ test("a single file changed elsewhere isn't saved over; its edits are kept as a 
       const library = await openSingleFile(file, [], { home });
       const key = Object.keys(library.bundles)[0]!;
       const tasks = `${key}/tasks`;
-      return () => saveBundle(library, { ...library.tables, [tasks]: withCell(library.tables[tasks]!, row, "title", title) }, library.bundles, key);
+      return () => saveBundle({ library, tables: { ...library.tables, [tasks]: withCell(library.tables[tasks]!, row, "title", title) }, metas: library.bundles, bundle: key, saving: {} });
     };
     const titleIn = async (path: string) => (await readTableArchive(new Uint8Array(readFileSync(path)))).tables.tasks!.rows.find((r) => r.id === row)!.title;
 
@@ -143,7 +143,7 @@ async function withFile(run: (at: { dir: string; file: string; titleIn: (path: s
         const library = await openSingleFile(file);
         const key = Object.keys(library.bundles)[0]!;
         const tasks = `${key}/tasks`;
-        return { save: (title) => saveBundle(library, { ...library.tables, [tasks]: withCell(library.tables[tasks]!, ROW, "title", title) }, library.bundles, key) };
+        return { save: (title) => saveBundle({ library, tables: { ...library.tables, [tasks]: withCell(library.tables[tasks]!, ROW, "title", title) }, metas: library.bundles, bundle: key, saving: {} }) };
       },
       sync: (title) =>
         syncedSingleFiles.edit(file, async (workDir) => {

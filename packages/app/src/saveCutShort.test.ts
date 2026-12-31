@@ -4,113 +4,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { Erased, eraseInFolder, newErasures, parseEditLog, readHistory, readTableDocument, withEdits, writeTableFileTo, type EditEvent, type ParsedTable, type Row } from "@workspace.sh/table-core";
-import { memoryFs, readTable, type TableFs } from "@workspace.sh/table-core/io";
+import { parseEditLog, readHistory, readTableDocument, writeTableFileTo, type EditEvent } from "@workspace.sh/table-core";
+import { readTable } from "@workspace.sh/table-core/io";
 
-import { initialAppState, tableApp, type AppAction, type AppState } from "./appState.ts";
 import { embedFilesWith } from "./embed.ts";
-import { openLibrary, writeLibraryBundle, type Library } from "./library.ts";
-import { writeHistoryNow, writeNow } from "./react.ts";
+import { openLibrary } from "./library.ts";
 import { restampTableFile, singleFilePacker, unpackTableFile } from "./singleFile.ts";
-
-type Memory = ReturnType<typeof memoryFs> & Required<Pick<TableFs, "readBytes" | "writeBytes">>;
-const memory = () => memoryFs() as Memory;
-const NAME = "Marigold Zebedee";
-const PHONE = "555 0199";
-const started: ParsedTable = {
-  path: "",
-  schema: { fields: [{ id: "f1", name: "name", type: "string" }, { id: "f2", name: "phone", type: "string" }, { id: "f3", name: "score", type: "number" }] },
-  rows: [{ id: "a", name: "Ada" }, { id: "b", name: "Bo", phone: "555 0100" }, { id: "c", name: "Cy" }, { id: "gone", name: "Dot" }],
-  views: [{ id: "v1", name: "All", layout: "table" }],
-  meta: {},
-  bodies: { c: "Cy's page.\n" },
-};
-
-/** What someone does, in goes with a save after each. The names looked for are only ever in what's written here. */
-const FIRST: AppAction[] = [
-  { type: "updateRow", rowId: "a", field: "name", value: NAME },
-  { type: "updateRow", rowId: "b", field: "phone", value: PHONE },
-  { type: "setCellFormula", rowId: "b", field: "score", expr: "(+ 1 2)" } as never,
-  { type: "openPage", rowId: "a" },
-  { type: "updateBody", rowId: "a", content: `${NAME}'s page.` },
-];
-const SECOND: AppAction[] = [
-  { type: "updateBody", rowId: "a", content: `${NAME}'s page, and more.` },
-  { type: "openPage", rowId: null },
-  { type: "updateRow", rowId: "a", field: "phone", value: PHONE },
-  { type: "updateRow", rowId: "c", field: "name", value: "Cyan" },
-  { type: "undo" },
-  { type: "deleteRow", rowId: "gone" },
-  { type: "answer", response: "delete" },
-];
-
-/** Typed in a page, and then put back as it was: no edit, once it's over. */
-const THIRD: AppAction[] = [
-  { type: "openPage", rowId: "c" },
-  { type: "updateBody", rowId: "c", content: "Cy's pages" },
-];
-const FOURTH: AppAction[] = [{ type: "updateBody", rowId: "c", content: "Cy's page." }];
-
-class Ended extends Error {}
-/** `fs` until its `at`th change, before which the app is ended, or halfway through a file: nothing it asks for after that is done. `during`: something else, just before one of them. */
-function endedAt(fs: Memory, at: number, during?: { at: number; run: () => Promise<void> }): { fs: TableFs; ended: () => boolean; changes: () => number } {
-  let n = 0;
-  let ended = false;
-  const change = async <T>(run: () => Promise<T>, half?: () => Promise<void>): Promise<T> => {
-    if (ended) throw new Ended();
-    n++;
-    if (during?.at === n) await during.run();
-    if (n >= at) {
-      ended = true;
-      await half?.();
-      throw new Ended();
-    }
-    return run();
-  };
-  const look = async <T>(run: () => Promise<T>): Promise<T> => {
-    if (ended) throw new Ended();
-    return run();
-  };
-  return {
-    ended: () => ended,
-    changes: () => n,
-    fs: {
-      readText: (p) => look(() => fs.readText(p)),
-      readBytes: (p) => look(() => fs.readBytes(p)),
-      list: (p) => look(() => fs.list(p)),
-      writeText: (p, t) => change(() => fs.writeText(p, t), () => fs.writeText(p, t.slice(0, t.length / 2))),
-      writeBytes: (p, b) => change(() => fs.writeBytes(p, b), () => fs.writeBytes(p, b.slice(0, b.length / 2))),
-      rename: (a, b) => change(() => fs.rename(a, b)),
-      remove: (p) => change(() => fs.remove(p)),
-      mkdir: (p) => look(() => fs.mkdir(p)),
-    },
-  };
-}
-
-/** What the disk has, as another start of an app finds it: `from`, now `to`. */
-function asLeft(fs: Memory, moved: [from: string, to: string][]): Memory {
-  const now = memory();
-  const place = (p: string) => moved.reduce((q, [from, to]) => (q === from || q.startsWith(`${from}/`) || q.startsWith(`${from}.`) ? to + q.slice(from.length) : q), p);
-  for (const d of fs.dirs) now.dirs.add(place(d));
-  for (const [, to] of moved) now.dirs.add(to.slice(0, to.lastIndexOf("/")));
-  for (const [p, t] of fs.files) now.files.set(place(p), t);
-  for (const [p, b] of fs.bytes) now.bytes.set(place(p), b);
-  return now;
-}
-const holds = (fs: Memory, what: string): string[] => [...[...fs.files].filter(([, t]) => t.includes(what)).map(([p]) => p), ...[...fs.bytes].filter(([, b]) => new TextDecoder().decode(b).includes(what)).map(([p]) => p)];
+import { agree, asLeft, erase, holds, makeFolder, memory, NAME, nothingErased, PHONE, used as usedBy, type Memory, type Place } from "./testing/cutShort.ts";
 
 let turn = 0;
-interface Place {
-  fs: Memory;
-  /** The table's bundle folder: a single file's working folder. */
-  dir: string;
-  file?: string;
-}
 async function folder(): Promise<Place> {
   const fs = memory();
   const dir = `/t${++turn}/x.table`;
-  await fs.mkdir(dir);
-  await writeLibraryBundle(fs, { tables: {}, bundles: {}, paths: { x: dir }, problems: {} }, { "x/t": started }, { x: { tables: ["t"] } }, "x");
+  await makeFolder(fs, dir);
   return { fs, dir };
 }
 const stampOf = (fs: Memory) => async (file: string) => {
@@ -128,68 +34,18 @@ async function singleFile(): Promise<Place> {
   return { fs, dir, file };
 }
 
-/** The app: opened, edited and saved twice, its rows or its history first, until it's ended. */
-async function used(place: Place, at: number, first: "rows" | "history", during?: { at: number; run: () => Promise<void> }): Promise<{ ended: boolean; changes: number }> {
-  const library: Library = await openLibrary(place.fs, [place.dir]);
-  const cut = endedAt(place.fs, at, during);
-  const files = embedFilesWith(cut.fs);
-  const pack = singleFilePacker(cut.fs, stampOf(place.fs));
-  const packed = async () => void (place.file && (await pack(place.dir, place.file)));
-  let state: AppState = initialAppState({ tables: library.tables, bundles: library.bundles, opened: library.paths, writesHistory: true });
-  // As useTableApp hands them over: an edit is one event from when it's made, waited for in both.
-  const { alsoInRows } = await import("@workspace.sh/table-core");
-  const { eventsOf } = await import("./react.ts");
-  const dispatch = (action: AppAction) => {
-    state = tableApp(state, action);
-    for (const changes of Object.values(state.editLog.unsaved)) alsoInRows(eventsOf(changes, "someone"));
-  };
-  const sent = new Map();
-  const failed: unknown[] = [];
-  const rows = () => writeNow(state, { editor: "someone", write: async (bundles, tables, metas, _c, saving) => { for (const b of bundles) await files.write(library, tables, metas, b, saving); await packed(); } }, dispatch, (s) => s.kind === "failed" && failed.push(s.message));
-  const history = () => writeHistoryNow(state, { editor: "someone", appendHistory: async (key, events) => { await files.appendHistory!(library, key, events); await packed(); } }, dispatch, sent, (e) => failed.push(e));
-  for (const actions of [FIRST, SECOND, THIRD, FOURTH]) {
-    for (const action of actions) dispatch(action);
-    for (const save of first === "rows" ? [rows, history] : [history, rows]) await save();
-  }
-  if (!cut.ended()) {
-    assert.deepEqual(failed, []);
-    assert.deepEqual([...place.fs.files.keys()].filter((f) => f.includes("saving")), [], "nothing is still being saved");
-  }
-  return { ended: cut.ended(), changes: cut.changes() };
-}
-
-/** The table as its events alone make it, from what it was: `row` by `row`, with its cells' formulas and pages. */
-const plain = (t: ParsedTable) => ({
-  rows: Object.fromEntries(t.rows.map((r) => [r.id, Object.fromEntries(Object.entries(r).filter(([k, v]) => k !== "$erased" && v !== undefined && v !== null && v !== "").sort())])),
-  cells: (t.cells ?? []).filter((c) => c.expr || c.note).map((c) => [c.id, c.field, c.expr, c.note]).sort(),
-  pages: Object.fromEntries(Object.entries(t.bodies ?? {}).map(([id, p]) => [id, p.trim()]).sort()),
-});
-
-async function agree(fs: Memory, dir: string, what: string): Promise<{ events: EditEvent[]; table: ParsedTable }> {
-  const at = `${dir}/tables/t`;
-  const table = await readTable(fs, at);
-  const text = (await readHistory(fs, at)) ?? "";
-  const { events, skipped } = parseEditLog(text);
-  assert.equal(skipped, 0, what);
-  assert.equal(text.split("\n").filter((l) => l !== "").length, events.length, `${what}: each event once`);
-  const { schema, erased } = table;
-  const before = new Erased(erased, schema);
-  const from: ParsedTable = { ...started, rows: started.rows.map((r) => before.row(r)).filter((r): r is Row => r !== null), bodies: Object.fromEntries(Object.entries(started.bodies!).filter(([id]) => !before.rows.has(id))) };
-  assert.deepEqual(plain(table), plain(withEdits(from, events).table), what);
-  assert.equal(await fs.readText(`${at}/saving.ndjson`), null, `${what}: nothing is still being saved`);
-  assert.deepEqual(events.filter((e) => e.by !== "someone"), [], `${what}: who did it is known`);
-  return { events, table };
-}
-
-const GONE = [{ row: "a" }, { row: "b", field: "phone" }];
-const erase = (fs: Memory, dir: string) => eraseInFolder(fs, `${dir}/tables/t`, newErasures(started.schema, GONE, { on: "2027-01-04", reason: "asked" }));
-async function nothingErased(fs: Memory, dir: string, what: string): Promise<void> {
-  const { events, table } = await agree(fs, dir, what);
-  assert.ok(!events.some((e) => e.row === "a" || (e.row === "b" && "field" in e && e.field === "phone")), what);
-  assert.ok(!table.rows.some((r) => r.id === "a" || r["phone"] !== undefined), what);
-  // `Ada`, as she was called before, with them.
-  for (const text of [NAME, PHONE, "Ada", "555 0100"]) assert.deepEqual(holds(fs, text), [], `${what}: ${text}`);
-}
+/** A host's files over a file system: a folder where it is, a single file packed after each write. */
+const used = (place: Place, at: number, first: "rows" | "history", during?: { at: number; run: () => Promise<void> }) =>
+  usedBy(
+    place,
+    at,
+    first,
+    async (fs) => {
+      const pack = singleFilePacker(fs, stampOf(place.fs));
+      return { library: await openLibrary(fs, [place.dir]), files: { ...embedFilesWith(fs), written: async () => void (place.file && (await pack(place.dir, place.file))) } };
+    },
+    during,
+  );
 
 for (const first of ["rows", "history"] as const) {
   test(`a folder, its ${first} first: ended before any of its writes, both have an edit or neither has`, async () => {

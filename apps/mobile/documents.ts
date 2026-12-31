@@ -35,7 +35,7 @@ import {
   type KeyValueStore,
   type Library,
 } from "@workspace.sh/table-app";
-import type { SavingEvents } from "@workspace.sh/table-app/react";
+import type { AppWrite } from "@workspace.sh/table-app/react";
 import { bundleDir, openZip, removeFolder, tablesHome } from "./indexHost";
 import { documentStamp, expoFs, filesLog, keepEditsAsCopy, pathOfUri, releaseAllBut, releaseDocument, resolveBookmark, settleDocument, writeCoordinated, type HeldDocument } from "@workspace.sh/table-files";
 
@@ -235,7 +235,7 @@ export interface Documents {
   /** Read these picked documents, named apart from what's held; the app takes in what comes back, and holds the first rows to show. */
   open: (held: HeldDocument[]) => Promise<Pick<OpenedDocuments, "library" | "first">>;
   /** Write these opened documents' bundles, one write at a time per document. Rejects with the first that couldn't be written, named. */
-  write: (keys: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>) => Promise<void>;
+  write: (asked: Omit<AppWrite, "closed">) => Promise<void>;
   /** Pack these opened bundles' working folders back into their single files, after anything else wrote to them. Nothing for a folder. */
   pack: (bundles: string[]) => Promise<void>;
   /** The document an opened bundle's folder stands for: the single file for its working folder, else the folder itself. */
@@ -315,14 +315,14 @@ export function useDocuments({
   }, [store]);
 
   const write = useCallback(
-    async (keys: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, saving?: SavingEvents) => {
+    async ({ bundles: keys, tables, metas, saving }: Omit<AppWrite, "closed">) => {
       const library: Library = { tables: {}, bundles: {}, paths: latest.current.paths, problems: {} };
       await Promise.all(
         keys.map((key) => {
           const next = (queues.current[key] ?? Promise.resolve())
             .catch(() => {})
             .then(async () => {
-              await writeLibraryBundle(expoFs, library, tables, metas, key, saving);
+              await writeLibraryBundle(expoFs, { library, tables, metas, bundle: key, saving });
               // A single file: its working folder packed back into it.
               await packOne(key);
             })

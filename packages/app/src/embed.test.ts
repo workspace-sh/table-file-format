@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import { bundles } from "@workspace.sh/table-fixtures";
 import { fromBundle } from "./bundles.ts";
-import { EMBED_COUNT_MAX, EMBED_FOOT_HEIGHT, embedCount, embedIn, embedLeftOut, embedMoreText, embedRoom, embedSize, tableEmbedRoom, writingAfter } from "./embed.ts";
-import type { Library } from "./library.ts";
+import { EMBED_COUNT_MAX, EMBED_FOOT_HEIGHT, embedCount, embedIn, embedLeftOut, embedMoreText, embedRoom, embedSize, tableEmbedRoom, writingAfter, writingWithin, type EmbeddedTableFiles } from "./embed.ts";
+import type { BundleWrite, Library } from "./library.ts";
 
 // One `.table` file as an app reads it: its tables by `bundle/table` key.
 const read = (key: string): Library => ({
@@ -160,7 +160,7 @@ test("a link is read over any platform's files, from the document's folder and k
   const files = embedFilesWith(fs);
   const table = shown.library.tables[shown.key]!;
   const renamed = { ...table, rows: table.rows.map((r, i) => (i === 0 ? { ...r, title: "Renamed" } : r)) };
-  await files.write(shown.library, { ...shown.library.tables, [shown.key]: renamed }, shown.library.bundles, "projects");
+  await files.write({ library: shown.library, tables: { ...shown.library.tables, [shown.key]: renamed }, metas: shown.library.bundles, bundle: "projects", saving: {} });
   assert.match((await fs.readText("/ws/tables/projects.table/tables/tasks/rows/0001.ndjson"))!, /Renamed/);
   await files.appendHistory!(shown.library, shown.key, [{ id: "e1", at: "2026-10-13T00:00:00Z", op: "set", row: renamed.rows[0]!.id, field: "title", to: "Renamed" }]);
   assert.ok((await fs.readText("/ws/tables/projects.table/tables/tasks/history/0001.ndjson"))?.includes("Renamed"));
@@ -241,7 +241,7 @@ test("a document's embeds read each file once, and again after a write", async (
   // Written since: read again, with the edit.
   const table = tasks.library.tables[tasks.key]!;
   const renamed = { ...table, rows: table.rows.map((r, i) => (i === 0 ? { ...r, title: "Renamed" } : r)) };
-  const write = embedFilesWith(fs).write(tasks.library, { ...tasks.library.tables, [tasks.key]: renamed }, tasks.library.bundles, "projects");
+  const write = embedFilesWith(fs).write({ library: tasks.library, tables: { ...tasks.library.tables, [tasks.key]: renamed }, metas: tasks.library.bundles, bundle: "projects", saving: {} });
   noteWriting("/ws/tables/projects.table", write);
   await write;
   const written = reads;
@@ -270,16 +270,35 @@ test("a document's embeds are its links to a .table with embed in the address, e
   assert.equal(embedsTable("notes.md"), false);
 });
 
-test("files with something written after them are handed all they were given, what's being saved included", async () => {
-  const given: unknown[][] = [];
+test("whatever wraps a host's files, a write reaches them as it was asked, and a writer that leaves some of it out isn't one", async () => {
+  const given: BundleWrite[] = [];
   const order: string[] = [];
+  const own: EmbeddedTableFiles = {
+    write: async (asked) => void (given.push(asked), order.push("files")),
+    appendHistory: async (_library, key) => void order.push(`history of ${key}`),
+    written: async (_library, bundle) => void order.push(`${bundle} written`),
+  };
+  let wait: "waits" | undefined;
   const files = writingAfter(
-    { write: async (...a) => void (given.push(a), order.push("files")) },
-    async (bundle, tables) => void order.push(`${bundle} ${Object.keys(tables).join()}`),
+    writingWithin(own, async (_library, go) => (order.push("in turn"), go())),
+    async ({ bundle, tables }) => (order.push(`${bundle} ${Object.keys(tables).join()}`), wait),
   );
-  const saving = { "crm/deals": [] };
-  const args = [{} as Library, { "crm/deals": {} as never }, {}, "crm", saving] as const;
-  await files.write(...args);
-  assert.deepEqual(given, [[...args]]);
-  assert.deepEqual(order, ["files", "crm crm/deals"]);
+  const asked: BundleWrite = { library: {} as Library, tables: { "crm/deals": {} as never }, metas: {}, bundle: "crm", saving: { "crm/deals": [] } };
+  await files.write(asked);
+  assert.equal(given[0], asked);
+  assert.deepEqual(order.splice(0), ["in turn", "files", "crm crm/deals", "crm written"]);
+  wait = "waits";
+  await files.write(asked);
+  await files.appendHistory!(asked.library, "crm/deals", []);
+  assert.deepEqual(order, ["in turn", "files", "crm crm/deals", "in turn", "history of crm/deals"]);
+  assert.equal("appendHistory" in writingWithin({ write: own.write }, (_library, go) => go()), false, "a host that keeps no history still doesn't");
+
+  // What the types refuse (checked with the rest): each of these once lost an edit, or would have.
+  const dropping: EmbeddedTableFiles[] = [
+    // @ts-expect-error a write made anew without what's being saved
+    { ...own, write: ({ library, tables, metas, bundle }) => own.write({ library, tables, metas, bundle }) },
+    // @ts-expect-error or by name, as arguments
+    { ...own, write: (library: Library, tables: BundleWrite["tables"]) => own.write({ library, tables, metas: {}, bundle: "", saving: {} }) },
+  ];
+  assert.equal(dropping.length, 2);
 });

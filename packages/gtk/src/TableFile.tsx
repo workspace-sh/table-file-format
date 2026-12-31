@@ -158,7 +158,7 @@ function Opened({
   const kept = useMemo(() => (store ? storeFor(store, shown.library.paths[bundleOf(shown.key)] ?? shown.key) : null), [store, shown]);
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<(bundles: string[], tables: Record<string, ParsedTable>) => Promise<void>>(async () => {});
-  const files = writingAfter(embedFiles, (bundle, tables) => saveIndexed.current([bundle], tables));
+  const files = writingAfter(embedFiles, ({ bundle, tables }) => saveIndexed.current([bundle], tables));
   const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
   useShowsSingleFiles(shown.library);
   /** A single file changed elsewhere: the edits kept as a copy beside it or let go, and either way it's read again. */

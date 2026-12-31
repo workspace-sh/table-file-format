@@ -24,7 +24,7 @@ import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type TextFiles, type View
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
-import { linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
+import { linkedRowAddress, writingAfter, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { erasing, rowNameFor, rowTitleFor, sheetReaders } from "./edits.ts";
 import { formTables } from "./moveForm.ts";
 import { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
@@ -277,20 +277,11 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
   // Then the host's own step once the write is whole (a single file packed again).
   const writing = useMemo(
     () =>
-      index || files.written
-        ? {
-            ...files,
-            write: async (...args: Parameters<EmbeddedTableFiles["write"]>) => {
-              await files.write(...args);
-              const waits = index ? await saveIndexed.current?.(args[1], later) : false;
-              if (waits) {
-                writtenWaits.current = [args[0], args[3]];
-                return;
-              }
-              await files.written?.(args[0], args[3]);
-            },
-          }
-        : files,
+      writingAfter(files, async ({ library, tables, bundle }) => {
+        if (!index || !(await saveIndexed.current?.(tables, later))) return;
+        writtenWaits.current = [library, bundle];
+        return "waits";
+      }),
     [files, index, later],
   );
   const { state, dispatch, front, derived, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);

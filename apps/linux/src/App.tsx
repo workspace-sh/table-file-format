@@ -653,7 +653,7 @@ export function App({
     store,
     delayMs: SAVE_DELAY_MS,
     // Each bundle to where it is on disk. A reset holds writing while it puts the examples back.
-    write: async (bundles, tables, metas, _closed, saving) => {
+    write: async ({ bundles, tables, metas, saving }) => {
       if (resetting.current) return false;
       // A file closed: its index is let go, and the app's own copy of it (one in the examples' folder)
       // is removed. A folder of the viewer's own stays where it is.
@@ -666,7 +666,7 @@ export function App({
       }
       const held = bundles.filter((b) => !closed.includes(b));
       const paths = Object.fromEntries(held.map((b) => [b, pathOf(b)]).filter(([, p]) => p !== undefined) as [string, string][]);
-      await Promise.all(held.map((b) => saveBundle({ ...library, paths }, tables, metas, b, saving)));
+      await Promise.all(held.map((b) => saveBundle({ library: { ...library, paths }, tables, metas, bundle: b, saving })));
       await saveIndexed.current(held, tables);
     },
     // What was edited, added to the table's history in its folder. A table with nowhere on disk keeps it to write.

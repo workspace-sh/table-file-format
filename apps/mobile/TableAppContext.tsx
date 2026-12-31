@@ -208,7 +208,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
     // it's edited, so the app follows the examples as they change until then.
     {
       store,
-      write: async (edited, tables, bundles, closed, saving) => {
+      write: async ({ bundles: edited, tables, metas: bundles, closed, saving }) => {
         // An opened document's tables live in the document: the rest are kept in this store.
         const opened = new Set(Object.keys(openedNow.current));
         // A table held in the index has no rows here: only what's left of it is kept in this store.
@@ -229,7 +229,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
           // And a large single file's stamp beside its folder (documents.ts).
           await expoFs.remove(`${bundleDir(bundle)}.stamp`);
         }
-        await documentsRef.current?.write(edited.filter((b) => opened.has(b)), tables, bundles, saving);
+        await documentsRef.current?.write({ bundles: edited.filter((b) => opened.has(b)), tables, metas: bundles, saving });
         await saveIndexed.current(tables);
         // An opened single file holding a large table: its rows, saved above, packed back into it too.
         // Only those edited (largeBundlesToPack): packing writes the whole file.
@@ -237,7 +237,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
         // A bundle kept as a folder (it has a large table) has the rest of its files written there too,
         // so the folder is the whole .table; the writer leaves an indexed table's rows file to the index.
         const folders = new Set(Object.entries(tables).flatMap(([key, table]) => (table.indexed && !opened.has(bundleOf(key)) ? [bundleOf(key)] : [])));
-        for (const bundle of folders) await writeLibraryBundle(expoFs, { tables: {}, bundles: {}, paths: { [bundle]: bundleDir(bundle) }, problems: {} }, tables, bundles, bundle, saving);
+        for (const bundle of folders) await writeLibraryBundle(expoFs, { library: { tables: {}, bundles: {}, paths: { [bundle]: bundleDir(bundle) }, problems: {} }, tables, metas: bundles, bundle, saving });
       },
       // What was edited, added to the table's history: in its document's folder for one opened
       // where it is, in its folder for a large table (the bundle is a folder on the phone), else

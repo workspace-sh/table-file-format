@@ -34,7 +34,7 @@ import {
   type KeyValueStore,
   type Library,
 } from "@workspace.sh/table-app";
-import type { SavingEvents } from "@workspace.sh/table-app/react";
+import type { AppWrite } from "@workspace.sh/table-app/react";
 import { desktopFs } from "./desktopFs";
 import { bundleDir, openZip, removeFolder, tablesHome } from "./indexHost";
 
@@ -161,7 +161,7 @@ export interface Folders {
   /** Read these documents (folders or single files), named apart from what's held; the app takes in what comes back, and holds the first rows to show. */
   open: (paths: string[]) => Promise<Pick<OpenedDocuments, "library" | "first">>;
   /** Write these opened documents' bundles, one write at a time per document. Rejects with the first that couldn't be written, named. */
-  write: (keys: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>) => Promise<void>;
+  write: (asked: Omit<AppWrite, "closed">) => Promise<void>;
   /** The document an opened bundle's folder stands for: the single file for its working folder, else the folder itself. */
   documentOf: (folder: string) => string;
   /**
@@ -224,14 +224,14 @@ export function useFolders({
   }, [store]);
 
   const write = useCallback(
-    async (keys: string[], tables: Record<string, ParsedTable>, metas: Record<string, BundleMeta>, saving?: SavingEvents) => {
+    async ({ bundles: keys, tables, metas, saving }: Omit<AppWrite, "closed">) => {
       const library: Library = { tables: {}, bundles: {}, paths: latest.current.paths, problems: {} };
       await Promise.all(
         keys.map((key) => {
           const next = (queues.current[key] ?? Promise.resolve())
             .catch(() => {})
             .then(async () => {
-              await writeLibraryBundle(desktopFs, library, tables, metas, key, saving);
+              await writeLibraryBundle(desktopFs, { library, tables, metas, bundle: key, saving });
               // A single file: its working folder packed back into it.
               await packOne(key);
             })

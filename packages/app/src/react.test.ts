@@ -32,7 +32,7 @@ test("writes what's dirty after the delay, then says it's written with the table
     mock.timers.tick(399);
     assert.equal(r.calls.length, 0, "not before the delay");
     mock.timers.tick(1);
-    assert.deepEqual(r.calls, [[["crm"], state.tables, state.bundles, [], {}]]);
+    assert.deepEqual(r.calls, [[{ bundles: ["crm"], tables: state.tables, metas: state.bundles, closed: [], saving: {} }]]);
     await settle();
     assert.deepEqual(r.seen, [{ type: "written", bundles: ["crm"], tables: state.tables }]);
     assert.deepEqual(r.saving, [{ kind: "saving" }, { kind: "saved" }]);
@@ -143,7 +143,7 @@ test("one save at a time, in order: the newer edit is what's left on disk, and a
   let disk = "";
   let running = 0;
   const slowThenFast = [20, 1, 1];
-  const write = oneAtATime(async (_which, tables) => {
+  const write = oneAtATime(async ({ tables }) => {
     assert.equal(++running, 1, "none beside another");
     await new Promise((r) => setTimeout(r, slowThenFast.shift()));
     running--;
@@ -273,7 +273,7 @@ test("history: flushing, as before the app closes, says a page still being typed
   const wrote: string[][] = [];
   const done = await flushNow(
     typing,
-    { write: async (bundles) => void wrote.push(bundles), appendHistory: async (key, events) => void appended.push([key, events]) },
+    { write: async ({ bundles }) => void wrote.push(bundles), appendHistory: async (key, events) => void appended.push([key, events]) },
     (a) => seen.push(a),
     () => {},
     new Map(),

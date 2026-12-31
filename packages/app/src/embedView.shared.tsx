@@ -18,7 +18,7 @@ import { keptOf } from "./answerKept.ts";
 import { bundleOf } from "./bundles.ts";
 import { isGone } from "./library.ts";
 import type { Confirm } from "./confirm.ts";
-import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
+import { EMBED_MAX_HEIGHT, EMBED_ROW_HEIGHT, embedCount, embedLeftOut, embedMoreText, embedRoom, linkedRowAddress, writingAfter, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { useEmbeddedTable, useUntilErased, type SaveState } from "./react.ts";
 import { derive } from "./appState.ts";
 import type { Row } from "@workspace.sh/table-core";
@@ -250,17 +250,7 @@ function Shown({
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>) => Promise<boolean>) | null>(null);
   const writing = useMemo(
-    () =>
-      index || files.written
-        ? {
-            ...files,
-            write: async (...args: Parameters<EmbeddedTableFiles["write"]>) => {
-              await files.write(...args);
-              await saveIndexed.current?.(args[1]);
-              await files.written?.(args[0], args[3]);
-            },
-          }
-        : files,
+    () => writingAfter(files, async ({ tables }) => void (index && (await saveIndexed.current?.(tables)))),
     [files, index],
   );
   const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);

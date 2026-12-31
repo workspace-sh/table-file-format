@@ -90,6 +90,26 @@ export async function openLibrary(fs: TableFs, paths: string[], held: Iterable<s
   return library;
 }
 
+/** The edits a write gives tables' files, by their keys, as their history has them or will: said beside the files first (writeLibraryBundle). */
+export type SavingEvents = Record<string, EditEvent[]>;
+
+/**
+ * One bundle's write, whole. It goes from the state to the disk as this one
+ * object, through whatever wraps the writer on the way: what is made anew of
+ * it without one of these isn't a write, and the types say so. `saving` above
+ * all: left out, a save cut short couldn't be ended, and nobody would know.
+ */
+export interface BundleWrite {
+  /** Where it was read from. */
+  readonly library: Library;
+  readonly tables: Record<string, ParsedTable>;
+  readonly metas: Record<string, BundleMeta>;
+  /** Which of them it is, by its key. */
+  readonly bundle: string;
+  /** The edits this gives each table. None is said as `{}`. */
+  readonly saving: SavingEvents;
+}
+
 /**
  * Write one bundle of an app's tables back to where it was read from, by
  * core's writer (atomic per file, SPEC section 1). An app calls it after
@@ -99,14 +119,7 @@ export async function openLibrary(fs: TableFs, paths: string[], held: Iterable<s
  * short is ended when the table is next opened. One erased whole since it was
  * read isn't written.
  */
-export async function writeLibraryBundle(
-  fs: TableFs,
-  library: Library,
-  tables: Record<string, ParsedTable>,
-  bundles: Record<string, BundleMeta>,
-  key: string,
-  saving: Record<string, EditEvent[]> = {},
-): Promise<void> {
+export async function writeLibraryBundle(fs: TableFs, { library, tables, metas, bundle: key, saving }: BundleWrite): Promise<void> {
   const path = library.paths[key];
   if (!path) throw new Error(`no path for bundle ${JSON.stringify(key)}`);
   const mine = Object.keys(tables).flatMap((k) => (bundleOf(k) === key ? [[k, saving[k] ?? []] as const] : []));
@@ -114,7 +127,7 @@ export async function writeLibraryBundle(
   await inTableTurn(path, async () => {
     if (isGone(library, key)) return;
     for (const [k, events] of mine) await savingBegins(fs, dirOf(k), events);
-    await writeBundleTo(fs, path, toBundle(tables, bundles, key));
+    await writeBundleTo(fs, path, toBundle(tables, metas, key));
     for (const [k, events] of mine) await savingEnds(fs, dirOf(k), events, "rows");
   });
 }

@@ -546,7 +546,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
     },
     {
       store,
-      write: (...args) => writeRef.current(...args),
+      write: (asked) => writeRef.current(asked),
       // What was edited, added to the table's history: in its folder for one opened from disk or
       // a large table's (each bundle a folder), else in this Mac's store beside the table.
       appendHistory: async (key, events) => {
@@ -617,7 +617,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   );
   // An example is saved only once it's edited, so the app follows the examples
   // as they change until then; an opened folder's tables live in the folder.
-  writeRef.current = async (edited, all, metas, closed, saving) => {
+  writeRef.current = async ({ bundles: edited, tables: all, metas, closed, saving }) => {
     const opened = new Set(Object.keys(stateRef.current.opened));
     // A table held in the index has no rows here: only what's left of it is kept in this store.
     // An example is kept only once it's edited (savedFrom).
@@ -637,7 +637,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
       // And a large single file's stamp beside its folder (folders.ts).
       await desktopFs.remove(`${bundleDir(bundle)}.stamp`);
     }
-    await folders.write(edited.filter((b) => opened.has(b)), all, metas, saving);
+    await folders.write({ bundles: edited.filter((b) => opened.has(b)), tables: all, metas, saving });
     // A large table's rows, to the file beside its index; and the rest of a bundle kept as a
     // folder for one (its index's), so the folder is the whole .table. The writer leaves an
     // indexed table's rows file to the index.
@@ -645,7 +645,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
     // An opened single file holding a large table: its rows, saved above, packed back into it too.
     await folders.pack([...new Set(Object.entries(all).flatMap(([key, table]) => (table.indexed && opened.has(bundleOf(key)) ? [bundleOf(key)] : [])))]);
     const kept = new Set(Object.entries(all).flatMap(([key, table]) => (table.indexed && !opened.has(bundleOf(key)) ? [bundleOf(key)] : [])));
-    for (const bundle of kept) await writeLibraryBundle(desktopFs, { tables: {}, bundles: {}, paths: { [bundle]: bundleDir(bundle) }, problems: {} }, all, metas, bundle, saving);
+    for (const bundle of kept) await writeLibraryBundle(desktopFs, { library: { tables: {}, bundles: {}, paths: { [bundle]: bundleDir(bundle) }, problems: {} }, tables: all, metas, bundle, saving });
   };
   // What reading last time's folders found wrong, once.
   useEffect(() => {
