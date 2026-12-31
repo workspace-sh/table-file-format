@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { startAt } from "./startAt.js";
 import { StringList } from "./StringList.js";
+import { growWithText } from "./textHeight.js";
 import { useSelected } from "./useSelected.js";
 
 type Act = (action: PictureAction) => void;
@@ -357,10 +358,15 @@ function Typed({ row, wrong, act, hold }: { row: Extract<PictureRow, { kind: "te
 /** Several lines typed (or one item a line): a text view in the group's box. */
 function Lines({ row, act, hold }: { row: Extract<PictureRow, { kind: "text" }>; act: Act; hold: Hold }) {
   const [seed] = useState(row.seed);
+  const view = useRef<Gtk.TextView | null>(null);
+  useEffect(() => growWithText(view.current), []);
   return (
     <GtkListBoxRow activatable={false} selectable={false}>
       <GtkTextView
-        ref={(w: Gtk.TextView | null) => hold(row.at, w)}
+        ref={(w: Gtk.TextView | null) => {
+          view.current = w;
+          hold(row.at, w);
+        }}
         wrapMode={Gtk.WrapMode.WORD_CHAR}
         acceptsTab={false}
         topMargin={12}

@@ -15,7 +15,6 @@ import { AdwBreakpoint, AdwBreakpointBin, AdwDialog, AdwHeaderBar, AdwStatusPage
 import {
   GtkBox,
   GtkButton,
-  GtkCalendar,
   GtkDragSource,
   GtkDropTarget,
   GtkGestureClick,
@@ -73,6 +72,7 @@ import {
 import { useRef, useState, type ReactNode } from "react";
 import { scrollerHeight, useEmbedded, viewMargins } from "./embedded.js";
 import { useRowColors } from "./rowColors.js";
+import { DayCalendar } from "./DayCalendar.js";
 import { StringList } from "./StringList.js";
 import { AddEntry, AddRow, type Adding } from "./AddRow.js";
 import { useSelected } from "./useSelected.js";
@@ -602,11 +602,8 @@ export function CalendarView({ view, rows, allRows, schema, bodies, cells, searc
                 }}
               />
             </GtkBox>
-            <GtkCalendar
-              {...(() => {
-                const shown = localDay(range === "week" ? cursor : firstOfCursor)!;
-                return { year: shown.getFullYear(), month: shown.getMonth(), day: shown.getDate() };
-              })()}
+            <DayCalendar
+              shown={localDay(range === "week" ? cursor : firstOfCursor)}
               onDaySelected={(c: Gtk.Calendar) => {
                 const d = c.getDate();
                 jumpTo(dateKey(calendarDate(d.getYear(), d.getMonth() - 1, d.getDayOfMonth())));

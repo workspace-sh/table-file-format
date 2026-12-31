@@ -100,6 +100,7 @@ import {
 } from "@workspace.sh/table-ui/shared";
 import { StringList } from "./StringList.js";
 import { startAt } from "./startAt.js";
+import { growWithText } from "./textHeight.js";
 import { useSelected } from "./useSelected.js";
 import { useEffect, useState } from "react";
 
@@ -285,7 +286,7 @@ function Lines({ label, text, onChange }: { label: string; text: string; onChang
   const [seed] = useState(text);
   return (
     <GtkListBoxRow activatable={false} selectable={false}>
-      <GtkTextView wrapMode={Gtk.WrapMode.WORD_CHAR} acceptsTab={false} topMargin={12} bottomMargin={12} leftMargin={12} rightMargin={12} heightRequest={64} cssClasses={["inline"]} tooltipText={label} accessibleLabel={label}>
+      <GtkTextView ref={growWithText} wrapMode={Gtk.WrapMode.WORD_CHAR} acceptsTab={false} topMargin={12} bottomMargin={12} leftMargin={12} rightMargin={12} heightRequest={64} cssClasses={["inline"]} tooltipText={label} accessibleLabel={label}>
         <GtkTextBuffer text={seed} onChanged={(buffer) => onChange(buffer.text)} />
       </GtkTextView>
     </GtkListBoxRow>
