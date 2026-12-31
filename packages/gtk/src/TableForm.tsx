@@ -131,7 +131,7 @@ function Heading({ picture, act, hold }: { picture: FormPicture; act: Act; hold:
 
 function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Hold }) {
   if (picture.sent) {
-    const { paragraphs, another } = picture.sent;
+    const { paragraphs, note, another } = picture.sent;
     return (
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12}>
         <GtkBox spacing={12}>
@@ -140,6 +140,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
             {paragraphs.map((p, i) => (
               <GtkLabel key={i} label={p} xalign={0} wrap />
             ))}
+            {note ? <GtkLabel label={note} xalign={0} wrap cssClasses={["dim-label"]} /> : null}
           </GtkBox>
         </GtkBox>
         {another ? <GtkButton label={another} halign={Gtk.Align.START} onClicked={() => act({ type: "another" })} /> : null}
@@ -292,17 +293,23 @@ function Wrong({ text, center = false }: { text: string; center?: boolean }) {
 function Question({ section, act, hold, alone }: { section: PictureSection; act: Act; hold: Hold; alone?: { count: string | undefined } }) {
   const wrong = section.wrong !== undefined;
   const { fold } = section;
+  const text = !fold && section.rows.every((row) => row.kind === "note" && row.own);
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
       {/* A folded section's title is its first row, so there's no heading to say it twice. */}
       {alone?.count ? <GtkLabel label={alone.count} xalign={0} cssClasses={COUNT} /> : null}
       {section.header && !fold ? <GtkLabel label={section.header} xalign={0} wrap cssClasses={[alone ? "title-2" : "heading"]} /> : null}
-      <AdwPreferencesGroup>
-        {fold ? <Fold title={fold.title} open={fold.open} toggle={() => act({ type: "fold", to: section.at.slice(1) })} /> : null}
-        {(fold && !fold.open ? [] : section.rows).map((row, i) => (
-          <Row key={i} row={row} wrong={wrong} act={act} hold={hold} />
-        ))}
-      </AdwPreferencesGroup>
+      {text ? (
+        // Words of the form's own, on the page: in a box they look like an answer not given yet.
+        section.rows.map((row, i) => (row.kind === "note" ? <GtkLabel key={i} label={row.text} xalign={0} wrap /> : null))
+      ) : (
+        <AdwPreferencesGroup>
+          {fold ? <Fold title={fold.title} open={fold.open} toggle={() => act({ type: "fold", to: section.at.slice(1) })} /> : null}
+          {(fold && !fold.open ? [] : section.rows).map((row, i) => (
+            <Row key={i} row={row} wrong={wrong} act={act} hold={hold} />
+          ))}
+        </AdwPreferencesGroup>
+      )}
       {section.help ? <GtkLabel label={section.help} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
       {section.room ? <GtkLabel label={section.room.text} accessibleLabel={section.room.spoken} xalign={0} wrap cssClasses={["caption", section.room.over ? "error" : "dim-label"]} /> : null}
       {section.wrong ? <Wrong text={section.wrong} /> : null}

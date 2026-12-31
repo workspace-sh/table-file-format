@@ -87,3 +87,14 @@ it("asks a question at a time, and keeps someone on one that isn't answered", as
   await userEvent.click(await button("Send"));
   await waitFor(() => expect(sent).toEqual([{ q1: "here" }]));
 });
+
+it("puts a section's words on the page, and says what else there is to say of an answer that was sent", async () => {
+  const named = fields.slice(0, 1);
+  const about = { ...view, fields: ["q0"], form: { title: "Sign up", sections: [{ id: "aaaaaaaaaaaa1", title: "About you", text: "Who you are.", before: "q0" }] } } as unknown as View;
+  await show(formDefinition({ fields: named }, about), async () => ({ ok: true, note: "It’s waiting on this device." }) as const);
+  let around = (await screen.findByText("Who you are.")) as unknown as Gtk.Widget | null;
+  // Not in a row, which looks like an answer not given yet.
+  for (; around; around = around.getParent()) expect(around).not.toBeInstanceOf(Gtk.ListBoxRow);
+  await userEvent.click(await button("Send"));
+  await screen.findByText("It’s waiting on this device.");
+});
