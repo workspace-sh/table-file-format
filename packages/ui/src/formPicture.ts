@@ -45,6 +45,7 @@ import {
   formPieces,
   TOP,
 } from "./formFill";
+import { formProgress, formSteps, LAST_STEP, START_STEP, stepAt, stepCount, stepOf, stepStops, stepTroubles } from "./formSteps";
 import { formInformation, INFORMATION, type AnswerFactsOf, type InformationRow } from "./formInformation";
 import { FORM_WORDS, formFormat, formRuns, monthNames, plainParagraphs, sendLabel, troubleWords, type DurationUnit, type FormRun, type FormWords } from "./formWords";
 
@@ -206,7 +207,7 @@ export interface FormPicture {
   description?: string[];
   descriptionLinks?: PictureLink[];
   /** Under the description, plain text: who is asking, why, and which personal details it asks for; and the way to the rest (`information`). */
-  start?: { lines: { label?: string; text: string }[]; link?: PictureLink };
+  start?: { lines: InformationRow[]; link?: PictureLink };
   /** In a preview: what it is and what sending does. */
   preview?: string;
   /** Said in place of the questions: closed, already answered, nothing to ask. */
@@ -216,7 +217,14 @@ export interface FormPicture {
   sections: PictureSection[];
   consent?: { paragraphs: string[]; on: boolean; wrong?: string; links?: PictureLink[] };
   /** What someone is told of who is asking and of their answers, folded, just above Send. Plain text, never markdown: it's someone else's. */
-  information?: { at: string; title: string; open: boolean; groups: { title: string; note?: string; rows: InformationRow[] }[]; back?: { label: string } };
+  information?: {
+    at: string;
+    title: string;
+    /** What's inside, under its title. */
+    inside: string;
+    /** Its own row isn't on this step: only what opens it from the start is. */
+    away?: true;
+    open: boolean; groups: { title: string; note?: string; rows: InformationRow[] }[]; back?: { label: string } };
   send?: {
     label: string;
     sending: boolean;
@@ -230,6 +238,24 @@ export interface FormPicture {
   };
   /** Once sent: the form's confirmation, and sending another if one may. */
   sent?: { paragraphs: string[]; another?: string };
+  /** How far along it is, from 0 to 1, while it's being filled in. */
+  progress?: number;
+  /**
+   * Where this is one step of a form shown a step at a time (formSteps.ts): the picture is of that step alone. Only
+   * for a drawing that asks for steps (`useFormPicture`'s `paged`); any other is given the whole form.
+   */
+  step?: {
+    /** Changes with the step: what's drawn is new, from its top. */
+    id: string;
+    /** "Question 4 of 9", on a page of questions. */
+    count?: string;
+    /** The last step's own heading. */
+    title?: string;
+    text?: string;
+    /** The way on, absent on the last step, which has Send. */
+    next?: string;
+    back?: string;
+  };
   /** A question to put the cursor in, asked for afresh each time `focus.n` changes. */
   focus?: { at: string; n: number };
 }
@@ -248,6 +274,9 @@ export type PictureAction =
   | { type: "return"; at: string }
   | { type: "consent"; on: boolean }
   | { type: "send" }
+  /** On to the next step, or back to the one before. */
+  | { type: "next" }
+  | { type: "previous" }
   | { type: "goTo"; at: string }
   /** A link within the form: its section is opened and brought into view. */
   | { type: "within"; to: string; from: string }
@@ -279,7 +308,7 @@ export const valuesNow = ({ state, context }: { state: FormState; context: { for
   entryValues(askedForm(context.form, state.drafts, context.locale), state.drafts, context.locale);
 
 /** A form, filled in on a native platform: its picture and what to do with an action. */
-export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail, facts, onOpen }: TableFormProps): { picture: FormPicture; act: (action: PictureAction) => void } {
+export function useFormPicture({ form, check, onSubmit, closed = false, alreadySent = false, preview = false, words: given, locale: asked, initial, bare = false, autoFocus = false, handle, onTyped, lead, tail, facts, onOpen, paged: draws = false }: TableFormProps & { /** It draws a form a step at a time, where the form says so, and what the form says of itself in a sheet over it. */ paged?: boolean }): { picture: FormPicture; act: (action: PictureAction) => void } {
   const words = useMemo(() => ({ ...FORM_WORDS, ...given }), [given]);
   const settings = useDisplaySettings().locale;
   const locale = asked ?? settings;
@@ -311,7 +340,57 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
     if (event.type === "answer") typedRef.current?.(draftsChanged(start, next.drafts));
     return next;
   }, [start]);
-  const goTo = useCallback((at: string) => setFocus((was) => ({ at, n: (was?.n ?? 0) + 1 })), []);
+  // ---- Steps (formSteps.ts) ----
+  const paged = draws && !bare;
+  const [step, setStep] = useState({ id: START_STEP, at: 0 });
+  const stepNow = useRef(step);
+  const stepsNow = useCallback(() => {
+    const { state: now, context: c } = latest.current;
+    return paged ? formSteps(c.form, formPieces(c.form, askedForm(c.form, now.drafts, c.locale), now.drafts, c.locale)) : null;
+  }, [paged]);
+  const showStep = useCallback(
+    (id: string) => {
+      const all = stepsNow();
+      if (!all) return;
+      const at = stepAt(all, id, stepNow.current.at);
+      stepNow.current = { id: all[at]!.id, at };
+      setStep(stepNow.current);
+    },
+    [stepsNow],
+  );
+  const goTo = useCallback(
+    (at: string) => {
+      const all = stepsNow();
+      if (all && stepOf(all, at) !== stepNow.current.id) showStep(stepOf(all, at));
+      setFocus((was) => ({ at, n: (was?.n ?? 0) + 1 }));
+    },
+    [stepsNow, showStep],
+  );
+  /** On to the next step, unless something on this one isn't right. */
+  const next = useCallback(() => {
+    const all = stepsNow();
+    if (!all || latest.current.state.phase !== "filling") return;
+    const at = stepAt(all, stepNow.current.id, stepNow.current.at);
+    const { context: now } = latest.current;
+    const asked = askedForm(now.form, latest.current.state.drafts, now.locale);
+    const stops = stepStops(asked, all[at]!);
+    for (const s of stops) {
+      clearTimeout(leaving.current.get(s));
+      leaving.current.delete(s);
+    }
+    const first = stepTroubles(asked, all[at]!, formTroubles(latest.current.state, now))[0];
+    if (first) {
+      tell({ type: "tried", only: stops });
+      goTo(first.at);
+      return;
+    }
+    const on = all[at + 1];
+    if (!on) return;
+    showStep(on.id);
+    // The one thing typed on it has the keyboard, as it had on the step before.
+    const asks = on.pieces.flatMap((p) => (p.kind === "question" ? [p.field] : []));
+    if (asks.length === 1 && ["line", "lines", "number"].includes(formControl(asks[0]!))) goTo(asks[0]!.name);
+  }, [stepsNow, showStep, tell, goTo]);
 
   const leaving = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const stay = (at: string) => {
@@ -423,8 +502,13 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
         case "focus":
           return a.focused ? stay(a.at) : leave(a.at);
         case "return": {
-          const after = nextStop(askedForm(latest.current.context.form, latest.current.state.drafts, latest.current.context.locale), a.at);
+          const asked = askedForm(latest.current.context.form, latest.current.state.drafts, latest.current.context.locale);
+          const all = stepsNow();
+          const now = all?.[stepAt(all, stepNow.current.id, stepNow.current.at)];
+          const stops = now && stepStops(asked, now);
+          const after = stops ? (stops[stops.indexOf(a.at) + 1] ?? null) : nextStop(asked, a.at);
           if (after !== null) goTo(after);
+          else if (now && now.id !== LAST_STEP) next();
           else if (!cannotSend(latest.current.context.form)) send();
           return;
         }
@@ -432,9 +516,20 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
           return void tell({ type: "consent", agreed: a.on });
         case "send":
           return send();
+        case "next":
+          return next();
+        case "previous": {
+          const all = stepsNow();
+          const to = all?.[stepAt(all, stepNow.current.id, stepNow.current.at) - 1];
+          if (!to) return;
+          setFocus(undefined);
+          showStep(to.id);
+          return;
+        }
         case "goTo":
           return goTo(a.at);
         case "within":
+          if (paged && a.to === INFORMATION) return setOpened((was) => new Set(was).add(INFORMATION));
           setOpened((was) => new Set(was).add(a.to));
           setTrail((was) => [...was, { from: a.from, to: a.to }]);
           return goTo(`#${a.to}`);
@@ -460,16 +555,19 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
           tell({ type: "another" });
           setRound((n) => n + 1);
           setTries(0);
+          showStep(START_STEP);
           return;
       }
     },
     // stay and leave only read refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tell, goTo, send],
+    [tell, goTo, send, next, showStep, stepsNow, paged],
   );
 
-  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, trail, canSubmit: onSubmit !== undefined, facts, ...(focus ? { focus } : {}) });
+  const picture = formPictureOf({ form, state, check, words, locale, round, tries, closed, alreadySent, preview, bare, opened, trail, canSubmit: onSubmit !== undefined, facts, ...(paged ? { step } : {}), ...(focus ? { focus } : {}) });
   if (autoFocus) markFocus(picture, firstTyped(form));
+  // A field on a step just gone to takes the keyboard as it's made: it isn't there yet to be given it.
+  if (paged && focus) markFocus(picture, focus.at);
   if (tail?.length) picture.tail = tail.map((t) => ({ label: t.label, destructive: t.destructive === true }));
   if (lead) picture.lead = { label: lead.label, value: lead.value, opens: !!lead.onPress };
   return { picture: bare ? questionsOnly(picture) : picture, act };
@@ -507,6 +605,7 @@ export function formPictureOf({
   canSubmit,
   facts,
   focus,
+  step: at,
 }: {
   form: FormDefinition;
   state: FormState;
@@ -530,6 +629,8 @@ export function formPictureOf({
   canSubmit: boolean;
   facts?: AnswerFactsOf | undefined;
   focus?: { at: string; n: number };
+  /** The step it's at, for a drawing that shows a form a step at a time. */
+  step?: { id: string; at: number };
 }): FormPicture {
   // Agreeing is a switch on the platforms that draw this picture.
   const words = { ...given, consent: given.consentSwitch };
@@ -556,6 +657,11 @@ export function formPictureOf({
   if (preview) picture.preview = `${words.preview}. ${onSubmit ? words.previewAdds : words.previewLooks}`;
   // The questions and, but for a sheet of questions alone, the text among them.
   const pieces = formPieces(form, shown, state.drafts, locale).filter((p) => !bare || p.kind === "question");
+  const steps = at && !bare ? formSteps(form, pieces) : null;
+  const stepIndex = steps ? stepAt(steps, at!.id, at!.at) : 0;
+  const here = steps?.[stepIndex];
+  const onStart = !here || here.id === START_STEP;
+  const onLast = !here || here.id === LAST_STEP;
   const places = new Map(pieces.flatMap((p) => (p.kind === "section" ? [[p.section.id, p.section.title] as const] : [])));
   /** The places `paragraphs` link to that are there to go to, each once. */
   const linksIn = (paragraphs: FormRun[][]): { links?: PictureLink[] } => {
@@ -571,7 +677,7 @@ export function formPictureOf({
     const title = places.get(from.slice(1));
     return title ? words.backTo(title) : words.back;
   };
-  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description) {
+  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && onStart && form.description) {
     const paragraphs = formRuns(form.description);
     picture.description = paragraphs.map(worded);
     const { links } = linksIn(paragraphs);
@@ -580,9 +686,10 @@ export function formPictureOf({
   const told = formInformation(form, { words, format, facts, preview });
   if (told.groups.length > 0) {
     const came = trail.at(-1);
-    picture.information = { at: `#${INFORMATION}`, title: told.title, open: opened.has(INFORMATION), groups: told.groups, ...(came?.to === INFORMATION ? { back: { label: backTo(came.from) } } : {}) };
+    const row = onLast || state.phase === "sent" || (closed && !begun) || alreadySent;
+    picture.information = { ...(row ? {} : { away: true }), inside: told.inside, at: `#${INFORMATION}`, title: told.title, open: opened.has(INFORMATION), groups: told.groups, ...(came?.to === INFORMATION ? { back: { label: backTo(came.from) } } : {}) };
   }
-  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && (told.start.length > 0 || told.groups.length > 0)) {
+  if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && onStart && (told.start.length > 0 || told.groups.length > 0)) {
     picture.start = { lines: told.start, ...(told.groups.length > 0 ? { link: { to: INFORMATION, label: told.more } } : {}) };
   }
 
@@ -592,10 +699,22 @@ export function formPictureOf({
   } else if ((closed && !begun) || alreadySent || form.fields.length === 0) {
     picture.message = closed && !begun ? words.closed : alreadySent ? words.alreadySent : words.noFields;
   } else {
-    if (blocked) picture.note = words.cannotSend;
-    else if (note) picture.note = note === "all" ? words.answerAll : words.skipOptional;
-    picture.sections = pieces.map((piece) => {
-      if (piece.kind === "question") return question(piece.field, state.drafts[piece.field.name], wordsFor(piece.field.name), words, locale, round, nextStop(shown, piece.field.name) === null, bare);
+    if (here && steps) {
+      const count = stepCount(steps, stepIndex);
+      if (!onStart) picture.title = "";
+      picture.step = {
+        id: here.id,
+        ...(count ? { count: words.steps[form.pages === "sections" ? "section" : "question"](count.n, count.of) } : {}),
+        ...(onLast ? { title: words.steps.last, text: words.steps.lastNote } : { next: onStart ? words.steps.start : words.steps.next }),
+        ...(onStart ? {} : { back: words.steps.back }),
+      };
+    }
+    if (blocked && onStart) picture.note = words.cannotSend;
+    else if (onStart && note) picture.note = note === "all" ? words.answerAll : words.skipOptional;
+    if (steps || shown.fields.length > 2) picture.progress = formProgress(shown, state.drafts, steps, stepIndex);
+    const stops = here ? stepStops(shown, here) : null;
+    picture.sections = (here ? here.pieces : pieces).map((piece) => {
+      if (piece.kind === "question") return question(piece.field, state.drafts[piece.field.name], wordsFor(piece.field.name), words, locale, round, here ? onLast && stops!.at(-1) === piece.field.name : nextStop(shown, piece.field.name) === null, bare);
       const { id, title, text, folded } = piece.section;
       // The whole of it is one block: its paragraphs a blank line apart, and the places it links to after it.
       const paragraphs = formRuns(text ?? "");
@@ -612,12 +731,12 @@ export function formPictureOf({
     // Beside the box, the consent's own words: what they link to is read in the form. A sheet of questions
     // alone draws no text, so it has the whole of it.
     const consent = bare ? form.consent : (form.consent_words ?? form.consent);
-    if (consent) {
+    if (consent && onLast) {
       const wrong = wordsFor(CONSENT);
       const paragraphs = formRuns(consent);
       picture.consent = { paragraphs: paragraphs.map(worded), on: state.consent, ...(wrong ? { wrong } : {}), ...linksIn(paragraphs) };
     }
-    if (!blocked) {
+    if (!blocked && onLast) {
       const summary = said.length > 0 && tries > 0 ? words.summary(said.length) : undefined;
       picture.send = {
         label: sending ? words.sending : sendLabel(form, words),

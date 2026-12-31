@@ -45,7 +45,11 @@ import {
   type TextDraft,
   columnWords,
   conditionFor,
+  FORM_PAGES,
   FORM_TEXTS,
+  formPagesNote,
+  formPagesOf,
+  formPagesPatch,
   formTextPatch,
   formTextPlaceholder,
   questionWordsPatch,
@@ -639,6 +643,10 @@ export function ViewSettings({
             </html.div>
           )}
 
+          <FieldRow label="Show">
+            <Select value={formPagesOf(view)} options={[...FORM_PAGES]} onChange={(picked) => onChange(formPagesPatch(view, picked))} style={styles.input} />
+          </FieldRow>
+          <html.span style={styles.note}>{formPagesNote(view)}</html.span>
           <html.span style={styles.section}>Words</html.span>
           {FORM_TEXTS.map((text) => (
             <Fragment key={text.key}>
@@ -1266,7 +1274,7 @@ function viewSettingsSections({
   if (view.layout === "form") {
     const personalSaid = personalNote(view, schema);
     if (onAbout) sections.push({ id: "about", title: "What People Are Told", ...(personalSaid ? { footer: personalSaid } : {}), rows: aboutRows(view, schema, () => onAbout(true)) });
-    sections.push(questionSection(), wordsSection());
+    sections.push(questionSection(), { id: "pages", footer: formPagesNote(view), rows: [choice("form-pages", "Show", formPagesOf(view), [...FORM_PAGES], (picked) => onChange(formPagesPatch(view, picked)))] }, wordsSection());
   }
   function wordsSection(): SettingsSection {
     return {

@@ -736,6 +736,26 @@ export const FORM_TEXTS = [
 ] as const;
 export type FormTextKey = (typeof FORM_TEXTS)[number]["key"];
 
+/** How a form is shown (SPEC section 4, `pages`), as its settings offer it. */
+export const FORM_PAGES = [
+  { value: "one", label: "All on One Page" },
+  { value: "sections", label: "A Section at a Time" },
+  { value: "questions", label: "One Question at a Time" },
+] as const;
+
+/** How this one is shown now. */
+export const formPagesOf = (view: View): (typeof FORM_PAGES)[number]["value"] => (view.form?.pages === "sections" || view.form?.pages === "questions" ? view.form.pages : "one");
+
+export function formPagesPatch(view: View, pages: string): Partial<View> {
+  return { form: withSaid(view.form, "pages", pages === "one" ? undefined : pages) };
+}
+
+/** What's said of the choice: that a section at a time has nothing to go by, or that it changes nothing else. */
+export function formPagesNote(view: View): string {
+  if (formPagesOf(view) === "sections" && !view.form?.sections?.some((s) => s.title && s.folded !== true && s.before)) return "Add text with a title above a question to start a section. Until then, it’s all on one page.";
+  return "Only changes how the form looks. Answers are the same.";
+}
+
 /** What a form's text shows while it's empty: what's said in its place. */
 export function formTextPlaceholder(view: View, key: FormTextKey): string {
   return { title: view.name, description: "Said above the questions", consent: "Nothing to agree to", send_label: "Send", confirmation: "The usual thanks" }[key];

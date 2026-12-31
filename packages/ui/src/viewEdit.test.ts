@@ -19,6 +19,9 @@ import {
   moveQuestion,
   unfinishedCondition,
   conditionFor,
+  formPagesNote,
+  formPagesOf,
+  formPagesPatch,
   formTextPatch,
   questionWordsPatch,
   addingView,
@@ -331,4 +334,16 @@ test("a condition without what it compares with is unfinished", () => {
   assert.equal(unfinishedCondition({ field: "a", operator: "in", value: [] }), true);
   assert.equal(unfinishedCondition({ field: "a", operator: "eq", value: false }), false);
   assert.equal(unfinishedCondition({ field: "a", operator: "empty" }), false);
+});
+
+test("how a form is shown is chosen, and one page is saying nothing", () => {
+  const view: View = { id: "f", name: "Join", layout: "form", form: { title: "Join" } };
+  assert.equal(formPagesOf(view), "one");
+  const stepped = { ...view, ...formPagesPatch(view, "questions") } as View;
+  assert.deepEqual(stepped.form, { title: "Join", pages: "questions" });
+  assert.deepEqual(formPagesPatch(stepped, "one"), { form: { title: "Join" } });
+  assert.equal(formPagesOf({ ...view, form: { pages: "cards" as never } }), "one");
+  const sections = { ...view, form: { pages: "sections" as const } };
+  assert.match(formPagesNote(sections), /start a section/);
+  assert.doesNotMatch(formPagesNote({ ...sections, form: { ...sections.form, sections: [{ id: "you", title: "About you", before: "mail" }] } }), /start a section/);
 });
