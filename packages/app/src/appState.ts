@@ -275,6 +275,8 @@ export type AppAction =
   | { type: "settings"; open: boolean; revert?: boolean }
   // Edits to the view on screen: ViewProps' callbacks, one to one
   | ({ type: "updateRow"; rowId: string; field: string; value: unknown } & InTable)
+  /** A board's card dropped: its column's value (`to`; null in the column it was in) and the view's order, as one edit. */
+  | ({ type: "moveCard"; rowId: string; to: { field: string; value: unknown } | null; order: string[] } & InTable)
   /** Several of a row's columns, as one edit. */
   | { type: "editRow"; rowId: string; values: Record<string, unknown> }
   /** Fixes a person chose for the table's problems (table-core's problemsOf), made as one edit called `name`. */
@@ -599,7 +601,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
  * a file opened or read again, rows moved into the index, the examples
  * reset, a field's change and what it does to the rows.
  */
-const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["addHeld", "updateRow", "editRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
+const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["addHeld", "updateRow", "moveCard", "editRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
 
 /** Where you are in the view on screen, all of it: what history keeps as it's left. */
 function placeOf(state: AppState): Place {
@@ -663,12 +665,13 @@ function cellEditName(state: AppState, field: string, key = state.active): strin
  * or table shows, or another kind of edit is made.
  */
 function withDeparted(prev: AppState, next: AppState, action: AppAction): AppState {
-  if (!next.departed && action.type !== "updateRow") return next;
+  const cell = action.type === "updateRow" ? action : action.type === "moveCard" && action.to ? { rowId: action.rowId, field: action.to.field } : null;
+  if (!next.departed && !cell) return next;
   let departed = next.departed;
-  if (action.type === "updateRow" && next.tables !== prev.tables) {
+  if (cell && next.tables !== prev.tables) {
     const before = prev.tables[prev.active];
     const after = next.tables[prev.active];
-    if (before && after) departed = afterCellEdit(departed, before, after, prev.active, currentView(prev), action.rowId, action.field);
+    if (before && after) departed = afterCellEdit(departed, before, after, prev.active, currentView(prev), cell.rowId, cell.field);
   } else if (ROW_EDITS.has(action.type) && next.tables !== prev.tables) {
     departed = null;
   }
@@ -937,6 +940,17 @@ function step(state: AppState, action: AppAction): AppState {
         return queued(state, state.active, { kind: "cell", rowId: action.rowId, field: action.field, value: action.value }, { name: cellEditName(state, action.field), back: null });
       }
       return edit(state, cellEditName(state, action.field), (t) => withCell(t, action.rowId, action.field, action.value));
+    case "moveCard": {
+      const view = currentView(state);
+      const { rowId, to, order } = action;
+      if (!view) return state;
+      // Its rows are the index's and its views are here: two edits, each undone where it was made.
+      if (state.tables[state.active]?.indexed) {
+        const moved = to ? tableApp(state, { type: "updateRow", rowId, ...to }) : state;
+        return tableApp(moved, { type: "updateView", patch: { order } });
+      }
+      return edit(state, "Move Card", (t) => withViewPatch(withOffered(to ? withCell(t, rowId, to.field, to.value) : t, view), view.id, { order }));
+    }
     case "editRow":
       if (state.tables[state.active]?.indexed) return Object.entries(action.values).reduce((s: AppState, [field, value]) => tableApp(s, { type: "updateRow", rowId: action.rowId, field, value }), state);
       return edit(state, "Edit Row", (t) => (t.rows.some((r) => r.id === action.rowId) ? Object.entries(action.values).reduce((held, [field, value]) => withCell(held, action.rowId, field, value), t) : t));
@@ -1820,6 +1834,7 @@ export type ViewCallbacks = Required<
   Pick<
     ViewProps,
     | "onUpdateRow"
+    | "onMoveCard"
     | "onSetCellFormula"
     | "onSetIteration"
     | "onAskMerge"
@@ -1857,6 +1872,7 @@ export function viewCallbacks(state: AppState, dispatch: (action: AppAction) => 
   const view = viewIdOf(state, table);
   return {
     onUpdateRow: (rowId, field, value) => dispatch({ type: "updateRow", rowId, field, value, table }),
+    onMoveCard: (rowId, to, order) => dispatch({ type: "moveCard", rowId, to, order, table, ...(view === undefined ? {} : { view }) }),
     onSetCellFormula: (rowId, field, expr) => dispatch({ type: "setCellFormula", rowId, field, expr, table }),
     onSetIteration: (iteration) => dispatch({ type: "setIteration", iteration }),
     onAskMerge: (rowId, field) => dispatch({ type: "askMerge", rowId, field }),
