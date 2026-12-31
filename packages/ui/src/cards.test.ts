@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import type { Row, TableSchema, View } from "@workspace.sh/table-core";
+import type { Field, Row, TableSchema, View } from "@workspace.sh/table-core";
 import {
   boardCardMove,
   boardColumns,
@@ -12,6 +12,7 @@ import {
   monthGrid,
   orderAfterDrop,
   orderMovedTo,
+  rowTitle,
   orderSwapped,
   slotNear,
   rowsByDay,
@@ -110,4 +111,12 @@ test("slotNear: a card let go in a column lands at the place nearest it", () => 
   assert.deepEqual(slotNear(cards, 205), { id: "b", after: false }, "between two cards");
   assert.deepEqual(slotNear(cards, 900), { id: "b", after: true }, "below them all");
   assert.equal(slotNear([], 120), null, "an empty column");
+});
+
+test("a row led by choices is called what they say, never what's stored", () => {
+  const field: Field = { name: "for", type: "array", constraints: { enum: [{ value: "a", label: "Alpha", color: "red" }] } };
+  const row = { id: "r1", for: ["a", "b"] } as unknown as Row;
+  assert.equal(rowTitle(row, "for", { field, display: {} as never }), "Alpha, b");
+  assert.doesNotMatch(rowTitle(row, "for"), /[[\]"]/);
+  assert.equal(rowTitle(row, undefined), "r1");
 });

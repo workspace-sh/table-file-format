@@ -1613,7 +1613,6 @@ const styles = css.create({
   },
 
   // Pill (for enum values)
-  pillAtStart: { alignSelf: "flex-start" },
   /** A footer cell inside a menu button: fills the row's height, as the others do. */
   // A total in its slot (a menu's trigger): as wide and tall as the slot.
   totalCellFill: {
@@ -1643,17 +1642,21 @@ const styles = css.create({
     alignSelf: "center",
     flexShrink: 1,
     minWidth: 0,
-    overflow: "hidden",
-    whiteSpace: "nowrap",
-    textOverflow: "ellipsis",
   },
+  // Its height is its line's and the same everywhere: text that sets its own can sit off the middle.
   pill: {
     paddingInline: 10,
     paddingBlock: 3,
     borderRadius: 999,
     fontSize: 11,
+    lineHeight: "15px",
     fontWeight: "500",
+    maxWidth: "100%",
   },
+  // lineClamp is what native reads, and the rest what the web does.
+  pillOneLine: { lineClamp: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" },
+  /** In a row with room for more than one line, and corners for them. */
+  pillLines: (n: number) => ({ lineClamp: n, overflow: "hidden", borderRadius: 11, maxHeight: n * 15 + 6 }),
 
   // The totals footer.
   totalsRow: {
@@ -2317,8 +2320,14 @@ function CellValue({ field, value, relatedTables, onOpenRelation, lines, inColum
         </Hinted>
       );
     case "pills": {
-      // A single choice is its pill; a list sits in a row of them.
-      if (!Array.isArray(value)) return <EnumPill pill={shown.pills[0]!} atStart={inColumn} />;
+      // One choice sits in the room it has as a list's does, and gives way when that's too little.
+      if (!Array.isArray(value)) {
+        return (
+          <html.div style={[styles.pillList, styles.pillListOneLine]}>
+            <EnumPill pill={shown.pills[0]!} shrinks lines={lines} />
+          </html.div>
+        );
+      }
       // On one line in a table, as many as fit and then "+3".
       const shownPills = width !== undefined && (lines ?? 1) <= 1 ? pillsThatFit(shown.pills, width) : shown.pills;
       const more = shown.pills.length - shownPills.length;
@@ -2328,6 +2337,7 @@ function CellValue({ field, value, relatedTables, onOpenRelation, lines, inColum
             <EnumPill
               key={`${i}\u0000${String(pill.value)}`}
               pill={pill}
+              lines={lines}
               // Only a pill too wide for the cell on its own gives way, so the
               // "+N" after it is never cut off at the cell's edge.
               shrinks={width !== undefined && i === 0 && pillWidth(pill) + (more > 0 ? moreWidth(more) : 0) > width}
@@ -2493,12 +2503,18 @@ function linkLabel(href: string, text: string): string {
   return `Open ${text}`;
 }
 
+/** What a view calls its rows (cards.ts' rowTitle): `titled(row, name)`. */
+function useRowTitles(fieldMap: Map<string, Field>, relatedTables: Record<string, ParsedTable> | undefined): (row: Row, name: string | undefined) => string {
+  const display = useDisplaySettings();
+  return (row, name) => rowTitle(row, name, { field: name === undefined ? undefined : fieldMap.get(name), display, relatedTables });
+}
+
 /** A choice as the schema describes it: its label, in its colour. */
-function EnumPill({ pill, atStart, shrinks }: { pill: Pill; atStart?: boolean; shrinks?: boolean }) {
+function EnumPill({ pill, shrinks, lines = 1 }: { pill: Pill; shrinks?: boolean; lines?: number | undefined }) {
   // No colour, or a name this reader doesn't know, is gray (SPEC section 4).
   const color = pill.color && Object.hasOwn(PILL_COLORS, pill.color) ? PILL_COLORS[pill.color as keyof typeof PILL_COLORS] : styles.pillGray;
-  // Too wide for its cell in a list on one line: its label is cut short.
-  return <html.span style={[styles.pill, color, atStart && styles.pillAtStart, shrinks && styles.pillShrinks]}>{pill.label}</html.span>;
+  // Longer than there's room for, it's cut short with an ellipsis: on one line, or as many as the row has.
+  return <html.span style={[styles.pill, lines > 1 ? styles.pillLines(lines) : styles.pillOneLine, color, shrinks && styles.pillShrinks]}>{pill.label}</html.span>;
 }
 
 /** A board column's heading: the choice's label when it has one. */
@@ -3781,6 +3797,7 @@ export function TableView({
   const rtl = useDirection() === "rtl";
   const fields = visibleFields(view, schema);
   const fieldMap = fieldsByName(schema);
+  const titled = useRowTitles(fieldMap, relatedTables);
   const titleField = fields[0];
 
   // Resizing: live values while a handle is dragged, committed to the
@@ -4029,7 +4046,8 @@ export function TableView({
       rowId: sel.rowId,
       name: sel.name,
       label: field.title ?? field.name,
-      rowLabel: titleField ? formatValue(row[titleField]) : row.id,
+      // The row's name is this cell: said once.
+      rowLabel: sel.name === titleField ? "" : titled(row, titleField),
       ...(own !== undefined ? { prefix: FORMULA_PREFIX } : {}),
       text: own !== undefined
         ? cellFormulaText(own, grid ? { ...grid, here: sel.rowId } : undefined, formulaSyntax)
@@ -5430,7 +5448,7 @@ export function TableView({
           actions={cellMenu(row.id, name)}
           onOpen={() => openingOn(row.id, name)}
           {...(inSelection(row.id, name) ? { lift: selectionLift(row.id, name) } : {})}
-          title={titleField ? formatValue(row[titleField]) : undefined}
+          title={titleField ? titled(row, titleField) : undefined}
         >
           {drawnCell}
         </RowActions>
@@ -5605,7 +5623,7 @@ export function TableView({
     const row = rowOf(rowId);
     if (!field || !row) return false;
     const label = field.title ?? field.name;
-    const rowLabel = titleField ? formatValue(row[titleField]) : row.id;
+    const rowLabel = name === titleField ? "" : titled(row, titleField);
     const key = `${rowId}\u0000${name}\u0000${++barSeq.current}`;
     let session: CellEditSession;
     if (field.computed) {
@@ -6849,7 +6867,7 @@ export function TableView({
                       </html.div>
                     </RowActions>
                   )}
-                  <RowActions actions={actionsFor(row.id)} title={titleField ? formatValue(row[titleField]) : undefined}>
+                  <RowActions actions={actionsFor(row.id)} title={titleField ? titled(row, titleField) : undefined}>
                     <html.div
                       style={[
                         styles.tableRow,
@@ -6933,7 +6951,7 @@ export function TableView({
                         </html.div>
                       </RowActions>
                     )}
-                    <RowActions actions={actionsFor(row.id)} title={titleField ? formatValue(row[titleField]) : undefined}>
+                    <RowActions actions={actionsFor(row.id)} title={titleField ? titled(row, titleField) : undefined}>
                       <html.div
                         style={[
                           styles.tableRow,
@@ -7181,6 +7199,7 @@ export function BoardView({
   const groupField = board.field;
   const fields = cardFields(view, schema, groupField);
   const fieldMap = fieldsByName(schema);
+  const titled = useRowTitles(fieldMap, relatedTables);
   const haptics = useHaptics();
   // Where a dragged card would land, so it's felt only when that changes.
   const feltSpot = useRef<string | null>(null);
@@ -7591,7 +7610,7 @@ export function BoardView({
                 : undefined
             }
           >
-            <RowActions actions={menuOf(row.id)} title={fields[0] ? rowTitle(row, fields[0]) : undefined}>
+            <RowActions actions={menuOf(row.id)} title={fields[0] ? titled(row, fields[0]) : undefined}>
               <html.div
                 ref={cardRefOf(row.id)}
                 onClick={() => {
@@ -7780,6 +7799,7 @@ export function GalleryView({
   const fields = cardFields(view, schema, galleryField);
   const [titleField, ...metaFields] = fields;
   const fieldMap = fieldsByName(schema);
+  const titled = useRowTitles(fieldMap, relatedTables);
 
   // As many cards to a row as fit (galleryLayout), each a share of the
   // row's width (a percentage, which the layout resolves), all in one
@@ -7843,7 +7863,7 @@ export function GalleryView({
       style={[styles.gallery, containerWidth === 0 && styles.unmeasured]}
     >
       {drawn.map((row) => {
-        const excerpt = bodyExcerpt(bodies?.[row.id], titleField ? rowTitle(row, titleField) : undefined);
+        const excerpt = bodyExcerpt(bodies?.[row.id], titleField ? titled(row, titleField) : undefined);
         const hasBody = !!bodies?.[row.id];
         // The lead field's picture: an attached image whose file is found.
         const lead = galleryField ? row[galleryField] : undefined;
@@ -7867,7 +7887,7 @@ export function GalleryView({
           <html.div key={row.id} style={[styles.galleryShare, styles.galleryShareOf(`${100 / cardsPerRow}%`)]}>
           <NearCard>
           {() => (
-          <RowActions fill actions={menuOf(row.id)} title={titleField ? rowTitle(row, titleField) : undefined}>
+          <RowActions fill actions={menuOf(row.id)} title={titleField ? titled(row, titleField) : undefined}>
             <html.div
               ref={cards.cardRef(row.id)}
               onClick={() => {
@@ -7917,7 +7937,7 @@ export function GalleryView({
                     {/* A row (div), not text (span): inside text the icon's gap and centring are ignored. */}
                     <html.div style={styles.galleryLoadChip}>
                       <PictureMark />
-                      <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? rowTitle(row, titleField) : "picture"}`}</html.span>
+                      <html.span dir="auto" style={styles.galleryLoadChipText}>{`Load ${titleField ? titled(row, titleField) : "picture"}`}</html.span>
                     </html.div>
                   </html.button>
                 ) : (
@@ -7940,7 +7960,7 @@ export function GalleryView({
               <html.div style={styles.galleryBody}>
                 {galleryField && !pictureField && !webPicture ? <html.span dir="auto" style={styles.galleryCardHero}>{formatValue(row[galleryField])}</html.span> : null}
                 {/* The first field is the card's heading; the rest sit under it on a quiet line, each as its cell shows it. */}
-                {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{rowTitle(row, titleField)}</html.span> : null}
+                {titleField ? <html.span dir="auto" style={styles.galleryTitle}>{titled(row, titleField)}</html.span> : null}
                 {(() => {
                   // Short values share a line, a dot between each; a sentence (a long piece of
                   // plain text) takes a line of its own, with no dot to lead it. Empty ones are left out.
@@ -8034,6 +8054,7 @@ export function ListView({
   const titleField = fields[0] ?? schema.fields[0]?.name;
   const secondaryFields = fields.slice(1);
   const fieldMap = fieldsByName(schema);
+  const titled = useRowTitles(fieldMap, relatedTables);
   const [draggedRowId, setDraggedRowId] = useState<string | null>(null);
   // Just track which row the cursor is over — no reorder preview.
   // Rendering rows in their original order keeps the drop targets
@@ -8132,7 +8153,7 @@ export function ListView({
                 : undefined
             }
           >
-            <RowActions actions={menuOf(row.id)} title={titleField ? rowTitle(row, titleField) : undefined}>
+            <RowActions actions={menuOf(row.id)} title={titleField ? titled(row, titleField) : undefined}>
               <html.div
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 ref={(el: any) => {
@@ -8158,7 +8179,7 @@ export function ListView({
                     Text, and one nested in it loses its margin. */}
                 <html.div style={styles.listItemTitle}>
                   <html.span dir="auto" style={styles.listItemTitleText}>
-                    {titleField ? formatValue(row[titleField]) : ""}
+                    {titleField ? titled(row, titleField) : ""}
                   </html.span>
                   {bodies?.[row.id] ? (
                     <BodyBadge besideTitle onClick={onOpenBody ? () => onOpenBody(row.id) : undefined} />
@@ -8187,7 +8208,7 @@ export function ListView({
           return (
             <DragGhost pointerPos={pointerPos}>
               <html.div style={styles.ghostListRow}>
-                {titleField ? formatValue(row[titleField]) : row.id}
+                {titleField ? titled(row, titleField) : row.id}
               </html.div>
             </DragGhost>
           );
@@ -8238,7 +8259,8 @@ function AddEntry({ label, card, onPress }: { label: string; card?: boolean; onP
   );
 }
 
-export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow, allRows, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd }: ViewProps) {
+export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow, allRows, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd, relatedTables }: ViewProps) {
+  const titled = useRowTitles(fieldsByName(schema), relatedTables);
   /** A card's menu: its row's (cardActions). */
   const menuOf = (rowId: string) => cardActions(rowId, view, { bodies, onOpenBody, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd });
   const colorsOf = useRowColors(view, schema);
@@ -8293,7 +8315,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
   const { entries, undated } = calendarEntries(view, rows);
   const canEdit = !!onUpdateRow;
   const titleField = schema.fields[0]?.name;
-  const labelOf = (row: Row) => rowTitle(row, titleField);
+  const labelOf = (row: Row) => titled(row, titleField);
   const markOf = (row: Row) => CALENDAR_MARKS[colorsOf(row).row ?? "blue"] ?? CALENDAR_MARKS.blue;
   const weekStart = firstDayOfWeek();
   const offDay = (column: number) => (column + weekStart) % 7 === 0 || (column + weekStart) % 7 === 6;
@@ -9075,6 +9097,7 @@ interface CardProps {
 }
 
 function Card({ row, fields, fieldMap, relatedTables, onOpenRelation, hasBody, tint }: CardProps) {
+  const titled = useRowTitles(fieldMap, relatedTables);
   const titleField = fields[0];
   const restFields = fields.slice(1);
   return (
@@ -9083,7 +9106,7 @@ function Card({ row, fields, fieldMap, relatedTables, onOpenRelation, hasBody, t
         // The badge beside the title, not inside it (see the list's title).
         <html.div style={styles.titleWithBadge}>
           <html.span dir="auto" style={styles.cardTitle}>
-            {formatValue(row[titleField])}
+            {titled(row, titleField)}
           </html.span>
           {hasBody ? <BodyBadge besideTitle /> : null}
         </html.div>

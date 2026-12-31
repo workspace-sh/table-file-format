@@ -181,6 +181,14 @@ test("room left is said near the limit, and past it", () => {
   assert.equal(roomLeft(ask("a", "string"), "x"), null);
   // Characters as the check counts them: an emoji is one.
   assert.equal(roomLeft(field, "😀".repeat(95)), 5);
+  // Lines to write in say how much is wanted from the start; a limit nobody would reach doesn't.
+  const long = { ...field, constraints: { maxLength: 1000 } };
+  assert.equal(formControl(long), "lines");
+  assert.equal(roomLeft(long, undefined), 1000);
+  assert.equal(roomLeft(long, "x".repeat(260)), 740);
+  const most = { ...field, constraints: { maxLength: 20_000 } };
+  assert.equal(roomLeft(most, "x"), null);
+  assert.equal(roomLeft(most, "x".repeat(19_960)), 40);
 });
 
 test("what's wrong is said once someone leaves an answer, not while they type it", () => {

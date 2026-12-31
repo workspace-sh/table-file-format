@@ -34,6 +34,7 @@ import {
   nextStop,
   requiredNote,
   roomLeft,
+  roomSaid,
   tidyAddress,
   troublesSaid,
   type FormAnswer,
@@ -187,7 +188,7 @@ export interface PictureSection {
   rows: PictureRow[];
   /** Under it: the question's help, how much room is left, and what's wrong with the answer. */
   help?: string;
-  room?: { text: string; over: boolean };
+  room?: { text: string; spoken: string; over: boolean };
   wrong?: string;
   /** Where a link brought the reader from, while this is what it brought them to. */
   back?: { label: string };
@@ -644,7 +645,7 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
     header: questionHeading(field, words, bare),
     rows: [],
     ...(help ? { help } : {}),
-    ...(room !== null ? { room: { text: room < 0 ? words.charactersOver(-room) : words.charactersLeft(room), over: room < 0 } } : {}),
+    ...(room !== null ? { room: roomSaid(field, room, words) } : {}),
     ...(trouble ? { wrong: trouble } : {}),
   };
   const key = `${round}:${field.id || at}`;

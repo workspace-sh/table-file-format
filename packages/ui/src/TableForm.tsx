@@ -38,6 +38,7 @@ import {
   nextStop,
   requiredNote,
   roomLeft,
+  roomSaid,
   tidyAddress,
   troublesSaid,
   type FormAnswer,
@@ -695,6 +696,9 @@ function Question({ field, draft, trouble, words, bare, locale, sending, idOf, t
   const answer = (next: FormDraft | undefined) => tell({ type: "answer", at, draft: next });
   const hint = kind === "datetime" ? words.localTime : kind === "list" ? words.onePerLine : undefined;
   const room = kind === "line" || kind === "lines" ? roomLeft(field, draft) : null;
+  // A count goes in the box it's of; words, and what's too long, go under it.
+  const saidRoom = room === null ? null : roomSaid(field, room, words);
+  const inside = saidRoom !== null && saidRoom.text !== saidRoom.spoken ? saidRoom : null;
   const describedBy = [(field.help || hint) && idOf(at, "h"), room !== null && idOf(at, "r"), trouble && idOf(at, "t")].filter(Boolean).join(" ") || undefined;
 
   const name = (
@@ -879,19 +883,27 @@ function Question({ field, draft, trouble, words, bare, locale, sending, idOf, t
       {kind === "pick" ? (
         <Choose id={id} value={typed} options={field.choices} empty={words.chooseOne} onChange={(v) => answer(v === "" ? undefined : v)} hold={hold(at)} wrong={!!trouble} {...moves} {...said} />
       ) : kind === "lines" || kind === "list" ? (
-        <html.textarea
-          id={id}
-          ref={hold(at)}
-          rows={3}
-          value={typed}
-          onChange={(e: any) => answer(e.target.value)}
-          autoCapitalize={hints.autocapitalize}
-          spellCheck={hints.autocorrect}
-          readOnly={sending}
-          {...moves}
-          {...said}
-          style={[shape, styles.lines]}
-        />
+        <html.div style={styles.linesBox}>
+          <html.textarea
+            id={id}
+            ref={hold(at)}
+            rows={3}
+            value={typed}
+            onChange={(e: any) => answer(e.target.value)}
+            autoCapitalize={hints.autocapitalize}
+            spellCheck={hints.autocorrect}
+            readOnly={sending}
+            {...moves}
+            {...said}
+            style={[shape, styles.lines, inside && styles.linesCounted]}
+          />
+          {/* In the box, under what's written, as it's about the box and not the question. */}
+          {inside ? (
+            <html.div style={styles.counted} aria-hidden>
+              {inside.text}
+            </html.div>
+          ) : null}
+        </html.div>
       ) : kind === "line" || kind === "number" ? (
         <html.input
           id={id}
@@ -923,8 +935,8 @@ function Question({ field, draft, trouble, words, bare, locale, sending, idOf, t
         />
       )}
       {room !== null ? (
-        <html.div id={idOf(at, "r")} style={[styles.room, room < 0 && styles.roomOver]}>
-          {room < 0 ? words.charactersOver(-room) : words.charactersLeft(room)}
+        <html.div id={idOf(at, "r")} style={[styles.room, room < 0 && styles.roomOver, inside && styles.unseen]}>
+          {roomSaid(field, room, words)[inside ? "spoken" : "text"]}
         </html.div>
       ) : null}
       {wrong}
@@ -1299,6 +1311,25 @@ const styles = css.create({
     // As tall as what's written, where a browser can, up to most of a phone's screen.
     fieldSizing: "content",
     maxHeight: "24rem",
+  },
+  linesBox: { position: "relative", display: "flex", flexDirection: "column" },
+  linesCounted: { paddingBottom: "2.25rem" },
+  // Over the foot of the box, in its colour, so that lines scrolled under it don't show through.
+  counted: {
+    position: "absolute",
+    bottom: 2,
+    insetInlineStart: 2,
+    insetInlineEnd: 22,
+    paddingInlineStart: "0.8125rem",
+    paddingTop: "0.25rem",
+    paddingBottom: "0.5rem",
+    borderEndStartRadius: 9,
+    fontSize: "0.8125rem",
+    lineHeight: 1.3,
+    fontVariantNumeric: "tabular-nums",
+    pointerEvents: "none",
+    color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
+    backgroundColor: { default: "#ffffff", "@media (prefers-color-scheme: dark)": "#17171a" },
   },
   dated: {
     // An empty date on a phone has no text to give it a height.
