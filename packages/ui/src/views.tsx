@@ -165,7 +165,7 @@ const takesCellFormula = (field: Field | undefined): boolean => {
 const FORMULA_INPUT: InputHints = { kind: "text", autocapitalize: "none", autocorrect: false, enter: "done" };
 import { useContainerWidth } from "./internal/useContainerWidth";
 import { useDropTargets } from "./internal/useDropTargets";
-import { DragHandle, type DragEvent } from "./internal/DragHandle";
+import { DragHandle, dragsBySystem, type DragEvent } from "./internal/DragHandle";
 import { edgeSpeed } from "./internal/edgeSpeed";
 import { HScroll } from "./internal/HScroll";
 import { FollowsMonth, MonthPager } from "./internal/MonthPager";
@@ -3506,13 +3506,16 @@ function ListCell({
  */
 function DragGhost({
   pointerPos,
+  longPressMs,
   children,
 }: {
   pointerPos: { x: number; y: number } | null;
+  /** The handle's: where the system drags what's held, it draws it too. */
+  longPressMs: number | undefined;
   children: ReactNode;
 }) {
   const windowWidth = useViewportWidth();
-  if (!pointerPos) return null;
+  if (!pointerPos || dragsBySystem(longPressMs)) return null;
   // With a pointer, beside it, as a cursor carries it. Under a finger, centred
   // on it and kept on screen: beside the finger, at the screen's edge where a
   // card is taken to reach the next column, most of it was off screen.
@@ -7657,7 +7660,7 @@ export function BoardView({
       const row = rows.find((r) => r.id === draggedRowId);
       if (!row) return null;
       return (
-        <DragGhost pointerPos={pointerPos}>
+        <DragGhost pointerPos={pointerPos} longPressMs={dragLongPressMs}>
           <Card row={row} fields={fields} fieldMap={fieldMap} relatedTables={relatedTables} hasBody={!!bodies?.[row.id]} tint={colorsOf(row).row} />
         </DragGhost>
       );
@@ -8210,7 +8213,7 @@ export function ListView({
           const row = rows.find((r) => r.id === draggedRowId);
           if (!row) return null;
           return (
-            <DragGhost pointerPos={pointerPos}>
+            <DragGhost pointerPos={pointerPos} longPressMs={dragLongPressMs}>
               <html.div style={styles.ghostListRow}>
                 {titleField ? titled(row, titleField) : row.id}
               </html.div>
@@ -9047,7 +9050,7 @@ export function CalendarView({ view, rows, schema, bodies, cells, searchQuery, o
       ) : null}
 
       {draggedRow && pointerPos ? (
-        <DragGhost pointerPos={pointerPos}>
+        <DragGhost pointerPos={pointerPos} longPressMs={isCompact ? 300 : undefined}>
           <html.div style={[styles.calendarBar, tintOf(colorsOf(draggedRow).row)]}>
             <html.span style={styles.calendarBarTitle}>{labelOf(draggedRow)}</html.span>
           </html.div>

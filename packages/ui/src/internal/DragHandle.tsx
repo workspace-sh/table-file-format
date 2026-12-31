@@ -28,6 +28,7 @@ import type { ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, State } from "react-native-gesture-handler";
 import { PageScrollContext } from "../pageScroll";
+import { SystemDrag } from "./SystemDrag";
 
 export interface DragEvent {
   pageX: number;
@@ -92,7 +93,22 @@ const edgeStyles = StyleSheet.create({
   lineDragged: { opacity: 1 },
 });
 
-export function DragHandle({
+/** Whether a card held for `longPressMs` is dragged by the system, which draws it under the finger itself. */
+export const dragsBySystem = (longPressMs: number | undefined): boolean => SystemDrag !== null && !!longPressMs;
+
+export function DragHandle(props: DragHandleProps) {
+  // A held card's, never an edge's or a grip's: its hold is its menu's as well.
+  if (SystemDrag && dragsBySystem(props.longPressMs) && !props.edge && !props.grabOnTouch) {
+    return (
+      <SystemDrag onDragStart={props.onDragStart} onDragMove={props.onDragMove} onDragEnd={props.onDragEnd}>
+        {props.children}
+      </SystemDrag>
+    );
+  }
+  return <GestureDrag {...props} />;
+}
+
+function GestureDrag({
   children,
   onDragStart,
   onDragMove,

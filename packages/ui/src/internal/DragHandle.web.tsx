@@ -117,6 +117,9 @@ interface PointerEventLike {
   preventDefault?: () => void;
 }
 
+/** The web draws a dragged card's floating copy itself. */
+export const dragsBySystem = (_longPressMs: number | undefined): boolean => false;
+
 export function DragHandle({
   children,
   onDragStart,
