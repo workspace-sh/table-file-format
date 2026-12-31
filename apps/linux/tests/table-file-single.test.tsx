@@ -2,9 +2,9 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { AdwApplication, AdwApplicationWindow } from "@gtkx/jsx/adw";
 import { rootElement } from "@gtkx/react";
 import { cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
-import { bundleToArchive } from "@workspace.sh/table-app";
-import { syncedSingleFiles } from "@workspace.sh/table-app/node";
-import { filesOfFolder, parseEditLog, readTableArchive } from "@workspace.sh/table-core";
+import { bundleToArchive, INDEXED_FROM } from "@workspace.sh/table-app";
+import { openIndexHost, syncedSingleFiles } from "@workspace.sh/table-app/node";
+import { type BundleChange, diffBundle, filesOfFolder, parseEditLog, readTableArchive } from "@workspace.sh/table-core";
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { TableFile } from "@workspace.sh/table-gtk/embed";
@@ -105,6 +105,48 @@ describe("a single-file .table as a document, on Linux", () => {
     await waitFor(async () => expect(await companiesIn(file)).toContain("Atlas Shipping"), { timeout: 15000 });
     await waitFor(() => expect(screen.queryByText("Your changes aren’t saved yet")).toBeNull());
   }, 60_000);
+
+  it.each([["couldn't be written", false], ["was changed elsewhere", true]] as const)("a large table whose workspace leaves with edits its file hasn't got, as it %s: they're in a copy, it shows what its file holds, and goes on being saved", async (_why, theirs) => {
+    const crm = await readTableArchive(new Uint8Array(readFileSync(file)));
+    const companies = crm.tables.companies!;
+    // Without the fields worked out from other tables, which would hold it in memory.
+    const schema = { ...companies.schema, fields: companies.schema.fields.filter((f) => !f.computed) };
+    const more = Array.from({ length: INDEXED_FROM }, (_, i) => ({ id: `more${i}`, name: `Company ${i}` }));
+    writeFileSync(file, await bundleToArchive("crm", { ...crm, tables: { ...crm.tables, companies: { ...companies, schema, rows: [...companies.rows, ...more] } } }));
+    let hear: ((changes: BundleChange[]) => void) | undefined;
+    const onChanges = (_path: string, each: (changes: BundleChange[]) => void) => ((hear = each), () => {});
+    await render(<AdwApplication><AdwApplicationWindow defaultWidth={1000} defaultHeight={700}><TableFile path={file} openIndex={openIndexHost} onChanges={onChanges} at={{ address: `${file}#table=companies`, n: 1 }} /></AdwApplicationWindow></AdwApplication>, { container: rootElement });
+    await screen.findAllByText("Atlas Freight", { timeout: 20000 });
+    const index = readdirSync(join(dir, "xdg-cache"), { recursive: true }).find((f) => String(f).endsWith("index.sqlite"));
+    expect(index, "held in its index").toBeDefined();
+    // Its first rows are shown while the index is made, and edited once it is.
+    await waitFor(async () => {
+      await clickFresh(async () => (await screen.findAllByText("Atlas Freight")).find((w) => w.getMapped())!);
+      const entry = await screen.findByDisplayValue("Atlas Freight", { timeout: 500 });
+      await userEvent.keyboard(entry, "{Escape}");
+    }, { timeout: 30000 });
+    if (theirs) await theyChangeIt();
+    else chmodSync(file, 0o444);
+    await rename("Atlas Freight", "Atlas Shipping");
+    const said = theirs ? "“crm.table” was changed somewhere else" : "Your changes aren’t saved yet";
+    await waitFor(() => screen.findByText(said), { timeout: 15000 });
+
+    const copy = await syncedSingleFiles.leave(file);
+    expect(copy).toBe(join(dir, "crm (edited here).table"));
+    expect(await companiesIn(copy!)).toContain("Atlas Shipping");
+    const [shown, holds] = [await readTableArchive(new Uint8Array(readFileSync(copy!))), await readTableArchive(new Uint8Array(readFileSync(file)))];
+    hear!(diffBundle(shown, holds));
+    await waitFor(() => expect(screen.queryAllByText("Atlas Freight").length).toBeGreaterThan(0), { timeout: 15000 });
+    expect(screen.queryAllByText("Atlas Shipping")).toEqual([]);
+
+    chmodSync(file, 0o644);
+    await rename("Northwind Traders", "Northwind Works");
+    await waitFor(async () => expect(await companiesIn(file)).toContain("Northwind Works"), { timeout: 15000 });
+    expect((await companiesIn(file)).includes("Fern Studios Ltd")).toBe(theirs);
+    expect(await companiesIn(file)).toContain("Atlas Freight");
+    expect(await companiesIn(file)).not.toContain("Atlas Shipping");
+    await waitFor(() => expect(screen.queryByText(said)).toBeNull());
+  }, 90_000);
 
   it("a history that can't be written, though the table is: said once, and written when the window is come back to", async () => {
     await show();
