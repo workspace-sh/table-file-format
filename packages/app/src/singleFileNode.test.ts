@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, utimesSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,8 +10,8 @@ import { readTableArchive, serializeEditEvents, stampEdits } from "@workspace.sh
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
-import { appendHistory, discardSingleFileEdits, keepSingleFileEdits, onTableSaved, onTableSaving, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
-import { ChangedElsewhere } from "./singleFile.ts";
+import { appendHistory, discardSingleFileEdits, finishLastSaves, keepSingleFileEdits, onTableSaved, onTableSaving, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
+import { ChangedElsewhere, markEdits, saveLeft, savesLeft, singleFilePacker, unpackTableFile, unpackedFrom } from "./singleFile.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { withCell } from "./edits.ts";
 
@@ -307,5 +308,130 @@ test("closed without choosing what becomes of the edits: they're kept as a copy,
     // A last write of the closed view comes too late to undo it.
     await open.save("Mine too");
     assert.notEqual(await titleIn(file), "Mine too");
+  });
+});
+
+/** This module as an app started again has it: nothing in memory of what was being saved. */
+let runs = 0;
+const relaunched = () => import(`./singleFile.ts?run=${++runs}`) as Promise<typeof import("./singleFile.ts")>;
+
+/** An app ended between writing an edit in the working folder and packing it. */
+async function ended(dir: string, file: string) {
+  const work = join(dir, "home", "ab12", "projects.table");
+  const stamp = async () => (existsSync(file) ? `${statSync(file).size}:${statSync(file).mtimeMs}` : null);
+  await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), work, (await stamp())!);
+  await markEdits(nodeFs, work, file);
+  const bundle = await readBundle(nodeFs, work);
+  await writeBundleTo(nodeFs, work, { ...bundle, tables: { ...bundle.tables, tasks: withCell(bundle.tables.tasks!, ROW, "title", "Mine") } } as never);
+  const next = await relaunched();
+  assert.deepEqual(await next.savesLeft(nodeFs, join(dir, "home")), [{ workDir: work, target: file }], "known when it starts, by the marks alone");
+  const pack = next.singleFilePacker(nodeFs, async () => (await stamp())!);
+  return { work, next, finish: () => next.finishSave(nodeFs, work, file, { stamp, pack }) };
+}
+
+test("a save the app was ended in is finished when it next starts, the file being as it was", async () => {
+  await withFile(async ({ dir, file, titleIn }) => {
+    const { work, next, finish } = await ended(dir, file);
+    assert.equal(await finish(), null);
+    assert.equal(await titleIn(file), "Mine");
+    assert.equal(await next.saveLeft(nodeFs, work), null);
+    assert.deepEqual(await (await relaunched()).savesLeft(nodeFs, join(dir, "home")), [], "and once");
+  });
+});
+
+test("the file changed elsewhere meanwhile: the edits are never written over, and are in a copy beside it", async () => {
+  await withFile(async ({ dir, file, titleIn, original }) => {
+    const { work, next, finish } = await ended(dir, file);
+    const theirs = await bundleToArchive("projects", { ...(await readBundle(nodeFs, join(fixtures, "projects.table"))), tables: {} } as never).catch(() => original);
+    writeFileSync(file, theirs);
+    utimesSync(file, 1, 1);
+    await assert.rejects(next.unpackTableFile(nodeFs, new Uint8Array(theirs), work, "another"), /never saved/);
+    const copy = await finish();
+    assert.equal(copy, join(dir, "projects (edited here).table"));
+    assert.equal(await titleIn(copy!), "Mine");
+    assert.deepEqual(new Uint8Array(readFileSync(file)), new Uint8Array(theirs), "the file as they left it");
+    await next.unpackTableFile(nodeFs, new Uint8Array(theirs), work, "another");
+  });
+});
+
+test("the file gone: the edits are in a copy where it was; its disk gone: they wait for it", async () => {
+  await withFile(async ({ dir, file, titleIn }) => {
+    const { work, finish, next } = await ended(dir, file);
+    rmSync(file);
+    const away = await next.finishSave(nodeFs, work, "/Volumes/not here/projects.table", { stamp: async () => null, pack: async () => {} }).catch((e: unknown) => e);
+    assert.ok(away instanceof next.OutOfReach);
+    assert.equal(await next.saveLeft(nodeFs, work), file, "still to be saved");
+    assert.equal(await titleIn((await finish())!), "Mine");
+  });
+  // Its folder gone with it, as one renamed.
+  await withFile(async ({ dir, file, titleIn }) => {
+    const { work, next } = await ended(dir, file);
+    const copy = await next.finishSave(nodeFs, work, join(dir, "Trip", "Plans", "projects.table"), { stamp: async () => null, pack: async () => {} });
+    assert.equal(copy, join(dir, "projects (edited here).table"));
+    assert.equal(await titleIn(copy!), "Mine");
+  });
+});
+
+test("a file put in the Trash by whoever edited it, or its folder: nothing is made of the edits later", async () => {
+  for (const itsFolder of [false, true]) {
+    await withFile(async ({ dir, file }) => {
+      const { next } = await ended(dir, file);
+      await next.forgetEditsIn(nodeFs, join(dir, "home"), `${file}x`);
+      assert.equal((await next.savesLeft(nodeFs, join(dir, "home"))).length, 1);
+      await next.forgetEditsIn(nodeFs, join(dir, "home"), itsFolder ? dir : file);
+      assert.deepEqual(await next.savesLeft(nodeFs, join(dir, "home")), []);
+    });
+  }
+});
+
+test("ended once they were packed, before that was noted: nothing is made of it", async () => {
+  await withFile(async ({ dir, file }) => {
+    const { work, next, finish } = await ended(dir, file);
+    await next.packTableFile(nodeFs, work, file);
+    utimesSync(file, 1, 1);
+    assert.equal(await finish(), null);
+    assert.deepEqual(readdirSync(dir).filter((name) => name.includes("edited here")), []);
+    assert.equal(await next.unpackedFrom(nodeFs, work, `${statSync(file).size}:${statSync(file).mtimeMs}`), true);
+  });
+});
+
+test("an edit made while the last is being packed is still to be saved", async () => {
+  await withFile(async ({ dir, file }) => {
+    const work = join(dir, "home", "ab12", "projects.table");
+    await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), work, "s");
+    await markEdits(nodeFs, work, file);
+    const pack = singleFilePacker(nodeFs, () => "s", () => ({ ...nodeFs, replace: async (path, bytes) => (await markEdits(nodeFs, work, file), await nodeFs.replace!(path, bytes)) }));
+    await pack(work, file);
+    assert.equal((await savesLeft(nodeFs, join(dir, "home"))).length, 0, "this run's own");
+    assert.equal((await (await relaunched()).savesLeft(nodeFs, join(dir, "home"))).length, 1);
+    await singleFilePacker(nodeFs, () => "s")(work, file);
+    assert.equal((await (await relaunched()).savesLeft(nodeFs, join(dir, "home"))).length, 0);
+    assert.equal(await saveLeft(nodeFs, work), null);
+    assert.equal(await unpackedFrom(nodeFs, work, "s"), true);
+  });
+});
+
+test("an app on Linux finishes them all as it starts again, says what it kept in a copy, and asks nothing in the run they were made in", async () => {
+  await withFile(async ({ file, titleIn, view, original }) => {
+    const open = await view();
+    chmodSync(file, 0o444);
+    await assert.rejects(open.save("Mine"));
+    chmodSync(file, 0o644);
+    writeFileSync(file, original);
+    utimesSync(file, 1, 1);
+    const told: unknown[] = [];
+    const stop = onTableSaving((...all) => told.push(all));
+    await finishLastSaves();
+    stop();
+    assert.deepEqual(told, [], "somebody is being asked about these");
+    const start = `import { finishLastSaves, onTableSaving } from ${JSON.stringify(new URL("./node.ts", import.meta.url).href)};
+      onTableSaving((path, failed, copy) => console.log(JSON.stringify([path, failed, copy])));
+      await finishLastSaves();`;
+    const flags = process.execArgv.filter((a) => !a.startsWith("--test"));
+    const said = execFileSync(process.execPath, [...flags, "--input-type=module", "-e", start], { encoding: "utf8" });
+    const copy = file.replace(".table", " (edited here).table");
+    assert.deepEqual(JSON.parse(said), [file, null, copy]);
+    assert.equal(await titleIn(copy), "Mine");
+    assert.notEqual(await titleIn(file), "Mine");
   });
 });
