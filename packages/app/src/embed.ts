@@ -13,6 +13,7 @@ import { joinPath, type ReadOptions, type TableFs } from "@workspace.sh/table-co
 import { boardColumns } from "@workspace.sh/table-ui/shared";
 
 import { addressTarget, bundleOf, otherFilesNamed, tableNameOf } from "./bundles.ts";
+import type { AsOf, ChangesElsewhere } from "./changesElsewhere.ts";
 import { settled, writesNoted } from "./heldFiles.ts";
 import { appendFolderHistory } from "./editHistory.ts";
 import { isGone, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
@@ -96,6 +97,8 @@ export interface EmbedShown {
   viewId: string;
   /** How much of it to show at once, when the address says. */
   size: EmbedSize;
+  /** Where in what's changed elsewhere its reading began: the view hears from there. Absent: it's shown as it was read. */
+  asOf?: AsOf;
 }
 
 export interface EmbedProblem {
@@ -239,6 +242,8 @@ export interface EmbedReading {
    * a link to one says it can't be shown here yet.
    */
   openFile?: (path: string) => Promise<Library>;
+  /** What is changed in these files elsewhere, for what's read to be kept up with (`EmbedShown.asOf`). */
+  changes?: ChangesElsewhere;
 }
 
 /** A path as a link writes it: percent-encoded where Markdown needs it. */
@@ -282,7 +287,16 @@ const lastPart = (path: string) => path.slice(path.lastIndexOf("/") + 1);
  * and the same words, on every platform.
  */
 export function readEmbedWith(fs: TableFs, target: EmbedTarget, reading: EmbedReading = {}): Promise<EmbedRead> {
-  return readEmbedFrom(fs, target, reading, (path, file) => (file ? reading.openFile!(path) : readLinked(fs, path, reading)));
+  return readEmbedFrom(fs, target, reading, (path, file) => {
+    const n = reading.changes?.now() ?? 0;
+    return { n, library: file ? reading.openFile!(path) : readLinked(fs, path, reading) };
+  });
+}
+
+/** A file being read, and how many sets of changes had been told as it began. */
+interface Opening {
+  n: number;
+  library: Promise<Library>;
 }
 
 /** A file an embed names, with the files its relations name beside it (withOtherFiles). */
@@ -299,25 +313,38 @@ async function readLinked(fs: TableFs, path: string, reading: EmbedReading): Pro
  * handed the same Library, which none of them changes: each keeps its own
  * state, and an edit in one reaches the others through heldFiles.
  *
- * A file is read again once anything has been written since it was read, so
- * an embed drawn after an edit draws the edit. Make one for each document
+ * A file is read again once anything has been written since it was read, or it
+ * was changed elsewhere, so an embed drawn after an edit draws the edit. Make one for each document
  * shown, so that opening it again reads it from the disk.
  */
 export function embedReaderWith(fs: TableFs, reading: EmbedReading = {}): (target: EmbedTarget) => Promise<EmbedRead> {
-  const read = new Map<string, { writes: number; library: Promise<Library> }>();
-  const open = (path: string, file: boolean): Promise<Library> => {
+  const { changes } = reading;
+  const read = new Map<string, Opening & { writes: number }>();
+  const changedSince = (path: string, n: number): boolean => {
+    let changed = false;
+    changes?.hear(path, n, () => (changed = true))();
+    return changed;
+  };
+  const open = (path: string, file: boolean): Opening => {
     const held = read.get(path);
-    if (held && held.writes === writesNoted()) return held.library;
+    if (held && held.writes === writesNoted() && !changedSince(path, held.n)) return held;
+    const n = changes?.now() ?? 0;
     const library = file ? reading.openFile!(path) : readLinked(fs, path, reading);
-    const entry = { writes: writesNoted(), library };
+    const entry = { n, writes: writesNoted(), library };
     read.set(path, entry);
     // A read that failed is tried again by the next embed, not handed on.
     library.catch(() => {
       if (read.get(path) === entry) read.delete(path);
     });
-    return library;
+    return entry;
   };
   return (target) => readEmbedFrom(fs, target, reading, open);
+}
+
+/** The path of the file a link names, as it's written there and without looking: null when it names none. */
+export function embedPath({ address, baseDir }: Pick<EmbedTarget, "address" | "baseDir">): string | null {
+  const parsed = parseAddress(address);
+  return parsed && resolvePath(baseDir, decoded(parsed.tablePath));
 }
 
 /** Where a link's file is, inside the folder it has to be inside; or why it can't be drawn. `file`: a single-file `.table`. */
@@ -346,21 +373,28 @@ async function readEmbedFrom(
   fs: TableFs,
   target: EmbedTarget,
   reading: EmbedReading,
-  open: (path: string, file: boolean) => Promise<Library>,
+  open: (path: string, file: boolean) => Opening,
 ): Promise<EmbedRead> {
   const at = await locateEmbed(fs, target, reading);
   if ("kind" in at) return at;
   const { parsed, path, file } = at;
   // After any write of it another view has under way.
   await settled(path);
+  const opening = open(path, file);
   let library: Library;
   try {
-    library = await open(path, file);
+    library = await opening.library;
   } catch (error) {
     if (!file) throw error;
     return embedProblem(`“${lastPart(path)}” couldn’t be read: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return embedIn(library, parsed, lastPart(path), { readsIndex: reading.readsIndex === true });
+  const read = embedIn(library, parsed, lastPart(path), { readsIndex: reading.readsIndex === true });
+  return reading.changes ? heardFrom(read, reading.changes, opening.n) : read;
+}
+
+/** What was read of a file, to be kept up with what `changes` is told of it from the `n`th set on: how many had been told as the reading began. `path`: the file's own, for one read from a working folder. */
+export function heardFrom(read: EmbedRead, changes: ChangesElsewhere, n: number, path?: string): EmbedRead {
+  return read.kind === "shown" ? { ...read, asOf: { changes, n, ...(path === undefined ? {} : { path }) } } : read;
 }
 
 /** An embedded table's files over a platform's TableFs: edits written where the file was read from, and each to its table's history. */

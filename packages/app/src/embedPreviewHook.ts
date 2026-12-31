@@ -24,7 +24,7 @@ export interface EmbedPreviewing {
  * to draw it: anything that goes wrong finding one leaves the table to be read,
  * which says what's wrong.
  */
-export function useEmbedPreview(store: PreviewStore | undefined, fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real" | "openFile">, fills?: number): EmbedPreviewing {
+export function useEmbedPreview(store: PreviewStore | undefined, fs: TableFs, target: EmbedTarget, reading: Pick<EmbedReading, "real" | "openFile" | "changes">, fills?: number): EmbedPreviewing {
   const { address, baseDir, within } = target;
   const [previewed, setPreviewed] = useState<EmbedPreviewed | null | undefined>(store ? undefined : null);
   const [wanted, setWanted] = useState(false);
@@ -33,11 +33,22 @@ export function useEmbedPreview(store: PreviewStore | undefined, fs: TableFs, ta
     let current = true;
     setPreviewed(undefined);
     setWanted(false);
+    const from = reading.changes?.now() ?? 0;
+    let stop = () => {};
     readEmbedPreview(fs, { address, baseDir, ...(within === undefined ? {} : { within }) }, reading, store, fills)
       .catch(() => null)
-      .then((found) => current && setPreviewed(found));
+      .then((found) => {
+        if (!current) return;
+        setPreviewed(found);
+        // It's a drawing of the file as it was: changed elsewhere, the table is read, or what went from it would stay here.
+        // Or changed in a file beside it that its linked rows are named from.
+        const beside = found ? Object.keys(found.preview.linked).map((name) => `${found.path.slice(0, found.path.lastIndexOf("/") + 1)}${name}.table`) : [];
+        const stops = found && reading.changes ? [found.path, ...beside].map((path) => reading.changes!.hear(path, from, () => setWanted(true))) : [];
+        stop = () => stops.forEach((each) => each());
+      });
     return () => {
       current = false;
+      stop();
     };
     // The file system and reading are the host's, the same for its life.
     // eslint-disable-next-line react-hooks/exhaustive-deps

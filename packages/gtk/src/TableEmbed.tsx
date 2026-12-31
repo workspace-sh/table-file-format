@@ -10,7 +10,7 @@ import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
-import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, isGone, keptOf, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, writingAfter, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
+import { bundleOf, changesElsewhere, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, embedPath, heardFrom, heldFile, isGone, keptOf, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, writingAfter, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
 import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
 import { useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { DisplaySettingsProvider, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -117,16 +117,6 @@ function useFittedHeight(view: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
   return { frame, height };
-}
-
-/** The file an embed is of: a single file's own path, else its folder. */
-const fileOf = ({ library, key }: EmbedShown): string | undefined => library.singleFiles?.[bundleOf(key)] ?? library.paths[bundleOf(key)];
-
-/** Hear the changes made elsewhere to the file at `path`, while there's one. */
-function useChanges(onChanges: TableEmbedProps["onChanges"], path: string | undefined, hear: (changes: BundleChange[]) => void) {
-  const latest = useRef({ onChanges, hear });
-  latest.current = { onChanges, hear };
-  useEffect(() => (path === undefined ? undefined : latest.current.onChanges?.(path, (changes) => latest.current.hear(changes))), [path]);
 }
 
 /** Where the reader was in a preview when the table behind it was opened: the cell chosen, and whether they asked for the rest. */
@@ -248,7 +238,13 @@ function Shown({
   const files = writingAfter(embedFiles, (bundle, tables) => saveIndexed.current([bundle], tables));
   const { state, dispatch, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale);
   useShowsSingleFiles(shown.library);
-  useChanges(onChanges, fileOf(shown), (changes) => dispatch({ type: "changesApplied", bundle: bundleOf(shown.key), changes }));
+  // And the files its relations name: a linked row's name is theirs. (Its own file is heard from when it began to be read: `asOf`.)
+  useEffect(() => {
+    const others = Object.entries(shown.library.paths).filter(([bundle]) => bundle !== bundleOf(shown.key));
+    const stops = others.map(([bundle, path]) => onChanges?.(path, (changes) => dispatch({ type: "changesApplied", bundle, changes })));
+    return () => stops.forEach((stop) => stop?.());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // One index per folder, shared with every other view of this file (the file opened as a document, another embed).
   const sharedOpen = useMemo(() => sharedIndexHosts(openIndex), [openIndex]);
   const indexed = useIndexedTables({
@@ -365,6 +361,12 @@ function Shown({
 }
 
 export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, gutter = 0, onOpenLink, onOpen, previews, onChanges, openIndex = openWorkerIndexHost }: TableEmbedProps) {
+  // What's changed elsewhere in the file it names, from before it's read.
+  const file = embedPath({ address, baseDir });
+  const [changes] = useState(() => changesElsewhere());
+  const listen = useRef(onChanges);
+  listen.current = onChanges;
+  useEffect(() => (file === null ? undefined : listen.current?.(file, (each) => changes.tell(file, each))), [file, changes]);
   const [given, setRead] = useState<EmbedRead | null>(null);
   // Drawn from its preview: until the table is read, which is when it's opened.
   const [previewed, setPreviewed] = useState<EmbedPreviewed | null>(null);
@@ -385,27 +387,32 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   useEffect(() => {
     let current = true;
     const target = { address, baseDir, within };
-    const readIt = () =>
-      readEmbed(target).then((result) => {
-        if (current) setRead(result);
+    const readIt = () => {
+      const from = changes.now();
+      return readEmbed(target).then((result) => {
+        if (current) setRead(file === null ? result : heardFrom(result, changes, from, file));
       });
+    };
+    let stop = () => {};
     void (async () => {
       // A preview is only a quicker way to draw it: what goes wrong with one is for the read to say.
+      const from = changes.now();
       const found = previews && !openedAt ? await readPreview(target, previews, maxHeight).catch(() => null) : null;
       if (!current) return;
       if (!found) return readIt();
       setPreviewed(found);
+      // It's a drawing of the file as it was: changed elsewhere, the table is read, or what went from it would stay here.
+      if (file !== null) stop = changes.hear(file, from, () => open());
     })();
     return () => {
       current = false;
+      stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, baseDir, within, openedAt, maxHeight]);
   // Changed by another view of the file while it's drawn from its preview: read, as the change is.
   const path = read === null ? previewed?.path : undefined;
   useEffect(() => (path === undefined ? undefined : heldFile(path, () => open())), [path]);
-  // And by anything else.
-  useChanges(onChanges, path, () => open());
   // Another link in this one's place starts again.
   const [link, setLink] = useState(address);
   if (link !== address) {

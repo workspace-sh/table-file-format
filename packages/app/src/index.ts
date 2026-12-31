@@ -41,6 +41,7 @@ export * from "./embedCases.ts";
 export * from "./previewFiles.ts";
 export * from "./review.ts";
 export * from "./heldFiles.ts";
+export * from "./changesElsewhere.ts";
 export * from "./tableFile.ts";
 export { attachedNames, droppedAttachments } from "./droppedAttachments.ts";
 
