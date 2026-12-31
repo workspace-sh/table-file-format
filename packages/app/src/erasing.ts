@@ -20,6 +20,7 @@ function sameTable(a: ParsedTable, b: ParsedTable): boolean {
     list(a.cells, b.cells) &&
     list(a.heldEntries, b.heldEntries) &&
     list(a.agreed, b.agreed) &&
+    list(a.answers, b.answers) &&
     pages.length === Object.keys(b.bodies ?? {}).length &&
     pages.every((id) => a.bodies![id] === b.bodies?.[id])
   );

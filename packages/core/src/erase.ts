@@ -307,6 +307,7 @@ export class Erased {
     if (folder === "history" && file !== undefined) return this.historyText(text);
     if (path === "held.ndjson") return this.heldText(text);
     if (path === "answers.ndjson") return this.answersText(text);
+    if (path === "saving.ndjson") return this.historyText(text);
     return text;
   }
 

@@ -12,7 +12,7 @@ export { DisplaySettingsProvider, useDirection, useDisplaySettings } from "./Dis
 export type { DisplayChoiceRow, DisplaySettingKind, DisplaySettings } from "./DisplaySettings";
 export * from "./viewEdit";
 export * from "./aboutEdit";
-export type { PlaceMeasure, ViewProps } from "./viewProps";
+export type { AnswerKept, PlaceMeasure, ViewProps } from "./viewProps";
 export * from "./cards";
 export * from "./chart";
 export * from "./chartVegaLite";

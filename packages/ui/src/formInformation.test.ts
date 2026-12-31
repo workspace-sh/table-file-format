@@ -30,7 +30,7 @@ test("the rest is theirs, then the app's, each said to be whose it is", () => {
     { label: "Who’s asking", text: "Example Studio" },
     { label: "Contact", text: "hello@example.org", opens: "mailto:hello@example.org" },
     { label: "Why", text: "To choose who to invite first." },
-    { label: "How long answers are kept", text: "1 year after you send them" },
+    { label: "How long answers are kept", text: "1 year, then erased the next time one of our devices opens the app" },
     { text: "Privacy policy", opens: "https://example.org/privacy", goesTo: "example.org/privacy" },
   ]);
   assert.equal(ours!.title, "What happens to your answers");
@@ -73,8 +73,15 @@ test("a native form has it folded above Send, by the start a way to it, and stil
   assert.ok(!("start" in bare) && !("information" in bare));
 });
 
+test("that one may be kept longer is said beside how long, in the words of whoever is asking", () => {
+  const kept = (f: FormDefinition) => told(f).groups[0]!.rows.find((r) => r.label === FORM_WORDS.information.kept)!.text;
+  assert.equal(kept({ ...form, retain_longer: "If there’s a complaint about it." }), `${kept(form)}. One may be kept longer: If there’s a complaint about it.`);
+});
+
 test("nothing said to whoever fills it in uses the app's own terms, or promises more than is so", () => {
   const { preview: _p, previewAdds: _pa, previewHeld: _ph, previewLooks: _pl, ...words } = FORM_WORDS;
   const said = [JSON.stringify(words), ...told(form).groups.flatMap((g) => [g.title, g.note, ...g.rows.flatMap((r) => [r.label, r.text])])].join(" ");
-  for (const word of ["workspace", "device", "member", "peer", "table", "row", "anonymous", "secure", "encrypted", "GDPR"]) assert.ok(!new RegExp(`\\b${word}s?\\b`, "i").test(said), word);
+  // What erases an answer is a device of whoever asked, and that's said in those words.
+  assert.match(said, /erased the next time one of our devices opens the app/);
+  for (const word of ["workspace", "member", "peer", "table", "row", "anonymous", "secure", "encrypted", "GDPR"]) assert.ok(!new RegExp(`\\b${word}s?\\b`, "i").test(said), word);
 });

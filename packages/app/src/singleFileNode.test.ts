@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readTableArchive } from "@workspace.sh/table-core";
-import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
+import { eraseInFolder, newErasures, readTableArchive, serializeEditEvents, stampEdits } from "@workspace.sh/table-core";
+import { readBundle, readTable, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
 import { appendHistory, discardSingleFileEdits, keepSingleFileEdits, onTableSaved, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
@@ -52,6 +52,30 @@ test("a single-file .table opened in Node is edited in its working folder and pa
     if (cache === undefined) delete process.env.XDG_CACHE_HOME;
     else process.env.XDG_CACHE_HOME = cache;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a history that couldn't be packed into its single file, written again, has each edit once", { skip: process.getuid?.() === 0 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-again-"));
+  const home = mkdtempSync(join(tmpdir(), "table-again-home-"));
+  try {
+    const file = join(dir, "projects.table");
+    writeFileSync(file, await bundleToArchive("projects", await readBundle(nodeFs, join(fixtures, "projects.table"))));
+    const library = await openSingleFile(file, [], { home });
+    const tasks = join(library.paths[Object.keys(library.bundles)[0]!]!, "tables", "tasks");
+    const history = async () => (await readTableArchive(new Uint8Array(readFileSync(file)))).tables.tasks!.history ?? "";
+    const before = await history();
+    const [first, second] = stampEdits([{ op: "set", row: "r1", field: "title", to: "One" }, { op: "set", row: "r1", field: "title", to: "Two" }]);
+    chmodSync(dir, 0o555);
+    await assert.rejects(appendHistory(tasks, [first!]));
+    chmodSync(dir, 0o755);
+    assert.equal(await history(), before, "not in the file yet");
+    await appendHistory(tasks, [first!, second!]);
+    assert.equal(await history(), before + serializeEditEvents([first!, second!]));
+  } finally {
+    chmodSync(dir, 0o755);
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
   }
 });
 
@@ -262,4 +286,29 @@ test("closed without choosing what becomes of the edits: they're kept as a copy,
     await open.save("Mine too");
     assert.notEqual(await titleIn(file), "Mine too");
   });
+});
+
+test("an edit tried once into a single file, and erased before it's tried again, doesn't come back", { skip: process.getuid?.() === 0 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "table-tried-"));
+  const home = mkdtempSync(join(tmpdir(), "table-tried-home-"));
+  try {
+    const file = join(dir, "projects.table");
+    writeFileSync(file, await bundleToArchive("projects", await readBundle(nodeFs, join(fixtures, "projects.table"))));
+    const library = await openSingleFile(file, [], { home });
+    const tasks = join(library.paths[Object.keys(library.bundles)[0]!]!, "tables", "tasks");
+    const history = async () => (await readTableArchive(new Uint8Array(readFileSync(file)))).tables.tasks!.history ?? "";
+    const before = await history();
+    const [gone, stays] = stampEdits([{ op: "insert", row: "tried1", values: { id: "tried1", title: "Marigold" } }, { op: "set", row: "r1", field: "title", to: "Two" }]);
+    chmodSync(dir, 0o555);
+    await assert.rejects(appendHistory(tasks, [gone!, stays!]));
+    chmodSync(dir, 0o755);
+    const { schema } = await readTable(nodeFs, tasks);
+    await eraseInFolder(nodeFs, tasks, newErasures(schema, [{ row: "tried1" }], { on: "2027-01-04", reason: "asked" }));
+    for (const _ of [1, 2]) await appendHistory(tasks, [gone!, stays!]);
+    assert.equal(await history(), before + serializeEditEvents([stays!]));
+  } finally {
+    chmodSync(dir, 0o755);
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
 });

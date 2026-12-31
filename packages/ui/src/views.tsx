@@ -3683,6 +3683,7 @@ export function TableView({
   onAddRow,
   onDeleteRow,
   onDeleteRows,
+  kept,
   onErase,
   onAddToTable,
   onSelectRows,
@@ -3826,6 +3827,7 @@ export function TableView({
       onFitRow: onUpdateView && !onAddToTable ? (id) => fitRow(id) : undefined,
       onResetRowHeight: onUpdateView && !onAddToTable && view.rowHeights?.[rowId] !== undefined ? (id) => resetRowHeight(id) : undefined,
       onDeleteRow,
+      ...(kept ? { kept: kept.of(rowId)?.label, onKept: () => kept.open(rowId) } : {}),
       ...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {}),
       ...(onErase && sel?.rowId === rowId && !fieldMap.get(sel.name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: sel.name }]) } : {}),
       ...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {}),
@@ -6422,6 +6424,7 @@ export function TableView({
       // A held answer ("To review"): what's done with it, from the menu every cell has here.
       ...(onAddToTable ? { onAddToTable: () => onAddToTable([rowId]) } : {}),
       ...(onAddToTable && onDeleteRow ? { onDeleteRow: () => onDeleteRow(rowId) } : {}),
+      ...(kept ? { kept: kept.of(rowId)?.label, onKept: () => kept.open(rowId) } : {}),
       ...(onErase && !fieldMap.get(name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: name }]) } : {}),
       ...(onErase && onAddToTable ? { onEraseRow: () => onErase([{ row: rowId }]) } : {}),
     });

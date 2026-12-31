@@ -32,7 +32,7 @@ test("writes what's dirty after the delay, then says it's written with the table
     mock.timers.tick(399);
     assert.equal(r.calls.length, 0, "not before the delay");
     mock.timers.tick(1);
-    assert.deepEqual(r.calls, [[["crm"], state.tables, state.bundles, []]]);
+    assert.deepEqual(r.calls, [[["crm"], state.tables, state.bundles, [], {}]]);
     await settle();
     assert.deepEqual(r.seen, [{ type: "written", bundles: ["crm"], tables: state.tables }]);
     assert.deepEqual(r.saving, [{ kind: "saving" }, { kind: "saved" }]);
@@ -232,6 +232,27 @@ test("history: edits that couldn't be appended stay to write, and are tried agai
   assert.equal(await h.write(state), true);
   assert.equal(h.appended.length, 3);
   assert.deepEqual(h.seen, [{ type: "editsWritten", key: "crm/deals", count: 1 }]);
+});
+
+test("history: an edit tried again is the same event, its id and time made once, and why it failed is said", async () => {
+  let fail = true;
+  const appended: EditEvent[][] = [];
+  const adapter = {
+    appendHistory: async (_key: string, events: EditEvent[]) => {
+      appended.push(events);
+      if (fail) throw new Error("disk full");
+    },
+  };
+  const why: unknown[] = [];
+  const state = logged({ "crm/deals": [set("a"), set("b")] });
+  const write = () => writeHistoryNow(state, adapter, () => {}, new Map(), (error) => why.push((error as Error).message));
+  assert.equal(await write(), false);
+  await new Promise((r) => setTimeout(r, 5));
+  fail = false;
+  assert.equal(await write(), true);
+  assert.deepEqual(appended[1], appended[0]);
+  assert.equal(new Set(appended[0]!.map((e) => e.id)).size, 2, "each its own");
+  assert.deepEqual(why, ["disk full"]);
 });
 
 test("history: an app that doesn't append history is asked nothing", async () => {

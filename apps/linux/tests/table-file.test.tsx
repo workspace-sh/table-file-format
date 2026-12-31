@@ -114,7 +114,7 @@ describe("a .table opened as a document", () => {
 
   it("saves a cell retyped to the folder", async () => {
     await open(join(root, "projects.table"));
-    await userEvent.click(await cell("Workspace v1"));
+    await clickFresh(() => cell("Workspace v1"));
     const entry = (await screen.findByDisplayValue("Workspace v1")) as Gtk.Entry;
     await userEvent.clear(entry);
     await userEvent.type(entry, "Workspace one");
@@ -165,7 +165,7 @@ describe("a .table opened as a document", () => {
       </GtkWindow>,
     );
     // A task's project is a linked row of the projects table: this one has a page.
-    await userEvent.click(await cell("Table file format spike"));
+    await clickFresh(() => cell("Table file format spike"));
     await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Projects"));
     expect(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Done" })).toBeDefined();
     // Not handed to the app: it was in this file.
@@ -250,7 +250,7 @@ describe("a .table opened as a document", () => {
     );
     // Sorted by priority, from the index: the first rows, and every row counted.
     await waitFor(async () => expect(await count()).toBe("50,000 of 50,000 rows"), { timeout: 30_000 });
-    await userEvent.click(await cell("Big 0"));
+    await clickFresh(() => cell("Big 0"));
     const entry = (await screen.findByDisplayValue("Big 0")) as Gtk.Entry;
     await userEvent.clear(entry);
     await userEvent.type(entry, "Edited through the index");
@@ -286,7 +286,7 @@ describe("a .table opened as a document", () => {
       </GtkWindow>,
     );
     // The supplier by its name, read from the file beside it.
-    await userEvent.click(await cell("Acme Supplies"));
+    await clickFresh(() => cell("Acme Supplies"));
     expect(opened).toEqual([`${join(root, "suppliers.table")}#table=suppliers&row=s1`]);
     // The file beside it is read, not shown as one of this file's tables.
     expect((await entries())[0]).toHaveLength(1);
@@ -389,7 +389,7 @@ describe("a file's tables, from its Tables menu", () => {
     await waitFor(() => expect(views()).toEqual(["table"]), { timeout: 10_000 });
     expect(fields()).toBe(1);
     // A row in it, and it isn't offered any more.
-    await userEvent.click(await cell("+ New row"));
+    await clickFresh(() => cell("+ New row"));
     await waitFor(() => expect(offered()).toBeUndefined());
   }, 60_000);
 

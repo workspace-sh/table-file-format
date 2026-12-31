@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { eraseRows, parseEditLog, readTableArchive, serializeEditEvents, stampEdits, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
+import { eraseInFolder, eraseRows, newErasures, parseEditLog, readHistory, readTableArchive, serializeEditEvents, stampEdits, type EditEvent, type ParsedTable, type TableSchema } from "@workspace.sh/table-core";
 import { memoryFs } from "@workspace.sh/table-core/io";
-import { appendFolderHistory, appendStoredHistory, clearStoredHistory, eraseStoredHistory, HISTORY_KEY, keepArrivedHistories, storedHistory, withHistories } from "./editHistory.ts";
+import { appendFolderHistory, appendStoredHistory, clearStoredHistory, eraseStoredHistory, forgetStoredHistories, HISTORY_KEY, keepArrivedHistories, storedHistory, withHistories } from "./editHistory.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 
 const memory = (): KeyValueStore & { items: Map<string, string> } => {
@@ -64,6 +64,49 @@ test("a folder's history is added to, and given a line end first when it has non
   assert.ok((await fs.readText("b.table/tables/t/history/0001.ndjson"))!.startsWith('{"v":1}\n{'));
   await appendFolderHistory(fs, "b.table/tables/new", [event("e2", "r2", "b")]);
   assert.equal((await fs.readText("b.table/tables/new/history/0001.ndjson"))!.trim().split("\n").length, 1);
+});
+
+/** What's erased between a try that failed and the next: a row, and a field of another, both in what is tried. */
+const TRIED: EditEvent[] = [
+  { id: "h1", at: "2027-01-01T10:00:00Z", op: "insert", row: "r1", values: { id: "r1", title: "Marigold" } },
+  { id: "h2", at: "2027-01-01T10:00:01Z", op: "insert", row: "r2", values: { id: "r2", title: "secret", other: "kept" } },
+  { id: "h3", at: "2027-01-01T10:00:02Z", op: "set", row: "r3", field: "title", to: "Otto" },
+];
+const TWO: TableSchema = { fields: [{ id: "f1", name: "title", type: "string" }, { id: "f2", name: "other", type: "string" }] };
+const GONE = newErasures(TWO, [{ row: "r1" }, { row: "r2", field: "title" }], { on: "2027-01-04", reason: "asked" });
+
+test("an event tried once, and erased before it's tried again, doesn't come back: in a folder's history", async () => {
+  // Whether the first try got as far as the file, or failed before it.
+  for (const wrote of [true, false]) {
+    const fs = memoryFs();
+    await fs.mkdir("b.table/tables/t");
+    await fs.writeText("b.table/tables/t/schema.json", JSON.stringify(TWO));
+    const tried = TRIED.map((e) => ({ ...e })) as EditEvent[];
+    const failing = { ...fs, writeText: async (path: string, text: string) => {
+      if (wrote) await fs.writeText(path, text);
+      throw new Error("not now");
+    } };
+    await assert.rejects(appendFolderHistory(failing, "b.table/tables/t", tried));
+    await eraseInFolder(fs, "b.table/tables/t", GONE);
+    for (const _ of [1, 2]) await appendFolderHistory(fs, "b.table/tables/t", tried);
+    const text = (await readHistory(fs, "b.table/tables/t"))!;
+    assert.deepEqual(parseEditLog(text).events.map((e) => e.id), ["h2", "h3"], `wrote: ${wrote}`);
+    assert.doesNotMatch(text, /Marigold|secret/);
+  }
+});
+
+test("nor in a stored one", () => {
+  for (const wrote of [true, false]) {
+    const store = memory();
+    if (wrote) appendStoredHistory(store, "b/t", TRIED);
+    eraseStoredHistory(store, "b/t", { schema: TWO, erased: GONE });
+    for (const _ of [1, 2]) appendStoredHistory(store, "b/t", TRIED);
+    assert.deepEqual(parseEditLog(storedHistory(store, "b/t")).events.map((e) => e.id), ["h2", "h3"]);
+    assert.doesNotMatch(storedHistory(store, "b/t"), /Marigold|secret/);
+    forgetStoredHistories(store, "b");
+    appendStoredHistory(store, "b/t", TRIED);
+    assert.equal(parseEditLog(storedHistory(store, "b/t")).events.length, 3, "another table by that name isn't that one");
+  }
 });
 
 test("a stored history forgets what its table erased", () => {

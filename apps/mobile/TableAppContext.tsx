@@ -39,7 +39,7 @@ import {
   save,
   schemaVersions,
   tableNameOf,
-  toBundle,
+  writeLibraryBundle,
   tooLargeToArchiveText,
   withNewFixtures,
   savedFrom,
@@ -63,7 +63,6 @@ import { File } from "expo-file-system";
 import { useIndexedTables, useSearchBehind, type IndexedTables } from "@workspace.sh/table-app/react";
 import { bundleDir, openIndexDatabase, removeAllFolders, removeFolder } from "./indexHost";
 import { expoFs } from "@workspace.sh/table-files";
-import { writeBundleTo } from "@workspace.sh/table-core/io";
 
 // Every fixture bundle's tables, keyed `bundle/table` (D37), as the web,
 // macOS and Linux apps hold them, and each bundle's manifest.
@@ -189,7 +188,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
   const documentsRef = useRef<Documents | null>(null);
   // Each opened document's folder, by bundle key, as the state has it now.
   const openedNow = useRef<Record<string, string>>({});
-  const { state, dispatch, display, flush } = useTableApp(
+  const { state, dispatch, display, flush, front } = useTableApp(
     () => {
       const saved = loadSaved(store);
       const initial = saved ? withNewFixtures(saved, EXAMPLES) : EXAMPLES;
@@ -209,7 +208,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
     // it's edited, so the app follows the examples as they change until then.
     {
       store,
-      write: async (edited, tables, bundles, closed) => {
+      write: async (edited, tables, bundles, closed, saving) => {
         // An opened document's tables live in the document: the rest are kept in this store.
         const opened = new Set(Object.keys(openedNow.current));
         // A table held in the index has no rows here: only what's left of it is kept in this store.
@@ -230,7 +229,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
           // And a large single file's stamp beside its folder (documents.ts).
           await expoFs.remove(`${bundleDir(bundle)}.stamp`);
         }
-        await documentsRef.current?.write(edited.filter((b) => opened.has(b)), tables, bundles);
+        await documentsRef.current?.write(edited.filter((b) => opened.has(b)), tables, bundles, saving);
         await saveIndexed.current(tables);
         // An opened single file holding a large table: its rows, saved above, packed back into it too.
         // Only those edited (largeBundlesToPack): packing writes the whole file.
@@ -238,7 +237,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
         // A bundle kept as a folder (it has a large table) has the rest of its files written there too,
         // so the folder is the whole .table; the writer leaves an indexed table's rows file to the index.
         const folders = new Set(Object.entries(tables).flatMap(([key, table]) => (table.indexed && !opened.has(bundleOf(key)) ? [bundleOf(key)] : [])));
-        for (const bundle of folders) await writeBundleTo(expoFs, bundleDir(bundle), toBundle(tables, bundles, bundle));
+        for (const bundle of folders) await writeLibraryBundle(expoFs, { tables: {}, bundles: {}, paths: { [bundle]: bundleDir(bundle) }, problems: {} }, tables, bundles, bundle, saving);
       },
       // What was edited, added to the table's history: in its document's folder for one opened
       // where it is, in its folder for a large table (the bundle is a folder on the phone), else
@@ -340,13 +339,13 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
   };
 
   // Going to the background may be the last the app sees before it's
-  // ended: what's left is written first.
+  // ended: what's left is written first. Back at the front, what couldn't be is tried again.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
-      if (next !== "active") void flush();
+      void front(next === "active");
     });
     return () => sub.remove();
-  }, [flush]);
+  }, [front]);
 
   // Questions as native alerts: on iOS a name too, in the system's alert
   // with a text field; Android asks for a name in the NameSheet below.

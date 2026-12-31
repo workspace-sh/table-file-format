@@ -8,7 +8,7 @@ import type { AgreedWording, Answer, BundleMeta, CellFormula, Erasure, HeldEntry
 import { agreedText, parseAgreedText } from "./agreed.js";
 import { answersText, parseAnswersText } from "./answers.js";
 import { Erased, erasedText, erasures, withoutErased } from "./erase.js";
-import { eraseInFolder, readErased } from "./eraseFiles.js";
+import { eraseInFolder, forgetErased, readErased } from "./eraseFiles.js";
 import { eraseHeld } from "./engineEdits.js";
 import { heldText, parseHeldText } from "./held.js";
 import { layoutHistory, readHistory } from "./historyFiles.js";
@@ -493,6 +493,7 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   const erased = erasures(there.erased, given.erased);
   const known = new Set((there.erased ?? []).map((e) => e.id));
   if (erased.some((e) => !known.has(e.id)) && (await fs.readText(joinPath(dir, TableEntry.schema))) !== null) await eraseInFolder(fs, dir, erased);
+  const asRead = await fs.readText(joinPath(dir, TableEntry.erased));
   const input = erased.length > 0 ? (withoutErased(given as ParsedTable, erased) as WriteTableInput | ParsedTable) : given;
 
   // A table's meta.json carries only its own title and description:
@@ -502,6 +503,7 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   const bodiesDir = joinPath(dir, TableEntry.bodies);
   // What `held.ndjson` is to hold: undefined to leave it be, null for none.
   let heldFile: string | null | undefined;
+  let erasedFile: string | null = null;
   let agreedFile: string | null | undefined;
   let answersFile: string | null | undefined;
   const bodies = input.bodies ?? {};
@@ -530,7 +532,7 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
 
   try {
     // What was erased before all else: a save cut short after it has still said so.
-    const erasedFile = erasedText({ erased, unreadErased: [...new Set([...(there.unreadErased ?? []), ...(input.unreadErased ?? [])])] });
+    erasedFile = erasedText({ erased, unreadErased: [...new Set([...(there.unreadErased ?? []), ...(input.unreadErased ?? [])])] });
     if (erasedFile !== null) await stage(joinPath(dir, TableEntry.erased), erasedFile);
     await stage(joinPath(dir, TableEntry.schema), pretty(canonicalSchema(withFieldIds(input.schema))));
     // Rows held in the index aren't here to write: whoever holds them saves them.
@@ -603,9 +605,12 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
     // Nothing on disk changed: what the engine knows is there still is.
     if (held && save !== null) rowsSaved(held, save, "untouched");
     await Promise.allSettled(staged.map((s) => fs.remove(s.tmp)));
+    // Erased from meanwhile, which takes a folder it left empty, too: once more.
+    if ((await fs.readText(joinPath(dir, TableEntry.erased))) !== asRead) return writeTableTo(fs, dir, given);
     throw err;
   }
 
+  const erasedSince = async () => (await fs.readText(joinPath(dir, TableEntry.erased))) !== erasedFile;
   try {
     // ---- Commit: atomic per-file renames. No content writes happen here.
     for (const { tmp, target } of staged) {
@@ -622,6 +627,8 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   } catch (err) {
     // Some renamed, some not: the engine compares every file with what's there next time.
     if (held && save !== null) rowsSaved(held, save, false);
+    // Erased from meanwhile, which takes away what it finds of itself half written: once more, without it.
+    if (await erasedSince()) return writeTableTo(fs, dir, given);
     throw err;
   }
   if (held && save !== null) rowsSaved(held, save, true);
@@ -642,6 +649,8 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   } else if ((await fs.list(bodiesDir)) !== null) {
     await fs.remove(bodiesDir);
   }
+  // Its files were looked through before some of these were there.
+  if (await erasedSince()) await forgetErased(fs, dir);
 }
 
 /**

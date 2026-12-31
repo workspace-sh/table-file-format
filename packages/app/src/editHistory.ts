@@ -3,15 +3,17 @@
 // beside the table in the app's store for one kept there (the demo's
 // tables on the web, a phone, the Mac). Only ever added to, but to erase.
 
-import { appendHistoryTo, Erased, serializeEditEvents, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
+import { appendHistoryTo, Erased, notIn, serializeEditEvents, type EditEvent, type Erasure, type ParsedTable, type TableSchema } from "@workspace.sh/table-core";
 import type { TableFs } from "@workspace.sh/table-core/io";
 import type { KeyValueStore } from "./savedTables.ts";
 
 /** Where the store keeps every stored table's history: one entry, `bundle/table` to its NDJSON. */
 export const HISTORY_KEY = "table-demo:history";
 
-/** `text` followed by `events` as NDJSON, given a line end first when it has none. */
-function appended(text: string, events: readonly EditEvent[]): string {
+/** `text` followed by those of `all` it doesn't have as NDJSON, given a line end first when it has none. */
+function appended(text: string, all: readonly EditEvent[]): string {
+  const events = notIn(text, all);
+  if (events.length === 0) return text;
   return text + (text.length > 0 && !text.endsWith("\n") ? "\n" : "") + serializeEditEvents(events);
 }
 
@@ -38,7 +40,12 @@ function storedHistories(store: KeyValueStore): Record<string, string> {
 export function appendStoredHistory(store: KeyValueStore, key: string, events: readonly EditEvent[]): void {
   if (events.length === 0) return;
   const all = storedHistories(store);
-  all[key] = appended(all[key] ?? "", events);
+  // One made before its row was erased may be given, or given again, after.
+  const said = storedErasures(store)[key];
+  const erased = said && new Erased(said.erased, said);
+  const kept = erased ? events.map((e) => erased.event(e)).filter((e): e is EditEvent => e !== null) : events;
+  if (kept.length === 0) return;
+  all[key] = appended(all[key] ?? "", kept);
   store.setItem(HISTORY_KEY, JSON.stringify(all));
 }
 
@@ -47,11 +54,24 @@ export function storedHistory(store: KeyValueStore, key: string): string {
   return storedHistories(store)[key] ?? "";
 }
 
-/** Take what a table has erased out of its stored history, as erasing takes it out of a folder's files. */
+/** Where the store says what was erased from each stored table: what its files' `erased.ndjson` says, for a history kept apart from them. */
+export const STORED_ERASURES_KEY = `${HISTORY_KEY}:erased`;
+
+function storedErasures(store: KeyValueStore): Record<string, { erased: Erasure[]; fields: TableSchema["fields"] }> {
+  try {
+    return (JSON.parse(store.getItem(STORED_ERASURES_KEY) ?? "{}") as Record<string, { erased: Erasure[]; fields: TableSchema["fields"] }> | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Take what a table has erased out of its stored history, as erasing takes it out of a folder's files, and keep it out. */
 export function eraseStoredHistory(store: KeyValueStore, key: string, table: Pick<ParsedTable, "schema" | "erased">): void {
+  if (!table.erased?.length) return;
+  store.setItem(STORED_ERASURES_KEY, JSON.stringify({ ...storedErasures(store), [key]: { erased: table.erased, fields: table.schema.fields.map(({ id, name, type }) => ({ id, name, type })) } }));
   const all = storedHistories(store);
   const was = all[key];
-  if (was === undefined || !table.erased?.length) return;
+  if (was === undefined) return;
   const now = new Erased(table.erased, table.schema).historyText(was);
   if (now === was) return;
   all[key] = now;
@@ -65,6 +85,8 @@ export function forgetStoredHistories(store: KeyValueStore | null, bundle: strin
     const all = storedHistories(store);
     const kept = Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(`${bundle}/`)));
     if (Object.keys(kept).length !== Object.keys(all).length) store.setItem(HISTORY_KEY, JSON.stringify(kept));
+    const said = storedErasures(store);
+    if (Object.keys(said).some((key) => key.startsWith(`${bundle}/`))) store.setItem(STORED_ERASURES_KEY, JSON.stringify(Object.fromEntries(Object.entries(said).filter(([key]) => !key.startsWith(`${bundle}/`)))));
   } catch {
     // Nothing kept to forget, or the store refused: a stray history is never read.
   }
@@ -74,6 +96,7 @@ export function forgetStoredHistories(store: KeyValueStore | null, bundle: strin
 export function clearStoredHistory(store: KeyValueStore | null): void {
   try {
     store?.removeItem(HISTORY_KEY);
+    store?.removeItem(STORED_ERASURES_KEY);
   } catch {
     // Nothing kept to forget.
   }

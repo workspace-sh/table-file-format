@@ -89,6 +89,8 @@ export type EditEvent = EditChange & {
   at: string;
   /** Who wrote it: a name or a `did:key`. Opaque to the format. */
   by?: string;
+  /** Nobody recorded it as they did it: a writer found the table so, at `at`, and who did it isn't known. */
+  found?: true;
 };
 
 /** An absent key, `null` and `""` are one thing: empty (SPEC section 3). */

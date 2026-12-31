@@ -35,10 +35,10 @@ export const ABOUT_FIELDS: readonly AboutField[] = [
 const RETAIN_CHOICES = ["P30D", "P3M", "P6M", "P1Y", "P2Y", "P5Y", "until_deleted"] as const;
 
 /**
- * What choosing how long means. Nothing erases an answer by itself yet, so it's said here, to the person who has
- * to: when something does, this is the line to change.
+ * What choosing how long means. In a workspace an answer is erased by itself after its last day; a table that isn't
+ * in one has nobody but the person who keeps it to do that.
  */
-export const RETAIN_NOTE = "People are told this. It’s counted from when each answer arrives. Answers aren’t erased for you yet, so erase them yourself when their time is up.";
+export const RETAIN_NOTE = "People are told this. It’s counted from when each answer arrives, and in a workspace each is then erased for good, the next time one of your devices opens the app. In a table that isn’t in one, erase them yourself when their time is up.";
 
 /** What a form still has to say before anyone can be given its link, as a list says it. */
 export const MISSING_WORDS: Record<PublicPart, string> = { who: "who’s asking", contact: "a contact", why: "why", retain: "how long answers are kept" };
@@ -76,6 +76,14 @@ export function aboutPatch(view: View, key: AboutField["key"] | "links", value: 
 
 export function retainPatch(view: View, value: string): Partial<View> {
   return { form: withSaid(view.form, "retain", value) };
+}
+
+/** What a form says of keeping one longer, for those who have to be able to. */
+export const RETAIN_LONGER_NOTE = "Say when you may need to keep one for longer. People are told this too. Without it, no answer can be kept past its time.";
+const RETAIN_LONGER_EXAMPLE = "If there’s a complaint about it, until that is settled.";
+
+export function retainLongerPatch(view: View, value: string): Partial<View> {
+  return { form: withSaid(view.form, "retain_longer", value) };
 }
 
 const retainWords = (value: string): string => (value === "until_deleted" ? "Until we delete them" : formFormat("en-GB").bound("duration", value));
@@ -123,6 +131,17 @@ export function aboutSections({ view, onChange, openText }: { view: View; onChan
       },
     ],
   };
+  // Only a length of time can be gone past.
+  const keptLonger: SettingsSection[] = !kept.startsWith("P")
+    ? []
+    : [
+        {
+          id: "retain-longer",
+          title: "When You May Keep One Longer (Optional)",
+          footer: `${RETAIN_LONGER_NOTE} For example, “${RETAIN_LONGER_EXAMPLE}”`,
+          rows: [{ kind: "text", id: "retain-longer", label: "Kept longer when", value: typeof view.form?.retain_longer === "string" ? view.form.retain_longer : "", placeholder: "Kept longer when", grows: true, onChange: (value) => onChange(retainLongerPatch(view, value)) }],
+        },
+      ];
   const setLink = (i: number, change: ViewFormLink) => onChange(aboutPatch(view, "links", links.map((l, j) => (j === i ? { ...l, ...change } : l))));
   const goesNowhere = links.some((l) => l.address?.trim() && !addressOf(l.address)?.startsWith("https://"));
   const unfinished = links.some((l) => !l.address?.trim() || !l.title?.trim());
@@ -166,7 +185,7 @@ export function aboutSections({ view, onChange, openText }: { view: View; onChan
       ]
     : [];
   const [who, contact, why, ...optional] = ABOUT_FIELDS;
-  return [field(who!), field(contact!), field(why!), retain, ...optional.map(field), pages, ...longer];
+  return [field(who!), field(contact!), field(why!), retain, ...keptLonger, ...optional.map(field), pages, ...longer];
 }
 
 // ─── Text copied from a file ───

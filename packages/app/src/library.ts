@@ -4,10 +4,10 @@
 // a bundle back. No Node here: a React Native app passes its own TableFs.
 // `./node` runs the same over node:fs.
 
-import { readBundle, writeBundleTo, type ReadOptions, type TableFs } from "@workspace.sh/table-core/io";
-import type { BundleMeta, ParsedBundle, ParsedTable } from "@workspace.sh/table-core";
+import { joinPath, readBundle, writeBundleTo, type ReadOptions, type TableFs } from "@workspace.sh/table-core/io";
+import { finishSave, savingBegins, savingEnds, type BundleMeta, type EditEvent, type ParsedBundle, type ParsedTable } from "@workspace.sh/table-core";
 
-import { fromBundle, toBundle } from "./bundles.ts";
+import { bundleOf, fromBundle, tableNameOf, toBundle } from "./bundles.ts";
 
 export interface Library {
   /** Every table, keyed `bundle/table` as table-app keys them. */
@@ -25,6 +25,8 @@ export interface Library {
    * A bundle not named here is a folder, edited where it is.
    */
   singleFiles?: Record<string, string>;
+  /** The bundles whose last save was cut short, and was ended as they were opened: a single file is to be packed again. */
+  finished?: string[];
 }
 
 /** A bundle's key: its folder's name without `.table` (D37), unique among `taken`. */
@@ -34,6 +36,20 @@ export function bundleKey(path: string, taken: Set<string>): string {
   let key = base;
   for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
   return key;
+}
+
+/** End what a save of any of a bundle's tables was cut short in the middle of; whether there was one. One that can't be ended here (a folder only to read) is read as it is. */
+async function finishSavesIn(fs: TableFs, path: string): Promise<boolean> {
+  let any = false;
+  for (const entry of (await fs.list(joinPath(path, "tables"))) ?? []) {
+    if (!entry.directory) continue;
+    try {
+      if (await finishSave(fs, joinPath(path, "tables", entry.name))) any = true;
+    } catch (error) {
+      console.warn(`[table] the last save of ${entry.name} couldn't be ended:`, error);
+    }
+  }
+  return any;
 }
 
 /**
@@ -50,6 +66,7 @@ export async function openLibrary(fs: TableFs, paths: string[], held: Iterable<s
     taken.add(key);
     let bundle: ParsedBundle;
     try {
+      if (await finishSavesIn(fs, path)) (library.finished ??= []).push(key);
       bundle = await readBundle(fs, path, options);
     } catch (error) {
       library.problems[key] = [error instanceof Error ? error.message : String(error)];
@@ -72,6 +89,9 @@ export async function openLibrary(fs: TableFs, paths: string[], held: Iterable<s
  * Write one bundle of an app's tables back to where it was read from, by
  * core's writer (atomic per file, SPEC section 1). An app calls it after
  * edits; which bundles changed, and when to write, are the app's to say.
+ * `saving` is the edits it gives each table, by its key, as its history has
+ * them or will: said beside its files until both have them, so a save cut
+ * short is ended when the table is next opened.
  */
 export async function writeLibraryBundle(
   fs: TableFs,
@@ -79,10 +99,15 @@ export async function writeLibraryBundle(
   tables: Record<string, ParsedTable>,
   bundles: Record<string, BundleMeta>,
   key: string,
+  saving: Record<string, EditEvent[]> = {},
 ): Promise<void> {
   const path = library.paths[key];
   if (!path) throw new Error(`no path for bundle ${JSON.stringify(key)}`);
+  const mine = Object.keys(tables).flatMap((k) => (bundleOf(k) === key ? [[k, saving[k] ?? []] as const] : []));
+  const dirOf = (k: string) => joinPath(path, "tables", tableNameOf(k));
+  for (const [k, events] of mine) await savingBegins(fs, dirOf(k), events);
   await writeBundleTo(fs, path, toBundle(tables, bundles, key));
+  for (const [k, events] of mine) await savingEnds(fs, dirOf(k), events, "rows");
 }
 
 /**

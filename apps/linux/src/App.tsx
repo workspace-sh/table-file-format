@@ -627,7 +627,7 @@ export function App({
   const ownCopy = (path: string) => !!newFilesIn && path.startsWith(`${newFilesIn}/`);
   // A table's own folder, for its history: set below, where the paths are known.
   const historyDir = useRef<(key: string) => string | undefined>(() => undefined);
-  const { state, dispatch, display: shownDisplay, saving, flush } = useTableApp(() => {
+  const { state, dispatch, display: shownDisplay, saving, flush, front } = useTableApp(() => {
     // The examples, in newFilesIn, are the demo's own, and a reset puts them
     // back; a folder named on the command line or opened is the viewer's.
     const inExamples = (path: string) => !!newFilesIn && path.startsWith(`${newFilesIn}/`);
@@ -653,7 +653,7 @@ export function App({
     store,
     delayMs: SAVE_DELAY_MS,
     // Each bundle to where it is on disk. A reset holds writing while it puts the examples back.
-    write: async (bundles, tables, metas) => {
+    write: async (bundles, tables, metas, _closed, saving) => {
       if (resetting.current) return false;
       // A file closed: its index is let go, and the app's own copy of it (one in the examples' folder)
       // is removed. A folder of the viewer's own stays where it is.
@@ -666,7 +666,7 @@ export function App({
       }
       const held = bundles.filter((b) => !closed.includes(b));
       const paths = Object.fromEntries(held.map((b) => [b, pathOf(b)]).filter(([, p]) => p !== undefined) as [string, string][]);
-      await Promise.all(held.map((b) => saveBundle({ ...library, paths }, tables, metas, b)));
+      await Promise.all(held.map((b) => saveBundle({ ...library, paths }, tables, metas, b, saving)));
       await saveIndexed.current(held, tables);
     },
     // What was edited, added to the table's history in its folder. A table with nowhere on disk keeps it to write.
@@ -1045,6 +1045,8 @@ export function App({
         title="Tables"
         defaultWidth={1280}
         defaultHeight={800}
+        // Left, what's still to write is written; come back to, what couldn't be is tried again.
+        onNotifyIsActive={(active) => void front(active === true)}
         // What's still to write is written before the app goes, rather than
         // lost with the delay. If it can't be, the window stays and says
         // why; closing again quits anyway.

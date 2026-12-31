@@ -48,6 +48,7 @@ crm.table/
 │   │   ├── history/          OPTIONAL: the table's edit history, in one or more files (section 14)
 │   │   ├── answers.ndjson    OPTIONAL: when each form answer came, and its last day (section 4, "What is kept of an answer")
 │   │   ├── erased.ndjson     OPTIONAL: what was erased (section 15)
+│   │   ├── saving.ndjson     only during a save, or after one cut short (section 14)
 │   │   ├── held.ndjson       OPTIONAL: form entries held for review (section 4, "Held entries")
 │   │   ├── agreed.ndjson     OPTIONAL: what forms' consents said (section 4, "Text in a form")
 │   │   ├── attachments/      OPTIONAL
@@ -1393,6 +1394,10 @@ A form view asks for a new row, and shows none:
   until someone deletes it. It needs no field of the table's: an app that
   carries it out knows when an entry came from its own record of it ("What is
   kept of an answer", below).
+- `retain_longer` (with a `retain` that is a duration): plain text, at most
+  500 characters, that says when an entry may be kept longer than that. It's
+  told to people beside `retain`. Longer than 500, or not text, is as if
+  absent. Without it no entry the form takes can be kept past its last day.
 - `hold`: what holds an entry back for an owner to look at, as a list of
   rules, each with a `filter` written as a colour rule's is ("Colour rules"
   above): an entry that meets every condition of one rule is held. A rule
@@ -1616,7 +1621,8 @@ or multiple-choice questions can never take a large entry:
   included (section 15), and reaches no copy made before: a backup, an
   export, another person's device. One that doesn't tells the people who can
   edit the table that it's theirs to do. Neither tells the person filling in
-  a form that more than that happens.
+  a form that more than that happens. A device's clock can be wrong, so an app
+  that erases by itself MUST be sure of the day from more than that.
 
 **An entry**, as it travels from the person who made it to the table, is:
 
@@ -1804,18 +1810,27 @@ keeps one line for each answer its forms took, in `answers.ndjson`:
   entry and the form say different times, the shorter counts;
   `until_deleted` is no last day. A year or a
   month on is the same day of that month, or its last. After that
-  day the answer is erased (section 15, `expired`).
+  day the answer is erased (section 15, `expired`). A form given a shorter
+  `retain` gives the answers it has already an earlier `until`, counted the
+  same way, once whoever changes it has been told how many; one given a
+  longer `retain`, or `until_deleted`, changes none.
+- `longer` (optional): a later last day, for an answer somebody has kept
+  longer. It counts only where its sender was told that it might be: the
+  text under its `information` id, whose id it is, has a `retain_longer`.
+  Anywhere else a reader MUST ignore it, and a writer MUST NOT write one.
+  Taken back, it's `until` again. An app offers it to few: a workspace, to
+  those who manage it.
 - `information` (optional): which version of what the form tells people its
   sender was shown, by the id of its text, made as a consent's wording's is.
   The text is JSON with no spaces: `about` (its members in the table's order
-  above), `retain`, and `sections`, each its `title` and `text`; a member the
+  above), `retain`, `retain_longer`, and `sections`, each its `title` and `text`; a member the
   form hasn't is left out. A form with neither `about` nor `retain` has none.
   While the form still says it, whoever takes the entry keeps the text in
   `agreed.ndjson`, once, so it can be read after the form has changed.
 - Nothing in it is what the sender wrote, nor which questions they answered.
 - Where there are two lines for an `id` (a merge), the first is the answer's,
   with the **earliest** `until` either gives: a shorter promise already made
-  is kept.
+  is kept. The last line that has a `longer` gives it.
 - A line whose `id` is neither a row's nor held is an answer that was
   deleted. It's kept: the answer may be put back, and until it's erased the
   line is how an app knows never to take another copy of it. Erasing the
@@ -2790,6 +2805,8 @@ One JSON object per line, in the order written. Every event has:
 - `id` (string): unique within the file.
 - `at` (string): RFC 3339 UTC timestamp.
 - `by` (string, optional): who wrote it, a name or a `did:key`. Opaque to the format.
+- `found` (`true`, optional): nobody recorded this as they did it. A writer
+  found the table so, and `at` is when. Who did it isn't known.
 - `op` (string): what happened, below.
 - `row` (string): the row's `id`.
 
@@ -2849,6 +2866,20 @@ Rules:
 - **It keeps old values.** `from` and `delete`'s `values` hold data
   that has since been changed or removed, so removing a row or page
   does not remove it from history. Erasing does (section 15).
+- **A save cut short is ended.** The rows and the history are separate
+  files, and an app can be ended between them. A writer that keeps both
+  SHOULD first write the events it is about to save to `saving.ndjson`,
+  beside them, whole (written under another name, then renamed), and remove it
+  once both have them. A `page` event there MAY have `saved`: the text the
+  page's file has from an earlier save of the same burst, which is no part of
+  the event. A reader that finds one, and may write, SHOULD end
+  that save: add to the history the events it lacks, as they are, and make
+  each edit in the table where the table is still as it was before it. A value
+  that is neither what an edit found nor what it left was changed by something
+  else since: it stays, and the history is given an event that says so, with
+  `"found": true` and no `by`, as nothing tells who did it or just when. What
+  was erased is taken out of this file as out of the history, and never put
+  back. The file is no part of the table: a reader MAY ignore it.
 - **Something erased is one line, in `erased.ndjson`.** An app that shows
   history shows that line where the events were: what was erased, the day
   and why, and nothing it said.
@@ -2933,6 +2964,7 @@ In this order:
    - `held.ndjson`: the entry, or its field's value, with its `earlier` values
      and its reasons' `details`, which can quote one;
    - `answers.ndjson`: the line of an erased row;
+   - `saving.ndjson`: as `history/`;
    - `history/`: every event of an erased row; for a field, its `set`,
      `formula` and `note` events, and its value in an `insert`'s or a
      `delete`'s `values` and `cells`. An event of a kind the writer doesn't

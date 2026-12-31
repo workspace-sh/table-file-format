@@ -79,7 +79,7 @@ export function formInformation(form: FormDefinition, { words, format, facts, pr
     ...row(w.who, who),
     ...(contact ? [{ label: w.contact, text: contact, ...(reached ? { opens: reached } : {}) }] : []),
     ...row(w.why, why),
-    ...row(w.kept, !form.retain ? "" : form.retain === "until_deleted" ? w.untilDeleted : w.keptFor(format.bound("duration", form.retain))),
+    ...row(w.kept, !form.retain ? "" : form.retain === "until_deleted" ? w.untilDeleted : [w.keptFor(format.bound("duration", form.retain)), ...(form.retain_longer ? [w.mayKeepLonger(said(form.retain_longer))] : [])].join(". ")),
     ...row(w.law, said(about.law)),
     ...row(w.mustAnswer, said(about.must_answer)),
     ...row(w.passedOn, said(about.passed_on)),

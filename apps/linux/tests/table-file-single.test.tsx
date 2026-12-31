@@ -4,11 +4,11 @@ import { rootElement } from "@gtkx/react";
 import { cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { bundleToArchive } from "@workspace.sh/table-app";
 import { syncedSingleFiles } from "@workspace.sh/table-app/node";
-import { filesOfFolder, readTableArchive } from "@workspace.sh/table-core";
+import { filesOfFolder, parseEditLog, readTableArchive } from "@workspace.sh/table-core";
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { TableFile } from "@workspace.sh/table-gtk/embed";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -42,7 +42,14 @@ const companiesIn = async (path: string) => (await readTableArchive(new Uint8Arr
 const show = () => render(<AdwApplication><AdwApplicationWindow defaultWidth={1000} defaultHeight={700}><TableFile path={file} at={{ address: `${file}#table=companies`, n: 1 }} /></AdwApplicationWindow></AdwApplication>, { container: rootElement });
 
 async function rename(from: string, to: string) {
-  await clickFresh(async () => (await screen.findAllByText(from)).find((w) => w.getMapped())!);
+  // The table is read before it's on screen: the label is there to find a moment before it can be clicked.
+  const onScreen = () =>
+    waitFor(async () => {
+      const label = (await screen.findAllByText(from)).find((w) => w.getMapped());
+      expect(label, `“${from}” on screen`).toBeDefined();
+      return label!;
+    });
+  await clickFresh(onScreen);
   const entry = (await screen.findByDisplayValue(from)) as Gtk.Entry;
   await userEvent.clear(entry);
   await userEvent.type(entry, to);
@@ -98,5 +105,50 @@ describe("a single-file .table as a document, on Linux", () => {
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Try Again" }));
     await waitFor(async () => expect(await companiesIn(file)).toContain("Atlas Shipping"), { timeout: 15000 });
     await waitFor(() => expect(screen.queryByText("Your changes aren’t saved yet")).toBeNull());
+  }, 60_000);
+
+  it("a history that can't be written, though the table is: said once, and written when the window is come back to", async () => {
+    await show();
+    await screen.findAllByText("Atlas Freight");
+    const work = readdirSync(join(dir, "xdg-cache"), { recursive: true, encoding: "utf8" }).find((at) => at.endsWith("tables/companies"))!;
+    const history = join(dir, "xdg-cache", work, "history.ndjson");
+    if (!existsSync(history)) writeFileSync(history, "");
+    chmodSync(history, 0o444);
+    const edits = () => readFileSync(history, "utf8").split("\n").filter((line) => line.includes("Atlas Shipping")).length;
+
+    await rename("Atlas Freight", "Atlas Shipping");
+    await waitFor(() => screen.findByText("Your changes aren’t saved yet"), { timeout: 15000 });
+    await waitFor(async () => expect(await companiesIn(file)).toContain("Atlas Shipping"), { timeout: 15000 });
+    expect(screen.queryAllByText("Your changes aren’t saved yet")).toHaveLength(1);
+    expect(edits()).toBe(0);
+
+    chmodSync(history, 0o644);
+    const page = (await screen.findAllByName("table-file"))[0]!;
+    page.setStateFlags(Gtk.StateFlags.BACKDROP, false);
+    page.unsetStateFlags(Gtk.StateFlags.BACKDROP);
+    await waitFor(() => expect(edits()).toBe(1), { timeout: 15000 });
+    await waitFor(() => expect(screen.queryByText("Your changes aren’t saved yet")).toBeNull());
+    expect((await readTableArchive(new Uint8Array(readFileSync(file)))).tables.companies!.history).toContain("Atlas Shipping");
+  }, 60_000);
+
+  it("a page being typed in when its window is left: its history is written then, not once it has been still", async () => {
+    const folder = join(dir, "projects.table");
+    cpSync(join(fixturesDir()!, "projects.table"), folder, { recursive: true, dereference: true });
+    const history = join(folder, "tables", "projects", "history.ndjson");
+    const events = () => (existsSync(history) ? parseEditLog(readFileSync(history, "utf8")).events : []);
+    await render(<AdwApplication><AdwApplicationWindow defaultWidth={1000} defaultHeight={700}><TableFile path={folder} at={{ address: `${folder}#table=projects&row=1h38m5st7rwanz3hyjb6dy8igr`, n: 1 }} /></AdwApplicationWindow></AdwApplication>, { container: rootElement });
+    const page = await waitFor(async () => {
+      const view = (await screen.findAllByRole(Gtk.AccessibleRole.TEXT_BOX)).find((w) => w instanceof Gtk.TextView);
+      expect(view).toBeDefined();
+      return view as Gtk.TextView;
+    });
+    await userEvent.type(page, " Typed as the window went.");
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(events()).toEqual([]);
+
+    const drawn = (await screen.findAllByName("table-file"))[0]!;
+    drawn.setStateFlags(Gtk.StateFlags.BACKDROP, false);
+    await waitFor(() => expect(events().map((e) => e.op)).toEqual(["page"]), { timeout: 15000 });
+    expect(JSON.stringify(events()[0])).toContain("Typed as the window went.");
   }, 60_000);
 });

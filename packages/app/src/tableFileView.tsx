@@ -32,12 +32,14 @@ import type { Library } from "./library.ts";
 import { LayoutView } from "./layoutView.tsx";
 import { useEmbeddedTable } from "./react.ts";
 import type { IndexDatabase } from "./indexHost.ts";
+import { useFront } from "./useFront";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
 import { nextTableName, startOf } from "./creating.ts";
 import { filteredRows, type FilteredRows } from "./filteredRows.ts";
 import { floodedForm, isReview, offeredName, waitingCount } from "./review.ts";
+import { answerKept } from "./answerKept.ts";
 import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
 
@@ -228,6 +230,8 @@ export interface TableFileViewProps {
    * is here may. `title`: what it is, for the host to say.
    */
   erase?: (what: { table: string; row: string; field?: string }[], title: string) => void;
+  /** Whether whoever this is may keep an answer past its last day, where its sender was told that it might be. */
+  keepsLonger?: boolean;
   /** Pictures on the web, asked for by a gallery: the host's consent to load from a site, and its way to ask (ViewProps). */
   remoteImages?: ViewProps["remoteImages"];
 }
@@ -259,7 +263,7 @@ function alertAsk(confirm: Confirm, answer: (response: string) => void) {
   );
 }
 
-function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, textFiles, optionsInBar, erase }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
+function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask, chrome, onChrome, index, formulaSyntax, saveRowsWhen, flush, attach, discardAttachments, onCopyText, remoteImages, textFiles, optionsInBar, erase, keepsLonger }: Omit<TableFileViewProps, "read"> & { shown: EmbedShown }) {
   // Asked for from the host's bar, for the view to answer.
   const [asked, setAsked] = useState({ add: 0, answers: 0 });
   // Raised by a form's +: its settings, with a question being added.
@@ -291,7 +295,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         : files,
     [files, index, later],
   );
-  const { state, dispatch, derived, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  const { state, dispatch, front, derived, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  useFront(front);
   const indexed = useIndexedTables({
     state,
     dispatch,
@@ -316,6 +321,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     let running: Promise<void> = Promise.resolve();
     flush.current = () => {
       running = running.then(async () => {
+        await front(false);
         const waited = writtenWaits.current;
         await flushIndexed.current?.();
         if (!waited) return;
@@ -328,7 +334,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     return () => {
       flush.current = null;
     };
-  }, [flush, files]);
+  }, [flush, files, front]);
   useEffect(() => {
     if (index?.first) indexed.hold(index.first);
     // Once: what reading the file gave.
@@ -450,6 +456,15 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     else if (link) onOpenLink?.(link);
   };
 
+  // How long each answer is kept, said wherever it's shown, and pressed for more.
+  const mayKeep = keepsLonger === true && !editsOff;
+  const kept = useMemo(
+    () => ({
+      of: (rowId: string) => answerKept(derived.stored, rowId, { ...(locale ? { locale } : {}) }),
+      open: (rowId: string) => dispatch({ type: "answerKept", rowId, may: mayKeep, ...(locale ? { locale } : {}) }),
+    }),
+    [derived.stored, locale, dispatch, mayKeep],
+  );
   const askToErase = (what: { row: string; field?: string }[]) => {
     const question = erasing(derived.stored, what);
     questions(question, (response) => {
@@ -609,6 +624,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         {...(editsOff ? {} : reviewing ? reviewCallbacks(dispatch) : callbacks)}
         {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows } : {})}
         {...(erase && !editsOff ? { onErase: askToErase } : {})}
+        kept={kept}
         {...(view.layout === "form" && !editsOff && !reviewing ? { onAddQuestion: addQuestion } : {})}
         {...(attach && !editsOff && !reviewing ? { onAttachFile: attachFile } : {})}
         // Away from the table, a row opens whole: a card, an event, a list's row, an answer.
@@ -662,6 +678,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           }}
           onDelete={() => dispatch({ type: "deleteRow", rowId: edited.id })}
           {...(erase ? { onErase: () => askToErase([{ row: edited.id }]) } : {})}
+          {...(kept.of(edited.id) ? { kept: { label: kept.of(edited.id)!.label, open: () => { setEditing(null); kept.open(edited.id); } } } : {})}
           onClose={() => setEditing(null)}
         />
       ) : null}
