@@ -360,6 +360,12 @@ export function embedFilesWith(fs: TableFs): EmbeddedTableFiles {
   };
 }
 
+/** What was read of a `.table` from its working folder, as the single file it is (`file`): by which it is told when that is erased whole. */
+export function ofSingleFile(read: EmbedRead, file: string): EmbedRead {
+  if (read.kind !== "shown") return read;
+  return { ...read, library: { ...read.library, singleFiles: { [bundleOf(read.key)]: file } } };
+}
+
 /** Where a bundle is on disk, as a person knows it: a single file's own path, else its folder. */
 const fileOf = (library: Library, bundle: string): string | undefined => library.singleFiles?.[bundle] ?? library.paths[bundle];
 

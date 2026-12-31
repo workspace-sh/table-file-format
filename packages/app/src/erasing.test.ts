@@ -301,6 +301,14 @@ test("the app's own folders of large tables forget it: one that is closed goes, 
     await after.forgetErased(erased);
     assert.deepEqual(readdirSync(home), [second]);
     await after.forgetErased(erased);
+    // Erased whole: a copy that has most of the rows it's known by goes, open or not; one of another table stays.
+    const open = after.openIndexDatabase(second.replace(/\.table$/, ""));
+    await open.ensure("t", schema);
+    const known = (rows: string[]) => new Map([["t", rows.map((row) => ({ id: row, row, on: "", reason: "chosen" as const }))]]);
+    await after.forgetErased(known(["y1", "not-here", "nor-this"]), true);
+    assert.deepEqual(readdirSync(home), [second]);
+    await after.forgetErased(known(["y1", "y2", "deleted-since"]), true);
+    assert.deepEqual(readdirSync(home), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
