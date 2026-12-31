@@ -18,6 +18,7 @@ import { basename } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EmbeddedContext } from "./embedded.js";
+import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
 import { TableDialogs } from "./TableDialogs.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
@@ -233,7 +234,7 @@ function Shown({
       await saveIndexed.current([bundle], tables);
     },
   };
-  const { state, dispatch, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale);
+  const { state, dispatch, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale);
   useShowsSingleFiles(shown.library);
   // One index per folder, shared with every other view of this file (the file opened as a document, another embed).
   const sharedOpen = useMemo(() => sharedIndexHosts(openIndex), [openIndex]);
@@ -290,7 +291,7 @@ function Shown({
     <DisplaySettingsProvider value={display}>
       <EmbeddedContext.Provider value={embedded}>
         {/* Undo and redo here are the table's own: the keys don't reach the document around it. */}
-        <GtkBox ref={frame} heightRequest={height} cssClasses={gutter > 0 ? [overMargins(gutter)] : []} controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
+        <GtkBox ref={frame} heightRequest={height} cssClasses={gutter > 0 ? [overMargins(gutter)] : []} onStateFlagsChanged={(was, self) => frontOfWindow(was, self, front)} controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
           {table.indexed ? (
             // A table this large is read through its bundle's index, shared with the file opened as a document.
             <IndexedView

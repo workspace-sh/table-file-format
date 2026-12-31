@@ -24,6 +24,7 @@ import { useIndexedTables, type IndexedTablesDatabase } from "./useIndexedTables
 import { LayoutView } from "./layoutView.tsx";
 import { rowTitleFor } from "./edits.ts";
 import { askName } from "./askName";
+import { useFront } from "./useFront";
 import { viewerLocale, withViewerLocale } from "./displaySettings.ts";
 import { previewLinkAddress, previewLinked, previewRows, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { usePreviewHandover, type Place } from "./embedHandover.ts";
@@ -269,7 +270,8 @@ function Shown({
         : files,
     [files, index],
   );
-  const { state, dispatch, saving, flush, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  useFront(front);
   // Each change of whether its edits are written, told to the host.
   const told = useRef(onSaving);
   told.current = onSaving;

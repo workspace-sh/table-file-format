@@ -32,6 +32,7 @@ import type { Library } from "./library.ts";
 import { LayoutView } from "./layoutView.tsx";
 import { useEmbeddedTable } from "./react.ts";
 import type { IndexDatabase } from "./indexHost.ts";
+import { useFront } from "./useFront";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
@@ -285,7 +286,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         : files,
     [files, index, later],
   );
-  const { state, dispatch, derived, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  const { state, dispatch, front, derived, display, tableName, related, callbacks } = useEmbeddedTable(shown, writing, locale);
+  useFront(front);
   const indexed = useIndexedTables({
     state,
     dispatch,
@@ -310,6 +312,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     let running: Promise<void> = Promise.resolve();
     flush.current = () => {
       running = running.then(async () => {
+        await front(false);
         const waited = writtenWaits.current;
         await flushIndexed.current?.();
         if (!waited) return;
@@ -322,7 +325,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     return () => {
       flush.current = null;
     };
-  }, [flush, files]);
+  }, [flush, files, front]);
   useEffect(() => {
     if (index?.first) indexed.hold(index.first);
     // Once: what reading the file gave.

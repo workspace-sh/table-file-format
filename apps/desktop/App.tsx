@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { html, css } from "react-strict-dom";
-import { ScrollView, Settings } from "react-native";
+import { AppState, ScrollView, Settings } from "react-native";
 // Gesture handler root view enables RNGH's native gesture recognizers
 // for the entire subtree. Required once per app at the root.
 import "react-native-gesture-handler";
@@ -527,7 +527,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   const saveIndexed = useRef<(tables: Record<string, ParsedTable>) => Promise<unknown>>(async () => {});
   // A single file's working folder packed back into it after a write (folders.ts), set once its hook is made below.
   const packDocuments = useRef<(bundles: string[]) => Promise<void>>(async () => {});
-  const { state, dispatch, display: shownDisplay, saving, flush } = useTableApp(
+  const { state, dispatch, display: shownDisplay, saving, flush, front } = useTableApp(
     () => {
       const saved = loadSaved(store);
       const initial = saved ? withNewFixtures(saved, EXAMPLES) : EXAMPLES;
@@ -595,8 +595,14 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
     ]);
   }, [saving, flush]);
   // macOS may end an app at once (sudden termination) unless it says it has
-  // unsaved work; while anything is left to write, it says so.
-  useEffect(() => setUnsaved(state.dirty.length > 0), [state.dirty]);
+  // unsaved work; while anything is left to write, history too, it says so.
+  const unwritten = state.dirty.length > 0 || Object.keys(state.editLog.pending).length > 0 || Object.keys(state.editLog.pages).length > 0;
+  useEffect(() => setUnsaved(unwritten), [unwritten]);
+  // Another app comes to the front: what's left is written then. Back at it, what couldn't be is tried again.
+  useEffect(() => {
+    const heard = AppState.addEventListener("change", (next) => void front(next === "active"));
+    return () => heard.remove();
+  }, [front]);
   // Quitting writes what's left first. If that fails, the app stays open
   // and says so; quitting again tries once more, then quits whatever happens.
   useEffect(
