@@ -205,3 +205,20 @@ for (const [way, applyChanges] of WAYS) {
   });
 }
 
+
+test("many rows put in at once land where each would alone: after the row each names, first, or last where there's none by that name", () => {
+  let seed = 5;
+  const int = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const start = bundle([row("a", "A"), row("b", "B"), row("c", "C")], { heldEntries: [{ id: "n7", form: "f", at: "2026-12-01T00:00:00Z", reasons: [], row: { id: "n7" } }] });
+  const inserts = Array.from({ length: 300 }, (_, i) => {
+    const place = int(10);
+    const after = place === 0 ? null : place === 1 ? "nobody" : place < 4 ? ["a", "b", "c"][int(3)]! : `n${int(i + 1)}`;
+    return { op: "insert" as const, table: "tasks", row: `n${i % 290}`, values: row(`n${i % 290}`, `N${i}`), after, ...(i % 50 === 0 ? { page: `page ${i}`, cells: [{ id: `n${i % 290}`, field: "title", note: `${i}` }] } : {}) };
+  });
+  const alone = inserts.reduce((b, c) => inMemory(b, [c]), start);
+  assert.deepEqual(inMemory(start, inserts), alone);
+  assert.equal(alone.tables.tasks!.rows.length, 293);
+  // A file made by hand with one id twice: as it was.
+  const twice = bundle([row("a", "A"), row("a", "A again"), row("b", "B")]);
+  assert.deepEqual(inMemory(twice, inserts), inserts.reduce((b, c) => inMemory(b, [c]), twice));
+});

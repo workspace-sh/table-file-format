@@ -371,6 +371,54 @@ export function diffBundle(before: ParsedBundle, after: ParsedBundle, options: {
   return out;
 }
 
+/** From how many rows put in one after another on, their places are found all together. */
+const MANY_INSERTS = 64;
+
+/** Put rows in, in this order, each as one alone is: after the row it names, first where that's null, last where there's none by that name; one there already stays as it is. */
+function placeMany(table: ParsedTable, inserts: readonly { row: string; values: Row; after: string | null; page?: string; cells?: CellFormula[] }[]): void {
+  // Each row's next, so a row is put in without moving the others.
+  const byId = new Map<string, { row: Row; next: string | null }>();
+  let first: string | null = null;
+  let last: string | null = null;
+  const put = (row: Row, after: string | null) => {
+    const at = after === null ? null : byId.has(after) ? after : last;
+    const next = at === null ? first : byId.get(at)!.next;
+    byId.set(row.id, { row, next });
+    if (at === null) first = row.id;
+    else byId.get(at)!.next = row.id;
+    if (next === null) last = row.id;
+  };
+  for (const row of table.rows) {
+    // Two rows with one id (a file made by hand): what the map can't hold is placed one at a time.
+    if (byId.has(row.id)) return void inserts.forEach((c) => table.rows.some((r) => r.id === c.row) || takeIn(table, c));
+    put(row, last);
+  }
+  for (const c of inserts) {
+    if (byId.has(c.row)) continue;
+    put(copy(c.values), c.after);
+    besideRow(table, c);
+  }
+  const rows: Row[] = [];
+  for (let id = first as string | null; id !== null; ) {
+    const node: { row: Row; next: string | null } = byId.get(id)!;
+    rows.push(node.row);
+    id = node.next;
+  }
+  table.rows = rows;
+}
+
+function takeIn(table: ParsedTable, change: { row: string; values: Row; after: string | null; page?: string; cells?: CellFormula[] }): void {
+  placeAfter(table.rows, copy(change.values), change.after);
+  besideRow(table, change);
+}
+
+/** What comes in with a row: its page and its cells' lines. A held entry with its id is added by it, and goes. */
+function besideRow(table: ParsedTable, change: { row: string; page?: string; cells?: CellFormula[] }): void {
+  if (table.heldEntries?.some(e => e.id === change.row)) table.heldEntries = table.heldEntries.filter(e => e.id !== change.row);
+  if (change.page !== undefined) (table.bodies ??= {})[change.row] = change.page;
+  if (change.cells?.length) table.cells = [...(table.cells ?? []), ...copy(change.cells)];
+}
+
 function placeAfter(rows: Row[], row: Row, after: string | null): void {
   const at = after === null ? -1 : rows.findIndex(r => r.id === after);
   // Its neighbour has gone: the end, the same place on every device.
@@ -492,13 +540,19 @@ export function applySettled(bundle: ParsedBundle, changes: readonly SettledChan
         break;
       }
       case "insert": {
+        // Many in a row (the rest of a large table, come at once): each found its place by looking through every row,
+        // which for half of 100,000 rows took 50 seconds.
+        const run: Extract<SettledChange, { op: "insert" }>[] = [change];
+        for (let next = changes[i + run.length]; next?.op === "insert" && next.table === name; next = changes[i + run.length]) run.push(next);
+        if (run.length >= MANY_INSERTS) {
+          placeMany(table, run);
+          for (const c of run) removed.delete(removedKey(name, c.row));
+          i += run.length - 1;
+          break;
+        }
         if (table.rows.some(r => r.id === change.row)) break;
-        // A held entry with its id is added by this: it goes.
-        if (table.heldEntries?.some(e => e.id === change.row)) table.heldEntries = table.heldEntries.filter(e => e.id !== change.row);
         removed.delete(removedKey(name, change.row));
-        placeAfter(table.rows, copy(change.values), change.after);
-        if (change.page !== undefined) (table.bodies ??= {})[change.row] = change.page;
-        if (change.cells?.length) table.cells = [...(table.cells ?? []), ...copy(change.cells)];
+        takeIn(table, change);
         break;
       }
       case "delete": {
