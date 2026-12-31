@@ -369,6 +369,8 @@ function BodyRow({
   onMergeCells,
   onUnmergeCells,
   onAddToTable,
+  onMenuOpen,
+  onMenuClosed,
   menuRef,
   frozen,
   tint = [],
@@ -396,6 +398,9 @@ function BodyRow({
   onHideRow?: (rowId: string) => void;
   onMergeCells?: () => void;
   onUnmergeCells?: () => void;
+  /** The row's menu is about to open: on the widget pointed at, or, from the keyboard, on the selected cell. Answers the cell. */
+  onMenuOpen?: (at?: Gtk.Widget | null) => Gtk.Widget | null | void;
+  onMenuClosed?: () => void;
   /** How to open the row's menu (from the keyboard), or null as the row goes. */
   menuRef?: (open: (() => void) | null) => void;
   /** The row's first column, when it stays put while the rest scroll sideways: laid over the row's start. */
@@ -405,19 +410,18 @@ function BodyRow({
   children: ReactNode;
 }) {
   const button = useRef<Gtk.MenuButton | null>(null);
-  // Made once it's asked for, and opened as soon as it's there.
-  const [made, setMade] = useState(false);
-  const opening = useRef(false);
-  const open = () => {
-    if (made) return void button.current?.popup();
-    opening.current = true;
-    setMade(true);
+  // Made once it's asked for, and opened once it has what applies to the cell it was asked for on. How many times it was.
+  const [asked, setAsked] = useState(0);
+  const made = asked > 0;
+  const place = useRef<Gdk.Rectangle | null>(null);
+  const open = (at?: Gtk.Widget | null, x = 0, y = 0) => {
+    const cell = onMenuOpen?.(at);
+    place.current = at === undefined ? placeIn(cell, button.current) : pointOf(x, y);
+    setAsked((n) => n + 1);
   };
   useEffect(() => {
-    if (!made || !opening.current) return;
-    opening.current = false;
-    button.current?.popup();
-  }, [made]);
+    if (asked > 0) popupAt(button.current, place.current);
+  }, [asked]);
   const openNow = useRef(open);
   openNow.current = open;
   // In the table's map of rows' menus under the row it is now: a place given another row is given another menuRef.
@@ -433,7 +437,7 @@ function BodyRow({
   return (
     <GtkOverlay
       halign={Gtk.Align.START}
-      controllers={<GtkGestureClick button={3} onPressed={open} />}
+      controllers={<GtkGestureClick button={3} onPressed={(_n, x, y, self) => open(self.getWidget()?.pick(x, y, Gtk.PickFlags.DEFAULT) ?? null, x, y)} />}
       actionGroups={
         <GSimpleActionGroup
           prefix="row"
@@ -469,6 +473,7 @@ function BodyRow({
           popover={
             made ? (
             <GtkPopoverMenu
+              onClosed={() => onMenuClosed?.()}
               flags={Gtk.PopoverMenuFlags.NESTED}
               hasArrow={false}
               menuModel={<GMenu items={rowMenu(rowActions(rowId, { onOpenBody, hasBody, ...(canInsert ? { onInsertRow } : {}), onFitRow, onResetRowHeight, onDeleteRow, ...(onEraseRow ? { onEraseRow } : {}), ...(onEraseCell ? { onEraseCell } : {}), ...(onAddToTable ? { onAddToTable } : {}), ...(onCellNote ? { onCellNote } : {}), ...(onHideRow ? { onHideRow } : {}), ...(onMergeCells ? { onMergeCells } : {}), ...(onUnmergeCells ? { onUnmergeCells } : {}) }))} />}
@@ -482,6 +487,33 @@ function BodyRow({
       <GtkBox halign={Gtk.Align.START} cssClasses={[styles.bodyRow, ...tint]}>{children}</GtkBox>
     </GtkOverlay>
   );
+}
+
+const pointOf = (x: number, y: number) => new Gdk.Rectangle({ x: Math.round(x), y: Math.round(y), width: 1, height: 1 });
+
+/** Where `widget` is, from the corner of `from`; null when it isn't drawn. */
+function placeIn(widget: Gtk.Widget | null | undefined | void, from: Gtk.Widget | null): Gdk.Rectangle | null {
+  if (!widget || !from) return null;
+  const [drawn, at] = widget.computeBounds(from);
+  if (!drawn) return null;
+  return new Gdk.Rectangle({ x: Math.round(at.getX()), y: Math.round(at.getY()), width: Math.round(at.getWidth()), height: Math.round(at.getHeight()) });
+}
+
+/**
+ * Open the menu a hidden button has at `at`, from the button's own corner, which is that of what it's laid over:
+ * where the pointer is, or the cell the keyboard is on. With nowhere, at the button.
+ */
+function popupAt(button: Gtk.MenuButton | null, at: Gdk.Rectangle | null): void {
+  const menu = button?.getPopover();
+  if (!button || !menu) return;
+  menu.setHalign(Gtk.Align.START);
+  menu.setPointingTo(at ?? pointOf(0, 0));
+  button.popup();
+}
+
+/** Whether `widget` is `of`, or in it. */
+function within(widget: Gtk.Widget | null, of: Gtk.Widget | undefined): boolean {
+  return !!widget && !!of && (widget === of || widget.isAncestor(of));
 }
 
 /** The menu's action for each of table-ui/shared's actions on a group's rows. */
@@ -503,7 +535,7 @@ function GroupMenu({ actions, children }: { actions: { id: string; label: string
   ].filter((s) => s.section.length > 0);
   return (
     <GtkOverlay
-      controllers={<GtkGestureClick button={3} onPressed={() => button.current?.popup()} />}
+      controllers={<GtkGestureClick button={3} onPressed={(_n, x, y) => popupAt(button.current, pointOf(x, y))} />}
       actionGroups={
         <GSimpleActionGroup
           prefix="group"
@@ -1379,6 +1411,10 @@ export function TableView({
   // what each key does is table-ui/shared's gridKey, as the web's is.
   const cells = useRef(new Map<string, Gtk.Box>());
   const [focusedCell, setFocusedCell] = useState<string | null>(null);
+  // The cell a row's menu was opened on, for what the menu does to a cell: opening it takes the
+  // keyboard from the cell, so by then none is focused. Kept once the menu closes, which is
+  // before what was chosen in it is done; marked as selected only while it's open.
+  const [menuCell, setMenuCell] = useState<{ key: string; open: boolean } | null>(null);
   const tellFocus = useRef(onFocusCell);
   tellFocus.current = onFocusCell;
   useEffect(() => {
@@ -1701,6 +1737,9 @@ export function TableView({
     const rowHeight = awaited ? layout.heightOf(index) - ROW_RULE - (groupEnds.has(index) ? ADD_ROW_HEIGHT + ROW_RULE : 0) : heightOf(row.id);
     const lines = linesFor(rowHeight);
     const colors = colorsOf(row);
+    // The field its menu is about: of the cell the menu was opened on, or, on none, of the selected one.
+    const menuKey = menuCell?.key ?? focusedCell;
+    const menuField = menuKey?.startsWith(`${row.id}\u0000`) ? menuKey.slice(row.id.length + 1) : null;
     const bodyCell = (name: string, i: number) => {
           const field = fieldMap.get(name);
           const xalign = xalignOf(effectiveAlign(field));
@@ -1712,7 +1751,7 @@ export function TableView({
               classes={[
                 ...(openFormula?.name === name ? [styles.formulaColumn] : []),
                 ...(inputCells.has(`${row.id}\u0000${name}`) ? [styles.formulaInput] : []),
-                ...(focusedCell === cellKey(row.id, name) ? [styles.selectedCell] : []),
+                ...(focusedCell === cellKey(row.id, name) || (menuCell?.open && menuCell.key === cellKey(row.id, name)) ? [styles.selectedCell] : []),
                 ...(problemCells?.has(cellKey(row.id, name)) ? [styles.problemCell] : []),
                 ...tintClass(colors.cells[name], dark),
                 ...(ownNote(cellFormulas, row.id, name, row) !== undefined ? [styles.noted] : []),
@@ -1849,20 +1888,27 @@ export function TableView({
         onOpenBody={onOpenBody}
         onDeleteRow={onDeleteRow}
         {...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {})}
-        {...(onErase && focusedCell?.startsWith(`${row.id}\u0000`) ? { onEraseCell: () => onErase([{ row: row.id, field: focusedCell.slice(row.id.length + 1) }]) } : {})}
+        {...(onErase && menuField !== null && !fieldMap.get(menuField)?.computed ? { onEraseCell: () => onErase([{ row: row.id, field: menuField }]) } : {})}
         {...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {})}
         onInsertRow={onInsertRow}
         onFitRow={sizesRows ? fitRow : undefined}
         onResetRowHeight={sizesRows && view.rowHeights?.[row.id] !== undefined ? resetRowHeight : undefined}
         {...(sizesRows && onUpdateView ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {})}
-        {...(coords && sheet && onAskMerge && onUnmerge && focusedCell?.startsWith(`${row.id}\u0000`)
-          ? mergeOver(view, focusedCell.slice(row.id.length + 1), row.id, fields, sheet.order) !== -1
-            ? { onUnmergeCells: () => onUnmerge(row.id, focusedCell.slice(row.id.length + 1)) }
-            : { onMergeCells: () => onAskMerge(row.id, focusedCell.slice(row.id.length + 1)) }
+        {...(coords && sheet && onAskMerge && onUnmerge && menuField !== null
+          ? mergeOver(view, menuField, row.id, fields, sheet.order) !== -1
+            ? { onUnmergeCells: () => onUnmerge(row.id, menuField) }
+            : { onMergeCells: () => onAskMerge(row.id, menuField) }
           : {})}
-        {...(onAskCellNote && focusedCell?.startsWith(`${row.id}\u0000`)
-          ? { onCellNote: () => onAskCellNote(row.id, focusedCell.slice(row.id.length + 1), ownNote(cellFormulas, row.id, focusedCell.slice(row.id.length + 1), row)) }
+        {...(onAskCellNote && menuField !== null
+          ? { onCellNote: () => onAskCellNote(row.id, menuField, ownNote(cellFormulas, row.id, menuField, row)) }
           : {})}
+        onMenuOpen={(at) => {
+          const name = at === undefined ? null : (fields.find((f) => within(at, cells.current.get(cellKey(row.id, f)))) ?? null);
+          const key = at === undefined ? focusedCell : name === null ? null : cellKey(row.id, name);
+          setMenuCell(key === null ? null : { key, open: true });
+          return key === null ? null : cells.current.get(key);
+        }}
+        onMenuClosed={() => setMenuCell((was) => was && { ...was, open: false })}
         menuRef={(open) => {
           if (open) rowMenus.current.set(row.id, open);
           else rowMenus.current.delete(row.id);
