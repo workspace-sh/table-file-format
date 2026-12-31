@@ -1,7 +1,9 @@
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkScrolledWindow, GtkWindow } from "@gtkx/jsx/gtk";
 import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
-import { parseEditLog } from "@workspace.sh/table-core";
+import { diffBundle, parseEditLog, removeErasedTable, type BundleChange } from "@workspace.sh/table-core";
+import { readBundle } from "@workspace.sh/table-core/io";
+import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { parseTable } from "@workspace.sh/table-core/parser";
 import { EMBED_MAX_HEIGHT, indexHostUsers, readEmbed, TableEmbed, TableFile } from "@workspace.sh/table-gtk/embed";
 import { bundleToArchive, toBundle } from "@workspace.sh/table-app";
@@ -804,5 +806,45 @@ describe("a table edited in a document", () => {
     expect(pageHistory()).toEqual([]);
     await cleanup();
     await waitFor(() => expect(pageHistory()).toMatchObject([{ op: "page", row: "1h38m5st7rwanz3hyjb6dy8igr", from: before }]));
+  });
+});
+
+describe("changes made elsewhere to an embedded table", () => {
+  it("are applied where it stands: what was erased on another device goes from the page", async () => {
+    const path = join(root, "tables", "projects.table");
+    const heard = new Map<string, (changes: BundleChange[]) => void>();
+    const onChanges = (at: string, hear: (changes: BundleChange[]) => void) => {
+      heard.set(at, hear);
+      return () => void heard.delete(at);
+    };
+    await render(
+      <GtkWindow defaultWidth={900} defaultHeight={700}>
+        <TableEmbed address="../tables/projects.table#table=projects&embed=1" baseDir={docs} within={root} onChanges={onChanges} />
+      </GtkWindow>,
+    );
+    await screen.findByText("Workspace v1");
+    const before = await readBundle(nodeFs, path);
+    const after = structuredClone(before);
+    after.tables["projects"]!.rows = after.tables["projects"]!.rows.filter((r) => r["title"] !== "Workspace v1");
+    // Said of the file it was read from.
+    await act(() => heard.get(path)!(diffBundle(before, after)));
+    await waitFor(() => expect(screen.queryByText("Workspace v1")).toBeNull());
+    await screen.findByText("Table file format spike");
+    // And no longer listened for once it's gone.
+    await cleanup();
+    expect(heard.size).toBe(0);
+  });
+
+  it("offers no Open for one erased whole", async () => {
+    const path = join(root, "tables", "projects.table");
+    await render(
+      <GtkWindow defaultWidth={900} defaultHeight={700}>
+        <TableEmbed address="../tables/projects.table#table=projects&embed=1" baseDir={docs} within={root} onOpen={() => {}} />
+      </GtkWindow>,
+    );
+    await screen.findByName("table-embed-open");
+    await act(async () => void (await removeErasedTable(path, async () => rmSync(path, { recursive: true }))));
+    await screen.findByText("“projects” was erased.");
+    expect(screen.queryByName("table-embed-open")).toBeNull();
   });
 });

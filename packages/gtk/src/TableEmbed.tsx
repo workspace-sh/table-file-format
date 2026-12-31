@@ -10,7 +10,7 @@ import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
-import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, isGone, keptOf, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
+import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, isGone, keptOf, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, writingAfter, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
 import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
 import { useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { DisplaySettingsProvider, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -26,7 +26,7 @@ import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { IndexedView } from "./indexed/IndexedView.js";
 import { sharedIndexHosts } from "./indexed/sharedHosts.js";
 import { useIndexedTables } from "./indexed/useIndexedTables.js";
-import { formatAddress, formQuestionList, textDirection, type ParsedTable, type Row } from "@workspace.sh/table-core";
+import { formatAddress, formQuestionList, textDirection, type BundleChange, type ParsedTable, type Row } from "@workspace.sh/table-core";
 import { styles } from "./theme.js";
 
 const overs = new Map<number, string>();
@@ -78,6 +78,12 @@ export interface TableEmbedProps extends EmbedTarget {
    * and read when it's pressed or scrolled. Absent: it's read.
    */
   previews?: PreviewStore;
+  /**
+   * Hear the changes made to the file at `path` (a single file's own path, else its folder) by anything but the
+   * views here: another device, a share's guest, another app. Each set, already in the files, is applied where the
+   * table stands. Returns the way to stop. Absent: it's shown as it was read.
+   */
+  onChanges?: (path: string, hear: (changes: BundleChange[]) => void) => () => void;
   /** A bundle's index, for a table too large to hold in memory: in a worker of its own unless given (a test's, in this thread). */
   openIndex?: (bundleDir: string) => IndexHost;
 }
@@ -111,6 +117,16 @@ function useFittedHeight(view: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
   return { frame, height };
+}
+
+/** The file an embed is of: a single file's own path, else its folder. */
+const fileOf = ({ library, key }: EmbedShown): string | undefined => library.singleFiles?.[bundleOf(key)] ?? library.paths[bundleOf(key)];
+
+/** Hear the changes made elsewhere to the file at `path`, while there's one. */
+function useChanges(onChanges: TableEmbedProps["onChanges"], path: string | undefined, hear: (changes: BundleChange[]) => void) {
+  const latest = useRef({ onChanges, hear });
+  latest.current = { onChanges, hear };
+  useEffect(() => (path === undefined ? undefined : latest.current.onChanges?.(path, (changes) => latest.current.hear(changes))), [path]);
 }
 
 /** Where the reader was in a preview when the table behind it was opened: the cell chosen, and whether they asked for the rest. */
@@ -213,9 +229,11 @@ function Shown({
   gutter,
   openIndex,
   onOpenLink,
+  onChanges,
   openedAt,
 }: {
   shown: EmbedShown;
+  onChanges: TableEmbedProps["onChanges"];
   /** Where the reader was in its preview, when it was drawn from one. */
   openedAt: OpenedAt | null;
   gutter: number;
@@ -227,15 +245,10 @@ function Shown({
 }) {
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<(bundles: string[], tables: Record<string, ParsedTable>) => Promise<void>>(async () => {});
-  const files: EmbeddedTableFiles = {
-    ...embedFiles,
-    write: async (library, tables, metas, bundle) => {
-      await embedFiles.write(library, tables, metas, bundle);
-      await saveIndexed.current([bundle], tables);
-    },
-  };
+  const files = writingAfter(embedFiles, (bundle, tables) => saveIndexed.current([bundle], tables));
   const { state, dispatch, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale);
   useShowsSingleFiles(shown.library);
+  useChanges(onChanges, fileOf(shown), (changes) => dispatch({ type: "changesApplied", bundle: bundleOf(shown.key), changes }));
   // One index per folder, shared with every other view of this file (the file opened as a document, another embed).
   const sharedOpen = useMemo(() => sharedIndexHosts(openIndex), [openIndex]);
   const indexed = useIndexedTables({
@@ -351,7 +364,7 @@ function Shown({
   );
 }
 
-export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, gutter = 0, onOpenLink, onOpen, previews, openIndex = openWorkerIndexHost }: TableEmbedProps) {
+export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, gutter = 0, onOpenLink, onOpen, previews, onChanges, openIndex = openWorkerIndexHost }: TableEmbedProps) {
   const [given, setRead] = useState<EmbedRead | null>(null);
   // Drawn from its preview: until the table is read, which is when it's opened.
   const [previewed, setPreviewed] = useState<EmbedPreviewed | null>(null);
@@ -391,6 +404,8 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   // Changed by another view of the file while it's drawn from its preview: read, as the change is.
   const path = read === null ? previewed?.path : undefined;
   useEffect(() => (path === undefined ? undefined : heldFile(path, () => open())), [path]);
+  // And by anything else.
+  useChanges(onChanges, path, () => open());
   // Another link in this one's place starts again.
   const [link, setLink] = useState(address);
   if (link !== address) {
@@ -404,12 +419,12 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   }
 
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
-  const openAt = onOpen ? (read?.kind === "shown" ? embedFileAddress(read) : previewed ? formatAddress({ tablePath: previewed.path, tableName: previewed.tableName, viewId: previewed.preview.view.id }) : null) : null;
+  const openAt = onOpen ? (read?.kind === "shown" ? embedFileAddress(read) : read === null && previewed ? formatAddress({ tablePath: previewed.path, tableName: previewed.tableName, viewId: previewed.preview.view.id }) : null) : null;
   const drawn = read ?? previewed;
   return (
     <GtkBox name="table-embed" orientation={Gtk.Orientation.VERTICAL} spacing={6} hexpand>
       {read === null && previewed ? <Preview readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} onTypeAhead={typeAhead} /> : null}
-      {read?.kind === "shown" ? <Shown openedAt={openedAt} key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`} shown={read} maxHeight={maxHeight} locale={locale} readOnly={readOnly} gutter={gutter} openIndex={openIndex} onOpenLink={onOpenLink} /> : null}
+      {read?.kind === "shown" ? <Shown openedAt={openedAt} key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`} shown={read} maxHeight={maxHeight} locale={locale} readOnly={readOnly} gutter={gutter} openIndex={openIndex} onOpenLink={onOpenLink} onChanges={onChanges} /> : null}
       {read?.kind === "problem" ? (
         <GtkBox name="table-embed-problem" cssClasses={[styles.embedProblem]}>
           <GtkLabel label={read.text} xalign={0} wrap hexpand cssClasses={["dim-label"]} />

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { bundles } from "@workspace.sh/table-fixtures";
 import { fromBundle } from "./bundles.ts";
-import { EMBED_COUNT_MAX, EMBED_FOOT_HEIGHT, embedCount, embedIn, embedLeftOut, embedMoreText, embedRoom, embedSize, tableEmbedRoom } from "./embed.ts";
+import { EMBED_COUNT_MAX, EMBED_FOOT_HEIGHT, embedCount, embedIn, embedLeftOut, embedMoreText, embedRoom, embedSize, tableEmbedRoom, writingAfter } from "./embed.ts";
 import type { Library } from "./library.ts";
 
 // One `.table` file as an app reads it: its tables by `bundle/table` key.
@@ -268,4 +268,18 @@ test("a document's embeds are its links to a .table with embed in the address, e
   assert.equal(embedFileOf("My%20Projects.table/#view=v2&embed"), "My Projects.table/");
   assert.equal(embedsTable("crm.table/"), true);
   assert.equal(embedsTable("notes.md"), false);
+});
+
+test("files with something written after them are handed all they were given, what's being saved included", async () => {
+  const given: unknown[][] = [];
+  const order: string[] = [];
+  const files = writingAfter(
+    { write: async (...a) => void (given.push(a), order.push("files")) },
+    async (bundle, tables) => void order.push(`${bundle} ${Object.keys(tables).join()}`),
+  );
+  const saving = { "crm/deals": [] };
+  const args = [{} as Library, { "crm/deals": {} as never }, {}, "crm", saving] as const;
+  await files.write(...args);
+  assert.deepEqual(given, [[...args]]);
+  assert.deepEqual(order, ["files", "crm crm/deals"]);
 });

@@ -158,6 +158,22 @@ export interface EmbeddedTableFiles {
   written?: (library: Library, bundle: string) => Promise<void>;
 }
 
+/**
+ * These files, with `then` after each write of a bundle: for what else is
+ * written once its files are (a large table's rows, from its index).
+ */
+export function writingAfter(files: EmbeddedTableFiles, then: (bundle: string, tables: Record<string, ParsedTable>) => Promise<void>): EmbeddedTableFiles {
+  return {
+    ...files,
+    // Every argument handed on: one left out here is a promise the files don't know they were to keep.
+    write: async (...given) => {
+      await files.write(...given);
+      const [, tables, , bundle] = given;
+      await then(bundle, tables);
+    },
+  };
+}
+
 /** The tallest an embedded view is before it scrolls within itself, as on GTK. */
 export const EMBED_MAX_HEIGHT = 480;
 

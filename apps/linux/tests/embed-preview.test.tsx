@@ -120,6 +120,21 @@ describe("an embed drawn from its preview", () => {
     expect(screen.queryByName("table-embed-more")).toBeNull();
   });
 
+  it("is read when the table is changed elsewhere, as what it last showed may have gone", async () => {
+    let hear: (() => void) | undefined;
+    const onChanges = (at: string, cb: (changes: []) => void) => {
+      if (at === join(root, "big.table")) hear = () => cb([]);
+      return () => {};
+    };
+    await render(inDocument(embed({ onChanges })));
+    await drawn();
+    writeFileSync(rowsFile, readFileSync(rowsFile, "utf8").split("\n").filter((l) => !l.includes(`"Task ${N - 1}"`)).join("\n"));
+    await act(() => hear!());
+    await waitFor(() => expect(preview()).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(`Task ${N - 6}`).length).toBeGreaterThan(0));
+    expect(screen.queryAllByText(`Task ${N - 1}`)).toHaveLength(0);
+  });
+
   it("takes an edit once it's open, in the row it was made to", async () => {
     await render(inDocument(embed()));
     await drawn();

@@ -11,7 +11,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { keptForLonger, keptOf, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { keptForLonger, keptOf, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, writingAfter, type Confirm, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -158,13 +158,7 @@ function Opened({
   const kept = useMemo(() => (store ? storeFor(store, shown.library.paths[bundleOf(shown.key)] ?? shown.key) : null), [store, shown]);
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<(bundles: string[], tables: Record<string, ParsedTable>) => Promise<void>>(async () => {});
-  const files: EmbeddedTableFiles = {
-    ...embedFiles,
-    write: async (library, tables, metas, bundle) => {
-      await embedFiles.write(library, tables, metas, bundle);
-      await saveIndexed.current([bundle], tables);
-    },
-  };
+  const files = writingAfter(embedFiles, (bundle, tables) => saveIndexed.current([bundle], tables));
   const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
   useShowsSingleFiles(shown.library);
   /** A single file changed elsewhere: the edits kept as a copy beside it or let go, and either way it's read again. */
