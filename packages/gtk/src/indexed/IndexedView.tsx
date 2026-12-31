@@ -11,6 +11,7 @@ import { formQuestionList, type ParsedTable, type Row, type View } from "@worksp
 import type { ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { LayoutView } from "../LayoutView.js";
+import type { GtkTableViewProps } from "../TableView.js";
 import { FewRows } from "./FewRows.js";
 import type { IndexedTables } from "./useIndexedTables.js";
 
@@ -33,7 +34,7 @@ export interface IndexedViewProps {
   /** The views' edit callbacks; none to look only. */
   edits: Partial<ViewProps>;
   onOpenRelation?: (address: string) => void;
-  restorePlace?: ViewProps["restorePlace"];
+  restorePlace?: GtkTableViewProps["restorePlace"];
 }
 
 export function IndexedView({ indexed, view, table, tableName, related, sheet, viewKey, edits, onOpenRelation, restorePlace }: IndexedViewProps) {

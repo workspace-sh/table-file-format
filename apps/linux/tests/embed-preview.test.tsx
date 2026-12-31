@@ -1,6 +1,6 @@
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkScrolledWindow, GtkWindow } from "@gtkx/jsx/gtk";
-import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
+import { act, cleanup, fireEvent, getController, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { TableEmbed } from "@workspace.sh/table-gtk/embed";
 import { EMBED_MAX_HEIGHT, rowsFilling, tellHeld, type PreviewStore } from "@workspace.sh/table-app";
 import { openIndexHost, readEmbed } from "@workspace.sh/table-app/node";
@@ -187,6 +187,54 @@ describe("an embed drawn from its preview", () => {
       const lines = readFileSync(rowsFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { id: string; title: string });
       expect(lines.filter((r) => r.title === "Zed").map((r) => r.id)).toEqual([`r${N - 3}`]);
     }, { timeout: 5000 });
+  });
+
+  // A preview has nothing to do what a menu says: Delete Row in one of its own did nothing.
+  it("right-clicked, opens the table with the menu of the row or the header that was pressed", async () => {
+    const all = (root: Gtk.Widget): Gtk.Widget[] => {
+      const found = [root];
+      for (let c = root.getFirstChild(); c; c = c.getNextSibling()) found.push(...all(c));
+      return found;
+    };
+    const rightClick = async (text: string) => {
+      const from = all(await drawn()).find((w) => {
+        const controllers = w.observeControllers();
+        const has = Array.from({ length: controllers.getNItems() }, (_, i) => controllers.getItem(i));
+        return has.some((c) => c instanceof Gtk.GestureClick && c.getButton() === 3 && c.getPropagationPhase() === Gtk.PropagationPhase.CAPTURE);
+      })!;
+      let at = { x: 0, y: 0 };
+      await waitFor(() => {
+        const [, b] = screen.getAllByText(text)[0]!.computeBounds(from);
+        expect(b.getWidth()).toBeGreaterThan(0);
+        at = { x: b.getX() + b.getWidth() / 2, y: b.getY() + b.getHeight() / 2 };
+      });
+      await fireEvent(getController(from, Gtk.GestureClick)!, "pressed", 1, at.x, at.y);
+    };
+    const opened = async (name: string) => {
+      let button: Gtk.MenuButton | undefined;
+      await waitFor(
+        () => {
+          expect(preview()).toBeNull();
+          button = all(screen.getByName("table-embed")).find((w): w is Gtk.MenuButton => w instanceof Gtk.MenuButton && w.getTooltipText() === name && w.getPopover()?.getVisible() === true);
+          expect(button).toBeTruthy();
+        },
+        { timeout: 5000 },
+      );
+      return button!;
+    };
+    await render(inDocument(embed()));
+    await rightClick(`Task ${N - 3}`);
+    const row = await opened("Row Actions");
+    // Its cell is chosen, and not opened to type in.
+    expect(screen.queryByDisplayValue(`Task ${N - 3}`)).toBeNull();
+    await act(() => void row.activateAction("row.delete", null));
+    // It does something: the table asks, of the row that was pressed.
+    expect(await screen.findByText(new RegExp(`Task ${N - 3}”`), { timeout: 5000 })).toBeTruthy();
+
+    await cleanup();
+    await render(inDocument(embed()));
+    await rightClick("title");
+    await opened("Field Actions");
   });
 
   it("only to look at, takes no edit", async () => {
