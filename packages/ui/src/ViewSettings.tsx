@@ -119,6 +119,7 @@ const NEEDS_VALUE = "Condition needs a value";
 
 export function ViewSettings({
   view,
+  older,
   schema,
   onChange,
   onDelete,
@@ -483,7 +484,7 @@ export function ViewSettings({
           <html.button style={styles.add} onClick={() => setAboutOpen(false)}>
             ← Questions
           </html.button>
-          {aboutSections({ view, onChange, openText: setEditingText }).map((section) => (
+          {aboutSections({ view, onChange, openText: setEditingText, older }).map((section) => (
             <Fragment key={section.id}>
               <html.span style={styles.section}>{section.title}</html.span>
               <Rows rows={section.rows} />
@@ -812,7 +813,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking, about: openedAbout, onAbout: setAboutOpen, copyRows: copying.rows })}
+          sections={viewSettingsSections({ view, older, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking, about: openedAbout, onAbout: setAboutOpen, copyRows: copying.rows })}
         />
       </SheetControl>
     );
@@ -1032,6 +1033,7 @@ export interface AddingQuestion {
  */
 function viewSettingsSections({
   view,
+  older,
   schema,
   onChange,
   onDelete,
@@ -1055,7 +1057,7 @@ function viewSettingsSections({
   onAbout,
   copyRows: copied = [],
   reorderHint = "Touch and hold to reorder.",
-}: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders" | "answersIn"> & {
+}: Pick<ViewSettingsProps, "view" | "older" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders" | "answersIn"> & {
   arrange: ViewSettingsProps["onChange"];
   /** How the form's rows are reordered, said under the sorts: a phone's gesture unless the form says otherwise. */
   reorderHint?: string;
@@ -1243,7 +1245,7 @@ function viewSettingsSections({
   // rows that move, the rest as switches after them.
   if (view.layout === "form" && editing) return questionPage(editing);
   if (view.layout === "form" && editingText !== undefined) return textPage(editingText);
-  if (view.layout === "form" && about) return aboutSections({ view, onChange, ...(onEditText ? { openText: onEditText } : {}) });
+  if (view.layout === "form" && about) return aboutSections({ view, onChange, older, ...(onEditText ? { openText: onEditText } : {}) });
   if (view.layout === "form") {
     const personalSaid = personalNote(view, schema);
     if (onAbout) sections.push({ id: "about", title: "What People Are Told", ...(personalSaid ? { footer: personalSaid } : {}), rows: aboutRows(view, schema, () => onAbout(true)) });

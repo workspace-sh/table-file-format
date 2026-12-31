@@ -39,7 +39,7 @@ import { reviewCallbacks, viewSearches } from "./appState.ts";
 import { nextTableName, startOf } from "./creating.ts";
 import { filteredRows, type FilteredRows } from "./filteredRows.ts";
 import { floodedForm, isReview, offeredName, waitingCount } from "./review.ts";
-import { answerKept } from "./answerKept.ts";
+import { answerKept, keptForLonger } from "./answerKept.ts";
 import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
 
@@ -230,7 +230,10 @@ export interface TableFileViewProps {
    * is here may. `title`: what it is, for the host to say.
    */
   erase?: (what: { table: string; row: string; field?: string }[], title: string) => void;
-  /** Whether whoever this is may keep an answer past its last day, where its sender was told that it might be. */
+  /**
+   * Whether whoever this is may erase from the table: then they may shorten the time of answers a form has already, and,
+   * given as true, keep one past its last day, where its sender was told that it might be. Absent: a table nobody shares.
+   */
   keepsLonger?: boolean;
   /** Pictures on the web, asked for by a gallery: the host's consent to load from a site, and its way to ask (ViewProps). */
   remoteImages?: ViewProps["remoteImages"];
@@ -465,6 +468,10 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
     }),
     [derived.stored, locale, dispatch, mayKeep],
   );
+  // In a table nobody shares, whoever has it may.
+  const mayErase = keepsLonger ?? true;
+  const promisedLonger = keptForLonger(derived.stored, view);
+  const older = promisedLonger === 0 ? undefined : { count: promisedLonger, ...(mayErase ? { apply: () => dispatch({ type: "shortenAnswers" }) } : {}) };
   const askToErase = (what: { row: string; field?: string }[]) => {
     const question = erasing(derived.stored, what);
     questions(question, (response) => {
@@ -644,7 +651,8 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
           key={view.id}
           view={derived.shown.view}
           schema={table.schema}
-          onChange={(patch) => dispatch({ type: "updateView", patch })}
+          onChange={(patch) => dispatch({ type: "updateView", patch, mayErase })}
+          older={older}
           onAddField={(field) => dispatch({ type: "addField", field })}
           askQuestion={askQuestion}
           sheetReaders={sheetReaders(state.tables, state.active, view)}

@@ -2,7 +2,7 @@
 // answer"), as it's said wherever the answer is shown, and keeping one for
 // longer where its sender was told that it might be. Free of any renderer.
 
-import { answers, dayOfTime, keptLonger, lastDay, lastDayOf, longerWords, shortened, type Answer, type ParsedTable, type View } from "@workspace.sh/table-core";
+import { answers, dayOfTime, keptLonger, lastDay, lastDayOf, longerWords, shortened, withAnswers, type Answer, type ParsedTable, type View } from "@workspace.sh/table-core";
 import { formFormat, type AnswerKept } from "@workspace.sh/table-ui/shared";
 
 import { CANCEL, type Confirm } from "./confirm.ts";
@@ -64,19 +64,41 @@ export function newRetain(view: View | undefined, patch: Partial<View>): string 
   return !view || !("form" in patch) || typeof to !== "string" || to === view.form?.retain ? undefined : to;
 }
 
-/** What to ask before a form's shorter time takes days off the answers it has already; null when it takes none. */
+/** How many of the answers a form has taken were promised longer than it keeps them for now. */
+export function keptForLonger(table: ParsedTable, view: View): number {
+  return view.layout !== "form" || !table.answers?.length ? 0 : shortened(table, view.id, view.form?.retain).length;
+}
+
+/** The answers a form has already, given the shorter time it keeps them for now: a sooner last day for each. */
+export function withShorterTime(table: ParsedTable, viewId: string): ParsedTable {
+  return withAnswers(table, shortened(table, viewId, table.views.find((v) => v.id === viewId)?.form?.retain));
+}
+
+/**
+ * What to ask as a form's shorter time is set by someone who may erase: whether
+ * it's for the answers it has already, too, as that is erasing them, only
+ * later. Null when it would take days off none. For anybody else nothing is
+ * asked: it is for answers from then on.
+ */
 export function shorterPrompt(table: ParsedTable, view: View, patch: Partial<View>, now = Date.now()): Confirm | null {
   const retain = newRetain(view, patch);
-  const sooner = retain === undefined ? [] : shortened(table, view.id, retain);
+  return retain === undefined ? null : shorterAsked(table, view, retain, true, now);
+}
+
+/** The same of a time the form has already, for its older answers alone. */
+export const olderPrompt = (table: ParsedTable, view: View): Confirm | null => (typeof view.form?.retain === "string" ? shorterAsked(table, view, view.form.retain, false) : null);
+
+function shorterAsked(table: ParsedTable, view: View, retain: string, setting: boolean, now = Date.now()): Confirm | null {
+  const sooner = shortened(table, view.id, retain);
   if (sooner.length === 0) return null;
   const today = dayOfTime(now);
   const over = sooner.filter((a) => lastDayOf(table, a)! < today).length;
   const n = sooner.length;
   return {
-    heading: `Keep answers for ${formFormat().bound("duration", retain!)}?`,
+    heading: `Keep ${setting ? "" : "older "}answers for ${formFormat().bound("duration", retain)}${setting ? "" : " too"}?`,
     body:
-      `${n === 1 ? "The answer" : `${n} answers`} already here would go sooner too, and can’t be given a longer time again.` +
+      `${n === 1 ? "The answer" : `${n} answers`} already here ${n === 1 ? "was" : "were"} to be kept longer. ${n === 1 ? "It" : "They"} would go sooner, and can’t be given a longer time again.` +
       (over === 0 ? "" : over === n ? ` ${n === 1 ? "It’s" : "All are"} past that already, and will be erased for good.` : ` ${over} of them ${over === 1 ? "is" : "are"} past that already, and will be erased for good.`),
-    responses: [CANCEL, { id: "shorten", label: "Keep for Less Time", destructive: true }],
+    responses: [CANCEL, ...(setting ? [{ id: "new", label: "New Answers Only" }] : []), { id: "shorten", label: "Older Ones Too", destructive: true }],
   };
 }

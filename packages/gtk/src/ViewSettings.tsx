@@ -294,11 +294,11 @@ function Lines({ label, text, onChange }: { label: string; text: string; onChang
 }
 
 /** What a form tells people before they send it: who is asking, and the rest, and its longer text. */
-function AboutPage({ view, onChange, textFiles }: { view: View; onChange: ViewSettingsProps["onChange"]; textFiles: TextFiles | undefined }) {
+function AboutPage({ view, older, onChange, textFiles }: { view: View; older: ViewSettingsProps["older"]; onChange: ViewSettingsProps["onChange"]; textFiles: TextFiles | undefined }) {
   const sections = view.form?.sections ?? [];
   return (
     <AdwPreferencesPage>
-      {aboutSections({ view, onChange, openText: () => {} }).map((section) => (
+      {aboutSections({ view, onChange, openText: () => {}, older }).map((section) => (
         // A link taken out moves the ones after it up, and a field holds its own text: made again.
         <AdwPreferencesGroup key={section.id === "about-links" ? `${section.id}-${view.form?.about?.links?.length ?? 0}` : section.id} title={section.title} description={section.footer}>
           {section.rows.map((row) => (
@@ -356,7 +356,7 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
   revision?: number;
 }
 
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
+export function ViewSettings({ view, older, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
   // What the form tells people: a page of its own, in place of the rest.
   const [aboutOpen, setAboutOpen] = useState(false);
   const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
@@ -383,7 +383,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
     return (
       <AdwDialog title="About This Form" contentWidth={560} contentHeight={640} onClosed={onClose}>
         <AdwToolbarView topBar={<AdwHeaderBar start={<GtkButton iconName="go-previous-symbolic" tooltipText="Back" onClicked={() => setAboutOpen(false)} />} />}>
-          <AboutPage view={view} onChange={onChange} textFiles={textFiles} />
+          <AboutPage view={view} older={older} onChange={onChange} textFiles={textFiles} />
         </AdwToolbarView>
       </AdwDialog>
     );

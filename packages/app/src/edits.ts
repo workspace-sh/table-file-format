@@ -4,7 +4,7 @@
 // the same thing, and bumps the schema version the same way, everywhere.
 
 import type { CellFormula, Field, ParsedTable, Row, TableSchema, View } from "@workspace.sh/table-core";
-import { AFTER_ERASING, afterErasing, categoriesPatch, rawChoices, rowWith, shortened, withAnswers } from "@workspace.sh/table-core";
+import { AFTER_ERASING, afterErasing, categoriesPatch, rawChoices, rowWith } from "@workspace.sh/table-core";
 
 /** A field with its `undefined` keys removed, as a written patch leaves it. */
 function withoutUndefined(field: Field): Field {
@@ -13,7 +13,7 @@ function withoutUndefined(field: Field): Field {
 import { isSheet, newFieldId, renameProblem, renamesInIndex } from "@workspace.sh/table-core";
 import { insertRowAt, sheetDependents } from "@workspace.sh/table-ui/shared";
 
-import { newRetain, shorterPrompt } from "./answerKept.ts";
+import { shorterPrompt } from "./answerKept.ts";
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import { CANCEL, type Confirm } from "./confirm.ts";
 
@@ -299,10 +299,7 @@ export function withField(table: ParsedTable, field: Field, fromView?: string, p
 }
 
 export function withViewPatch(table: ParsedTable, viewId: string, patch: Partial<View>): ParsedTable {
-  const views = table.views.map((v) => (v.id === viewId ? { ...v, ...patch } : v));
-  // A shorter time a form keeps answers for is for those it has already, too (SPEC section 4).
-  const retain = newRetain(table.views.find((v) => v.id === viewId), patch);
-  return { ...(retain === undefined ? table : withAnswers(table, shortened(table, viewId, retain))), views };
+  return { ...table, views: table.views.map((v) => (v.id === viewId ? { ...v, ...patch } : v)) };
 }
 
 export function withView(table: ParsedTable, view: View): ParsedTable {
@@ -349,8 +346,9 @@ export function viewPatchPrompt(
   key: string,
   view: View,
   patch: Partial<View>,
+  mayShorten = true,
 ): Confirm | null {
-  const shorter = tables[key] ? shorterPrompt(tables[key], view, patch) : null;
+  const shorter = tables[key] && mayShorten ? shorterPrompt(tables[key], view, patch) : null;
   if (shorter) return shorter;
   if (!isSheet(view) || isSheet({ ...view, ...patch })) return null;
   const readers = sheetReaders(tables, key, view);

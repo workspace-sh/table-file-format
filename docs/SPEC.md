@@ -1811,9 +1811,11 @@ keeps one line for each answer its forms took, in `answers.ndjson`:
   `until_deleted` is no last day. A year or a
   month on is the same day of that month, or its last. After that
   day the answer is erased (section 15, `expired`). A form given a shorter
-  `retain` gives the answers it has already an earlier `until`, counted the
-  same way, once whoever changes it has been told how many; one given a
-  longer `retain`, or `until_deleted`, changes none.
+  `retain` keeps the answers it has already as long as they were promised,
+  until someone who may erase them says that it is for them too: that is
+  erasing them, only later. Each then has an earlier `until`, counted the
+  same way, once whoever says so has been told how many. One given a longer
+  `retain`, or `until_deleted`, changes none.
 - `longer` (optional): a later last day, for an answer somebody has kept
   longer. It counts only where its sender was told that it might be: the
   text under its `information` id, whose id it is, has a `retain_longer`.

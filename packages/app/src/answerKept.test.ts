@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { answers, answersBefore, answersText, applyChanges, diffBundle, formDefinition, informationText, lastDayOf, makeEntry, parseAnswersText, takeLinkedEntry, type ParsedBundle, type ParsedTable, type View } from "@workspace.sh/table-core";
 
-import { answerKept } from "./answerKept.ts";
+import { answerKept, keptForLonger } from "./answerKept.ts";
 import { initialAppState, tableApp, type AppAction, type AppState } from "./appState.ts";
 
 const DAY = 86_400_000;
@@ -35,21 +35,38 @@ const asked = (s: AppState) => (s.asking?.kind === "confirm" ? s.asking.confirm 
 /** What another device has, given the changes this one made. */
 const elsewhere = (was: ParsedBundle, s: AppState) => applyChanges(was, diffBundle(was, { ...was, tables: { t: table(s) } }));
 
-test("a shorter time is for the answers a form has already, after saying how many; a longer one is for none of them", () => {
+test("a shorter time is for answers from then on; for those a form has already, where whoever may erase says so, told how many", () => {
   const { bundle, ids } = answered(form(), [ago(200), ago(10)]);
   const before = until(start(bundle));
-  let s = run(start(bundle), { type: "updateView", patch: { form: { ...form().form, retain: "P30D" } } });
-  assert.match(asked(s)!.body, /^2 answers already here would go sooner too, .* 1 of them is past that already, and will be erased for good\.$/);
+  const shorter = { form: { ...form().form, retain: "P30D" } };
+  // By someone who may not erase: nothing asked, and none of them goes sooner.
+  const theirs = run(start(bundle), { type: "updateView", patch: shorter, mayErase: false });
+  assert.equal(theirs.asking, null);
+  assert.equal(table(theirs).views[0]!.form!.retain, "P30D");
+  assert.deepEqual(until(theirs), before);
+  assert.equal(keptForLonger(table(theirs), table(theirs).views[0]!), 2);
+  // By someone who may: asked, with how many.
+  let s = run(start(bundle), { type: "updateView", patch: shorter });
+  assert.match(asked(s)!.body, /^2 answers already here were to be kept longer\. They would go sooner, .* 1 of them is past that already, and will be erased for good\.$/);
+  assert.deepEqual(asked(s)!.responses.map((r) => r.id), ["cancel", "new", "shorten"]);
   assert.deepEqual(until(s), before, "nothing yet");
-  assert.deepEqual(until(run(s, { type: "answer", response: "cancel" })), before);
+  assert.equal(table(run(s, { type: "answer", response: "cancel" })).views[0]!.form!.retain, "P1Y");
+  const onlyNew = run(s, { type: "answer", response: "new" });
+  assert.deepEqual([table(onlyNew).views[0]!.form!.retain, until(onlyNew)], ["P30D", before]);
   s = run(s, { type: "answer", response: "shorten" });
-  assert.deepEqual(until(s), { [ids[0]!]: day(ago(170)), [ids[1]!]: day(ago(-20)) });
+  const sooner = { [ids[0]!]: day(ago(170)), [ids[1]!]: day(ago(-20)) };
+  assert.deepEqual(until(s), sooner);
+  assert.equal(keptForLonger(table(s), table(s).views[0]!), 0);
   assert.deepEqual(answersBefore(elsewhere(bundle, s).tables.t!, day(new Date())).map((a) => a.id), [ids[0]]);
+  // Set by one, and given to the older ones by another, later.
+  const later = run(theirs, { type: "shortenAnswers" });
+  assert.deepEqual(asked(later)!.responses.map((r) => r.id), ["cancel", "shorten"]);
+  assert.deepEqual(until(run(later, { type: "answer", response: "shorten" })), sooner);
+  assert.equal(run(s, { type: "shortenAnswers" }).asking, null, "none is left");
   // Longer again: they were promised the shorter time.
   const longer = run(s, { type: "updateView", patch: { form: { ...form().form, retain: "P5Y" } } });
   assert.equal(longer.asking, null);
   assert.deepEqual(until(longer), until(s));
-  assert.equal(table(longer).views[0]!.form!.retain, "P5Y");
   const never = run(s, { type: "updateView", patch: { form: { ...form().form, retain: "until_deleted" } } });
   assert.deepEqual(until(never), until(s));
 });

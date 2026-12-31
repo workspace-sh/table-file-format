@@ -77,3 +77,11 @@ test("longer text is folded, copied once from a file, and offered again only whe
   // Which file it came from stays the maker's.
   assert.ok(!JSON.stringify(formDefinition(schema, view)).includes("privacy.md"));
 });
+
+test("answers already in that keep a longer time are said, and offered to be shortened only to whoever may", () => {
+  const view: View = { ...blank, form: { retain: "P30D" } };
+  const drawn = (older?: { count: number; apply?: () => void }) => aboutSections({ view, onChange: () => {}, older }).find((s) => s.id === "retain")!.rows.map((r) => [r.kind, "label" in r ? r.label : "", "value" in r ? r.value : undefined]);
+  assert.equal(drawn().length, 1);
+  assert.deepEqual(drawn({ count: 12 }).slice(1), [["info", "12 older answers keep the longer time", "A Manager can change that"]]);
+  assert.deepEqual(drawn({ count: 1, apply: () => {} }).slice(1).map((r) => r[1]), ["1 older answer keeps the longer time", "Shorten Its Time Too…"]);
+});

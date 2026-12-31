@@ -3,6 +3,7 @@
 // use, how a typed filter value becomes a stored one, and which field a
 // layout starts from. Views are SPEC section 4.
 
+import type { OlderAnswers } from "./aboutEdit";
 import { chartPatch, chartSettings, hasChoices } from "@workspace.sh/table-core";
 import type { TextFiles } from "./aboutEdit";
 import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewForm, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
@@ -407,6 +408,8 @@ export function frozenRowsPatch(view: Pick<View, "frozen">, rows: number): Parti
 export interface ViewSettingsProps {
   view: View;
   schema: TableSchema;
+  /** The answers a form has already that were promised longer than it keeps them now: how many, and giving them its time, for whoever may. */
+  older?: OlderAnswers | undefined;
   onChange: (patch: Partial<View>) => void;
   /** Absent when this is the table's only view: a table always has one. */
   onDelete?: () => void;

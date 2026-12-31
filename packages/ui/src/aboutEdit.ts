@@ -78,6 +78,20 @@ export function retainPatch(view: View, value: string): Partial<View> {
   return { form: withSaid(view.form, "retain", value) };
 }
 
+/** The answers a form has already that keep a longer time than it gives new ones. */
+export interface OlderAnswers {
+  count: number;
+  /** Give them the form's time too, once it's been asked about. Absent for whoever may not erase: it is erasing them, only later. */
+  apply?: () => void;
+}
+
+function olderRows(older: OlderAnswers | undefined): SettingsRow[] {
+  if (!older || older.count === 0) return [];
+  const n = older.count === 1 ? "1 older answer" : `${older.count.toLocaleString("en")} older answers`;
+  const said: SettingsRow = { kind: "info", id: "retain-older", label: `${n} ${older.count === 1 ? "keeps" : "keep"} the longer time`, value: older.apply ? "" : "A Manager can change that" };
+  return older.apply ? [said, { kind: "action", id: "retain-older-apply", label: older.count === 1 ? "Shorten Its Time Too…" : "Shorten Their Time Too…", onPress: older.apply }] : [said];
+}
+
 /** What a form says of keeping one longer, for those who have to be able to. */
 export const RETAIN_LONGER_NOTE = "Say when you may need to keep one for longer. People are told this too. Without it, no answer can be kept past its time.";
 const RETAIN_LONGER_EXAMPLE = "If there’s a complaint about it, until that is settled.";
@@ -96,7 +110,7 @@ export function longerTextPatch(view: View): { patch: Partial<View>; id: string 
 }
 
 /** Everything a form tells people, as its settings ask for it. `openText`: opens a piece of text's own page. */
-export function aboutSections({ view, onChange, openText }: { view: View; onChange: (patch: Partial<View>) => void; openText?: (id: string) => void }): SettingsSection[] {
+export function aboutSections({ view, onChange, openText, older }: { view: View; onChange: (patch: Partial<View>) => void; openText?: (id: string) => void; older?: OlderAnswers | undefined }): SettingsSection[] {
   const about = view.form?.about ?? {};
   const links = Array.isArray(about.links) ? about.links : [];
   const field = (f: AboutField): SettingsSection => {
@@ -129,6 +143,7 @@ export function aboutSections({ view, onChange, openText }: { view: View; onChan
         options: [{ value: "", label: "Choose…" }, ...[...new Set<string>([...RETAIN_CHOICES, ...(kept ? [kept] : [])])].map((value) => ({ value, label: retainWords(value) }))],
         onChange: (value) => onChange(retainPatch(view, value)),
       },
+      ...olderRows(older),
     ],
   };
   // Only a length of time can be gone past.

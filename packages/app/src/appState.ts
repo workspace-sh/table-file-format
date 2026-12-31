@@ -50,7 +50,7 @@ import {
 } from "./edits.ts";
 import { afterCellEdit, departedCount, type Departed } from "./departed.ts";
 import { indexChanges, logged, NO_EDIT_LOG, pruned, recorded, saved, settledPages, written, type EditLogState } from "./editLog.ts";
-import { keptPrompt, withKeptLonger } from "./answerKept.ts";
+import { keptPrompt, olderPrompt, withKeptLonger, withShorterTime } from "./answerKept.ts";
 import { withErased } from "./erasing.ts";
 import { filesTree, type FilesTreeBundle } from "./filesTree.ts";
 import type { IndexEdit } from "./indexed.ts";
@@ -90,6 +90,7 @@ export type Pending =
   | { type: "close"; bundle: string }
   | { type: "note"; key: string; rowId: string; field: string }
   | { type: "keepLonger"; key: string; rowId: string }
+  | { type: "shortenAnswers"; key: string; viewId: string }
   | { type: "merge"; key: string; viewId: string };
 
 /** A question waiting for its answer: a Confirm, or a name to type. */
@@ -304,7 +305,10 @@ export type AppAction =
   | { type: "removeChoice"; name: string; value: string }
   | { type: "deleteField"; name: string }
   | { type: "deleteFields"; names: string[] }
-  | { type: "updateView"; patch: Partial<View> }
+  /** `mayErase`: whether whoever this is may erase from the table, so may shorten the time of answers a form has already. */
+  | { type: "updateView"; patch: Partial<View>; mayErase?: boolean }
+  /** The time a form keeps answers for now, for those it has already too, once it's been asked about: for whoever may erase. */
+  | { type: "shortenAnswers" }
   /** A new table nothing has been done with, made what it is to be (creating.ts's startedAs). */
   | { type: "startAs"; layout: ViewLayout }
   | { type: "addView"; id: string }
@@ -1097,7 +1101,7 @@ function step(state: AppState, action: AppAction): AppState {
       const view = currentView(state);
       if (!view) return state;
       const patch = namedForLayout(view, state.tables[state.active]!, tableNameOf(state.active), action.patch);
-      const prompt = viewPatchPrompt(state.tables, state.active, view, patch);
+      const prompt = viewPatchPrompt(state.tables, state.active, view, patch, action.mayErase);
       if (prompt) {
         return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "updateView", key: state.active, viewId: view.id, patch } } };
       }
@@ -1234,6 +1238,11 @@ function step(state: AppState, action: AppAction): AppState {
           on: { type: "reset", fresh: action.fresh },
         },
       };
+    case "shortenAnswers": {
+      const view = currentView(state);
+      const prompt = view ? olderPrompt(state.tables[state.active]!, view) : null;
+      return prompt ? { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "shortenAnswers", key: state.active, viewId: view!.id } } } : state;
+    }
     case "answerKept": {
       const prompt = state.tables[state.active] ? keptPrompt(state.tables[state.active]!, action.rowId, action) : null;
       return prompt ? { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "keepLonger", key: state.active, rowId: action.rowId } } } : state;
@@ -1471,7 +1480,17 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
         : edited;
     }
     case "updateView":
-      return edit(state, onlyTitle(on.patch) ? "Rename View" : "Change View", (t) => withViewPatch(withOffered(t, offeredView(t, on.viewId)), on.viewId, on.patch), on.key);
+      return edit(
+        state,
+        onlyTitle(on.patch) ? "Rename View" : "Change View",
+        (t) => {
+          const changed = withViewPatch(withOffered(t, offeredView(t, on.viewId)), on.viewId, on.patch);
+          return action.response === "shorten" ? withShorterTime(changed, on.viewId) : changed;
+        },
+        on.key,
+      );
+    case "shortenAnswers":
+      return edit(state, "Shorten Time", (t) => withShorterTime(t, on.viewId), on.key);
     case "reset": {
       const keep = Object.keys(state.opened);
       const after = afterReset(state.tables, state.bundles, on.fresh, keep);
