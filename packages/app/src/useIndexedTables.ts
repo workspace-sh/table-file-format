@@ -12,6 +12,7 @@
 
 import { isEditable, type AppAction, type AppState, type IndexNews, type IndexWork } from "./appState.ts";
 import { bundleOf, tableNameOf } from "./bundles.ts";
+import { stateNow } from "./react.ts";
 import { FILES_CHANGED, NOT_TAKEN_IN, remoteChanges, remoteEdits, remoteViewRows, type RemoteViewRows } from "./remoteRows.ts";
 import { fieldChanges, type IndexCheck, type ParsedTable, type Row, type TableSchema, type View, type ViewRows } from "@workspace.sh/table-core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -245,6 +246,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
     if (gone.current) {
       gone.current = false;
       asked.current.clear();
+      hosts.current.clear();
     }
     // A table no longer held (its file closed) is forgotten, so a file opened again under the
     // same name is read afresh rather than taken for the one that was here.
@@ -333,7 +335,10 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
   useEffect(
     () => () => {
       gone.current = true;
-      for (const bundle of [...hosts.current.keys()]) void release(bundle);
+      // Still known here: what's written as it goes is written from it, and it's closed after that.
+      const held = [...hosts.current];
+      for (const [bundle] of held) void release(bundle);
+      for (const [bundle, host] of held) hosts.current.set(bundle, host);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -520,6 +525,35 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
     return true;
   };
 
+  // The edits queued for a table, made in its index in order: as they're drawn, and before a save, which may be of one
+  // nothing will draw (typed as the table was left).
+  const making = useRef(new Map<string, Promise<void>>());
+  const madeOnes = useRef(new WeakSet<IndexWork>());
+  const makeQueued = (key: string): Promise<void> => {
+    const run = async () => {
+      const now = stateNow(latest.current.dispatch) ?? { indexWork: latest.current.work, tables: latest.current.tables };
+      const work: IndexWork[] = now.indexWork.filter((w) => w.key === key && !madeOnes.current.has(w));
+      const table = now.tables[key];
+      if (work.length === 0 || !table?.indexed || lacking.current.has(key) || !fits(key, table)) return;
+      const done = work.at(-1)!.n;
+      for (const w of work) madeOnes.current.add(w);
+      try {
+        const host = await hostOf(bundleOf(key));
+        const { count, back } = await remoteEdits(host.rows, tableNameOf(key), table, work);
+        const then = await nextShown(host, key, table, count);
+        if (work.some((w) => w.kind !== "body")) unsaved.current.add(key);
+        latest.current.dispatch({ type: "indexed", key, count, done, back });
+        if (then) setSource(then);
+      } catch (error) {
+        latest.current.tell("Couldn't make that change", error instanceof Error ? error.message : String(error));
+        latest.current.dispatch({ type: "indexed", key, count: table.indexed.count, done });
+      }
+    };
+    const made = (making.current.get(key) ?? Promise.resolve()).then(run);
+    making.current.set(key, made.catch(() => {}));
+    return made;
+  };
+
   // Queued edits, made in order, one table's at a time; what was changed elsewhere first.
   const busy = useRef(false);
   useEffect(() => {
@@ -537,32 +571,15 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
     // For one that couldn't take in what was changed elsewhere, edits wait: writing them tries again, and says why if it can't.
     const waits = state.indexWork.find((w) => lacking.current.has(w.key) && !state.dirty.includes(bundleOf(w.key)));
     if (waits) dispatch({ type: "editsWait", key: waits.key });
-    const next = state.indexWork.find((w) => made[w.key] === "ready" && !lacking.current.has(w.key));
+    const next = state.indexWork.find((w) => made[w.key] === "ready" && !lacking.current.has(w.key) && !madeOnes.current.has(w));
     if (!next) return;
-    const work: IndexWork[] = state.indexWork.filter((w) => w.key === next.key);
     const table = state.tables[next.key];
     if (!table || !fits(next.key, table)) return;
     busy.current = true;
-    const done = work.at(-1)!.n;
-    void hostOf(bundleOf(next.key))
-      .then(async (host) => {
-        const { count, back } = await remoteEdits(host.rows, tableNameOf(next.key), table, work);
-        return { count, back, then: await nextShown(host, next.key, table, count) };
-      })
-      .then(
-        ({ count, back, then }) => {
-          if (work.some((w) => w.kind !== "body")) unsaved.current.add(next.key);
-          latest.current.dispatch({ type: "indexed", key: next.key, count, done, back });
-          if (then) setSource(then);
-        },
-        (error: unknown) => {
-          latest.current.tell("Couldn't make that change", error instanceof Error ? error.message : String(error));
-          latest.current.dispatch({ type: "indexed", key: next.key, count: table.indexed?.count ?? 0, done });
-        },
-      )
-      .finally(() => {
-        busy.current = false;
-      });
+    void makeQueued(next.key).finally(() => {
+      busy.current = false;
+      setTurn((n) => n + 1);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.indexWork, state.indexNews, made, turn]);
 
@@ -577,6 +594,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
         // What was changed elsewhere goes in first: these rows are written over it.
         await takeNews(key);
         if (lacking.current.has(key)) throw new Error(notWritten(tableNameOf(key)));
+        await makeQueued(key);
         const was = madeFor.current.get(key)!;
         // Matched by id (D62): a field renamed is the same field, its values kept (#709).
         const changed = fieldChanges(was, table.schema);

@@ -8,7 +8,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog, AdwDialog, AdwHeaderBar, AdwToolbarView } from "@gtkx/jsx/adw";
 import { GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
 import { acceptEntry, checkEntry, formDefinition, makeEntry, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
-import { addingView } from "@workspace.sh/table-ui/shared";
+import { addingView, type FormHandle } from "@workspace.sh/table-ui/shared";
 import { useMemo, useRef, useState } from "react";
 
 import { TableForm } from "./TableForm.js";
@@ -33,7 +33,7 @@ export interface AddRowProps {
 export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRowProps) {
   const asked = useMemo(() => addingView(view, schema), [view, schema]);
   const form = useMemo(() => formDefinition(schema, asked), [schema, asked]);
-  const handle = useRef<{ send: () => void } | null>(null);
+  const handle = useRef<FormHandle | null>(null);
   const [typed, setTyped] = useState(false);
   // Leaving drops what was typed, so that is asked about first.
   const [leaving, setLeaving] = useState(false);

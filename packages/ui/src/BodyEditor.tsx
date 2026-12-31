@@ -6,6 +6,7 @@ import { PanelSurface } from "./panelSurface";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { useEscape } from "./internal/useEscape";
 import { pageSave } from "./pageEdit";
+import { useTyped } from "./typing";
 import { bodyFileName } from "@workspace.sh/table-core";
 
 /** How long typing pauses before it's saved. */
@@ -92,8 +93,8 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose }: BodyEditorPro
     return () => clearTimeout(timer.current);
   }, [draft, next, flush]);
 
-  // Closed some other way (the app moved on): keep what was typed.
-  useEffect(() => flush, [flush]);
+  // Closed some other way (the app moved on), or the app left while it's typed: keep what was typed.
+  useTyped(next === "save", { finish: flush, keep: flush });
 
   const close = useCallback(() => {
     if (pageSave(latest.current.saved, latest.current.draft) !== "ask") {

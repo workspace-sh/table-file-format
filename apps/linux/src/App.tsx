@@ -4,6 +4,7 @@
 // sidebar has them. What a view shows comes from table-app's `showView`,
 // the same function the web demo calls.
 
+import { keepTyped } from "@workspace.sh/table-ui/shared";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import * as Adw from "@gtkx/gi/adw";
@@ -1059,6 +1060,8 @@ export function App({
         onCloseRequest={() => {
           if (closing.current) return quit();
           closing.current = true;
+          // A cell being typed in, too.
+          keepTyped();
           void flush().then((written) => {
             if (written) quit();
             else tell("Not everything could be saved", "Close the window again to quit anyway.");
