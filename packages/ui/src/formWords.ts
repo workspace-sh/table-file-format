@@ -85,6 +85,8 @@ export interface FormWords {
     inside: string;
     /** The same, where the form doesn't say who's asking or why. */
     insideAnswers: string;
+    /** Who's asking, as one short line by the start. */
+    askedBy(who: string): string;
     who: string;
     why: string;
     contact: string;
@@ -108,6 +110,10 @@ export interface FormWords {
     personal: string;
     details: Record<PersonalDetail, string>;
     asksFor(details: readonly string[]): string;
+    /** The same, where every one of them can be left out. */
+    mayGive(details: readonly string[]): string;
+    /** The way to all of it, from the start. */
+    more: string;
     /** In a preview, where the app doesn't know yet who will be asked. */
     addedWhenShared: string;
   };
@@ -143,6 +149,9 @@ const characters = (n: string) => (n === "1" ? "1 character" : `${n} characters`
 export function sendLabel(form: Pick<FormDefinition, "send_label">, words: Pick<FormWords, "send">): string {
   return form.send_label?.trim() || words.send;
 }
+
+/** "name, phone number and email address". */
+const listed = (words: readonly string[], and: string) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}` : (words[0] ?? ""));
 
 export const FORM_WORDS: FormWords = {
   optional: "(optional)",
@@ -195,9 +204,10 @@ export const FORM_WORDS: FormWords = {
   charactersOver: (n) => (n === 1 ? "1 character too many" : `${n.toLocaleString("en")} characters too many`),
 
   information: {
-    title: "About this form and your answers",
-    inside: "Who’s asking, and what happens to your answers",
-    insideAnswers: "What happens to your answers",
+    title: "About this form",
+    inside: "Who’s asking, and where your answers go",
+    insideAnswers: "Where your answers go",
+    askedBy: (who) => `Asked by ${who}`,
     who: "Who’s asking",
     why: "Why",
     contact: "Contact",
@@ -217,7 +227,9 @@ export const FORM_WORDS: FormWords = {
     can: "What you can do",
     personal: "Personal details",
     details: { name: "name", email: "email address", phone: "phone number", address: "address", birthday: "date of birth" },
-    asksFor: (details) => `This form asks for your ${details.length > 1 ? `${details.slice(0, -1).join(", ")} and ` : ""}${details.at(-1)}.`,
+    asksFor: (details) => `This form asks for your ${listed(details, "and")}.`,
+    mayGive: (details) => `Your ${listed(details, "and")} ${details.length > 1 ? "are" : "is"} asked for, but you can leave ${details.length > 1 ? "them" : "it"} out.`,
+    more: "More about this form",
     addedWhenShared: "When this form is shared, people are also told here where their answers go and what they can do about them.",
   },
 

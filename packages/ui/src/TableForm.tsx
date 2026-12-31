@@ -51,7 +51,7 @@ import {
   initialDrafts,
 } from "./formFill";
 import { valuesNow, type FormAction, type FormHandle, type FormLead } from "./formPicture";
-import { formInformation, INFORMATION, type AnswerFactsOf, type FormInformation, type InformationRow } from "./formInformation";
+import { formInformation, INFORMATION, nameInWords, type AnswerFactsOf, type FormInformation, type InformationRow } from "./formInformation";
 import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { Away } from "./internal/Away";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
@@ -373,18 +373,30 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
       )}
       {state.phase !== "sent" && !(closed && !begun) && !alreadySent && form.description ? markdown(form.description, styles.description) : null}
       {state.phase !== "sent" && !(closed && !begun) && !alreadySent && !bare && (told.start.length > 0 || told.groups.length > 0) ? (
-        <html.div style={styles.start}>
+        <html.div style={[styles.panel, styles.start]}>
           {told.start.map((row, i) => (
-            <html.p key={i}>
-              {row.label ? <html.span style={styles.startLabel}>{row.label}: </html.span> : null}
-              <html.bdi>{row.text}</html.bdi>
-            </html.p>
+            <html.div key={i} style={styles.fact}>
+              {row.icon ? (
+                <html.span style={styles.factMark}>
+                  <Icon name={row.icon} size={18} />
+                </html.span>
+              ) : null}
+              <html.div style={styles.factText}>
+                {row.icon === "person" ? (
+                  <html.span style={styles.askedBy}>{words.information.askedBy(nameInWords(row.text))}</html.span>
+                ) : (
+                  <>
+                    {row.label ? <html.span style={styles.unseen}>{row.label}: </html.span> : null}
+                    <html.bdi>{row.text}</html.bdi>
+                  </>
+                )}
+              </html.div>
+            </html.div>
           ))}
           {told.groups.length > 0 ? (
-            <html.button type="button" onClick={() => goToSection(INFORMATION, TOP)} style={[styles.back, styles.startLink, styles.withIcon]}>
-              <Icon name="info" size={17} tint="link" />
-              <html.span>{told.title}</html.span>
-              <Icon name="down" size={15} tint="link" />
+            <html.button type="button" onClick={() => goToSection(INFORMATION, TOP)} style={[styles.toInformation, told.start.length > 0 && styles.toInformationRule]}>
+              <html.span>{told.more}</html.span>
+              <Icon name="down" size={18} tint="link" />
             </html.button>
           ) : null}
         </html.div>
@@ -395,7 +407,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
   // Just above Send, and still there once it's sent: that's when someone may want the contact.
   const information =
     bare || told.groups.length === 0 ? null : (
-      <html.div ref={hold(places, `#${INFORMATION}`)} tabIndex={-1} style={[styles.question, styles.information]}>
+      <html.div ref={hold(places, `#${INFORMATION}`)} tabIndex={-1} style={[styles.question, styles.panel, styles.information]}>
         <Information
           told={told}
           open={opened.has(INFORMATION)}
@@ -652,7 +664,13 @@ function Information({ told, open, toggle }: { told: FormInformation; open: bool
 
 function InformationItem({ row }: { row: InformationRow }) {
   return (
-    <html.li>
+    <html.li style={styles.fact}>
+      {row.icon ? (
+        <html.span style={styles.factMark}>
+          <Icon name={row.icon} size={18} />
+        </html.span>
+      ) : null}
+      <html.div style={styles.factText}>
       {row.label ? <html.div style={styles.informationLabel}>{row.label}</html.div> : null}
       {row.opens ? (
         <Away to={row.opens} style={styles.away}>
@@ -661,8 +679,15 @@ function InformationItem({ row }: { row: InformationRow }) {
           {row.goesTo && row.goesTo !== row.text ? <html.span style={styles.goesTo}> {row.goesTo}</html.span> : null}
         </Away>
       ) : (
-        <html.div dir="auto">{row.text}</html.div>
+        <html.div style={styles.informationText}>
+          {row.text.split("\n").map((line, i) => (
+            <html.p key={i} dir="auto">
+              {line}
+            </html.p>
+          ))}
+        </html.div>
       )}
+      </html.div>
     </html.li>
   );
 }
@@ -1113,42 +1138,64 @@ const styles = css.create({
   description: {
     color: { default: "#55555c", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
   },
+  // What a form says of itself: filled, where a question's box is outlined, so neither passes for the other.
+  panel: {
+    borderRadius: 14,
+    paddingInline: 16,
+    backgroundColor: { default: "#f2f2f7", "@media (prefers-color-scheme: dark)": "#1c1c1f" },
+  },
   start: {
     display: "flex",
     flexDirection: "column",
-    rowGap: "0.25rem",
+    rowGap: "0.75rem",
+    marginTop: "0.75rem",
+    paddingTop: 14,
     fontSize: "0.9375rem",
+    lineHeight: 1.4,
     color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
   },
-  startLabel: { color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
-  startLink: { textAlign: "start" },
-  // Set apart from the form's own text, so nothing written there passes for it.
-  information: {
-    paddingInline: 16,
-    paddingBlock: 4,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: "#d1d1d6", "@media (prefers-color-scheme: dark)": "#48484a" },
+  askedBy: { fontWeight: "600" },
+  /** An icon, and what it's of beside it. */
+  fact: { display: "flex", flexDirection: "row", alignItems: "flex-start", columnGap: 12 },
+  factMark: { flexShrink: 0, marginTop: 2, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
+  factText: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  toInformation: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 46,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "0.9375rem",
+    textAlign: "start",
+    color: { default: "#0a66d8", "@media (prefers-color-scheme: dark)": "#4c9bff" },
   },
+  toInformationRule: { borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: { default: "#dcdce1", "@media (prefers-color-scheme: dark)": "#38383c" } },
+  // Set apart from the form's own text, so nothing written there passes for it.
+  information: { paddingBlock: 6 },
   informationGroup: {
-    paddingTop: "0.875rem",
-    paddingBottom: "1rem",
+    paddingTop: "1rem",
+    paddingBottom: "1.125rem",
     borderTopWidth: 1,
     borderTopStyle: "solid",
-    borderTopColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#3a3a3f" },
+    borderTopColor: { default: "#dcdce1", "@media (prefers-color-scheme: dark)": "#38383c" },
   },
   informationTitle: { fontSize: "1.0625rem", lineHeight: 1.3, fontWeight: "600" },
   informationNote: { fontSize: "0.875rem", marginTop: 2, color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
   informationRows: {
     display: "flex",
     flexDirection: "column",
-    rowGap: "0.75rem",
-    marginTop: "0.75rem",
+    rowGap: "1.125rem",
+    marginTop: "1rem",
     marginBottom: 0,
     paddingInlineStart: 0,
     listStyleType: "none",
   },
+  informationText: { display: "flex", flexDirection: "column", rowGap: "0.5rem", lineHeight: 1.45 },
   informationLabel: { fontSize: "0.875rem", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
   away: {
     display: "inline-block",

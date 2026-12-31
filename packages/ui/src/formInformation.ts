@@ -10,6 +10,7 @@
 import { addressOf, oneLine, type FormDefinition, type PersonalDetail } from "@workspace.sh/table-core";
 
 import type { FormFormat, FormWords } from "./formWords";
+import type { IconName } from "./internal/icons";
 
 /** What the host knows of the answers: where they go and who can read them, and what the person can do about them. Its own words, in the reader's language. */
 export interface AnswerFacts {
@@ -24,6 +25,8 @@ export interface Asker {
 export type AnswerFactsOf = (asker: Asker) => AnswerFacts;
 
 export interface InformationRow {
+  /** The icon beside it, where there are any. */
+  icon?: IconName;
   label?: string;
   text: string;
   /** Where it goes, once pressed: an address of the web, email or a phone. Shown whole in `goesTo` where the text isn't it. */
@@ -35,6 +38,8 @@ export interface FormInformation {
   /** By the start: who, why, and which personal details it asks for. */
   start: InformationRow[];
   title: string;
+  /** The way to it, by the start. */
+  more: string;
   /** What's inside, said under its title while it's folded. */
   inside: string;
   /** Nothing in it: there's only the start. */
@@ -73,32 +78,32 @@ export function formInformation(form: FormDefinition, { words, format, facts, pr
   const reached = addressOf(contact);
   const name = who ? nameInWords(who) : "";
 
-  const row = (label: string, text: string): InformationRow[] => (text ? [{ label, text }] : []);
+  const row = (icon: IconName, label: string, text: string): InformationRow[] => (text ? [{ icon, label, text }] : []);
   const personal = personalDetails(form).map((what) => w.details[what]);
-  const asks: InformationRow[] = personal.length > 0 ? [{ text: w.asksFor(personal) }] : [];
+  const asks: InformationRow[] = personal.length > 0 ? [{ icon: "card", text: form.fields.some((f) => f.personal && (f.required || f.required_when_asked)) ? w.asksFor(personal) : w.mayGive(personal) }] : [];
 
   const theirs: InformationRow[] = [
-    ...row(w.who, who),
-    ...(contact ? [{ label: w.contact, text: contact, ...(reached ? { opens: reached } : {}) }] : []),
-    ...row(w.why, why),
-    ...row(w.kept, !form.retain ? "" : form.retain === "until_deleted" ? w.untilDeleted : w.keptFor(format.bound("duration", form.retain))),
-    ...row(w.law, said(about.law)),
-    ...row(w.mustAnswer, said(about.must_answer)),
-    ...row(w.passedOn, said(about.passed_on)),
-    ...row(w.complain, said(about.complain)),
+    ...row("person", w.who, who),
+    ...(contact ? [{ icon: "mail" as const, label: w.contact, text: contact, ...(reached ? { opens: reached } : {}) }] : []),
+    ...row("question", w.why, why),
+    ...row("clock", w.kept, !form.retain ? "" : form.retain === "until_deleted" ? w.untilDeleted : w.keptFor(format.bound("duration", form.retain))),
+    ...row("law", w.law, said(about.law)),
+    ...row("question", w.mustAnswer, said(about.must_answer)),
+    ...row("people", w.passedOn, said(about.passed_on)),
+    ...row("flag", w.complain, said(about.complain)),
     ...(about.links ?? []).slice(0, 10).flatMap((l): InformationRow[] => {
       const to = addressOf(l.address);
-      return to?.toLowerCase().startsWith("https://") ? [{ text: said(l.title, 80) || shown(to), opens: to, goesTo: shown(to) }] : [];
+      return to?.toLowerCase().startsWith("https://") ? [{ icon: "leaves", text: said(l.title, 80) || shown(to), opens: to, goesTo: shown(to) }] : [];
     }),
   ];
   const known = facts?.({ ...(who ? { who: name } : {}), ...(reached ? { contact } : {}) });
-  const ours: InformationRow[] = known ? [{ label: w.where, text: known.where }, { label: w.can, text: known.can }] : preview ? [{ text: w.addedWhenShared }] : [];
+  const ours: InformationRow[] = known ? [{ icon: "send", label: w.where, text: known.where }, { icon: "shield", label: w.can, text: known.can }] : preview ? [{ text: w.addedWhenShared }] : [];
 
   const groups = [
     ...(theirs.length > 0 ? [{ title: name ? w.saysWho(name) : w.saysMaker, rows: theirs }] : []),
     ...(ours.length > 0 ? [{ title: w.answers, ...(known ? { note: name ? w.notWrittenBy(name) : w.notWrittenByMaker } : {}), rows: [...ours, ...(known ? asks.map((r) => ({ ...r, label: w.personal })) : [])] }] : []),
   ];
-  return { start: [...row(w.who, who), ...row(w.why, why), ...asks], title: w.title, inside: who || why ? w.inside : w.insideAnswers, groups };
+  return { start: [...row("person", w.who, who), ...row("question", w.why, why), ...asks], title: w.title, more: w.more, inside: who || why ? w.inside : w.insideAnswers, groups };
 }
 
 /** A row on one line, for a drawing with one kind of text. */
