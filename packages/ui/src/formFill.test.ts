@@ -324,3 +324,11 @@ test("a section sits above the question it names, and the rest follow the last o
   const names = formPieces(form, askedForm(form, {}), {}).map((p) => (p.kind === "section" ? `#${p.section.id}` : p.field.name));
   assert.deepEqual(names, ["a", "#above-b", "b", "#end", "#gone"]);
 });
+
+test("what the host says of an entry just sent stays until another is begun", () => {
+  const context = { form: { id: "f", title: "Join", fields: [] }, check: () => [] };
+  const sent = formReduce({ ...EMPTY_FORM, phase: "sending" }, { type: "answered", answer: { ok: true, note: "It waits here." } }, context);
+  assert.deepEqual([sent.phase, sent.sentNote], ["sent", "It waits here."]);
+  assert.equal(formReduce(sent, { type: "another" }, context).sentNote, undefined);
+  assert.equal("sentNote" in formReduce({ ...EMPTY_FORM, phase: "sending" }, { type: "answered", answer: { ok: true } }, context), false);
+});

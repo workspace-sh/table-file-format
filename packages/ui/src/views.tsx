@@ -4061,7 +4061,10 @@ export function TableView({
               const ids = Array.isArray(row[sel.name]) ? listItems(row[sel.name]) : row[sel.name] ? [String(row[sel.name])] : [];
               return ids.map((id) => names.get(id) ?? id).join(", ");
             })()
-          : formatCellValue(field, row[sel.name], display),
+          : field.categories
+            ? // Choices by their labels, never what's stored.
+              shownText(describeCell(field, row[sel.name], display))
+            : formatCellValue(field, row[sel.name], display),
       formula: own === undefined && field.computed !== undefined,
       // A cell's note first (D57): on a touch screen, selecting the cell is how it's read.
       ...(selectedNote !== undefined

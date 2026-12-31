@@ -78,6 +78,8 @@ export interface TableFormProps {
   onTyped?: (typed: boolean) => void;
   /** A row of its own above the form, in the form's style: its answers, which it opens. */
   lead?: FormLead;
+  /** How much of its top is behind the page's own see-through bar, which the line across it goes under. iOS. */
+  under?: number;
   /** What else can be done, under the questions: each a row that does it. */
   tail?: FormAction[];
   /** Where the answers go and what the person can do about them, as the host knows it (formInformation.ts). Absent: nothing is claimed. */
@@ -237,7 +239,7 @@ export interface FormPicture {
     why?: string;
   };
   /** Once sent: the form's confirmation, and sending another if one may. */
-  sent?: { paragraphs: string[]; another?: string };
+  sent?: { paragraphs: string[]; note?: string; another?: string };
   /** How far along it is, from 0 to 1, while it's being filled in. */
   progress?: number;
   /**
@@ -694,7 +696,7 @@ export function formPictureOf({
   }
 
   if (state.phase === "sent") {
-    picture.sent = { paragraphs: plainParagraphs(form.confirmation?.trim() ? form.confirmation : words.confirmation) };
+    picture.sent = { paragraphs: plainParagraphs(form.confirmation?.trim() ? form.confirmation : words.confirmation), ...(state.sentNote ? { note: state.sentNote } : {}) };
     if (form.max_per_person !== 1 && !alreadySent && !closed) picture.sent.another = words.sendAnother;
   } else if ((closed && !begun) || alreadySent || form.fields.length === 0) {
     picture.message = closed && !begun ? words.closed : alreadySent ? words.alreadySent : words.noFields;
