@@ -14,7 +14,7 @@ import { forViews, loadArrangements, saveArrangements } from "./arrangements.ts"
 import { derive, initialAppState, tableApp, viewCallbacks, type AppAction, type AppState, type Derived, type ViewCallbacks } from "./appState.ts";
 import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
 import { embedProblem, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
-import { heldFile, noteWriting, tellHeld } from "./heldFiles.ts";
+import { heldFile, inTurnAt, noteWriting, tellHeld } from "./heldFiles.ts";
 import { savingChanges, type EditLogState } from "./editLog.ts";
 import { isGone, type Library, type SavingEvents } from "./library.ts";
 import { displayFor, saveDisplay, viewerLocale, withViewerLocale } from "./displaySettings.ts";
@@ -416,8 +416,8 @@ export function useUntilErased(read: EmbedRead | null, previewed?: { path: strin
   return embedProblem(`“${path.replace(/\/+$/, "").split("/").pop()!.replace(/\.table$/i, "")}” was erased.`);
 }
 
-/** How an app of its own (TableAppAdapter) writes a file read for drawing in place: what useEmbeddedTable writes by. */
-export function embeddedAdapter(library: Library, files: EmbeddedTableFiles): Pick<TableAppAdapter, "write" | "appendHistory"> {
+/** How an app of its own (TableAppAdapter) writes a file read for drawing in place: what useEmbeddedTable writes by. `elsewhere`: what was told of the file since a state to write was drawn. */
+export function embeddedAdapter(library: Library, files: EmbeddedTableFiles, elsewhere = new ToldSince()): Pick<TableAppAdapter, "write" | "appendHistory"> {
   const { appendHistory } = files;
   return {
     write: async ({ bundles, tables, metas, saving }) => {
@@ -425,9 +425,16 @@ export function embeddedAdapter(library: Library, files: EmbeddedTableFiles): Pi
         bundles.map((bundle) => {
           // Erased whole since it was read: nothing of it is written, whatever the host does after a write.
           if (isGone(library, bundle)) return;
-          const write = files.write({ library, tables, metas, bundle, saving });
+          // After a sync's write under way, with what that told: these tables may have been drawn before it. Or not at all, erased by it.
+          const paths = heldPaths(library, bundle);
+          const written = async () => {
+            if (isGone(library, bundle)) return;
+            const [now, metasNow] = elsewhere.with(bundle, tables, metas);
+            await files.write({ library, tables: now, metas: metasNow, bundle, saving });
+          };
+          const write = paths.length === 0 ? written() : inTurnAt(paths.at(-1)!, written);
           // Another view reading this file now waits for it.
-          for (const path of heldPaths(library, bundle)) noteWriting(path, write);
+          for (const path of paths) noteWriting(path, write);
           return write;
         }),
       );
@@ -438,6 +445,7 @@ export function embeddedAdapter(library: Library, files: EmbeddedTableFiles): Pi
 
 export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, locale?: string, store: KeyValueStore | null = null): EmbeddedTable {
   const { library } = shown;
+  const elsewhere = useRef(new ToldSince());
   const { state, dispatch, display: own, flush, front, saving } = useTableApp(
     () =>
       initialAppState({
@@ -451,10 +459,11 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
       }),
     {
       store,
-      ...embeddedAdapter(library, files),
+      ...embeddedAdapter(library, files, elsewhere.current),
     },
     locale,
   );
+  elsewhere.current.drawn(state);
   const flushing = useRef(flush);
   flushing.current = flush;
   useEffect(
@@ -503,7 +512,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
     if (!asOf) return;
     const stops = Object.keys(library.paths).map((bundle) => {
       const path = (bundle === bundleOf(shown.key) ? asOf.path : undefined) ?? library.singleFiles?.[bundle] ?? library.paths[bundle]!;
-      return asOf.changes.hear(path, asOf.n, (changes, at) => dispatch({ type: "changesApplied", bundle, changes, ...(at === undefined ? {} : { at }) }));
+      return asOf.changes.hear(path, asOf.n, (changes, at) => dispatch(elsewhere.current.hear({ type: "changesApplied", bundle, changes, ...(at === undefined ? {} : { at }) })));
     });
     return () => stops.forEach((stop) => stop());
     // One reading of it, for as long as it's held.
@@ -533,6 +542,38 @@ export function useSearchBehind(state: AppState): AppState {
 export { useIndexedTables, type IndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
 export { useFolderHistories, type FolderHistories } from "./useFolderHistories.ts";
 export { DEPARTED_TOAST_MS, useDepartedToast, type DepartedToast } from "./useDepartedToast.ts";
+
+/** What was told of a file's changes since the state being written was drawn: a write of that has them too, or it would take them back. */
+class ToldSince {
+  private heard: Extract<AppAction, { type: "changesApplied" }>[] = [];
+  private n = 0;
+  private state: AppState | undefined;
+  /** The last set each state's tables have. */
+  private readonly has = new WeakMap<AppState["tables"], number>();
+
+  drawn(state: AppState): void {
+    this.state = state;
+    this.has.set(state.tables, state.told ?? 0);
+  }
+
+  hear(action: Extract<AppAction, { type: "changesApplied" }>): AppAction {
+    // What's drawn has the older ones, and a write asked before that was drawn isn't still waiting.
+    if (this.heard.length > KEPT) this.heard = this.heard.filter((h) => h.told! > (this.state?.told ?? 0));
+    const told = { ...action, told: ++this.n, when: performance.now() };
+    this.heard.push(told);
+    return told;
+  }
+
+  with(bundle: string, tables: AppState["tables"], bundles: AppState["bundles"]): [AppState["tables"], AppState["bundles"]] {
+    const has = this.has.get(tables);
+    const since = has === undefined || !this.state ? [] : this.heard.filter((h) => h.told! > has && h.bundle === bundle);
+    if (since.length === 0) return [tables, bundles];
+    const now = since.reduce<AppState>((s, h) => tableApp(s, h), { ...this.state!, tables, bundles });
+    return [now.tables, now.bundles];
+  }
+}
+/** Sets kept for a write asked before they were drawn. */
+const KEPT = 200;
 
 /**
  * Where other views know a bundle by: its folder, and a single file's own

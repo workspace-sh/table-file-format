@@ -17,6 +17,7 @@ import { embedFilesWith, embedReaderWith, heardFrom, readEmbedWith, type EmbedRe
 import type { PreviewStore } from "./embedPreview.ts";
 import { useEmbedPreview } from "./embedPreviewHook.ts";
 import { useChangesElsewhere, useEmbeddedTable } from "./react.ts";
+import { inTurnAt } from "./heldFiles.ts";
 import { renderHook, settle, settleUntil } from "./testing/hook.ts";
 
 const AT0 = "/docs/people.table";
@@ -82,6 +83,31 @@ test("told together, before it can draw again, each is taken", async () => {
   const made = [await change(add), await change(edit), await change(remove)];
   await act(async () => made.forEach((each) => changes.tell(AT, each)));
   assert.deepEqual(names(), AFTER);
+  await h.unmount();
+});
+
+test("a sync's write and a view's save take turns: saved just as another device's change is written, both are in the file, and neither is taken back by the next save", async () => {
+  const { AT, fs, changes, change } = await place();
+  const { names, h } = await drawn(fs, await readEmbedWith(fs, target(), { changes }));
+  const saved = async () => (await readBundle(fs, AT)).tables.people!.rows.map((r) => [r["name"], r["town"]].filter(Boolean).join(" "));
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "a", field: "name", value: "Ada mine" }));
+  // All before it can draw again: the sync writes and tells, and the save, of what was drawn before, comes after.
+  await act(async () => {
+    const synced = inTurnAt(`${AT}/`, async () => {
+      const made = await change(edit);
+      await new Promise((r) => setTimeout(r, 20));
+      changes.tell(AT, made);
+    });
+    const flushed = h.current().flush();
+    await synced;
+    await flushed;
+  });
+  assert.deepEqual(await saved(), ["Ada mine", "Bodil Oslo", "Cy"]);
+  assert.deepEqual(names(), ["Ada mine", "Bodil Oslo", "Cy"]);
+  // One told and drawn long since is in no later save again.
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "b", field: "town", value: "Bergen" }));
+  await act(async () => void (await h.current().flush()));
+  assert.deepEqual(await saved(), ["Ada mine", "Bodil Bergen", "Cy"]);
   await h.unmount();
 });
 

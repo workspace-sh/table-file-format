@@ -185,6 +185,8 @@ export interface AppState {
    */
   indexNews: IndexNews[];
   newsTold: number;
+  /** The last set of changes made elsewhere this has (`changesApplied`'s `told`): a write knows by it what was told since. */
+  told?: number;
   /**
    * What undo puts back, for each table: a step for each edit to its rows,
    * its fields or its views, newest last, and what redo puts back after an
@@ -239,6 +241,8 @@ export interface IndexNews {
   changes: RowChange[];
   at?: string;
   fields?: true;
+  /** When it was told (performance.now()), its files having it already: an index made from them since has it. */
+  when?: number;
 }
 
 /** One of the Display controls' choices. */
@@ -363,9 +367,10 @@ export type AppAction =
    * Changes made somewhere else (`diffBundle`), applied to what's on screen:
    * only what they reach is drawn again. What's being edited here stays, and
    * is still to write. Undo for those tables starts again, as it holds whole
-   * tables and would take the other side's edit back with it.
+   * tables and would take the other side's edit back with it. `told`: which set it is of those
+   * whoever holds this has heard (AppState.told). `when`: as it was told (IndexNews.when).
    */
-  | { type: "changesApplied"; bundle: string; changes: BundleChange[]; at?: string }
+  | { type: "changesApplied"; bundle: string; changes: BundleChange[]; at?: string; told?: number; when?: number }
   /**
    * Close a file: asks first, then it leaves what's held and is marked to
    * write (closing.ts). `fromFolder` is for an app that knows better than
@@ -515,7 +520,8 @@ export function viewIdOf(state: Pick<AppState, "tables" | "viewIds">, key: strin
 }
 
 export function tableApp(state: AppState, action: AppAction): AppState {
-  const next = step(state, action);
+  let next = step(state, action);
+  if (action.type === "changesApplied" && action.told !== undefined) next = { ...next, told: action.told };
   return next === state ? state : settle(state, next, action);
 }
 
@@ -1321,7 +1327,7 @@ function step(state: AppState, action: AppAction): AppState {
         const rows = reaching.filter((c): c is RowChange => c.table === name && isRowChange(c));
         const fields = JSON.stringify(now.schema) !== JSON.stringify(was.schema);
         if (rows.length === 0 && !fields) continue;
-        news.push({ n: state.newsTold + news.length + 1, key: `${prefix}${name}`, changes: rows, ...(action.at !== undefined ? { at: action.at } : {}), ...(fields ? { fields: true as const } : {}) });
+        news.push({ n: state.newsTold + news.length + 1, key: `${prefix}${name}`, changes: rows, ...(action.at !== undefined ? { at: action.at } : {}), ...(action.when !== undefined ? { when: action.when } : {}), ...(fields ? { fields: true as const } : {}) });
       }
       const tables = { ...state.tables };
       const changed: string[] = [];

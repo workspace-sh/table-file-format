@@ -14,13 +14,13 @@ import { eventsToWrite, goneSince, HISTORY_DIR, inTableTurn, historyFileFor, joi
 
 import { bundleOf, tableNameOf } from "./bundles.ts";
 import { firstTableOfFile } from "./tableFile.ts";
-import { settled } from "./heldFiles.ts";
+import { settled, turnsAt } from "./heldFiles.ts";
 import { embedProblem, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, type EmbedRead, type EmbedTarget } from "./embed.ts";
 import type { PreviewStore } from "./embedPreview.ts";
 import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, isGone, openLibrary, writeLibraryBundle, type BundleWrite, type Library } from "./library.ts";
-import { largeTables, removeIndexBeside } from "./nodeIndex.ts";
+import { largeTables, removeIndexBeside, tablesStamp } from "./nodeIndex.ts";
 import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 
@@ -76,6 +76,25 @@ export async function readRows(key: string, table: ParsedTable): Promise<Extract
 // workspace edits its single files here too (syncedSingleFiles), in the same
 // working folders and packed by the same packer, so a table on screen and the
 // sync never write over each other.
+
+// One table however it's reached: through a link, or by the folder it leads to.
+turnsAt((path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+});
+
+/**
+ * The files of the `.table` at `path`, folder or single file, as they are
+ * now: said by whoever tells of a change made elsewhere, as it's told, for a
+ * large table's index (tablesStamp).
+ */
+export function stampNow(path: string): string | undefined {
+  const file = resolve(path);
+  return tablesStamp(statSync(file, { throwIfNoEntry: false })?.isFile() ? workDirFor(singleFilesHome(), file) : file);
+}
 
 /** Where single files are unpacked to be edited: the XDG cache, as Linux keeps rebuildable things. */
 export function singleFilesHome(): string {

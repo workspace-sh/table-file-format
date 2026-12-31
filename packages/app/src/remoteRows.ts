@@ -18,8 +18,15 @@ export type RowsRequest =
   | { ask: "placeOf" | "row"; handle: number; id: string }
   | { ask: "totals" | "groups" | "release"; handle: number }
   | { ask: "edits"; name: string; table: TableFacts; edits: IndexEdit[] }
-  /** Changes made elsewhere (takeInChanges): `null` answered when the index is to be made again. */
-  | { ask: "elsewhere"; name: string; table: TableFacts; changes: RowChange[] };
+  /** Changes made elsewhere (takeInChanges): `null` answered when the index is to be made again. `at`: its files as of them (IndexNews.at). */
+  | { ask: "elsewhere"; name: string; table: TableFacts; changes: RowChange[]; at?: string };
+
+/**
+ * Why an index of a table's own files doesn't write them: they aren't as the
+ * index last saw them. Something wrote them that it hasn't been told of, or
+ * not yet.
+ */
+export const FILES_CHANGED = "This table's files were changed since its index last saw them, so its rows aren't written.";
 
 /**
  * Why an index of a table's own files doesn't write them: they have a change
@@ -159,11 +166,11 @@ export async function remoteEdits(
 }
 
 /** The page's side of changes made elsewhere: taken into the index where it is, or null when it's to be made again. */
-export function remoteChanges(ask: (request: RowsRequest) => Promise<unknown>, name: string, table: TableFacts, changes: RowChange[]): Promise<TakenIn | null> {
+export function remoteChanges(ask: (request: RowsRequest) => Promise<unknown>, name: string, table: TableFacts, changes: RowChange[], at?: string): Promise<TakenIn | null> {
   const { schema, bodies = {}, erased } = table;
   // Of its pages, those of the rows named.
   const pages = Object.fromEntries(changes.flatMap((c) => (bodies[changedRow(c)] === undefined ? [] : [[changedRow(c), bodies[changedRow(c)]!]])));
-  return ask({ ask: "elsewhere", name, table: { schema, bodies: pages, ...(erased ? { erased } : {}) }, changes }) as Promise<TakenIn | null>;
+  return ask({ ask: "elsewhere", name, table: { schema, bodies: pages, ...(erased ? { erased } : {}) }, changes, ...(at === undefined ? {} : { at }) }) as Promise<TakenIn | null>;
 }
 
 /**

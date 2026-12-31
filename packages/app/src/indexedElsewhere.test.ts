@@ -4,7 +4,7 @@
 import "./testing/web.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { act, useRef } from "react";
@@ -18,11 +18,12 @@ import { initialAppState, tableApp } from "./appState.ts";
 import { changesElsewhere } from "./changesElsewhere.ts";
 import { embedFilesWith, embedIn, heardFrom, type EmbeddedTableFiles, type EmbedShown } from "./embed.ts";
 import { takeInChanges, type IndexEdit, type RowChange } from "./indexed.ts";
+import { inTurnAt } from "./heldFiles.ts";
 import { createIndexHost } from "./indexHost.ts";
 import { readLargeTableFile } from "./largeDocument.ts";
-import { loadLibrary } from "./node.ts";
+import { loadLibrary, stampNow } from "./node.ts";
 import { openIndexHost } from "./nodeIndex.ts";
-import { NOT_TAKEN_IN } from "./remoteRows.ts";
+import { FILES_CHANGED, NOT_TAKEN_IN } from "./remoteRows.ts";
 import { useEmbeddedTable } from "./react.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { renderHook, settleUntil } from "./testing/hook.ts";
@@ -45,7 +46,7 @@ const halves = (n: number) => [0, 1].map((k) => ({ name: `000${k + 1}.ndjson`, i
 
 interface Place {
   /** How long the index takes over a change made elsewhere. */
-  slowly: { ms: number; fails?: boolean; buildFails?: boolean; readAgain: number };
+  slowly: { ms: number; fails?: boolean; buildFails?: boolean; readAgain: number; builds: number };
   shown: EmbedShown;
   open: (bundle: string) => IndexedTablesDatabase;
   files: EmbeddedTableFiles;
@@ -66,18 +67,22 @@ async function place(t: { after: (f: () => void) => void }, kind: "device" | "be
   const changes = changesElsewhere();
   let now = await readBundle(nodeFs, path);
   const prepare: Place["prepare"] = async (change, at) => {
-    // From the file as it is, with what was saved here since.
-    now = kind === "beside" ? await readBundle(nodeFs, path) : now;
-    const made = diffBundle(now, { ...now, tables: { t: { ...now.tables.t!, ...change(now.tables.t!) } } });
-    now = applyChanges(now, made as BundleChange[]);
-    if (kind === "beside") await writeBundleTo(nodeFs, path, now);
-    return () => changes.tell(path, made, at);
+    // In the table's turn, as a sync writes it: from the file as it is, with what was saved here since.
+    const made = await inTurnAt(path, async () => {
+      now = kind === "beside" ? await readBundle(nodeFs, path) : now;
+      const made = diffBundle(now, { ...now, tables: { t: { ...now.tables.t!, ...change(now.tables.t!) } } });
+      now = applyChanges(now, made as BundleChange[]);
+      if (kind === "beside") await writeBundleTo(nodeFs, path, now);
+      return made;
+    });
+    const then = kind === "beside" ? stampNow(path) : at;
+    return () => changes.tell(path, made, at === "not said" ? undefined : then);
   };
   const elsewhere: Place["elsewhere"] = async (change, at) => {
     const tell = await prepare(change, at);
     await act(async () => tell());
   };
-  const slowly: Place["slowly"] = { ms: 0, readAgain: 0 };
+  const slowly: Place["slowly"] = { ms: 0, readAgain: 0, builds: 0 };
   const slow = (db: IndexedTablesDatabase): IndexedTablesDatabase => ({
     ...db,
     rows: async (request) => {
@@ -87,6 +92,7 @@ async function place(t: { after: (f: () => void) => void }, kind: "device" | "be
     },
     build: async (...given) => {
       if (slowly.buildFails) throw new Error("The disk is full");
+      slowly.builds++;
       return db.build(...given);
     },
   });
@@ -411,6 +417,115 @@ const has = async (at: Place, want: Record<string, Record<string, unknown>>) => 
     assert.deepEqual(Object.fromEntries(Object.keys(values).map((k) => [k, row[k]])), values, id);
   }
 };
+
+test("beside the file: one written just before a save, and told only after it began, is in what's saved with the edits made here", async (t) => {
+  for (const [how, tells] of [["told", 1], ["never told", 0], ["told without what its files were", 2]] as const) {
+    const at = await place(t, "beside");
+    const { h, still, until } = await drawn(at);
+    await still();
+    const builds = at.slowly.builds;
+    const tell = await at.prepare(change("r1", { title: "Changed" }), tells === 2 ? "not said" : undefined);
+    await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r2", field: "title", value: "Mine" }));
+    // Not in one act, which draws nothing until it's over: the save waits to hear.
+    let saved: Promise<unknown> = Promise.resolve();
+    await act(async () => void (saved = h.current().flush()));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    if (tells) await act(async () => tell());
+    await act(async () => void (await saved));
+    await still();
+    await until((now) => now[1]?.["title"] === "Changed" && now[2]?.["title"] === "Mine");
+    await has(at, { r1: { title: "Changed" }, r2: { title: "Mine" } });
+    // Taken in where the table stands when it's told; the index made again when it isn't.
+    assert.equal(at.slowly.builds - builds, tells === 1 ? 0 : 1, how);
+    await h.unmount();
+  }
+});
+
+test("beside the file: told before the index was made again and drawn after, it doesn't take back the edit made to it", async (t) => {
+  const at = await place(t, "beside");
+  const { h, still, rows } = await drawn(at);
+  await still();
+  const tell = await at.prepare(change("r2", { title: "Changed" }));
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r2", field: "title", value: "Mine" }));
+  // All in one act: told, and not drawn until the index has been made again, with the edit, and saved.
+  await act(async () => {
+    const saved = h.current().flush();
+    setTimeout(tell, 30);
+    await saved;
+  });
+  await still();
+  await has(at, { r2: { title: "Mine" } });
+  assert.equal((await rows())[2]!["title"], "Mine", "the table on screen is as its file is");
+  await h.unmount();
+});
+
+test("beside the file: written twice, and told of the first alone, the second isn't taken for it", async (t) => {
+  const at = await place(t, "beside");
+  const { h, still } = await drawn(at);
+  await still();
+  const first = await at.prepare(change("r1", { title: "Changed" }));
+  // As a sync tells it: with how its files were then.
+  const second = await at.prepare(change("r3", { town: "Oslo" }));
+  await act(async () => first());
+  await settleUntil(() => h.current().state.indexNews.length === 0, 5000);
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r2", field: "title", value: "Mine" }));
+  let saved: Promise<unknown> = Promise.resolve();
+  await act(async () => void (saved = h.current().flush()));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+  await act(async () => second());
+  await act(async () => void (await saved));
+  await still();
+  await has(at, { r1: { title: "Changed" }, r2: { title: "Mine" }, r3: { town: "Oslo" } });
+  await h.unmount();
+});
+
+test("beside the file: written while a save reads its rows, just as they're to go over it", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "indexed-elsewhere-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "big.table");
+  await writeBundleTo(nodeFs, path, { path, meta: { tables: ["t"] }, tables: { t: table() } } as ParsedBundle);
+  const at = join(path, "tables", "t");
+  const { schema } = table(2);
+  let reads = 0;
+  let write: (() => Promise<void>) | undefined;
+  const host = openIndexHost(path, {
+    saveBatch: 500,
+    turn: async (run) => {
+      if (write && ++reads === 4) {
+        const now = write;
+        write = undefined;
+        await now();
+      }
+      return run();
+    },
+  });
+  // Of a whole second, as some file systems keep it.
+  utimesSync(join(at, "rows", "0001.ndjson"), 1_700_000_000, 1_700_000_000);
+  await host.ensure("t", at);
+  await host.rows({ ask: "edits", name: "t", table: { schema }, edits: [{ kind: "cell", rowId: "r2", field: "title", value: "Mine" }] });
+  // Its size and its time as they were: only that it's another file says so.
+  write = async () => {
+    const file = join(at, "rows", "0001.ndjson");
+    const now = readFileSync(file, "utf8").replace('"Row 1 x', '"Raw 1 x');
+    writeFileSync(`${file}.new`, now);
+    utimesSync(`${file}.new`, 1_700_000_000, 1_700_000_000);
+    renameSync(`${file}.new`, file);
+  };
+  await assert.rejects(host.save("t", at, true), new RegExp(FILES_CHANGED));
+  const saved = async () => (await readBundle(nodeFs, path)).tables.t!.rows;
+  assert.match(String((await saved())[1]!["title"]), /^Raw 1/);
+  await assert.rejects(host.save("t", at, false), new RegExp(FILES_CHANGED), "nor is the index said to be what they are");
+  assert.deepEqual(readdirSync(join(at, "rows")).filter((n) => n.endsWith(".tmp")), []);
+  await host.build("t", at);
+  assert.equal(await host.save("t", at, true), true);
+  const rows = await saved();
+  assert.match(String(rows[1]!["title"]), /^Raw 1/);
+  assert.equal(rows[2]!["title"], "Mine");
+  // And its own save isn't taken for somebody else's.
+  await host.rows({ ask: "edits", name: "t", table: { schema }, edits: [{ kind: "cell", rowId: "r3", field: "title", value: "Mine too" }] });
+  assert.equal(await host.save("t", at, true), true);
+  await host.close();
+});
 
 test("beside the file: a change that can't be taken in is read with the index made again, and the edits made here before it and after are in what's saved", async (t) => {
   const at = await place(t, "beside");
