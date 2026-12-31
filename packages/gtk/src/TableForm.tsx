@@ -57,7 +57,8 @@ export function TableForm({ foot, ...props }: TableFormProps & { foot?: ReactNod
 
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL}>
-      {picture.progress !== undefined ? <GtkProgressBar fraction={picture.progress} accessibleLabel={FORM_WORDS.steps.progress} cssClasses={["osd"]} /> : null}
+      {/* Both classes: this takes the place of the bar's own, and it has no height without "horizontal". */}
+      {picture.progress !== undefined ? <GtkProgressBar fraction={picture.progress} accessibleLabel={FORM_WORDS.steps.progress} cssClasses={["osd", "horizontal"]} /> : null}
       <GtkScrolledWindow ref={scroller} vexpand hexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
         <AdwClamp maximumSize={640} tighteningThreshold={480}>
           <GtkBox ref={page} orientation={Gtk.Orientation.VERTICAL} spacing={24} marginTop={24} marginBottom={32} marginStart={12} marginEnd={12}>
@@ -218,7 +219,7 @@ function InformationRowButton({ at, title, inside, spoken, icon, press, hold }: 
       {...(icon ? { prefix: <GtkImage iconName={icon} /> } : {})}
       activatable
       onActivated={press}
-      suffix={<GtkImage iconName="dialog-information-symbolic" />}
+      suffix={<GtkImage iconName="help-about-symbolic" />}
     />
   );
 }

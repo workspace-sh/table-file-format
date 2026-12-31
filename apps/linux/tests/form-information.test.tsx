@@ -65,6 +65,8 @@ it("asks a question at a time, and keeps someone on one that isn't answered", as
   await userEvent.click(await button("Next"));
   await screen.findByText("Question 2 of 3");
   expect(along()).toBeCloseTo(0.5);
+  // A line that's seen: one with no height is still there to be asked how full it is.
+  expect((screen.getByRole(Gtk.AccessibleRole.PROGRESS_BAR) as unknown as Gtk.Widget).getFirstChild()!.getHeight()).toBeGreaterThan(0);
 
   // This one has to be answered.
   await userEvent.click(await button("Next"));
