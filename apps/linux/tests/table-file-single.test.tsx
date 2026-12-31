@@ -42,7 +42,14 @@ const companiesIn = async (path: string) => (await readTableArchive(new Uint8Arr
 const show = () => render(<AdwApplication><AdwApplicationWindow defaultWidth={1000} defaultHeight={700}><TableFile path={file} at={{ address: `${file}#table=companies`, n: 1 }} /></AdwApplicationWindow></AdwApplication>, { container: rootElement });
 
 async function rename(from: string, to: string) {
-  await clickFresh(async () => (await screen.findAllByText(from)).find((w) => w.getMapped())!);
+  // The table is read before it's on screen: the label is there to find a moment before it can be clicked.
+  const onScreen = () =>
+    waitFor(async () => {
+      const label = (await screen.findAllByText(from)).find((w) => w.getMapped());
+      expect(label, `“${from}” on screen`).toBeDefined();
+      return label!;
+    });
+  await clickFresh(onScreen);
   const entry = (await screen.findByDisplayValue(from)) as Gtk.Entry;
   await userEvent.clear(entry);
   await userEvent.type(entry, to);
