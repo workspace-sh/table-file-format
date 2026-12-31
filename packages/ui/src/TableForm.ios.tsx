@@ -317,7 +317,8 @@ function Main({ label, busy = false, off = false, onPress }: { label: string; bu
 function StepHead({ step }: { step: NonNullable<FormPicture["step"]> }) {
   return (
     <Section modifiers={[listRowBackground("clear")]}>
-      <VStack alignment="leading" spacing={4} modifiers={[listRowInsets(EDGE)]}>
+      {/* In from the row's edge, whose round corner cut the first letter; level with a question's own heading. */}
+      <VStack alignment="leading" spacing={4} modifiers={[listRowInsets({ ...EDGE, leading: 16, trailing: 16 })]}>
         {step.count ? <Text modifiers={[font({ textStyle: "subheadline" }), monospacedDigit(), SECONDARY, WIDE]}>{step.count}</Text> : null}
         {step.title ? <Text modifiers={[font({ textStyle: "title2", weight: "bold" }), WIDE]}>{step.title}</Text> : null}
         {step.text ? <Text modifiers={[SECONDARY, WIDE]}>{step.text}</Text> : null}
