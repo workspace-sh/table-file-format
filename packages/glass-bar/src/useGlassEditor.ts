@@ -256,7 +256,7 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
       kind: "editing",
       editKey: session.key,
       label: formula && expectsReference(typed.current) ? ADD_A_COLUMN : session.label,
-      detail: status.result !== undefined ? `${session.rowLabel}  ${status.result}` : session.rowLabel,
+      detail: status.result !== undefined ? `${session.rowLabel}  ${status.result}`.trim() : session.rowLabel,
       initialValue: session.initial,
       mode: session.mode,
       keyboard: session.keyboard,
@@ -280,7 +280,7 @@ export function useGlassEditor({ query, onQuery, onFilter, moreActions, onScroll
   } else if (selection) {
     state = {
       kind: "selected",
-      label: selection.formula ? `ƒ ${selection.label} · every row · ${selection.rowLabel}` : `${selection.label} · ${selection.rowLabel}`,
+      label: selection.formula ? ["ƒ " + selection.label, "every row", selection.rowLabel].filter(Boolean).join(" · ") : [selection.label, selection.rowLabel].filter(Boolean).join(" · "),
       value: selection.text,
       prefix: selection.prefix,
       monospaced: selection.formula,

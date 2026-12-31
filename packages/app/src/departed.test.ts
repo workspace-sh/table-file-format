@@ -34,6 +34,14 @@ test("Ticking Read in To read counts the row that left, named by its title", () 
   assert.equal(text.label, `“${first!.title}” left To read`);
 });
 
+test("A card dropped where the view leaves it out counts as leaving, as a tick does", () => {
+  const s = start();
+  const [first] = unread(s);
+  const order = s.tables[BOOKS]!.rows.map((r) => r.id);
+  const after = run(s, { type: "moveCard", rowId: first!.id, to: { field: "read", value: true }, order });
+  assert.deepEqual(after.departed?.rows, [{ rowId: first!.id, field: "read", was: false }]);
+});
+
 test("More ticks count on in one toast, and the count leads", () => {
   const s = start();
   const [a, b, c] = unread(s);

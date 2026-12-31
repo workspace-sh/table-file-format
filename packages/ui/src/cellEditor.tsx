@@ -15,6 +15,7 @@ export interface CellEditorSelection {
   /** The field's title. */
   label: string;
   /** The row's title, to say which row. */
+  /** What the row is called; empty for the cell that names it. */
   rowLabel: string;
   /** The value as text, or the formula as typed. */
   text: string;
@@ -62,6 +63,7 @@ export interface CellEditSession {
   rowId: string;
   name: string;
   label: string;
+  /** What the row is called; empty for the cell that names it. */
   rowLabel: string;
   initial: string;
   /** `line`: a value, Return saves; `formula`: grows, Return saves; `text`: grows, Return is a new line. */

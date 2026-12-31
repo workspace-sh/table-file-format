@@ -7,7 +7,7 @@
 import { completeSeconds, displayOf, shownFields, shownSections, type EntryProblem, type Field, type FormDefinition, type FormField, type FormSection } from "@workspace.sh/table-core";
 
 import { dateOfStored, storedOfDate } from "./dateEntry";
-import type { DurationUnit } from "./formWords";
+import type { DurationUnit, FormWords } from "./formWords";
 import { inputHints, inputModeOf, type InputHints } from "./inputHints";
 
 /**
@@ -269,12 +269,28 @@ export function entryValues(form: FormDefinition, drafts: FormDrafts, locale?: s
   return values;
 }
 
-/** How much room is left in an answer with a limit, once it's worth saying: near the end, or past it. */
+/** The longest limit that says something of how much is wanted. Past it (a form that set none can allow 20,000) it's only a limit. */
+const WANTED = 5_000;
+
+/** What's said of that: a count from the start where there are lines to write in ("740/1,000"), and words where it's only near the end. `spoken` is how a count is read out. */
+export function roomSaid(field: FormField, left: number, words: Pick<FormWords, "charactersLeft" | "charactersOf" | "charactersOver">): { text: string; spoken: string; over: boolean } {
+  if (left < 0) return { text: words.charactersOver(-left), spoken: words.charactersOver(-left), over: true };
+  const spoken = words.charactersLeft(left);
+  const most = field.constraints.maxLength ?? 0;
+  return { text: most <= WANTED && formControl(field) === "lines" ? words.charactersOf(left, most) : spoken, spoken, over: false };
+}
+
+/**
+ * How much room is left in an answer with a limit, where it's worth saying:
+ * from the start where there are lines to write, as it says how much is
+ * wanted; and near the end, or past it, on one line.
+ */
 export function roomLeft(field: FormField, draft: FormDraft | undefined): number | null {
   const most = field.constraints.maxLength;
-  if (most === undefined || typeof draft !== "string") return null;
+  if (most === undefined || (draft !== undefined && typeof draft !== "string")) return null;
   // Characters as the check counts them: Unicode code points, not UTF-16's units.
-  const left = most - Array.from(draft.trim()).length;
+  const left = most - Array.from((draft ?? "").trim()).length;
+  if (most <= WANTED && formControl(field) === "lines") return left;
   return left <= Math.max(10, Math.min(50, Math.floor(most / 5))) ? left : null;
 }
 
