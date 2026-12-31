@@ -75,10 +75,7 @@ async function unmark(fs: TableFs, workDir: string): Promise<void> {
 
 /** The person has let go of what is at `path`, a file or a folder of them, and of any edits it hadn't got: nothing is made of those when the app next starts. `target`: a marked file as `path` would say it. */
 export async function forgetEditsIn(fs: TableFs, home: string, path: string, asPath: (target: string) => string = (target) => target): Promise<void> {
-  for (const { workDir, target } of await marked(fs, home)) {
-    const at = asPath(target);
-    if (at === path || at.startsWith(`${path.replace(/\/+$/, "")}/`)) await unmark(fs, workDir);
-  }
+  for (const { workDir } of await editsIn(fs, home, path, asPath)) await unmark(fs, workDir);
 }
 
 /**
@@ -113,6 +110,37 @@ async function markedFor(fs: TableFs, workDir: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** The working folders in `home` with edits not in their files yet, this run's or an earlier one's, of what is at `path`: a file, or a folder of them. `asPath`: a marked file as `path` would say it. */
+export async function editsIn(fs: TableFs, home: string, path: string, asPath: (target: string) => string = (target) => target): Promise<{ workDir: string; target: string }[]> {
+  const inside = `${path.replace(/\/+$/, "")}/`;
+  return (await marked(fs, home)).filter(({ target }) => `${asPath(target)}/` === inside || asPath(target).startsWith(inside));
+}
+
+/**
+ * A file with edits it hasn't got yet was renamed or moved: its working folder goes with it to `toDir`, still to be
+ * saved, in `target` now. False, with all as it was, where that has edits of another's.
+ */
+export async function moveEdits(fs: TableFs, workDir: string, toDir: string, target: string): Promise<boolean> {
+  const mark = JSON.stringify({ target });
+  if (toDir === workDir) {
+    await fs.writeText(marksOf(workDir), mark);
+    return true;
+  }
+  if ((await markedFor(fs, toDir)) !== null) return false;
+  await takeFileAsItIs(fs, toDir);
+  await fs.mkdir(toDir.slice(0, toDir.lastIndexOf("/")));
+  // Marked there first, and here until the last: ended anywhere between, one of the two still has them.
+  await fs.writeText(marksOf(toDir), mark);
+  await fs.rename(workDir, toDir);
+  for (const beside of [stampOf, leftOf]) {
+    const text = await fs.readText(beside(workDir));
+    if (text !== null) await fs.writeText(beside(toDir), text);
+  }
+  if (marks.has(workDir)) marks.set(toDir, marks.get(workDir)!);
+  await takeFileAsItIs(fs, workDir);
+  return true;
 }
 
 /** Every working folder in `home` with edits an earlier run of the app left unsaved, and the file each is of. No table is read. */

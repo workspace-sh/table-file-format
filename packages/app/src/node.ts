@@ -22,7 +22,7 @@ import { notIn } from "./editHistory.ts";
 import { INDEXED_FROM } from "./indexed.ts";
 import { attachmentName, openLibrary, writeLibraryBundle, type Library } from "./library.ts";
 import { largeTables, tablesStamp } from "./nodeIndex.ts";
-import { finishSave, forgetEditsIn, keepEditsAsCopy, markEdits, saveLeft, savesLeft, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
+import { editsIn, finishSave, forgetEditsIn, keepEditsAsCopy, markEdits, moveEdits, saveLeft, savesLeft, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
 import { whyNot } from "./whyNot.ts";
 
@@ -321,6 +321,29 @@ export const syncedSingleFiles = {
       await write(dir);
       await pack(dir, file);
     });
+  },
+  /** Whether the file at `path` hasn't got edits made to it here. */
+  async unsaved(path: string): Promise<boolean> {
+    return (await editsIn(nodeFs, singleFilesHome(), resolve(path))).length > 0;
+  },
+  /** The file at `from` is at `to` now, by whoever moved it: edits it hasn't got go with it, and are saved there, or are still to be. */
+  async moved(from: string, to: string): Promise<void> {
+    for (const { workDir, target } of await editsIn(nodeFs, singleFilesHome(), resolve(from))) {
+      const file = resolve(to) + target.slice(resolve(from).length);
+      const dir = workDirFor(singleFilesHome(), file);
+      await inTurn(file, () =>
+        inTurn(target, async () => {
+          if (!(await moveEdits(nodeFs, workDir, dir, file))) return;
+          // A view of it where it was writes nothing more.
+          letGo(target);
+          tellSaving(target, null);
+          await pack(dir, file).then(
+            () => tellSaving(file, null),
+            (error: unknown) => tellSaving(file, { error, kept: true }),
+          );
+        }),
+      );
+    }
   },
 };
 
