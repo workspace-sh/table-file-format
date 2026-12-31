@@ -12,6 +12,7 @@
  */
 import type { ComponentProps } from "react";
 import { html, css } from "react-strict-dom";
+import { Icon } from "./Icon";
 
 export interface CheckboxProps {
   checked: boolean;
@@ -29,7 +30,7 @@ export interface CheckboxProps {
 export function Checkbox({ checked, onChange, label, children, style, readOnly }: CheckboxProps) {
   const box = readOnly ? (
     <html.div role="checkbox" aria-checked={checked} aria-label={label} aria-readonly style={[styles.box, styles.readOnly, checked && styles.checked]}>
-      <html.span style={styles.tick}>{checked ? "✓" : ""}</html.span>
+      {checked ? <Icon name="check" size={13} tint="onAccent" /> : null}
     </html.div>
   ) : (
     <html.button
@@ -39,7 +40,7 @@ export function Checkbox({ checked, onChange, label, children, style, readOnly }
       onClick={() => onChange(!checked)}
       style={[styles.box, checked && styles.checked]}
     >
-      <html.span style={styles.tick}>{checked ? "✓" : ""}</html.span>
+      {checked ? <Icon name="check" size={13} tint="onAccent" /> : null}
     </html.button>
   );
   if (children === undefined) return box;
@@ -98,10 +99,5 @@ const styles = css.create({
       default: "#007aff",
       "@media (prefers-color-scheme: dark)": "#0a84ff",
     },
-  },
-  tick: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#ffffff",
   },
 });

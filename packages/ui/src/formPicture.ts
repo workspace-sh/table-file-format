@@ -583,7 +583,7 @@ export function formPictureOf({
     picture.information = { at: `#${INFORMATION}`, title: told.title, open: opened.has(INFORMATION), groups: told.groups, ...(came?.to === INFORMATION ? { back: { label: backTo(came.from) } } : {}) };
   }
   if (state.phase !== "sent" && !(closed && !begun) && !alreadySent && (told.start.length > 0 || told.groups.length > 0)) {
-    picture.start = { lines: told.start, ...(told.groups.length > 0 ? { link: { to: INFORMATION, label: told.title } } : {}) };
+    picture.start = { lines: told.start, ...(told.groups.length > 0 ? { link: { to: INFORMATION, label: told.more } } : {}) };
   }
 
   if (state.phase === "sent") {

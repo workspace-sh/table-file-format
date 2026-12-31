@@ -5,6 +5,7 @@
 import { css, html } from "react-strict-dom";
 
 import type { CalendarControlsProps } from "../controlSlots";
+import { Icon } from "./Icon";
 
 const RANGES = [
   ["month", "Month"],
@@ -23,9 +24,9 @@ export function CalendarControls({ range, onRange, canPrevious, canNext, canToda
         ))}
       </html.div>}
       {part === "range" ? null : <html.div style={styles.group}>
-        <html.button aria-label="Previous" disabled={!canPrevious} onClick={onPrevious} style={[styles.part, !canPrevious && styles.off]}>‹</html.button>
+        <html.button aria-label="Previous" disabled={!canPrevious} onClick={onPrevious} style={[styles.part, !canPrevious && styles.off]}><Icon name="back" /></html.button>
         <html.button disabled={!canToday} onClick={onToday} style={[styles.part, !canToday && styles.off]}>Today</html.button>
-        <html.button aria-label="Next" disabled={!canNext} onClick={onNext} style={[styles.part, !canNext && styles.off]}>›</html.button>
+        <html.button aria-label="Next" disabled={!canNext} onClick={onNext} style={[styles.part, !canNext && styles.off]}><Icon name="next" /></html.button>
       </html.div>}
     </html.div>
   );

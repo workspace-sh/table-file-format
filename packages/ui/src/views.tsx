@@ -210,6 +210,7 @@ import { AddRow, type Adding } from "./AddRow";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
 import { RowList, type RowListHandle } from "./internal/RowList";
+import { Icon } from "./internal/Icon";
 
 /** A read-only control's change: none comes, and one that did would change nothing. */
 const IGNORED = (): void => {};
@@ -3483,7 +3484,7 @@ function ListCell({
               style={[styles.rowMenuItem, styles.choiceItem]}
               onClick={() => toggle(o.value)}
             >
-              <html.span style={styles.choiceCheck}>{items.includes(o.value) ? "✓" : ""}</html.span>
+              <html.div style={styles.choiceCheck}>{items.includes(o.value) ? <Icon name="check" size={12} /> : null}</html.div>
               {/* A relation's rows are named, not coloured choices. */}
               {choices ? <html.span>{o.label ?? o.value}</html.span> : <EnumPill pill={pillFor(field, o.value)} />}
             </html.button>

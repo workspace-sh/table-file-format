@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import { formQuestionList, textDirection, type ParsedTable, type View } from "@workspace.sh/table-core";
-import { AskedOfViewContext, BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
+import { AskedOfViewContext, BodyEditor, DisplaySettingsProvider, Icon, KeyboardOnShow } from "@workspace.sh/table-ui";
 
 import { bundleOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
@@ -426,7 +426,7 @@ export function TableEmbedWith(
         ) : null}
         {openAt ? (
           <html.button aria-label="Open as a document" style={styles.open} onClick={() => onOpen?.(openAt)}>
-            <html.span style={styles.openMark}>↗</html.span>
+            <Icon name="leaves" size={16} />
           </html.button>
         ) : null}
       </html.div>
@@ -517,7 +517,6 @@ const styles = css.create({
   titleButton: { flexShrink: 1, padding: 0, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
   title: { fontSize: 15, fontWeight: "600", color: { default: "#1d1d1f", "@media (prefers-color-scheme: dark)": "#f2f2f4" } },
   open: { paddingBlock: 2, paddingInline: 6, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
-  openMark: { fontSize: 15, color: dim },
   room: (height: number) => ({ height }),
   more: { alignSelf: "flex-start", paddingBlock: 4, paddingInline: 6, borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
   moreText: { fontSize: 14, color: { default: "#007aff", "@media (prefers-color-scheme: dark)": "#0a84ff" } },
