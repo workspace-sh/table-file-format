@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, utimesSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, utimesSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -480,6 +480,41 @@ test("the file gone: the edits are in a copy where it was; its disk gone: they w
     assert.equal(copy, join(dir, "projects (edited here).table"));
     assert.equal(await titleIn(copy!), "Mine");
   });
+});
+
+test("a file renamed, or its folder, with edits it hasn't got: they go with it, and are saved where it is now", async () => {
+  for (const itsFolder of [false, true]) {
+    await withFile(async ({ dir, file, titleIn, view, original }) => {
+      const [from, to] = itsFolder ? [join(dir, "Trip"), join(dir, "Holiday")] : [join(dir, "a.table"), join(dir, "b.table")];
+      const [was, now] = itsFolder ? [join(from, "projects.table"), join(to, "projects.table")] : [from, to];
+      if (itsFolder) mkdirSync(from);
+      writeFileSync(was, original);
+      void file;
+      void view;
+      const library = await openSingleFile(was);
+      const key = Object.keys(library.bundles)[0]!;
+      const save = (title: string) => saveBundle({ library, tables: { ...library.tables, [`${key}/tasks`]: withCell(library.tables[`${key}/tasks`]!, ROW, "title", title) }, metas: library.bundles, bundle: key, saving: {} });
+      chmodSync(was, 0o444);
+      await assert.rejects(save("Mine"));
+      assert.equal(await syncedSingleFiles.unsaved(was), true);
+      const told: unknown[] = [];
+      const stop = onTableSaving((path, failed) => told.push([path, failed === null ? null : failed.kept]));
+      renameSync(from, to);
+      await syncedSingleFiles.moved(from, to);
+      assert.deepEqual(told, [[was, null], [now, true]], "still not to be written, and said of the file as it is now");
+      assert.equal((await openSingleFile(now)).tables[`${key.replace(/^a$/, "b")}/tasks`]!.rows.find((r) => r.id === ROW)!.title, "Mine");
+      // A view that was open on it where it was makes nothing there.
+      await save("Late");
+      assert.equal(existsSync(was), false);
+      chmodSync(now, 0o644);
+      renameSync(to, from);
+      await syncedSingleFiles.moved(to, from);
+      stop();
+      assert.equal(await titleIn(was), "Mine");
+      assert.equal(await syncedSingleFiles.unsaved(was), false);
+      assert.deepEqual(readdirSync(dir, { recursive: true }).filter((name) => String(name).includes("edited here")), []);
+    });
+  }
 });
 
 test("a file put in the Trash by whoever edited it, or its folder: nothing is made of the edits later", async () => {
