@@ -12,7 +12,7 @@ import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
 import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, heardFrom, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, whyNot, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
-import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, notSavedOf, onTableSaving, packSingleFile, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
+import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, notSavedOf, onTableArrived, onTableSaving, packSingleFile, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
@@ -20,6 +20,7 @@ import { addressedView, formQuestionList, newId, parseAddress, type Fix, type Pa
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { resolve } from "node:path";
 
 import { useCellFiles } from "./cellFiles.js";
 import { ChooseLayout } from "./ChooseLayout.js";
@@ -508,6 +509,9 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path, reading]);
+  // Looked for before it was moved here (renamed while open): read once it has come.
+  const shown = read?.kind === "shown";
+  useEffect(() => (shown ? undefined : onTableArrived((at) => at === resolve(path) && setReading((n) => n + 1))), [path, shown]);
   if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;

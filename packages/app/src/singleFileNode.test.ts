@@ -10,7 +10,7 @@ import { readTableArchive, serializeEditEvents, stampEdits } from "@workspace.sh
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
-import { appendHistory, discardSingleFileEdits, finishLastSaves, keepSingleFileEdits, onTableSaved, onTableSaving, openSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
+import { appendHistory, discardSingleFileEdits, finishLastSaves, keepSingleFileEdits, onTableSaved, onTableArrived, onTableSaving, openSingleFile, packSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
 import { ChangedElsewhere, markEdits, saveLeft, savesLeft, singleFilePacker, unpackTableFile, unpackedFrom } from "./singleFile.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { withCell } from "./edits.ts";
@@ -403,6 +403,36 @@ test("a file renamed, or its folder, with edits it hasn't got: they go with it, 
       assert.equal(await titleIn(was), "Mine");
       assert.equal(await syncedSingleFiles.unsaved(was), false);
       assert.deepEqual(readdirSync(dir, { recursive: true }).filter((name) => String(name).includes("edited here")), []);
+    });
+  }
+});
+
+test("moved by the sync while a view of it saves: the save comes first, nothing is made where it was, and who looked there first hears it come", async () => {
+  for (const writable of [true, false]) {
+    await withFile(async ({ dir, file, view, titleIn }) => {
+      const now = join(dir, "moved.table");
+      const open = await view();
+      if (!writable) chmodSync(file, 0o444);
+      const came: string[] = [];
+      const stop = onTableArrived((path) => came.push(path));
+      const saved = open.save("Mine").catch(() => {});
+      await syncedSingleFiles.move(file, now, async () => {
+        if (writable) assert.equal(await titleIn(file), "Mine", "saved before it's moved");
+        renameSync(file, now);
+      });
+      await saved;
+      stop();
+      assert.deepEqual(came, [now]);
+      assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".table")), ["moved.table"]);
+      if (!writable) {
+        assert.equal(await syncedSingleFiles.unsaved(now), true);
+        chmodSync(now, 0o644);
+        // Opened there: shown, and saved when tried again.
+        const library = await openSingleFile(now);
+        await packSingleFile(Object.values(library.paths)[0]!);
+      }
+      assert.equal(await titleIn(now), "Mine");
+      assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".table")), ["moved.table"]);
     });
   }
 });
