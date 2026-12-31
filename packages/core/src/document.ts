@@ -7,7 +7,7 @@
 import { readTableArchive, writeTableArchive, type ReadArchiveOptions } from "./archive.js";
 import { eraseInBundle, parseErasedText } from "./erase.js";
 import { eraseInFolder, notPointedAt, readErased } from "./eraseFiles.js";
-import { joinPath, memoryFs, readBundle, type ReadOptions, type TableFs, type WriteBundleInput } from "./io.js";
+import { joinPath, memoryFs, readBundle, replaceWhole, type ReadOptions, type TableFs, type WriteBundleInput } from "./io.js";
 import { BODY_EXTENSION, BUNDLE_EXTENSION, BundleEntry, TableEntry } from "./layout.js";
 import { isRowsFileName } from "./rowFiles.js";
 import { crc32, rawChunks, readZipRaw, writeZipEntries, type RawZipEntry, type ZipEntry } from "./zip.js";
@@ -78,22 +78,13 @@ export async function filesOfFolder(fs: TableFs, dir: string): Promise<Record<st
 
 /**
  * Save a bundle as the single-file `.table` at `path`: the whole bundle,
- * its `files` included, written to `<path>.tmp` beside it and renamed over
- * it, so a reader sees the old file or the new one, never part of either.
+ * its `files` included, written whole (`replaceWhole`), so a reader sees the old file or the new one, never part of either.
  */
 export async function writeTableFileTo(fs: TableFs, path: string, input: WriteBundleInput | ParsedBundle): Promise<void> {
   if (!fs.writeBytes) throw new Error("this file system can't write a single-file .table (no writeBytes)");
   const name = path.slice(path.lastIndexOf("/") + 1);
   if (!name.endsWith(BUNDLE_EXTENSION)) throw new Error(`a .table's name ends ${BUNDLE_EXTENSION}: ${name}`);
-  const bytes = await writeTableArchive(name, await withoutErasedIn(fs, path, input));
-  const staged = `${path}.tmp`;
-  await fs.writeBytes(staged, bytes);
-  try {
-    await fs.rename(staged, path);
-  } catch (error) {
-    await fs.remove(staged).catch(() => {});
-    throw error;
-  }
+  await replaceWhole(fs, path, await writeTableArchive(name, await withoutErasedIn(fs, path, input)));
 }
 
 /** A bundle about to replace the single file at `path`, without what that file says was erased since the bundle was read. */
@@ -201,8 +192,8 @@ export function unpackPlan(names: string[]): [name: string, inside: string][] {
  * it: every file of the document's (never its index), read one at a time.
  * A file the target already holds with the same size and CRC-32 is copied
  * from it as it is, compressed bytes and all; only files that changed are
- * compressed again (with D51 that is usually one rows file). Written beside
- * the target and renamed over it.
+ * compressed again (with D51 that is usually one rows file). Written whole
+ * (`replaceWhole`).
  */
 /**
  * `left`: files the folder was unpacked without (unpackTableFileTo's
@@ -263,14 +254,7 @@ export async function packTableFileFrom(fs: TableFs, dir: string, target: string
     const old = held.get(entryName);
     entries.push(old && old.size === data.length && old.crc === crc32(data) ? old : { name: entryName, data });
   }
-  const staged = `${target}.tmp`;
-  await fs.writeBytes(staged, writeZipEntries(entries));
-  try {
-    await fs.rename(staged, target);
-  } catch (error) {
-    await fs.remove(staged).catch(() => {});
-    throw error;
-  }
+  await replaceWhole(fs, target, writeZipEntries(entries));
 }
 
 /**

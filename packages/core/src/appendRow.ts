@@ -3,7 +3,7 @@
 
 import { strToU8 } from "fflate";
 
-import { joinPath, type TableFs } from "./io.js";
+import { joinPath, replaceWhole, type TableFs } from "./io.js";
 import { TableEntry } from "./layout.js";
 import { parseSchemaText, UnreadableSchemaError } from "./parse-text.js";
 import { appendedRow, LEGACY_ROWS_FILE, ROWS_DIR, rowsFileOrder, utf8Length } from "./rowFiles.js";
@@ -63,20 +63,10 @@ async function append(fs: TableFs, tableDir: string, row: Row): Promise<void> {
 
   const added = appendedRow(files, row, schema);
   const target = joinPath(dir, added.name);
-  const tmp = `${target}.tmp`;
-  try {
-    if (added.starts || typeof held === "string") await fs.writeText(tmp, added.starts ? added.text : `${held as string}${added.text}`);
-    else {
-      const end = strToU8(added.text);
-      const whole = new Uint8Array(held.length + end.length);
-      whole.set(held);
-      whole.set(end, held.length);
-      await fs.writeBytes!(tmp, whole);
-    }
-    await fs.rename(tmp, target);
-  } catch (err) {
-    // The table is as it was; a stray temporary file would be ignored, and is cleared away if it can be.
-    await Promise.allSettled([fs.remove(tmp)]);
-    throw err;
-  }
+  if (added.starts || typeof held === "string") return replaceWhole(fs, target, added.starts ? added.text : `${held as string}${added.text}`);
+  const end = strToU8(added.text);
+  const whole = new Uint8Array(held.length + end.length);
+  whole.set(held);
+  whole.set(end, held.length);
+  await replaceWhole(fs, target, whole);
 }

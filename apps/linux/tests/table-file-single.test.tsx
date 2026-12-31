@@ -31,7 +31,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  chmodSync(dir, 0o755);
   await cleanup();
   if (cache === undefined) delete process.env.XDG_CACHE_HOME;
   else process.env.XDG_CACHE_HOME = cache;
@@ -95,13 +94,13 @@ describe("a single-file .table as a document, on Linux", () => {
     expect(await companiesIn(file)).not.toContain("Atlas Shipping");
   }, 60_000);
 
-  it("a folder that can't be written: said, kept, and saved when tried again", async () => {
+  it("a file that can't be written: said, kept, and saved when tried again", async () => {
     await show();
     await screen.findAllByText("Atlas Freight");
-    chmodSync(dir, 0o555);
+    chmodSync(file, 0o444);
     await rename("Atlas Freight", "Atlas Shipping");
     await waitFor(() => screen.findByText("Your changes aren’t saved yet"), { timeout: 15000 });
-    chmodSync(dir, 0o755);
+    chmodSync(file, 0o644);
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Try Again" }));
     await waitFor(async () => expect(await companiesIn(file)).toContain("Atlas Shipping"), { timeout: 15000 });
     await waitFor(() => expect(screen.queryByText("Your changes aren’t saved yet")).toBeNull());

@@ -58,6 +58,13 @@ export interface TableFs {
   readBytes?(path: string): Promise<Uint8Array | null>;
   /** Write bytes, replacing any file there. The directory exists. */
   writeBytes?(path: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * Make `bytes` the whole of the file at `path`, there or not, however that's
+   * done where it is: for a platform where a file can't always be written
+   * beside its place and renamed over it (a folder that takes no new files).
+   * Without it, that is what's done (`replaceWhole`).
+   */
+  replace?(path: string, bytes: Uint8Array): Promise<void>;
   /** A file's size in bytes, or null when there's no such file: for judging how many rows a table has before reading them. */
   size?(path: string): Promise<number | null>;
   /** A file's first `bytes` bytes (fewer when it's shorter), or null when there's no such file. */
@@ -74,6 +81,20 @@ export function joinPath(...parts: string[]): string {
     .filter((p) => p.length > 0)
     .map((p, i) => (i === 0 ? p.replace(/\/+$/, "") : p.replace(/^\/+|\/+$/g, "")))
     .join("/");
+}
+
+/** Write a file whole: a reader finds the old one or the new one, never part of either. By the platform's own way (`TableFs.replace`), or beside it and renamed over it. */
+export async function replaceWhole(fs: TableFs, path: string, content: Uint8Array | string): Promise<void> {
+  if (fs.replace) return fs.replace(path, typeof content === "string" ? new TextEncoder().encode(content) : content);
+  const staged = `${path}.tmp`;
+  try {
+    if (typeof content === "string") await fs.writeText(staged, content);
+    else await fs.writeBytes!(staged, content);
+    await fs.rename(staged, path);
+  } catch (error) {
+    await fs.remove(staged).catch(() => {});
+    throw error;
+  }
 }
 
 /**
@@ -519,7 +540,8 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   // ---- Stage: write everything to *.tmp; nothing existing is touched.
   // A file whose text wouldn't change isn't staged at all, so saving one
   // edit rewrites only the files it changed, and git sees only those.
-  const staged: Array<{ tmp: string; target: string }> = [];
+  // `text`: one its folder takes no new file beside, written by `TableFs.replace` once the rest are staged.
+  const staged: Array<{ tmp: string; target: string; text?: string }> = [];
   const rowsDir = joinPath(dir, ROWS_DIR);
   let rowsWritten: { name: string; text: string }[] | null = null;
   const cellsDir = joinPath(dir, CELLS_DIR);
@@ -532,7 +554,14 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   const stage = async (target: string, content: string, differs = false) => {
     if (!differs && (await fs.readText(target)) === content) return;
     const tmp = target + ".tmp";
-    await fs.writeText(tmp, content);
+    try {
+      await fs.writeText(tmp, content);
+    } catch (error) {
+      const refused = ["EACCES", "EPERM"].includes(String((error as { code?: unknown }).code));
+      if (!refused || !fs.replace || (await fs.readText(target)) === null) throw error;
+      staged.push({ tmp, target, text: content });
+      return;
+    }
     staged.push({ tmp, target });
   };
 
@@ -619,8 +648,8 @@ export async function writeTableTo(fs: TableFs, dir: string, given: WriteTableIn
   const erasedSince = async () => (await fs.readText(joinPath(dir, TableEntry.erased))) !== erasedFile;
   try {
     // ---- Commit: atomic per-file renames. No content writes happen here.
-    if (fs.renameAll && staged.length > 1) await fs.renameAll(dir, staged.map(({ tmp, target }) => ({ from: tmp, to: target })));
-    else for (const { tmp, target } of staged) await fs.rename(tmp, target);
+    if (fs.renameAll && staged.length > 1 && staged.every((s) => s.text === undefined)) await fs.renameAll(dir, staged.map(({ tmp, target }) => ({ from: tmp, to: target })));
+    else for (const { tmp, target, text } of staged) await (text === undefined ? fs.rename(tmp, target) : replaceWhole(fs, target, text));
 
     // ---- Trim: deletions strictly after every rename has landed.
     if (rowsWritten) {
@@ -680,8 +709,7 @@ export async function writeBundleTo(fs: TableFs, dir: string, input: WriteBundle
   const manifest = joinPath(dir, BundleEntry.meta);
   const manifestText = pretty(stampMeta({ ...(input.meta ?? {}), tables: names }));
   if ((await fs.readText(manifest)) !== manifestText) {
-    await fs.writeText(manifest + ".tmp", manifestText);
-    await fs.rename(manifest + ".tmp", manifest);
+    await replaceWhole(fs, manifest, manifestText);
   }
 
   for (const entry of (await fs.list(tablesDir)) ?? []) {

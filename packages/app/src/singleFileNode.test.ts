@@ -67,9 +67,9 @@ test("a history that couldn't be packed into its single file, written again, has
     const history = async () => (await readTableArchive(new Uint8Array(readFileSync(file)))).tables.tasks!.history ?? "";
     const before = await history();
     const [first, second] = stampEdits([{ op: "set", row: "r1", field: "title", to: "One" }, { op: "set", row: "r1", field: "title", to: "Two" }]);
-    chmodSync(dir, 0o555);
+    chmodSync(file, 0o444);
     await assert.rejects(appendHistory(tasks, [first!]));
-    chmodSync(dir, 0o755);
+    chmodSync(file, 0o644);
     assert.equal(await history(), before, "not in the file yet");
     await appendHistory(tasks, [first!, second!]);
     assert.equal(await history(), before + serializeEditEvents([first!, second!]));
@@ -300,9 +300,9 @@ test("an edit tried once into a single file, and erased before it's tried again,
     const history = async () => (await readTableArchive(new Uint8Array(readFileSync(file)))).tables.tasks!.history ?? "";
     const before = await history();
     const [gone, stays] = stampEdits([{ op: "insert", row: "tried1", values: { id: "tried1", title: "Marigold" } }, { op: "set", row: "r1", field: "title", to: "Two" }]);
-    chmodSync(dir, 0o555);
+    chmodSync(file, 0o444);
     await assert.rejects(appendHistory(tasks, [gone!, stays!]));
-    chmodSync(dir, 0o755);
+    chmodSync(file, 0o644);
     const { schema } = await readTable(nodeFs, tasks);
     await eraseInFolder(nodeFs, tasks, newErasures(schema, [{ row: "tried1" }], { on: "2027-01-04", reason: "asked" }));
     for (const _ of [1, 2]) await appendHistory(tasks, [gone!, stays!]);
@@ -369,10 +369,12 @@ test("one changed since elsewhere keeps both: what was here is a copy beside it"
 test("where neither can be written, nothing goes", { skip: process.getuid?.() === 0 }, async () => {
   await inWorkspace(async ({ dir, file, type, folder }) => {
     await type("Typed last");
+    chmodSync(file, 0o444);
     chmodSync(dir, 0o555);
     await assert.rejects(syncedSingleFiles.leave(file));
     assert.match(readFileSync(join(folder, "tables", "tasks", existsSync(join(folder, "tables", "tasks", "rows")) ? "rows/0001.ndjson" : "rows.ndjson"), "utf8"), /Typed last/);
     chmodSync(dir, 0o755);
+    chmodSync(file, 0o644);
     assert.equal(await syncedSingleFiles.leave(file), null, "tried again, it's saved");
     assert.equal(existsSync(folder), false);
   });

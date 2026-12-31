@@ -100,6 +100,13 @@ phase leaves the previous table byte-for-byte intact; stray `*.tmp`
 files are inert because readers ignore unknown files (above) and
 body readers match `*.md` only.
 
+Where a file can't be replaced this way, a writer MAY write it in
+place, and SHOULD first keep its old content somewhere it can be put
+back from: in a folder that takes no new files, or for a file reached
+by a symbolic link or with other names (hard links), which a rename
+would lose. A writer MUST NOT replace a file it isn't allowed to
+write.
+
 This is atomicity against concurrent readers and crashes, not
 power-loss durability — writers MAY additionally fsync when their
 platform demands it.
@@ -2667,7 +2674,8 @@ same document as the folder it unzips to.
 - **Atomic replace.** A writer writes the whole new archive to a
   sibling file (`<name>.table.tmp`), then renames it over the
   document, so a reader sees the old file or the new one, never part
-  of either (compare section 1, "Writer atomicity").
+  of either. Where that can't be done, section 1's "Writer atomicity"
+  says what it may do instead.
 - **The index lives outside.** An app that indexes a file-form
   document (section 8) keeps the index in its own storage, keyed to
   that document. It is a cache like any `index.sqlite`: rebuildable
@@ -2786,7 +2794,8 @@ platform's one line:
   `readTableDocument(fs, path)` reads either; `filesOfFolder(fs, dir)`
   reads what a folder holds besides its tables' text, for saving it as
   a single file; and `writeTableFileTo(fs, path, bundle)` saves a
-  single file atomically (written to `<path>.tmp`, renamed over it).
+  single file whole (written to `<path>.tmp` and renamed over it, or by
+  the `TableFs`'s own `replace`).
 
 Constraints: methods stored/deflate only; UTF-8 names; no
 encryption, no multi-volume, no zip64 (readers MAY reject archives
