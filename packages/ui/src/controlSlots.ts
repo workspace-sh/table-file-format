@@ -6,7 +6,9 @@
 
 import type { TableFormProps } from "./formPicture";
 import type { ComponentType, ForwardRefExoticComponent, ReactElement, ReactNode, RefAttributes } from "react";
+import type { View } from "@workspace.sh/table-core";
 import type { AnchorRect } from "./internal/anchorRect";
+import { hiddenPatch } from "./viewEdit";
 
 /** An entry of a menu the platform draws: a row's, or a column's. */
 interface Action<Id extends string> {
@@ -519,6 +521,34 @@ export function rowActions(
     actions.push({ id: "delete", label: "Delete Row", symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => onDeleteRow(rowId) });
   }
   return actions;
+}
+
+/**
+ * What a row shown as a card offers (a gallery's, a board's, a list's, a calendar's entry): the
+ * row's own menu, without what only a table has (its height, its cells, a place to insert at).
+ */
+export function cardActions(
+  rowId: string,
+  view: Pick<View, "hidden">,
+  can: {
+    bodies?: Record<string, string> | undefined;
+    onOpenBody?: ((rowId: string) => void) | undefined;
+    onDeleteRow?: ((rowId: string) => void) | undefined;
+    onUpdateView?: ((patch: Partial<View>) => void) | undefined;
+    onAddToTable?: ((rowIds: string[]) => void) | undefined;
+    onChangeAndAdd?: ((rowId: string) => void) | undefined;
+  },
+): RowAction[] {
+  const { bodies, onOpenBody, onDeleteRow, onUpdateView, onAddToTable, onChangeAndAdd } = can;
+  return rowActions(rowId, {
+    ...(onOpenBody ? { onOpenBody } : {}),
+    hasBody: bodies?.[rowId] !== undefined,
+    ...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {}),
+    ...(onChangeAndAdd ? { onChangeAndAdd } : {}),
+    // Held answers aren't hidden: they're added or deleted.
+    ...(onUpdateView && !onAddToTable ? { onHideRow: (id: string) => onUpdateView(hiddenPatch(view, id, true)) } : {}),
+    ...(onDeleteRow ? { onDeleteRow } : {}),
+  });
 }
 
 const COPY = { sf: "doc.on.doc", material: "content_copy" };

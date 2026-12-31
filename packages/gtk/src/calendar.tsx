@@ -25,6 +25,7 @@ import {
   GtkListBox,
   GtkListBoxRow,
   GtkDropDown,
+  GtkEventControllerKey,
   GtkEventControllerMotion,
   GtkMenuButton,
   GtkPopover,
@@ -72,6 +73,7 @@ import {
 import { useRef, useState, type ReactNode } from "react";
 import { scrollerHeight, useEmbedded, viewMargins } from "./embedded.js";
 import { useRowColors } from "./rowColors.js";
+import { CardMenu, isMenuKey, useCardMenus, type CardViewProps } from "./RowMenu.js";
 import { DayCalendar } from "./DayCalendar.js";
 import { StringList } from "./StringList.js";
 import { AddEntry, AddRow, type Adding } from "./AddRow.js";
@@ -147,7 +149,9 @@ function At({ column, row, span = 1, rows = 1, children }: { column: number; row
 
 const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-export function CalendarView({ view, rows, allRows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow }: ViewProps) {
+export function CalendarView(props: CardViewProps) {
+  const { view, rows, allRows, schema, bodies, cells, searchQuery, onOpenBody, onUpdateRow, onAddRow } = props;
+  const menus = useCardMenus(props);
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -300,6 +304,9 @@ export function CalendarView({ view, rows, allRows, schema, bodies, cells, searc
   );
   const opens = (id: string) => (onOpenBody ? <GtkGestureClick onReleased={(n: number) => n === 1 && onOpenBody(id)} /> : null);
 
+  // A line of a list has the keyboard itself, outside its menu.
+  const menuKey = (id: string) => <GtkEventControllerKey onKeyPressed={(keyval, _code, state) => isMenuKey(keyval, state) && menus.open(id)} />;
+
   /** A week's bars, over the days they cover: `top` is the grid row of the first line. */
   const bars = (segments: WeekSegment[], days: string[], top: number, lanes: number) =>
     segments
@@ -311,42 +318,44 @@ export function CalendarView({ view, rows, allRows, schema, bodies, cells, searc
         const resizable = !s.continuesAfter && canDrag(id, true);
         return (
           <At key={`${id}-${days[0]}`} column={s.column} row={top + s.lane} span={s.span}>
-            <GtkBox
-              name="calendar-bar"
-              tooltipText={labelOf(s.entry.row)}
-              valign={Gtk.Align.START}
-              heightRequest={LANE - 2}
-              marginStart={s.continuesBefore ? 0 : 4}
-              marginEnd={s.continuesAfter ? 0 : 4}
-              spacing={4}
-              cssClasses={[
-                styles.calendarBar,
-                ...tint,
-                ...(s.continuesBefore ? [styles.calendarBarFromBefore] : []),
-                ...(s.continuesAfter ? [styles.calendarBarIntoNext] : []),
-              ]}
-              controllers={
-                <>
-                  {canDrag(id, false) ? dragOf(id) : null}
-                  {opens(id)}
-                  {/* Dropped on a bar: on the day under the pointer. */}
-                  {onUpdateRow ? dropOn((what, x, _y, width) => drop(what, days[s.column + Math.min(s.span - 1, Math.floor((x / Math.max(1, width)) * s.span))]!)) : null}
-                </>
-              }
-            >
-              <GtkBox valign={Gtk.Align.CENTER} widthRequest={3} heightRequest={12} cssClasses={[styles.calendarTick, markClass(colorOf(s.entry.row))]} />
-              {s.entry.time !== null && single ? <GtkLabel label={s.entry.time} cssClasses={[styles.calendarTime]} /> : null}
-              <Title text={labelOf(s.entry.row)} classes={[styles.calendarBarTitle]} />
-              {resizable ? (
-                <GtkBox
-                  name="calendar-bar-end"
-                  widthRequest={8}
-                  cursor={Gdk.Cursor.newFromName("ew-resize", null)}
-                  tooltipText="Drag to change when it ends"
-                  controllers={dragOf(id, true)}
-                />
-              ) : null}
-            </GtkBox>
+            <CardMenu {...menus.of(id)}>
+              <GtkBox
+                name="calendar-bar"
+                tooltipText={labelOf(s.entry.row)}
+                valign={Gtk.Align.START}
+                heightRequest={LANE - 2}
+                marginStart={s.continuesBefore ? 0 : 4}
+                marginEnd={s.continuesAfter ? 0 : 4}
+                spacing={4}
+                cssClasses={[
+                  styles.calendarBar,
+                  ...tint,
+                  ...(s.continuesBefore ? [styles.calendarBarFromBefore] : []),
+                  ...(s.continuesAfter ? [styles.calendarBarIntoNext] : []),
+                ]}
+                controllers={
+                  <>
+                    {canDrag(id, false) ? dragOf(id) : null}
+                    {opens(id)}
+                    {/* Dropped on a bar: on the day under the pointer. */}
+                    {onUpdateRow ? dropOn((what, x, _y, width) => drop(what, days[s.column + Math.min(s.span - 1, Math.floor((x / Math.max(1, width)) * s.span))]!)) : null}
+                  </>
+                }
+              >
+                <GtkBox valign={Gtk.Align.CENTER} widthRequest={3} heightRequest={12} cssClasses={[styles.calendarTick, markClass(colorOf(s.entry.row))]} />
+                {s.entry.time !== null && single ? <GtkLabel label={s.entry.time} cssClasses={[styles.calendarTime]} /> : null}
+                <Title text={labelOf(s.entry.row)} classes={[styles.calendarBarTitle]} />
+                {resizable ? (
+                  <GtkBox
+                    name="calendar-bar-end"
+                    widthRequest={8}
+                    cursor={Gdk.Cursor.newFromName("ew-resize", null)}
+                    tooltipText="Drag to change when it ends"
+                    controllers={dragOf(id, true)}
+                  />
+                ) : null}
+              </GtkBox>
+            </CardMenu>
           </At>
         );
       });
@@ -492,32 +501,34 @@ export function CalendarView({ view, rows, allRows, schema, bodies, cells, searc
                       const span = Math.max(1, Math.min(slots, slotOf(t.to - 1) + 1) - first);
                       return (
                         <At key={id} column={t.column} row={first} rows={span}>
-                          <GtkBox
-                            name="calendar-timed"
-                            orientation={Gtk.Orientation.VERTICAL}
-                            tooltipText={`${clock(t.from)} – ${clock(t.to)} ${labelOf(t.entry.row)}`}
-                            marginEnd={2}
-                            marginBottom={1}
-                            overflow={Gtk.Overflow.HIDDEN}
-                            cssClasses={[styles.calendarTimed, ...tintClass(colorOf(t.entry.row) ?? "blue", dark)]}
-                            controllers={
-                              <>
-                                {canDrag(id, false) ? dragOf(id) : null}
-                                {opens(id)}
-                                {onUpdateRow
-                                  ? dropOn((what, _x, y) => drop(what, day, (hours.first * SLOTS_PER_HOUR + first) * 15 + (y / HOUR) * 60))
-                                  : null}
-                              </>
-                            }
-                          >
-                            {/* As tall as it lasts, its lines cut off below: a short entry doesn't stretch the hour. */}
-                            <GtkScrolledWindow vexpand hscrollbarPolicy={Gtk.PolicyType.NEVER} vscrollbarPolicy={Gtk.PolicyType.EXTERNAL}>
-                              <GtkBox orientation={Gtk.Orientation.VERTICAL}>
-                                <GtkLabel label={t.entry.time ?? ""} xalign={0} cssClasses={[styles.calendarTime]} />
-                                <Title text={labelOf(t.entry.row)} classes={[styles.calendarBarTitle]} />
-                              </GtkBox>
-                            </GtkScrolledWindow>
-                          </GtkBox>
+                          <CardMenu {...menus.of(id)}>
+                            <GtkBox
+                              name="calendar-timed"
+                              orientation={Gtk.Orientation.VERTICAL}
+                              tooltipText={`${clock(t.from)} – ${clock(t.to)} ${labelOf(t.entry.row)}`}
+                              marginEnd={2}
+                              marginBottom={1}
+                              overflow={Gtk.Overflow.HIDDEN}
+                              cssClasses={[styles.calendarTimed, ...tintClass(colorOf(t.entry.row) ?? "blue", dark)]}
+                              controllers={
+                                <>
+                                  {canDrag(id, false) ? dragOf(id) : null}
+                                  {opens(id)}
+                                  {onUpdateRow
+                                    ? dropOn((what, _x, y) => drop(what, day, (hours.first * SLOTS_PER_HOUR + first) * 15 + (y / HOUR) * 60))
+                                    : null}
+                                </>
+                              }
+                            >
+                              {/* As tall as it lasts, its lines cut off below: a short entry doesn't stretch the hour. */}
+                              <GtkScrolledWindow vexpand hscrollbarPolicy={Gtk.PolicyType.NEVER} vscrollbarPolicy={Gtk.PolicyType.EXTERNAL}>
+                                <GtkBox orientation={Gtk.Orientation.VERTICAL}>
+                                  <GtkLabel label={t.entry.time ?? ""} xalign={0} cssClasses={[styles.calendarTime]} />
+                                  <Title text={labelOf(t.entry.row)} classes={[styles.calendarBarTitle]} />
+                                </GtkBox>
+                              </GtkScrolledWindow>
+                            </GtkBox>
+                          </CardMenu>
                         </At>
                       );
                     })}
@@ -540,16 +551,18 @@ export function CalendarView({ view, rows, allRows, schema, bodies, cells, searc
   const entryLine = (entry: CalendarEntry, day: string) => {
     const id = entry.row.id;
     return (
-      <GtkListBoxRow key={`${id}-${day}`} activatable={!!onOpenBody} onActivate={() => onOpenBody?.(id)}>
-        <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={8} marginBottom={8} controllers={canDrag(id, false) ? dragOf(id) : undefined}>
-          <GtkBox valign={Gtk.Align.CENTER} widthRequest={8} heightRequest={8} cssClasses={[styles.calendarDot, markClass(colorOf(entry.row))]} />
-          <Title text={labelOf(entry.row)} />
-          {bodies?.[id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} /> : null}
-          <GtkLabel
-            label={entry.start !== entry.end ? `Day ${daysBetween(entry.start, day) + 1} of ${daysBetween(entry.start, entry.end) + 1}` : (entry.time ?? "all-day")}
-            cssClasses={["dim-label", "numeric", "caption"]}
-          />
-        </GtkBox>
+      <GtkListBoxRow key={`${id}-${day}`} activatable={!!onOpenBody} onActivate={() => onOpenBody?.(id)} controllers={menuKey(id)}>
+        <CardMenu {...menus.of(id)}>
+          <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={8} marginBottom={8} controllers={canDrag(id, false) ? dragOf(id) : undefined}>
+            <GtkBox valign={Gtk.Align.CENTER} widthRequest={8} heightRequest={8} cssClasses={[styles.calendarDot, markClass(colorOf(entry.row))]} />
+            <Title text={labelOf(entry.row)} />
+            {bodies?.[id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} /> : null}
+            <GtkLabel
+              label={entry.start !== entry.end ? `Day ${daysBetween(entry.start, day) + 1} of ${daysBetween(entry.start, entry.end) + 1}` : (entry.time ?? "all-day")}
+              cssClasses={["dim-label", "numeric", "caption"]}
+            />
+          </GtkBox>
+        </CardMenu>
       </GtkListBoxRow>
     );
   };
@@ -640,11 +653,13 @@ export function CalendarView({ view, rows, allRows, schema, bodies, cells, searc
   const addAfter = (day: string) => (canAdd ? <AddEntry label="+ New event" what={`New event on ${longDay(day)}`} onPress={() => addOn(day)} /> : null);
   const listed = listedDay ? entriesOn(entries, listedDay) : [];
   const undatedLine = (row: Row) => (
-    <GtkListBoxRow key={row.id} activatable={!!onOpenBody} onActivate={() => onOpenBody?.(row.id)}>
-      <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={8} marginBottom={8}>
-        <GtkBox valign={Gtk.Align.CENTER} widthRequest={8} heightRequest={8} cssClasses={[styles.calendarDot, markClass(colorOf(row))]} />
-        <Title text={labelOf(row)} />
-      </GtkBox>
+    <GtkListBoxRow key={row.id} activatable={!!onOpenBody} onActivate={() => onOpenBody?.(row.id)} controllers={menuKey(row.id)}>
+      <CardMenu {...menus.of(row.id)}>
+        <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={8} marginBottom={8}>
+          <GtkBox valign={Gtk.Align.CENTER} widthRequest={8} heightRequest={8} cssClasses={[styles.calendarDot, markClass(colorOf(row))]} />
+          <Title text={labelOf(row)} />
+        </GtkBox>
+      </CardMenu>
     </GtkListBoxRow>
   );
 
@@ -722,19 +737,20 @@ export function CalendarView({ view, rows, allRows, schema, bodies, cells, searc
             {showUndated ? (
               <AdwWrapBox name="calendar-undated" childSpacing={6} lineSpacing={6}>
                 {undated.map((row) => (
-                  <GtkBox
-                    key={row.id}
-                    tooltipText={canDrag(row.id, false) ? "Drag onto a day to give it a date" : undefined}
-                    cssClasses={[styles.calendarChip, ...tintClass(colorOf(row) ?? "blue", dark)]}
-                    controllers={
-                      <>
-                        {canDrag(row.id, false) ? dragOf(row.id) : null}
-                        {opens(row.id)}
-                      </>
-                    }
-                  >
-                    <GtkLabel label={labelOf(row)} ellipsize={Pango.EllipsizeMode.END} maxWidthChars={28} cssClasses={[styles.calendarBarTitle]} />
-                  </GtkBox>
+                  <CardMenu key={row.id} {...menus.of(row.id)}>
+                    <GtkBox
+                      tooltipText={canDrag(row.id, false) ? "Drag onto a day to give it a date" : undefined}
+                      cssClasses={[styles.calendarChip, ...tintClass(colorOf(row) ?? "blue", dark)]}
+                      controllers={
+                        <>
+                          {canDrag(row.id, false) ? dragOf(row.id) : null}
+                          {opens(row.id)}
+                        </>
+                      }
+                    >
+                      <GtkLabel label={labelOf(row)} ellipsize={Pango.EllipsizeMode.END} maxWidthChars={28} cssClasses={[styles.calendarBarTitle]} />
+                    </GtkBox>
+                  </CardMenu>
                 ))}
               </AdwWrapBox>
             ) : null}

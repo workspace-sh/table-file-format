@@ -38,6 +38,7 @@ import { CellValue } from "./CellValue.js";
 import { dragRow, dropRow } from "./drag.js";
 import { styles, tintClass, useDark } from "./theme.js";
 import { useRowColors } from "./rowColors.js";
+import { CardMenu, useCardMenus, type CardViewProps } from "./RowMenu.js";
 import { bottomIn, childAt, drawnOf, useEmbedded, useEmbeddedScroller, viewMargins } from "./embedded.js";
 
 /** A board column's width: the web board's. */
@@ -189,7 +190,9 @@ function useCardKeys({ move, onAltKey }: { move: (id: string, key: string) => st
   };
 }
 
-export function BoardView({ view, rows, allRows, schema, bodies, onOpenBody, onUpdateRow, onUpdateView, onAddRow, relatedTables, onOpenRelation }: ViewProps) {
+export function BoardView(props: CardViewProps) {
+  const { view, rows, allRows, schema, bodies, onOpenBody, onUpdateRow, onUpdateView, onAddRow, relatedTables, onOpenRelation } = props;
+  const menus = useCardMenus(props);
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -279,31 +282,32 @@ export function BoardView({ view, rows, allRows, schema, bodies, onOpenBody, onU
                 <GtkLabel label={String(members.length)} cssClasses={[styles.groupCount]} />
               </GtkBox>
               {drawn(key).map((row) => (
-                <CardButton
-                  key={row.id}
-                  tint={tintClass(colorsOf(row).row, dark)}
-                  onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined}
-                  cardRef={keys.cardRef(row.id)}
-                  onKey={keys.onKey(row.id)}
-                  controllers={
-                    draggable ? (
-                      <>
-                        {dragRow(row.id)}
-                        {/* Dropped on a card: before it, or after it in its lower half. */}
-                        {dropRow((id, lower) => drop(key, id, { id: row.id, after: lower }))}
-                      </>
-                    ) : undefined
-                  }
-                >
-                  <Card
-                    row={row}
-                    fields={fields}
-                    fieldMap={fieldMap}
-                    relatedTables={relatedTables}
-                    onOpenRelation={onOpenRelation}
-                    hasBody={bodies?.[row.id] !== undefined}
-                  />
-                </CardButton>
+                <CardMenu key={row.id} {...menus.of(row.id)}>
+                  <CardButton
+                    tint={tintClass(colorsOf(row).row, dark)}
+                    onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined}
+                    cardRef={keys.cardRef(row.id)}
+                    onKey={keys.onKey(row.id)}
+                    controllers={
+                      draggable ? (
+                        <>
+                          {dragRow(row.id)}
+                          {/* Dropped on a card: before it, or after it in its lower half. */}
+                          {dropRow((id, lower) => drop(key, id, { id: row.id, after: lower }))}
+                        </>
+                      ) : undefined
+                    }
+                  >
+                    <Card
+                      row={row}
+                      fields={fields}
+                      fieldMap={fieldMap}
+                      relatedTables={relatedTables}
+                      onOpenRelation={onOpenRelation}
+                      hasBody={bodies?.[row.id] !== undefined}
+                    />
+                  </CardButton>
+                </CardMenu>
               ))}
               {members.length > drawn(key).length ? (
                 <GtkLabel name="board-column-more" label={`+${members.length - drawn(key).length} more`} xalign={0} marginStart={4} cssClasses={["caption", "dim-label"]} />
@@ -400,7 +404,9 @@ function WebHero({ url, name, remoteImages, all }: { url: string; name: string; 
   });
 }
 
-export function GalleryView({ view, rows, allRows, schema, bodies, onOpenBody, onAddRow, relatedTables, onOpenRelation, remoteImages }: ViewProps) {
+export function GalleryView(props: CardViewProps) {
+  const { view, rows, allRows, schema, bodies, onOpenBody, onAddRow, relatedTables, onOpenRelation, remoteImages } = props;
+  const menus = useCardMenus(props);
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -456,31 +462,33 @@ export function GalleryView({ view, rows, allRows, schema, bodies, onOpenBody, o
             {line.map((row) => {
               const excerpt = bodyExcerpt(bodies?.[row.id], fields[0] ? rowTitle(row, fields[0]) : undefined);
               return (
-                <CardButton key={row.id} tint={tintClass(colorsOf(row).row, dark)} onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined} cardRef={keys.cardRef(row.id)} onKey={keys.onKey(row.id)}>
-                  <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-                    {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={rowTitle(row, heroField)} name={fields[0] ? rowTitle(row, fields[0]) : ""} remoteImages={remoteImages} all={webPictures} /> : null}
-                    <Card
-                      row={row}
-                      fields={fields}
-                      fieldMap={fieldMap}
-                      relatedTables={relatedTables}
-                      onOpenRelation={onOpenRelation}
-                      titled={!heroField}
-                    />
-                    {excerpt ? (
-                      <GtkLabel
-                        label={excerpt}
-                        xalign={0}
-                        wrap
-                        lines={3}
-                        ellipsize={Pango.EllipsizeMode.END}
-                        maxWidthChars={1}
-                        hexpand
-                        cssClasses={[styles.excerpt]}
+                <CardMenu key={row.id} {...menus.of(row.id)}>
+                  <CardButton tint={tintClass(colorsOf(row).row, dark)} onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined} cardRef={keys.cardRef(row.id)} onKey={keys.onKey(row.id)}>
+                    <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+                      {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={rowTitle(row, heroField)} name={fields[0] ? rowTitle(row, fields[0]) : ""} remoteImages={remoteImages} all={webPictures} /> : null}
+                      <Card
+                        row={row}
+                        fields={fields}
+                        fieldMap={fieldMap}
+                        relatedTables={relatedTables}
+                        onOpenRelation={onOpenRelation}
+                        titled={!heroField}
                       />
-                    ) : null}
-                  </GtkBox>
-                </CardButton>
+                      {excerpt ? (
+                        <GtkLabel
+                          label={excerpt}
+                          xalign={0}
+                          wrap
+                          lines={3}
+                          ellipsize={Pango.EllipsizeMode.END}
+                          maxWidthChars={1}
+                          hexpand
+                          cssClasses={[styles.excerpt]}
+                        />
+                      ) : null}
+                    </GtkBox>
+                  </CardButton>
+                </CardMenu>
               );
             })}
             {canAdd && at === lines.length - 1 ? nextCard : null}
@@ -495,7 +503,9 @@ export function GalleryView({ view, rows, allRows, schema, bodies, onOpenBody, o
   );
 }
 
-export function ListView({ view, rows, allRows, schema, bodies, onOpenBody, onUpdateView, onAddRow, relatedTables, onOpenRelation }: ViewProps) {
+export function ListView(props: CardViewProps) {
+  const { view, rows, allRows, schema, bodies, onOpenBody, onUpdateView, onAddRow, relatedTables, onOpenRelation } = props;
+  const menus = useCardMenus(props);
   const dark = useDark();
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
@@ -543,34 +553,36 @@ export function ListView({ view, rows, allRows, schema, bodies, onOpenBody, onUp
             {starts ? (
               <GtkLabel label={`${groupTitle} · ${starts.label}`} xalign={0} marginTop={14} marginBottom={6} marginStart={4} cssClasses={[styles.groupLabel]} />
             ) : null}
-            <CardButton
-              plain
-              tint={tintClass(colorsOf(row).row, dark)}
-              onActivate={() => onOpenBody?.(row.id)}
-              cardRef={keys.cardRef(row.id)}
-              onKey={keys.onKey(row.id)}
-              controllers={
-                reorderable ? (
-                  <>
-                    {dragRow(row.id)}
-                    {dropRow((id) => id !== row.id && onUpdateView?.({ order: orderMovedTo(rows, id, row.id) }))}
-                  </>
-                ) : undefined
-              }
-            >
-              {/* The title at the start, with its page's badge; what else the list shows at the end, quieter. */}
-              <GtkBox spacing={16}>
-                <GtkBox spacing={6} hexpand>
-                  <GtkLabel label={rowTitle(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.listTitle]} tooltipText={rowTitle(row, titleField)} />
-                  {bodies?.[row.id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
-                </GtkBox>
-                {secondary.map((name) => (
-                  <GtkBox key={name} halign={Gtk.Align.END} widthRequest={140} cssClasses={[styles.listSecondary]}>
-                    <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={1} xalign={1} />
+            <CardMenu {...menus.of(row.id)}>
+              <CardButton
+                plain
+                tint={tintClass(colorsOf(row).row, dark)}
+                onActivate={() => onOpenBody?.(row.id)}
+                cardRef={keys.cardRef(row.id)}
+                onKey={keys.onKey(row.id)}
+                controllers={
+                  reorderable ? (
+                    <>
+                      {dragRow(row.id)}
+                      {dropRow((id) => id !== row.id && onUpdateView?.({ order: orderMovedTo(rows, id, row.id) }))}
+                    </>
+                  ) : undefined
+                }
+              >
+                {/* The title at the start, with its page's badge; what else the list shows at the end, quieter. */}
+                <GtkBox spacing={16}>
+                  <GtkBox spacing={6} hexpand>
+                    <GtkLabel label={rowTitle(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.listTitle]} tooltipText={rowTitle(row, titleField)} />
+                    {bodies?.[row.id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
                   </GtkBox>
-                ))}
-              </GtkBox>
-            </CardButton>
+                  {secondary.map((name) => (
+                    <GtkBox key={name} halign={Gtk.Align.END} widthRequest={140} cssClasses={[styles.listSecondary]}>
+                      <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={1} xalign={1} />
+                    </GtkBox>
+                  ))}
+                </GtkBox>
+              </CardButton>
+            </CardMenu>
           </GtkBox>
         ))}
         {onAddRow ? <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} /> : null}
