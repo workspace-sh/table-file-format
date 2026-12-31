@@ -68,11 +68,38 @@ export async function eventsKept(fs: Pick<TableFs, "readText">, tableDir: string
 }
 
 /**
+ * The events `text` doesn't have: one written before what followed it failed
+ * (packing a single file) is given again, as it was. By its whole line, so
+ * one cut short is written again.
+ */
+export function notIn(text: string, events: readonly EditEvent[]): EditEvent[] {
+  return events.filter((event) => !text.includes(serializeEditEvents([event]).trimEnd()));
+}
+
+/** Events there was an attempt to write: the history is read for them when they're given again, and only then. */
+const attempted = new WeakSet<EditEvent>();
+
+/**
+ * What of the events given is still to be written: none that got there when
+ * it was tried before (`written` reads what's there, only where one was), and
+ * none for something erased since. Those given are marked as tried, so call it
+ * as they're about to be written.
+ */
+export async function eventsToWrite(fs: Pick<TableFs, "readText">, tableDir: string, given: readonly EditEvent[], written: () => string | null | Promise<string | null>): Promise<EditEvent[]> {
+  const there = given.some((event) => attempted.has(event)) ? await written() : null;
+  // As they'd be written now: one that lost a field to an erasure is in the files without it, too.
+  const events = await eventsKept(fs, tableDir, given);
+  for (const event of given) attempted.add(event);
+  return there === null ? events : notIn(there, events);
+}
+
+/**
  * Add events to a table's history. What's there is kept, and given a line end
- * first when it has none.
+ * first when it has none. Given again after a try that failed, those that got
+ * there aren't added twice.
  */
 export async function appendHistoryTo(fs: TableFs, tableDir: string, events: readonly EditEvent[], limit: number = ROWS_FILE_BYTES): Promise<void> {
-  const kept = await eventsKept(fs, tableDir, events);
+  const kept = await eventsToWrite(fs, tableDir, events, () => readHistory(fs, tableDir));
   if (kept.length === 0) return;
   const dir = joinPath(tableDir, TableEntry.history);
   await fs.mkdir(dir);

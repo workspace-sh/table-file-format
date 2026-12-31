@@ -5,7 +5,7 @@
 // settings with the direction the viewer's language reads (derive's own rule). React is a peer
 // of this subpath only: the rest of table-app stays renderer-free.
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type Dispatch } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import { newId, stampEdits, textDirection, type BundleMeta, type EditChange, type EditEvent, type ParsedTable, type TextDirection } from "@workspace.sh/table-core";
 import type { DisplaySettings } from "@workspace.sh/table-ui/shared";
 
@@ -40,7 +40,9 @@ export interface TableAppAdapter {
    * by its `bundle/table` key. Given by an app that writes history, which
    * also starts its state with `writesHistory`. `false` when it couldn't
    * (the table has nowhere on disk yet), so they stay to write; so does a
-   * rejection.
+   * rejection, which is shown as `saving`'s failure. An event that couldn't
+   * be written comes again as it was, with the id and time it had, and may
+   * have got there the first time: one already in the file isn't added.
    */
   appendHistory?: (key: string, events: EditEvent[]) => Promise<void | false>;
   /** Who is editing, for each event's `by`. Left out when the app has no name for them. */
@@ -52,17 +54,31 @@ export interface TableAppAdapter {
 /** A page's stretch of typing is over once it has been still this long (SPEC section 14, coalescing). */
 export const PAGE_STILL_MS = 60_000;
 
+/** Each change's event, made once: tried again, it's the same event. */
+const events = new WeakMap<EditChange, EditEvent>();
+
+/** The events of these changes: each given its id and time the first time it's asked for, which is as it's edited (useTableApp). */
+export function eventsOf(changes: readonly EditChange[], editor?: string): EditEvent[] {
+  return changes.map((change) => {
+    const made = events.get(change) ?? stampEdits([change], editor ? { by: editor } : {})[0]!;
+    events.set(change, made);
+    return made;
+  });
+}
+
 /**
  * Append what was edited to each table's history, and say it's written.
  * `sent` is this app's own note of the last change handed over for each
  * table: a second call before the state has heard of the first doesn't
  * write the same changes twice. True when nothing is left to write.
+ * `onFailed` hears why, when something couldn't be.
  */
 export async function writeHistoryNow(
   state: Pick<AppState, "editLog">,
   adapter: Pick<TableAppAdapter, "appendHistory" | "editor">,
   dispatch: (action: AppAction) => void,
   sent: Map<string, EditChange>,
+  onFailed: (error: unknown) => void = () => {},
 ): Promise<boolean> {
   if (!adapter.appendHistory) return true;
   let all = true;
@@ -71,7 +87,7 @@ export async function writeHistoryNow(
     const changes = pending.slice(last ? pending.indexOf(last) + 1 : 0);
     if (changes.length === 0) continue;
     try {
-      const done = await adapter.appendHistory(key, stampEdits(changes, adapter.editor ? { by: adapter.editor } : {}));
+      const done = await adapter.appendHistory(key, eventsOf(changes, adapter.editor));
       if (done === false) {
         all = false;
         continue;
@@ -79,8 +95,9 @@ export async function writeHistoryNow(
       sent.set(key, changes.at(-1)!);
       // These only: the ones before them were said when they were written, and go first.
       dispatch({ type: "editsWritten", key, count: changes.length });
-    } catch {
+    } catch (error) {
       all = false;
+      onFailed(error);
     }
   }
   return all;
@@ -169,11 +186,12 @@ export async function flushNow(
   dispatch: (action: AppAction) => void,
   onSaving: (saving: SaveState) => void,
   sent: Map<string, EditChange>,
+  onHistoryFailed?: (error: unknown) => void,
 ): Promise<boolean> {
   const settled = tableApp(state, { type: "pagesSettled" });
   if (settled !== state) dispatch({ type: "pagesSettled" });
   const written = await writeNow(state, adapter, dispatch, onSaving);
-  const logged = await writeHistoryNow(settled, adapter, dispatch, sent);
+  const logged = await writeHistoryNow(settled, adapter, dispatch, sent, onHistoryFailed);
   return written && logged;
 }
 
@@ -189,6 +207,15 @@ export interface TableApp {
    * written.
    */
   flush: () => Promise<boolean>;
+  /**
+   * The app, or its window, has left the front (`false`) or come back to it.
+   * Leaving may be the last it hears before it's ended, so what's left is
+   * written at once: an edit still waiting out the delay, and what a page
+   * being typed in has to say to history. Come back, what couldn't be
+   * written is tried again. Trying again is quiet: `saving` changes only
+   * once it's written, or fails for another reason. Resolves when done.
+   */
+  front: (active: boolean) => Promise<void>;
 }
 
 /**
@@ -199,20 +226,23 @@ export interface TableApp {
  * derive's, which each app calls with its own options.
  */
 export function useTableApp(init: () => AppState, adapter: TableAppAdapter, locale?: string): TableApp {
-  const [state, reactDispatch] = useReducer(tableApp, undefined, init);
+  const [state, setState] = useState(init);
   const { store } = adapter;
   // The latest adapter, so a write that fires later uses it.
   const latest = useRef(adapter);
   latest.current = adapter;
   const [write] = useState(() => oneAtATime((...a) => latest.current.write(...a)));
   const latestState = useRef(state);
-  latestState.current = state;
-  // Each action is applied to the latest state at once as well as handed to React, so what is
-  // still to write is known even when the view goes in the same moment as an edit (an editor that
-  // commits as its document closes): React drops a gone view's last update, the flush doesn't.
+  // Each action is applied to the latest state at once, and React is handed what it came to, so
+  // what is still to write is known even when the view goes in the same moment as an edit (an
+  // editor that commits as its document closes): React drops a gone view's last update, the flush
+  // doesn't. Applied once, so an edit is one change, whose event has one id and time.
   const dispatch = useCallback((action: AppAction) => {
+    const before = latestState.current.editLog.pending;
     latestState.current = tableApp(latestState.current, action);
-    reactDispatch(action);
+    const { pending } = latestState.current.editLog;
+    if (pending !== before) for (const changes of Object.values(pending)) eventsOf(changes, latest.current.editor);
+    setState(latestState.current);
   }, []);
 
   // This viewer's own settings, kept as they change. Arrangements only of views that still exist.
@@ -221,7 +251,7 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   useEffect(() => saveDisplay(store, state.display), [store, state.display]);
 
   // Edited bundles, written a moment after the last edit.
-  const [saving, setSaving] = useState<SaveState>({ kind: "saved" });
+  const [bundlesSaving, setSaving] = useState<SaveState>({ kind: "saved" });
   useEffect(
     () => scheduleWrite(state, { write, delayMs: adapter.delayMs }, dispatch, setSaving),
     // The state's parts a write reads; a new edit reschedules it.
@@ -232,10 +262,18 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   // What was edited, appended to each table's history a moment after: one write at a time, in order.
   const sent = useRef(new Map<string, EditChange>());
   const historyWrites = useRef<Promise<boolean>>(Promise.resolve(true));
-  const writeHistory = useCallback((from: Pick<AppState, "editLog">) => {
-    historyWrites.current = historyWrites.current.then(() => writeHistoryNow(from, latest.current, dispatch, sent.current));
+  // Why the last write of it failed: said as a table that couldn't be saved is.
+  const [historyFailed, setHistoryFailed] = useState<string | null>(null);
+  const said = useCallback((write: (failed: (error: unknown) => void) => Promise<boolean>) => {
+    historyWrites.current = historyWrites.current.then(async () => {
+      let message: string | null = null;
+      const written = await write((error) => (message = error instanceof Error ? error.message : String(error)));
+      setHistoryFailed(message);
+      return written;
+    });
     return historyWrites.current;
   }, []);
+  const writeHistory = useCallback((from: Pick<AppState, "editLog">) => said((failed) => writeHistoryNow(from, latest.current, dispatch, sent.current, failed)), []);
   useEffect(() => {
     if (!latest.current.appendHistory || Object.keys(state.editLog.pending).length === 0) return;
     const timer = setTimeout(() => void writeHistory(latestState.current), adapter.delayMs ?? 0);
@@ -254,10 +292,27 @@ export function useTableApp(init: () => AppState, adapter: TableAppAdapter, loca
   const display = useMemo(() => ({ ...displayFor(state.display, state.active), direction }), [state.display, state.active, direction]);
   const flush = useCallback(() => {
     // After any history write under way, so nothing is written twice or out of order.
-    historyWrites.current = historyWrites.current.then(() => flushNow(latestState.current, { ...latest.current, write }, dispatch, setSaving, sent.current));
-    return historyWrites.current;
+    return said((failed) => flushNow(latestState.current, { ...latest.current, write }, dispatch, setSaving, sent.current, failed));
   }, []);
-  return { state, dispatch, display, saving, flush };
+  // One object while it goes on failing for the same reason: an app that says a failure as it changes says it once.
+  const historySaving = useMemo<SaveState | null>(() => (historyFailed === null ? null : { kind: "failed", message: historyFailed }), [historyFailed]);
+  const saving = bundlesSaving.kind === "failed" ? bundlesSaving : (historySaving ?? bundlesSaving);
+  const failing = useRef(false);
+  failing.current = saving.kind === "failed" && !saving.changedElsewhere;
+  const front = useCallback(async (active: boolean) => {
+    const { dirty, editLog } = latestState.current;
+    const left = dirty.length > 0 || Object.keys(editLog.pending).length > 0 || Object.keys(editLog.pages).length > 0;
+    if (!failing.current) {
+      if (!active && left) await flush();
+      return;
+    }
+    if (!active && !left) return;
+    const quietly = (next: SaveState) => {
+      if (next.kind !== "saving") setSaving((was) => (was.kind === "failed" && next.kind === "failed" && was.message === next.message ? was : next));
+    };
+    await said((failed) => flushNow(latestState.current, { ...latest.current, write }, dispatch, quietly, sent.current, failed));
+  }, [flush]);
+  return { state, dispatch, display, saving, flush, front };
 }
 
 /** A table held for drawing inside something else: what a drop-in's views are given. */
@@ -268,6 +323,8 @@ export interface EmbeddedTable {
   saving: SaveState;
   /** Write what's dirty now: to try a failed write again. */
   flush: () => Promise<boolean>;
+  /** The app or its window has left the front, or come back to it (TableApp's). */
+  front: (active: boolean) => Promise<void>;
   derived: Derived;
   display: DisplaySettings & { direction: TextDirection };
   /** The table's name in its bundle: the views' `tableKey`. */
@@ -303,7 +360,7 @@ export function storeFor(store: KeyValueStore, path: string): KeyValueStore {
 
 export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, locale?: string, store: KeyValueStore | null = null): EmbeddedTable {
   const { library } = shown;
-  const { state, dispatch, display: own, flush, saving } = useTableApp(
+  const { state, dispatch, display: own, flush, front, saving } = useTableApp(
     () =>
       initialAppState({
         tables: library.tables,
@@ -377,7 +434,7 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
   const display = useMemo(() => withViewerLocale(own, locale), [own, locale]);
   const related = useMemo(() => relatedTables(state.tables, bundleOf(state.active)), [state.tables, state.active]);
   const { onOpenRelation: _follow, ...callbacks } = viewCallbacks(state, dispatch, newId);
-  return { state, dispatch, saving, flush, derived, display, tableName: tableNameOf(state.active), related, callbacks };
+  return { state, dispatch, saving, flush, front, derived, display, tableName: tableNameOf(state.active), related, callbacks };
 }
 
 /**

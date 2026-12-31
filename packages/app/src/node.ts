@@ -5,12 +5,12 @@
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { appendFile, mkdir, open } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readTableRows } from "@workspace.sh/table-core/io";
 import type { AppAction } from "./appState.ts";
-import { eventsKept, HISTORY_DIR, historyFileFor, joinedLines, parseAddress, rowsFileOrder, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
+import { eventsToWrite, HISTORY_DIR, historyFileFor, joinedLines, parseAddress, rowsFileOrder, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
 
 import { bundleOf, tableNameOf } from "./bundles.ts";
 import { firstTableOfFile } from "./tableFile.ts";
@@ -364,8 +364,8 @@ export function historyTextIn(tableDir: string): string | undefined {
   return names.length > 0 ? joinedLines(names.map((name) => readFileSync(join(dir, name), "utf8"))) : undefined;
 }
 
-async function appendEvents(tableDir: string, made: readonly EditEvent[]): Promise<void> {
-  const events = await eventsKept(nodeFs, tableDir, made);
+async function appendEvents(tableDir: string, given: readonly EditEvent[]): Promise<void> {
+  const events = await eventsToWrite(nodeFs, tableDir, given, () => historyTextIn(tableDir) ?? null);
   if (events.length === 0) return;
   const dir = join(tableDir, HISTORY_DIR);
   await mkdir(dir, { recursive: true });

@@ -24,6 +24,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useCellFiles } from "./cellFiles.js";
 import { ChooseLayout } from "./ChooseLayout.js";
 
+import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
 import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
@@ -157,7 +158,7 @@ function Opened({
       await saveIndexed.current([bundle], tables);
     },
   };
-  const { state, dispatch, saving, flush, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
+  const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
   useShowsSingleFiles(shown.library);
   /** A single file changed elsewhere: the edits kept as a copy beside it or let go, and either way it's read again. */
   const settleElsewhere = (file: string, how: "copy" | "discard") => {
@@ -332,7 +333,15 @@ function Opened({
   return (
     <DisplaySettingsProvider value={display}>
      <AttachmentsProvider value={cellFiles.urlOf}>
-      <GtkBox ref={box} name="table-file" orientation={Gtk.Orientation.VERTICAL} vexpand hexpand controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
+      <GtkBox
+        ref={box}
+        name="table-file"
+        orientation={Gtk.Orientation.VERTICAL}
+        vexpand
+        hexpand
+        onStateFlagsChanged={(was, self) => frontOfWindow(was, self, front)}
+        controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}
+      >
         {saving.kind !== "failed" ? null : saving.changedElsewhere ? <ChangedElsewhereBar file={saving.changedElsewhere} onAnswer={settleElsewhere} /> : <NotSavedBar message={saving.message} onTryAgain={() => void flush()} />}
         <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={6} marginBottom={6}>
           {keys.length > 1 || !lookOnly ? (

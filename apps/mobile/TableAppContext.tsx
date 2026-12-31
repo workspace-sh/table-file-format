@@ -189,7 +189,7 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
   const documentsRef = useRef<Documents | null>(null);
   // Each opened document's folder, by bundle key, as the state has it now.
   const openedNow = useRef<Record<string, string>>({});
-  const { state, dispatch, display, flush } = useTableApp(
+  const { state, dispatch, display, flush, front } = useTableApp(
     () => {
       const saved = loadSaved(store);
       const initial = saved ? withNewFixtures(saved, EXAMPLES) : EXAMPLES;
@@ -340,13 +340,13 @@ function Loaded({ store, reopened, children }: { store: KeyValueStore | null; re
   };
 
   // Going to the background may be the last the app sees before it's
-  // ended: what's left is written first.
+  // ended: what's left is written first. Back at the front, what couldn't be is tried again.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
-      if (next !== "active") void flush();
+      void front(next === "active");
     });
     return () => sub.remove();
-  }, [flush]);
+  }, [front]);
 
   // Questions as native alerts: on iOS a name too, in the system's alert
   // with a text field; Android asks for a name in the NameSheet below.

@@ -237,13 +237,16 @@ describe("the File menu on Linux", () => {
     const file = join(workDirFor(singleFilesHome(), zip), "tables", "tasks", "history", "0001.ndjson");
     await waitFor(() => expect(existsSync(file)).toBe(true));
     expect(readFileSync(file, "utf8")).toBe(theirs);
-    // The archive's table is on screen: edit it.
+    // Both files have this table and this row: once the archive is listed too, it is the one on screen.
+    await waitFor(() => expect(screen.queryAllByText("Tasks").length).toBeGreaterThan(1));
     await clickFresh(async () => (await screen.findAllByText("Tasks")).at(-1)!);
     await clickFresh(() => screen.findByText("Markdown editor polish"));
     const entry = (await screen.findByDisplayValue("Markdown editor polish")) as Gtk.Entry;
     await userEvent.clear(entry);
     await userEvent.type(entry, "Polished");
     await userEvent.keyboard(entry, "{Enter}");
+    // The edit is made, and then it's in the history.
+    await screen.findAllByText("Polished");
     await waitFor(() => expect(parseEditLog(readFileSync(file, "utf8")).events).toHaveLength(2));
     const text = readFileSync(file, "utf8");
     expect(text.startsWith(theirs)).toBe(true);

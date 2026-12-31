@@ -627,7 +627,7 @@ export function App({
   const ownCopy = (path: string) => !!newFilesIn && path.startsWith(`${newFilesIn}/`);
   // A table's own folder, for its history: set below, where the paths are known.
   const historyDir = useRef<(key: string) => string | undefined>(() => undefined);
-  const { state, dispatch, display: shownDisplay, saving, flush } = useTableApp(() => {
+  const { state, dispatch, display: shownDisplay, saving, flush, front } = useTableApp(() => {
     // The examples, in newFilesIn, are the demo's own, and a reset puts them
     // back; a folder named on the command line or opened is the viewer's.
     const inExamples = (path: string) => !!newFilesIn && path.startsWith(`${newFilesIn}/`);
@@ -1045,6 +1045,8 @@ export function App({
         title="Tables"
         defaultWidth={1280}
         defaultHeight={800}
+        // Left, what's still to write is written; come back to, what couldn't be is tried again.
+        onNotifyIsActive={(active) => void front(active === true)}
         // What's still to write is written before the app goes, rather than
         // lost with the delay. If it can't be, the window stays and says
         // why; closing again quits anyway.

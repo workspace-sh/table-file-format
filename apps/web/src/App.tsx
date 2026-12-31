@@ -494,7 +494,7 @@ export function App() {
   const browserLocale = typeof navigator === "undefined" ? undefined : navigator.language;
   // Set once the indexed tables' hook below has run: a write can only come after.
   const saveIndexed = useRef<(tables: Record<string, ParsedTable>) => Promise<unknown>>(async () => {});
-  const { state, dispatch, display: shownDisplay, flush } = useTableApp(
+  const { state, dispatch, display: shownDisplay, flush, front } = useTableApp(
     () => {
       const saved = loadSaved(browserStore());
       // The examples, with this browser's edits to them, and its own files.
@@ -571,15 +571,16 @@ export function App() {
   // phone) writes what's left at once, rather than after the delay. The
   // browser's store is synchronous, so it's written before the page goes.
   useEffect(() => {
-    const now = () => void flush();
-    const hidden = () => document.visibilityState === "hidden" && now();
+    const now = () => void front(false);
+    // Shown again, what couldn't be written is tried again.
+    const hidden = () => void front(document.visibilityState !== "hidden");
     window.addEventListener("pagehide", now);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("pagehide", now);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [flush]);
+  }, [front]);
 
   // Questions and messages, the browser's way.
   useEffect(() => {
