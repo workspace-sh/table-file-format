@@ -70,7 +70,6 @@ import {
   ADD_FIELD_WIDTH,
   SQUEEZED_CELL_WIDTH,
   type FieldAction,
-  type RowAction,
   resizedColumnWidth,
   rowHeightOf,
   snappedRowHeight,

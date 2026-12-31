@@ -67,7 +67,6 @@ import {
   weekSegments,
   type CalendarEntry,
   type CalendarRangeName,
-  type ViewProps,
   type WeekSegment,
 } from "@workspace.sh/table-ui/shared";
 import { useRef, useState, type ReactNode } from "react";
