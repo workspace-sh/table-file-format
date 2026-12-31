@@ -295,7 +295,16 @@ export const syncedSingleFiles = {
     return inTurn(file, async () => {
       await writeWhatIsLeft(dir);
       const copy = isFile ? await settleWorkDir(nodeFs, dir, file, () => stampOf(file), pack) : null;
-      if (onScreen.has(file)) return copy;
+      if (onScreen.has(file)) {
+        // Those edits are in the copy now. A view goes on from what the file holds, which it's told (the app's sync says so).
+        if (copy !== null && (!statSync(dir, { throwIfNoEntry: false }) || (await removeIndexBeside(dir)))) {
+          await inTableTurn(dir, async () => {
+            await takeFileAsItIs(nodeFs, dir);
+            await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), dir, stampOf(file));
+          });
+        }
+        return copy;
+      }
       if (statSync(dir, { throwIfNoEntry: false }) && !(await removeIndexBeside(dir))) throw new Error(`${basename(file)}’s index is open`);
       if (isFile) await inTableTurn(dir, () => takeFileAsItIs(nodeFs, dir));
       finished.delete(dir);

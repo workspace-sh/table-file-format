@@ -366,6 +366,25 @@ test("one changed since elsewhere keeps both: what was here is a copy beside it"
   });
 });
 
+test("open meanwhile, it goes on from what the file holds, and what's typed next is saved into it", async () => {
+  await inWorkspace(async ({ dir, file, titleIn, type, folder }) => {
+    const hide = showsSingleFile(file);
+    try {
+      await type("Typed last");
+      const other = await readBundle(nodeFs, join(fixtures, "projects.table"));
+      other.tables.tasks!.rows[0]!.title = "From elsewhere";
+      writeFileSync(file, await bundleToArchive("projects", other));
+      utimesSync(file, new Date(), new Date(Date.now() + 5000));
+      assert.equal(await syncedSingleFiles.leave(file), join(dir, "projects (edited here).table"));
+      assert.equal((await readBundle(nodeFs, folder)).tables.tasks!.rows[0]!.title, "From elsewhere");
+      await syncedSingleFiles.edit(file, () => type("Typed after"));
+      assert.equal(await titleIn(file), "Typed after");
+    } finally {
+      hide();
+    }
+  });
+});
+
 test("where neither can be written, nothing goes", { skip: process.getuid?.() === 0 }, async () => {
   await inWorkspace(async ({ dir, file, type, folder }) => {
     await type("Typed last");
