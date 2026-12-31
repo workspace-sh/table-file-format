@@ -377,6 +377,8 @@ export type AppAction =
   | { type: "indexed"; key: string; count: number; done?: number; back?: Record<number, IndexEdit> }
   /** The changes made elsewhere numbered up to `n` are in the index: how many rows it has now, and the pages they changed. */
   | { type: "newsTaken"; key: string; n: number; count: number; pages: Record<string, string | null> }
+  /** An edit to an indexed table is waiting for its index (something changed elsewhere isn't in it yet): it's to be written, so writing it says why it can't be. */
+  | { type: "editsWait"; key: string }
   /**
    * A table read again, to hold in place of the one held: an indexed table
    * whose index couldn't be made, now in memory. `held` says why, on the
@@ -1305,6 +1307,8 @@ function step(state: AppState, action: AppAction): AppState {
       const dirty = state.dirty.filter((b) => !action.bundles.includes(b) || stale(b));
       return dirty.length === state.dirty.length ? state : { ...state, dirty };
     }
+    case "editsWait":
+      return { ...state, dirty: marked(state.dirty, bundleOf(action.key)) };
     case "newsTaken": {
       const table = state.tables[action.key];
       const indexNews = state.indexNews.filter((n) => n.key !== action.key || n.n > action.n);

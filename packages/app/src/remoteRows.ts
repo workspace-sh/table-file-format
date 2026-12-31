@@ -21,6 +21,14 @@ export type RowsRequest =
   /** Changes made elsewhere (takeInChanges): `null` answered when the index is to be made again. */
   | { ask: "elsewhere"; name: string; table: TableFacts; changes: RowChange[] };
 
+/**
+ * Why an index of a table's own files doesn't write them: they have a change
+ * made elsewhere that it couldn't take in, and its rows would take that away.
+ * Built again from them, it has that, and the edits made here since they
+ * were last written.
+ */
+export const NOT_TAKEN_IN = "Something changed elsewhere isn't in this table's index, so its rows aren't written.";
+
 interface Opened {
   handle: number;
   count: number;
