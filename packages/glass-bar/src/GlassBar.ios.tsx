@@ -707,11 +707,22 @@ function Capsule(props: Part) {
           </HStack>
         );
       return (
-        <HStack spacing={10} modifiers={[padding({ leading: 16, trailing: 12 }), ...shape, onTapGesture(() => props.onSearch?.()), accessibilityElement("ignore"), ...asButton("Search")]}>
-          <Image systemName="magnifyingglass" size={17} modifiers={[secondary]} />
-          <Text modifiers={[font({ size: 17 }), ...(state.query ? [] : [secondary]), lineLimit(1)]}>{state.query || (props.searchLabel ?? "Search")}</Text>
-          <Spacer />
-          {state.query && props.searchResult ? <Text modifiers={[font({ size: 15 }), secondary, lineLimit(1), fixedSize({ horizontal: true, vertical: false })]}>{props.searchResult}</Text> : null}
+        <HStack spacing={10} modifiers={[padding({ leading: 16, trailing: 12 }), ...shape, onTapGesture(() => props.onSearch?.())]}>
+          {/* One element for VoiceOver, with what was searched for; Clear is beside it, so it's reached too. */}
+          <HStack
+            spacing={10}
+            modifiers={[
+              contentShape(shapes.rectangle()),
+              onTapGesture(() => props.onSearch?.()),
+              accessibilityElement("ignore"),
+              ...asButton([props.searchLabel ?? "Search", state.query, state.query && props.searchResult].filter(Boolean).join(", ")),
+            ]}
+          >
+            <Image systemName="magnifyingglass" size={17} modifiers={[secondary]} />
+            <Text modifiers={[font({ size: 17 }), ...(state.query ? [] : [secondary]), lineLimit(1)]}>{state.query || (props.searchLabel ?? "Search")}</Text>
+            <Spacer />
+            {state.query && props.searchResult ? <Text modifiers={[font({ size: 15 }), secondary, lineLimit(1), fixedSize({ horizontal: true, vertical: false })]}>{props.searchResult}</Text> : null}
+          </HStack>
           {/* The keyboard away, a document's matches are stepped through
               beside the field (Trail); clear waits in the open field. */}
           {state.query && !props.onSearchStep ? <Image systemName="xmark.circle.fill" size={18} color={systemColor("tertiaryLabel")} onPress={props.onClearQuery} modifiers={asButton("Clear")} /> : null}
