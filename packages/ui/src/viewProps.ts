@@ -63,6 +63,12 @@ export interface ViewProps {
    */
   relatedTables?: Record<string, ParsedTable>;
   onUpdateRow?: (rowId: string, fieldName: string, value: unknown) => void;
+  /**
+   * A card dropped on a board: put in a column (`to`, the field the board is grouped by and its new value;
+   * absent when it stays in its own) and in its place there (`order`, the view's), as one edit, so one undo
+   * takes it back. Absent: made with onUpdateRow and onUpdateView, as two.
+   */
+  onMoveCard?: (rowId: string, to: { field: string; value: unknown } | null, order: string[]) => void;
   /** The table's cells' own formulas (D52): what a cell with one shows when it's edited. */
   cells?: CellFormula[];
   /** Give a cell its own formula, in the stored form, or take it away (null). Absent: `=` is typed as text. */

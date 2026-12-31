@@ -1071,6 +1071,30 @@ test("undo says what it would take back: the step's name, and the commands' labe
   assert.equal(label(run(once, { type: "setFilesSide", files: true }), "undo"), "Undo");
 });
 
+test("a card dropped on a board is one step: undo puts back its column and the view's order together", () => {
+  const before = run(start(), { type: "showView", key: "crm/deals", viewId: "6wfiqak18zfgo" });
+  const [first, ...rest] = rowIds(before);
+  const stage = (s: AppState) => s.tables["crm/deals"]!.rows.find((r) => r.id === first)!.stage;
+  const order = (s: AppState) => s.tables["crm/deals"]!.views.find((v) => v.id === viewOf(s))!.order;
+  const was = { stage: stage(before), order: order(before) };
+  assert.notEqual(was.stage, "won");
+
+  const moved = run(before, { type: "moveCard", rowId: first!, to: { field: "stage", value: "won" }, order: [...rest, first!] });
+  assert.equal(derive(moved).undoName, "Move Card");
+  assert.deepEqual({ stage: stage(moved), order: order(moved) }, { stage: "won", order: [...rest, first] });
+  const back = run(moved, { type: "undo" });
+  assert.deepEqual({ stage: stage(back), order: order(back) }, was);
+  assert.equal(derive(back).undoName, null);
+  assert.equal(derive(back).redoName, "Move Card");
+  const again = run(back, { type: "redo" });
+  assert.deepEqual({ stage: stage(again), order: order(again) }, { stage: "won", order: [...rest, first] });
+
+  // Within its column only its place changes, and it's called the same.
+  const within = run(before, { type: "moveCard", rowId: first!, to: null, order: [...rest, first!] });
+  assert.equal(stage(within), was.stage);
+  assert.equal(derive(within).undoName, "Move Card");
+});
+
 test("undo names: each kind of edit has its own", () => {
   const named = (...actions: AppAction[]) => derive(run(start(), ...actions)).undoName;
   const first = rowIds(start())[0]!;

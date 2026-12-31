@@ -7169,6 +7169,7 @@ export function BoardView({
   schema,
   bodies,
   onUpdateRow,
+  onMoveCard,
   onUpdateView,
   onOpenBody,
   onAddRow,
@@ -7578,21 +7579,21 @@ export function BoardView({
                     // it to the end of its column, as a drop on no card does.
                     const backWhereItWas = hitTestCard(e.pageX, e.pageY) === row.id;
                     if (target && onUpdateRow && !backWhereItWas) {
-                      // Felt only if it's somewhere new: a drop in the gap it came from isn't.
+                      // Felt, and an edit, only if it's somewhere new: a drop in the gap it came from isn't.
                       const here = (groups[target] ?? []).map((r) => r.id);
                       const order = onUpdateView ? orderAfterDropHere(row.id, target, slotAt(e.pageX, e.pageY, target, row.id)) : null;
-                      if (columnOf(row, groupField) !== target || order?.filter((id) => here.includes(id)).join("\n") !== here.join("\n")) feelPlace();
+                      const isNew = columnOf(row, groupField) !== target || (order !== null && order.filter((id) => here.includes(id)).join("\n") !== here.join("\n"));
+                      if (isNew) feelPlace();
                       // The card slides into its place and the columns to their heights.
                       animateNextLayout();
                       const source = rows.find((r) => r.id === row.id);
-                      if (source && source[groupField] !== target) {
-                        onUpdateRow(row.id, groupField, columnValue(target));
-                      }
+                      const to = source && source[groupField] !== target ? { field: groupField, value: columnValue(target) } : null;
                       // Where in the column: saved as the view's manual
                       // order, as the list does (SPEC section 4, `order`).
-                      if (onUpdateView) {
-                        const slot = slotAt(e.pageX, e.pageY, target, row.id);
-                        onUpdateView({ order: orderAfterDropHere(row.id, target, slot) });
+                      if (isNew && order && onMoveCard) onMoveCard(row.id, to, order);
+                      else if (isNew) {
+                        if (to) onUpdateRow(row.id, to.field, to.value);
+                        if (order) onUpdateView?.({ order });
                       }
                     }
                     setDraggedRowId(null);
@@ -7647,7 +7648,7 @@ export function BoardView({
       if (!row) return null;
       return (
         <DragGhost pointerPos={pointerPos}>
-          <Card row={row} fields={fields} fieldMap={fieldMap} />
+          <Card row={row} fields={fields} fieldMap={fieldMap} relatedTables={relatedTables} hasBody={!!bodies?.[row.id]} tint={colorsOf(row).row} />
         </DragGhost>
       );
     })();
