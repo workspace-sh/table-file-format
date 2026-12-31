@@ -8,9 +8,9 @@ import { filesOfFolder, parseEditLog, readTableArchive } from "@workspace.sh/tab
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { TableFile } from "@workspace.sh/table-gtk/embed";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixturesDir } from "../src/fixtures.js";
 import { clickFresh } from "./clickFresh.js";
@@ -111,7 +111,8 @@ describe("a single-file .table as a document, on Linux", () => {
     await show();
     await screen.findAllByText("Atlas Freight");
     const work = readdirSync(join(dir, "xdg-cache"), { recursive: true, encoding: "utf8" }).find((at) => at.endsWith("tables/companies"))!;
-    const history = join(dir, "xdg-cache", work, "history.ndjson");
+    const history = join(dir, "xdg-cache", work, "history", "0001.ndjson");
+    mkdirSync(dirname(history), { recursive: true });
     if (!existsSync(history)) writeFileSync(history, "");
     chmodSync(history, 0o444);
     const edits = () => readFileSync(history, "utf8").split("\n").filter((line) => line.includes("Atlas Shipping")).length;
@@ -134,7 +135,7 @@ describe("a single-file .table as a document, on Linux", () => {
   it("a page being typed in when its window is left: its history is written then, not once it has been still", async () => {
     const folder = join(dir, "projects.table");
     cpSync(join(fixturesDir()!, "projects.table"), folder, { recursive: true, dereference: true });
-    const history = join(folder, "tables", "projects", "history.ndjson");
+    const history = join(folder, "tables", "projects", "history", "0001.ndjson");
     const events = () => (existsSync(history) ? parseEditLog(readFileSync(history, "utf8")).events : []);
     await render(<AdwApplication><AdwApplicationWindow defaultWidth={1000} defaultHeight={700}><TableFile path={folder} at={{ address: `${folder}#table=projects&row=1h38m5st7rwanz3hyjb6dy8igr`, n: 1 }} /></AdwApplicationWindow></AdwApplication>, { container: rootElement });
     const page = await waitFor(async () => {

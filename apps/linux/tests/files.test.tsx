@@ -55,7 +55,7 @@ describe("the Files side on Linux", () => {
     const tablesSide = await screen.findByRole(Gtk.AccessibleRole.TOGGLE_BUTTON, { name: "Tables" });
     await userEvent.click(files);
     await screen.findAllByText("0001.ndjson");
-    expect(screen.queryAllByText("history")).toHaveLength(0);
+    expect(screen.queryAllByText("history/")).toHaveLength(0);
     // An edit, on the Tables side.
     await userEvent.click(tablesSide);
     await userEvent.click((await screen.findAllByText("Northwind Traders"))[0]!);
@@ -66,7 +66,7 @@ describe("the Files side on Linux", () => {
     await waitFor(() => expect(existsSync(file)).toBe(true));
     await userEvent.click(files);
     // Only the table that was edited has one.
-    await waitFor(() => expect(screen.queryAllByText("history")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryAllByText("history/")).toHaveLength(1));
     await userEvent.click((await screen.findAllByText("0001.ndjson")).at(-1)!);
     let view: Gtk.TextView | undefined;
     await waitFor(async () => {

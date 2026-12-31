@@ -75,7 +75,7 @@ describe("Save Answers In, on Linux", () => {
   it("New Table makes one, named after the form", async () => {
     await show();
     await choose("New Table");
-    await waitFor(() => expect(existsSync(join(path, "tables", "sign-up"))).toBe(true), { timeout: 10_000 });
+    await waitFor(() => expect(existsSync(join(path, "tables", "sign-up", "views.json"))).toBe(true), { timeout: 10_000 });
     expect(views("sign-up")).toContain("viewformaaaaa form");
     const row = await choice();
     await waitFor(() => expect(options(row)).toEqual(["Answers", "People", "Sign up", "New Table"]));

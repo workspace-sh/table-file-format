@@ -3,9 +3,9 @@ import { cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { loadLibrary } from "@workspace.sh/table-app/node";
 import { parseEditLog, type EditEvent } from "@workspace.sh/table-core";
 import { parseTable } from "@workspace.sh/table-core/parser";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { fixturesDir } from "../src/fixtures.js";
@@ -111,6 +111,7 @@ describe("edit history on Linux", () => {
 
   it("a history that is already there is only added to, whatever is in it", async () => {
     const theirs = '{"id":"theirs","at":"2026-01-01T00:00:00Z","by":"someone","op":"set","row":"ytjc8tj8w8ftnbf9h86s5k9jfk","field":"title","to":"Land .table extension"}\nnot a line this reads';
+    mkdirSync(dirname(historyFile("tasks")), { recursive: true });
     writeFileSync(historyFile("tasks"), theirs);
     await open("tasks", "juycicwios88m");
     await retype("Land .table extension", "Renamed task");

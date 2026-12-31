@@ -83,7 +83,7 @@ import { loadClosed, saveClosed } from "./closedFiles.js";
 import { measureWith, measuring } from "./measure.js";
 import { appendHistory, attachFile, attachmentsIn, bundlesIn, discardSingleFileEdits, historyTextIn, keepSingleFileEdits, loadLibrary, openIndexHost, openSingleFile, readRows, saveBundle, type IndexHost, type Library } from "@workspace.sh/table-app/node";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname } from "node:path";
 import { FilePane, FilesSidebar } from "./Files.js";
 import { addressedView, newId, newViewId, type ParsedTable, type Row, type View, type ViewRows } from "@workspace.sh/table-core";
 import { FewRows, useIndexedTables } from "@workspace.sh/table-gtk/embed";
