@@ -97,6 +97,12 @@ export function asLeft(fs: Memory, moved: [from: string, to: string][]): Memory 
 }
 export const holds = (fs: Memory, what: string): string[] => [...[...fs.files].filter(([, t]) => t.includes(what)).map(([p]) => p), ...[...fs.bytes].filter(([, b]) => new TextDecoder().decode(b).includes(what)).map(([p]) => p)];
 
+/** A file system to hold for good, over whichever is there now. A plain object, as an app may lay its own over one. */
+export function standing(now: () => TableFs): TableFs {
+  const names = ["readText", "readBytes", "writeText", "writeBytes", "list", "rename", "remove", "mkdir"] as const;
+  return Object.fromEntries(names.map((name) => [name, (...args: unknown[]) => (now()[name] as (...a: unknown[]) => unknown)(...args)])) as unknown as TableFs;
+}
+
 export interface Place {
   fs: Memory;
   /** The table's bundle folder: a single file's working folder. */
@@ -123,8 +129,7 @@ export async function used(
 ): Promise<{ ended: boolean; changes: number }> {
   let cut: ReturnType<typeof endedAt> | null = null;
   // Read whole, and ended from then on.
-  const now = () => cut?.fs ?? place.fs;
-  const fs = new Proxy({} as TableFs, { get: (_, name) => (name in now() ? (...args: unknown[]) => (now() as unknown as Record<PropertyKey, (...a: unknown[]) => unknown>)[name]!(...args) : undefined), has: (_, name) => name in now() });
+  const fs = standing(() => cut?.fs ?? place.fs);
   const { library, files } = await open(fs);
   cut = endedAt(place.fs, at, during);
   const { write, appendHistory } = embeddedAdapter(library, writingAfter(files, async () => {}));

@@ -4,10 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { act } from "react";
 
+import { openedNow, removeErasedTable } from "@workspace.sh/table-core";
+
 import type { EmbedRead } from "./embed.ts";
 import { usePreviewHandover } from "./embedHandover.ts";
 import type { EmbedPreviewed } from "./embedPreviewRead.ts";
 import { tellHeld } from "./heldFiles.ts";
+import { useUntilErased } from "./react.ts";
 import { renderHook } from "./testing/hook.ts";
 
 const previewed: EmbedPreviewed = {
@@ -126,4 +129,26 @@ test("a row asked for in the preview is asked of the table once it has taken the
   await act(async () => h.current().added());
   assert.equal(h.current().add, false, "once");
   await h.unmount();
+});
+
+test("a table erased whole offers no Open, whether it was drawn or its preview was: there is nothing to open", async () => {
+  const path = previewed.path;
+  // Read, or drawn, just now each time.
+  const read = (): EmbedRead => ({ ...shown, key: "deals/deals", library: { tables: {}, bundles: {}, paths: { deals: path }, problems: {}, opened: openedNow() } }) as EmbedRead;
+  for (const [what, given] of [
+    ["the table", () => ({ read: read(), preview: null })],
+    ["the preview", () => ({ read: null, preview: { ...previewed } })],
+    ["the table over its preview", () => ({ read: read(), preview: { ...previewed } })],
+  ] as const) {
+    const h = await renderHook(({ read, preview }: Props) => {
+      const now = useUntilErased(read, preview);
+      return { now, ...usePreviewHandover(now, preview, undefined) };
+    }, given());
+    assert.ok(h.current().openAt, what);
+    await act(async () => void (await removeErasedTable(path, async () => {})));
+    assert.equal(h.current().now?.kind, "problem", what);
+    assert.equal(h.current().openAt, null, what);
+    assert.equal(h.current().previewing, false, what);
+    await h.unmount();
+  }
 });
