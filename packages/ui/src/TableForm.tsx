@@ -55,6 +55,7 @@ import { formInformation, INFORMATION, type AnswerFactsOf, type FormInformation,
 import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
 import { Away } from "./internal/Away";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
+import { Icon } from "./internal/Icon";
 
 export type { FormAnswer, FormCheck, FormWords };
 
@@ -380,8 +381,10 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
             </html.p>
           ))}
           {told.groups.length > 0 ? (
-            <html.button type="button" onClick={() => goToSection(INFORMATION, TOP)} style={[styles.back, styles.startLink]}>
-              {told.title}
+            <html.button type="button" onClick={() => goToSection(INFORMATION, TOP)} style={[styles.back, styles.startLink, styles.withIcon]}>
+              <Icon name="info" size={17} tint="link" />
+              <html.span>{told.title}</html.span>
+              <Icon name="down" size={15} tint="link" />
             </html.button>
           ) : null}
         </html.div>
@@ -405,8 +408,9 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
           }
         />
         {backFrom(INFORMATION) && opened.has(INFORMATION) && state.phase !== "sent" ? (
-          <html.button type="button" onClick={goBack} style={styles.back}>
-            ↩ {backFrom(INFORMATION)}
+          <html.button type="button" onClick={goBack} style={[styles.back, styles.withIcon]}>
+            <Icon name="return" size={15} tint="link" />
+            <html.span>{backFrom(INFORMATION)}</html.span>
           </html.button>
         ) : null}
       </html.div>
@@ -458,8 +462,9 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
                 markdown={(source, style) => markdown(source, style, `#${piece.section.id}`)}
               />
               {backFrom(piece.section.id) ? (
-                <html.button type="button" onClick={goBack} style={styles.back}>
-                  ↩ {backFrom(piece.section.id)}
+                <html.button type="button" onClick={goBack} style={[styles.back, styles.withIcon]}>
+                  <Icon name="return" size={15} tint="link" />
+                  <html.span>{backFrom(piece.section.id)}</html.span>
                 </html.button>
               ) : null}
             </html.div>
@@ -562,7 +567,10 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         {lead ? (
           <html.button style={styles.lead} disabled={!lead.onPress} onClick={lead.onPress}>
             <html.span>{lead.label}</html.span>
-            <html.span style={styles.leadValue}>{lead.onPress ? `${lead.value} ›` : lead.value}</html.span>
+            <html.span style={[styles.leadValue, styles.withIcon]}>
+              <html.span>{lead.value}</html.span>
+              {lead.onPress ? <Icon name="next" /> : null}
+            </html.span>
           </html.button>
         ) : null}
         {bare ? null : heading}
@@ -592,8 +600,8 @@ function Section({ section, open, toggle, markdown }: { section: FormSection; op
         folds ? (
           <html.button type="button" aria-expanded={open} onClick={toggle} style={styles.sectionFold}>
             <html.span dir="auto">{section.title}</html.span>
-            <html.span aria-hidden={true} style={styles.sectionMark}>
-              {open ? "▾" : "▸"}
+            <html.span style={styles.sectionMark}>
+              <Icon name={open ? "closes" : "opens"} size={20} />
             </html.span>
           </html.button>
         ) : (
@@ -612,9 +620,15 @@ function Information({ told, open, toggle }: { told: FormInformation; open: bool
   return (
     <>
       <html.button type="button" aria-expanded={open} onClick={toggle} style={styles.sectionFold}>
-        <html.span>{told.title}</html.span>
-        <html.span aria-hidden={true} style={styles.sectionMark}>
-          {open ? "▾" : "▸"}
+        <html.span style={styles.sectionMark}>
+          <Icon name="info" size={20} />
+        </html.span>
+        <html.span style={styles.informationHead}>
+          <html.span>{told.title}</html.span>
+          {open ? null : <html.span style={styles.informationHint}>{told.inside}</html.span>}
+        </html.span>
+        <html.span style={styles.sectionMark}>
+          <Icon name={open ? "closes" : "opens"} size={20} />
         </html.span>
       </html.button>
       {open
@@ -1184,8 +1198,14 @@ const styles = css.create({
     color: { default: "#1c1c1e", "@media (prefers-color-scheme: dark)": "#f5f5f7" },
   },
   sectionMark: {
+    flexShrink: 0,
     color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" },
   },
+  /** An icon beside its words. */
+  withIcon: { display: "flex", flexDirection: "row", alignItems: "center", columnGap: 6 },
+  // Its title, and under it what's inside while it's folded.
+  informationHead: { display: "flex", flexDirection: "column", rowGap: 2, flexGrow: 1, flexShrink: 1, minWidth: 0, paddingBlock: 8 },
+  informationHint: { fontSize: "0.875rem", fontWeight: "400", color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#a1a1a8" } },
   sectionText: {
     color: { default: "#3a3a3f", "@media (prefers-color-scheme: dark)": "#d1d1d6" },
   },

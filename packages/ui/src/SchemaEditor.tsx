@@ -46,6 +46,7 @@ import { useDirection, useDisplaySettings } from "./DisplaySettings";
 import { measureAnchor, type AnchorRect } from "./internal/measureAnchor";
 import { useViewportHeight } from "./internal/useViewportHeight";
 import { useViewportWidth } from "./internal/useViewportWidth";
+import { Icon } from "./internal/Icon";
 
 /**
  * Fixed width for the "+ Field" trailing column slot. Body rows in
@@ -273,6 +274,8 @@ const styles = css.create({
       "@media (prefers-color-scheme: dark)": "#ff6961",
     },
   },
+  /** An icon beside its words. */
+  withIcon: { display: "flex", flexDirection: "row", alignItems: "center", columnGap: 4, justifyContent: "center" },
   actionRow: {
     display: "flex",
     flexDirection: "row",
@@ -949,14 +952,14 @@ export function SchemaFieldEditor({
                   style={[styles.input, styles.choiceColour]}
                 />
                 <html.button aria-label={`Move ${o.label ?? o.value} up`} disabled={i === 0} onClick={() => moveChoice(i, i - 1)} style={styles.smallButton}>
-                  ↑
+                  <Icon name="up" size={14} />
                 </html.button>
                 <html.button aria-label={`Move ${o.label ?? o.value} down`} disabled={i === choices.length - 1} onClick={() => moveChoice(i, i + 1)} style={styles.smallButton}>
-                  ↓
+                  <Icon name="down" size={14} />
                 </html.button>
                 {onRemoveEnumValue && (
                   <html.button aria-label={`Remove ${o.label ?? o.value}`} onClick={() => onRemoveEnumValue(o.value)} style={styles.smallButton}>
-                    ×
+                    <Icon name="close" size={14} />
                   </html.button>
                 )}
               </html.div>
@@ -1003,16 +1006,18 @@ export function SchemaFieldEditor({
           <html.button
             disabled={fieldIndex === 0}
             onClick={() => onMove(-1)}
-            style={styles.button}
+            style={[styles.button, styles.withIcon]}
           >
-            ↑ Move up
+            <Icon name="up" size={14} />
+            <html.span>Move up</html.span>
           </html.button>
           <html.button
             disabled={fieldIndex >= totalFields - 1}
             onClick={() => onMove(1)}
-            style={styles.button}
+            style={[styles.button, styles.withIcon]}
           >
-            ↓ Move down
+            <Icon name="down" size={14} />
+            <html.span>Move down</html.span>
           </html.button>
         </html.div>
 

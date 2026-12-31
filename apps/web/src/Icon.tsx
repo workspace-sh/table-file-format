@@ -8,6 +8,10 @@ const PATHS = {
   menu: ["M4 12h16", "M4 6h16", "M4 18h16"],
   // lucide: undo-2
   undo: ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"],
+  // lucide: redo-2
+  redo: ["m15 14 5-5-5-5", "M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"],
+  // lucide: panel-left
+  sidebar: ["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M9 3v18"],
   // lucide: ellipsis
   more: [],
   // lucide: x

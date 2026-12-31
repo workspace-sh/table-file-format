@@ -81,6 +81,10 @@ export interface FormWords {
   information: {
     /** Its title while it's folded, and the link to it by the start. */
     title: string;
+    /** What's inside, under its title while it's folded. */
+    inside: string;
+    /** The same, where the form doesn't say who's asking or why. */
+    insideAnswers: string;
     who: string;
     why: string;
     contact: string;
@@ -192,6 +196,8 @@ export const FORM_WORDS: FormWords = {
 
   information: {
     title: "About this form and your answers",
+    inside: "Who’s asking, and what happens to your answers",
+    insideAnswers: "What happens to your answers",
     who: "Who’s asking",
     why: "Why",
     contact: "Contact",

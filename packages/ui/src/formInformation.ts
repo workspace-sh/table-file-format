@@ -35,6 +35,8 @@ export interface FormInformation {
   /** By the start: who, why, and which personal details it asks for. */
   start: InformationRow[];
   title: string;
+  /** What's inside, said under its title while it's folded. */
+  inside: string;
   /** Nothing in it: there's only the start. */
   groups: { title: string; note?: string; rows: InformationRow[] }[];
 }
@@ -96,7 +98,7 @@ export function formInformation(form: FormDefinition, { words, format, facts, pr
     ...(theirs.length > 0 ? [{ title: name ? w.saysWho(name) : w.saysMaker, rows: theirs }] : []),
     ...(ours.length > 0 ? [{ title: w.answers, ...(known ? { note: name ? w.notWrittenBy(name) : w.notWrittenByMaker } : {}), rows: [...ours, ...(known ? asks.map((r) => ({ ...r, label: w.personal })) : [])] }] : []),
   ];
-  return { start: [...row(w.who, who), ...row(w.why, why), ...asks], title: w.title, groups };
+  return { start: [...row(w.who, who), ...row(w.why, why), ...asks], title: w.title, inside: who || why ? w.inside : w.insideAnswers, groups };
 }
 
 /** A row on one line, for a drawing with one kind of text. */

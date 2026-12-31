@@ -12,6 +12,7 @@ import { html, css } from "react-strict-dom";
 import type { SheetProps } from "../controlSlots";
 import { passThrough } from "./passThrough";
 import { Portal } from "./Portal";
+import { Icon } from "./Icon";
 
 export function Sheet({ title, subtitle, cancel, confirm, status, dismissible, onDismiss, children }: SheetProps): ReactElement {
   const Surface = useContext(PanelSurface);
@@ -22,8 +23,8 @@ export function Sheet({ title, subtitle, cancel, confirm, status, dismissible, o
           <html.span style={styles.title}>{title}</html.span>
           {subtitle !== undefined && <html.span style={styles.subtitle}>{subtitle}</html.span>}
         </html.div>
-        <html.button style={styles.closeButton} onClick={cancel && !cancel.back ? cancel.onPress : onDismiss}>
-          ✕
+        <html.button aria-label="Close" style={styles.closeButton} onClick={cancel && !cancel.back ? cancel.onPress : onDismiss}>
+          <Icon name="close" size={18} />
         </html.button>
       </html.div>
       {children}

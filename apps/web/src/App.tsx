@@ -1020,7 +1020,7 @@ export function App() {
                 onClick={() => dispatch({ type: id })}
                 style={[styles.downloadButton, styles.undoButton, id === "undo" ? styles.undoFirst : styles.undoLast, !can && styles.buttonOff]}
               >
-                {id === "undo" ? "↶" : "↷"}
+                <Icon name={id === "undo" ? "undo" : "redo"} size={16} />
               </html.button>
             </Hinted>
           );
@@ -1174,7 +1174,7 @@ export function App() {
                   onClick={toggleSidebar}
                   style={styles.sidebarTrigger}
                 >
-                  ◧
+                  <Icon name="sidebar" size={18} />
                 </html.button>
               </Hinted>
               <html.span dir="auto" style={styles.title}>{view.name}</html.span>

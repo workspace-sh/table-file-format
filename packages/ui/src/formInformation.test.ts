@@ -42,7 +42,7 @@ test("nothing is claimed of the answers where the host doesn't say, and a previe
   assert.deepEqual(told(form, {}).groups.map((g) => g.title), ["What Example Studio says"]);
   assert.deepEqual(told(form, { preview: true }).groups[1]!.rows, [{ text: FORM_WORDS.information.addedWhenShared }]);
   const { about: _a, retain: _r, ...bare } = form;
-  assert.deepEqual(told({ ...bare, fields: [ask("tea")] }, {}), { start: [], title: FORM_WORDS.information.title, groups: [] });
+  assert.deepEqual(told({ ...bare, fields: [ask("tea")] }, {}), { start: [], title: FORM_WORDS.information.title, inside: FORM_WORDS.information.insideAnswers, groups: [] });
   // With nothing written, it's still said where answers go.
   assert.deepEqual(told(bare).groups.map((g) => g.rows[0]!.text), ["To them."]);
 });

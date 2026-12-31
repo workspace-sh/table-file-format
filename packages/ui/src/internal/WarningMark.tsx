@@ -1,6 +1,6 @@
-/** That a file doesn't meet its schema, as a mark beside its name. Where there are no symbols, a character. */
-import { html } from "react-strict-dom";
+/** That a file doesn't meet its schema, as a mark beside its name. */
+import { Icon } from "./Icon";
 
 export function WarningMark() {
-  return <html.span aria-hidden>⚠︎</html.span>;
+  return <Icon name="warning" size={14} />;
 }
