@@ -1371,6 +1371,15 @@ A form view asks for a new row, and shows none:
   Absent or `false`: no more than usual.
 - `closes`: a `datetime` with an offset, after which the form takes no
   entries.
+- `pages`: how the form is shown. `"sections"`: a section at a time, a page
+  starting at each section with a `title` that isn't `folded`, and one for
+  any questions before the first. `"questions"`: one question at a time, with
+  any text over it. Absent, or anything else: on one page, as is a form a
+  section at a time with no sections to go by. It says only how a form is
+  shown. What's asked, required, checked and sent is the same whichever it
+  is, and a reader that can't show one a step at a time shows it on one page.
+  What a person is told before they send (the consent, who is asking) MUST be
+  shown before Send, whether or not they've been to every page.
 - `consent`: what a person agrees to by sending an entry. When it's there,
   an entry isn't sent until they say they do.
 - `send_label`: the send button's words, plain text of at most 40

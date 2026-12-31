@@ -191,3 +191,16 @@ test("text among the questions is drawn in its place, folded or not, with where 
   assert.equal(bare.sections[0]!.at, form.fields[0]!.name);
   assert.ok(bare.consent!.paragraphs.includes("Kept a year."));
 });
+
+test("a form a step at a time is drawn whole by a drawing that doesn't ask for steps", () => {
+  const f: FormDefinition = { id: "f", title: "Join", description: "Hello.", pages: "questions", fields: ["a", "b"].map((name) => ({ id: name, name, type: "string", label: name, required: false, choices: [], constraints: {} })) };
+  const draw = (step?: { id: string; at: number }) => formPictureOf({ form: f, state: EMPTY_FORM, check: () => [], words: FORM_WORDS, canSubmit: true, ...(step ? { step } : {}) });
+  const whole = draw();
+  assert.deepEqual([whole.step, whole.sections.length, whole.send?.label], [undefined, 2, "Send"]);
+  const start = draw({ id: "start", at: 0 });
+  assert.deepEqual([start.title, start.description, start.sections.length, start.send, start.step?.next, start.step?.back], ["Join", ["Hello."], 0, undefined, "Start", undefined]);
+  const second = draw({ id: "page:b", at: 2 });
+  assert.deepEqual([second.title, second.description, second.sections.map((x) => x.at), second.step], ["", undefined, ["b"], { id: "page:b", count: "Question 2 of 2", next: "Next", back: "Back" }]);
+  const last = draw({ id: "last", at: 3 });
+  assert.deepEqual([last.sections.length, last.send?.label, last.step?.next, last.step?.title], [0, "Send", undefined, FORM_WORDS.steps.last]);
+});

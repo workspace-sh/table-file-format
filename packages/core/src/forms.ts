@@ -8,7 +8,7 @@ import { call, formulaEngineSet } from "./engine.js";
 import { withFieldIds } from "./fieldIds.js";
 import { newId } from "./id.js";
 import { heldEntries } from "./held.js";
-import type { AgreedWording, ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
+import type { AgreedWording, FormPages, ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
 import { valueMessage, type ValueProblem } from "./validator.js";
 
 /** One field as a form asks for it: what a person filling it in is given, and nothing else of the table. */
@@ -95,6 +95,8 @@ export interface FormDefinition {
   retain?: string;
   /** An entry through a link needs the app's stronger check against spam: a page asks the person for it. */
   extra_check?: true;
+  /** Shown a section or a question at a time; on one page when absent. */
+  pages?: FormPages;
   "schema-version"?: number;
 }
 
@@ -292,7 +294,8 @@ export function formProblems(schema: TableSchema, view: View): FormProblem[] {
  */
 export function formDefinition(schema: TableSchema, view: View): FormDefinition {
   const definition = call<FormDefinition>("forms.definition", { schema: withFieldIds(schema), view });
-  return view.form?.extra_check === true ? { ...definition, extra_check: true } : definition;
+  const { extra_check: extra, pages } = view.form ?? {};
+  return { ...definition, ...(extra === true ? { extra_check: true as const } : {}), ...(pages === "sections" || pages === "questions" ? { pages } : {}) };
 }
 
 /**
