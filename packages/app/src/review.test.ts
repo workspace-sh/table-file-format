@@ -7,7 +7,7 @@ import { HELD_FIELDS, type HeldEntry, type ParsedTable } from "@workspace.sh/tab
 
 import { derive, initialAppState, reviewCallbacks, tableApp, viewIdOf, type AppAction, type AppState } from "./appState.ts";
 import { viewsMenu } from "./commands.ts";
-import { floodedForm, offeredName, reasonWords, REVIEW_VIEW_ID, reviewTable, viewsOffered, waitingCount, withHeldAdded, withoutHeld } from "./review.ts";
+import { floodedForm, heldAsAsked, offeredName, reasonWords, REVIEW_VIEW_ID, reviewTable, viewsOffered, waitingCount, withHeldAdded, withoutHeld } from "./review.ts";
 
 const held = (id: string, code: string, email: string, received: string): HeldEntry => ({
   id,
@@ -71,7 +71,7 @@ test("its Reason reads as words, its choices the codes, so a saved filter or gro
   assert.equal(reason.title, "Reason");
   assert.deepEqual(
     (reason.categories as { value: string; label: string }[]).map((o) => [o.value, o.label]),
-    [["email.repeated", "Same email again"], ["entry.many", "Many answers at once"]],
+    [["email.repeated", "Someone has already answered with this email address"], ["entry.many", "Many answers at once"]],
   );
   assert.equal(shown.schema.fields.find((f) => f.name === HELD_FIELDS.form)!.categories!.length, 1);
   assert.deepEqual((shown.schema.fields.find((f) => f.name === HELD_FIELDS.form)!.categories as { label: string }[])[0]!.label, "Sign up");
@@ -79,7 +79,7 @@ test("its Reason reads as words, its choices the codes, so a saved filter or gro
   const t = table();
   assert.equal(reviewTable(t), reviewTable(t));
   assert.equal(reasonWords("entry.held-by-rule"), "Matches your hold rule");
-  assert.equal(reasonWords("value.unique"), "Already in the table");
+  assert.equal(reasonWords("value.unique"), "A row has this value already, and each has to have its own");
   assert.equal(reasonWords("value.maxLength"), "Doesn't fit the form now");
   assert.equal(reasonWords("someone.elses"), "Another reason");
 });
@@ -93,6 +93,17 @@ test("To review shows the held answers in place of the rows, oldest first", () =
   assert.deepEqual(d.shown.rows.map((r) => r.id), ["h2", "h1", "h3"]);
   assert.deepEqual(d.views.map((v) => v.id), ["v1", "v2", REVIEW_VIEW_ID]);
   assert.equal(d.stored.rows.length, 1);
+});
+
+test("one is changed as it's added: what's put right is in the row, what's emptied isn't, and it's one step to undo", () => {
+  const s = run(start(), { type: "showView", key: "signups/people", viewId: REVIEW_VIEW_ID });
+  assert.equal(heldAsAsked(s.tables["signups/people"]!, "h1").id, "v2", "asked as its form asked it");
+  const added = run(s, { type: "addHeld", rowIds: ["h1"], values: { email: "ada.two@example.org", name: undefined } });
+  assert.deepEqual(added.tables["signups/people"]!.rows.at(-1), { id: "h1", email: "ada.two@example.org" });
+  assert.deepEqual(added.tables["signups/people"]!.heldEntries!.map((e) => e.id), ["h2", "h3"]);
+  const undone = run(added, { type: "undo" }).tables["signups/people"]!;
+  assert.deepEqual([undone.rows.length, undone.heldEntries!.length], [1, 3]);
+  assert.equal(undone.heldEntries![0]!.row["email"], "ada@example.org");
 });
 
 test("Add to Table makes rows of answers, after the last row, and undo puts them back to review", () => {

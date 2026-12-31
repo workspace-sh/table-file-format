@@ -45,11 +45,11 @@ export function reasonWords(code: string): string {
     case "entry.held-by-rule":
       return "Matches your hold rule";
     case "email.repeated":
-      return "Same email again";
+      return "Someone has already answered with this email address";
     case "value.unique":
     case "key.primary":
     case "key.unique":
-      return "Already in the table";
+      return "A row has this value already, and each has to have its own";
     case "entry.many":
       return "Many answers at once";
     case "entry.closed":
@@ -168,8 +168,14 @@ export function offeredName(view: View, table: ParsedTable): string {
   return n > 0 ? `${view.name} (${n.toLocaleString("en")})` : view.name;
 }
 
-/** Answers `ids` added as rows, in the order given, after the table's last row (SPEC section 4, "Adding it"). */
-export function withHeldAdded(table: ParsedTable, ids: readonly string[]): ParsedTable {
+/** The form a held answer came through, for the questions it was asked, in their order; or the table's fields, where that form has gone. */
+export function heldAsAsked(table: ParsedTable, id: string): View {
+  const entry = heldEntries(table).find((e) => e.id === id);
+  return table.views.find((v) => v.id === entry?.form && v.layout === "form") ?? defaultReviewView(table);
+}
+
+/** Answers `ids` added as rows, in the order given, after the table's last row (SPEC section 4, "Adding it"), with `values` put right as it was looked at. */
+export function withHeldAdded(table: ParsedTable, ids: readonly string[], values: Record<string, unknown> = {}): ParsedTable {
   const held = new Map(heldEntries(table).map((e) => [e.id, e]));
   const rows: Row[] = [];
   const taken = new Set<string>();
@@ -177,7 +183,8 @@ export function withHeldAdded(table: ParsedTable, ids: readonly string[]): Parse
     const entry = held.get(id);
     if (!entry || taken.has(id)) continue;
     taken.add(id);
-    rows.push({ ...entry.row, id });
+    // An answer as it's to be: what was emptied goes.
+    rows.push(Object.fromEntries(Object.entries({ ...entry.row, ...values, id }).filter(([, v]) => v !== undefined && v !== null && v !== "")) as Row);
   }
   if (rows.length === 0) return table;
   return { ...table, rows: [...table.rows, ...rows], heldEntries: (table.heldEntries ?? []).filter((e) => !taken.has(e.id)) };
