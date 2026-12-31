@@ -111,6 +111,8 @@ export interface TableFormProps {
   underIntro?: ReactNode;
   /** The host's own, just above Send, while it can be filled in. On the web only. */
   aboveSend?: ReactNode;
+  /** How much of its top is behind the page's own see-through bar. iOS alone draws under one. */
+  under?: number;
   /** The form is the whole page: where it's shown a step at a time, the browser's Back goes back a step. */
   wholePage?: boolean;
   /** Told which step is shown, by a form shown a step at a time; null for one on one page. */
@@ -560,6 +562,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
           <SentMark />
         </html.div>
         {markdown(form.confirmation?.trim() ? form.confirmation : words.confirmation, styles.sentText)}
+        {state.sentNote ? <html.p style={styles.lastNote}>{state.sentNote}</html.p> : null}
         {/* How many each person may add is kept by whoever receives them, who says so if there's one too many. */}
         {form.max_per_person !== 1 && !alreadySent && !closed ? (
           <html.button onClick={() => tell({ type: "another" })} style={[styles.button, styles.quietButton]}>

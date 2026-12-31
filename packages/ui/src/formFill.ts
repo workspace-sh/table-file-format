@@ -342,7 +342,8 @@ export interface FormTrouble {
 }
 
 export type FormCheck = (values: Record<string, unknown>, given: { consent: boolean }) => readonly EntryProblem[];
-export type FormAnswer = { ok: true } | { ok: false; problems?: readonly EntryProblem[]; message?: string };
+/** `note`: said under the form's own thanks, where being sent isn't the whole of it (it waits on this device for another to be online). */
+export type FormAnswer = { ok: true; note?: string } | { ok: false; problems?: readonly EntryProblem[]; message?: string };
 
 export interface FormState {
   drafts: FormDrafts;
@@ -356,6 +357,8 @@ export interface FormState {
   /** What whoever receives entries said was wrong, until that answer changes. */
   refused: readonly FormTrouble[];
   phase: "filling" | "sending" | "sent";
+  /** What the host says of an entry just sent. */
+  sentNote?: string;
   /** The last try to send it failed: with the host's reason, if it gave one. */
   failed: { code: "entry.closed" | "other"; message?: string } | null;
 }
@@ -503,7 +506,7 @@ export function formReduce(state: FormState, event: FormEvent, context: FormCont
     case "sending":
       return { ...state, typing: {}, said: {}, failed: null, phase: "sending" };
     case "answered": {
-      if (event.answer.ok) return { ...EMPTY_FORM, phase: "sent" };
+      if (event.answer.ok) return { ...EMPTY_FORM, phase: "sent", ...(event.answer.note ? { sentNote: event.answer.note } : {}) };
       const problems = event.answer.problems ?? [];
       const refused = problems.flatMap((p): FormTrouble[] => {
         const at = whereOf(context.form, p);

@@ -116,7 +116,7 @@ export function TableForm(props: TableFormProps) {
 
   return (
     <View ref={box} style={[page ? { height: room ?? MIN_ROOM } : styles.fill, { marginHorizontal: -gutter }]}>
-      {picture.progress !== undefined ? <ProgressLine done={picture.progress} /> : null}
+      {picture.progress !== undefined ? <ProgressLine done={picture.progress} under={props.under ?? 0} /> : null}
       <Host style={styles.fill}>
         {/* A drag down the form puts the keyboard away, as Settings and Contacts do. */}
         <Form modifiers={[scrollContentBackground("hidden"), scrollDismissesKeyboard("interactively"), goTo]}>
@@ -239,7 +239,7 @@ function FactRow({ line, opens = false }: { line: InformationRow; opens?: boolea
 
 function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Hold }) {
   if (picture.sent) {
-    const { paragraphs, another } = picture.sent;
+    const { paragraphs, note, another } = picture.sent;
     return (
       <>
         <Section modifiers={CARD}>
@@ -247,6 +247,7 @@ function Body({ picture, act, hold }: { picture: FormPicture; act: Act; hold: Ho
             <Image systemName="checkmark.circle.fill" size={28} modifiers={[accessibilityHidden(), GREEN]} />
             <Paragraphs paragraphs={paragraphs} />
           </HStack>
+          {note ? <Text modifiers={[font({ textStyle: "subheadline" }), SECONDARY, WIDE]}>{note}</Text> : null}
           {another ? <Button label={another} onPress={() => act({ type: "another" })} /> : null}
         </Section>
         <Information picture={picture} act={act} />
@@ -407,13 +408,13 @@ function InformationSheet({ information, act }: { information: NonNullable<FormP
 }
 
 /** How far along the form is: a thin line across its top, under the screen's bar. */
-function ProgressLine({ done }: { done: number }) {
+function ProgressLine({ done, under }: { done: number; under: number }) {
   const width = useRef(new Animated.Value(done)).current;
   useEffect(() => {
     Animated.timing(width, { toValue: done, duration: 250, useNativeDriver: false }).start();
   }, [done, width]);
   return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel={FORM_WORDS.steps.progress} accessibilityValue={{ min: 0, max: 100, now: Math.round(done * 100) }} style={styles.track}>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={FORM_WORDS.steps.progress} accessibilityValue={{ min: 0, max: 100, now: Math.round(done * 100) }} style={[styles.track, under > 0 ? { position: "absolute", top: under, left: 0, right: 0, zIndex: 1 } : null]}>
       <Animated.View style={[styles.done, { width: width.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]} />
     </View>
   );
