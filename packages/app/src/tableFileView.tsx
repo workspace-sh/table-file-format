@@ -32,6 +32,7 @@ import type { Library } from "./library.ts";
 import { LayoutView } from "./layoutView.tsx";
 import { useEmbeddedTable } from "./react.ts";
 import type { IndexDatabase } from "./indexHost.ts";
+import { inTurnAt } from "./heldFiles.ts";
 import { useFront } from "./useFront";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
@@ -306,11 +307,16 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
       running = running.then(async () => {
         await front(false);
         const waited = writtenWaits.current;
-        await flushIndexed.current?.();
-        if (!waited) return;
-        // Taken only once its rows are saved; a write since (still waiting) keeps its own.
-        if (writtenWaits.current === waited) writtenWaits.current = null;
-        await files.written?.(...waited, takenAt.current(waited[1]));
+        const save = async () => {
+          await flushIndexed.current?.();
+          if (!waited) return;
+          // Taken only once its rows are saved; a write since (still waiting) keeps its own.
+          if (writtenWaits.current === waited) writtenWaits.current = null;
+          await files.written?.(...waited, takenAt.current(waited[1]));
+        };
+        const [library, bundle] = waited ?? [];
+        const path = library && (library.singleFiles?.[bundle!] ?? library.paths[bundle!]);
+        await (path === undefined ? save() : inTurnAt(path, save));
       });
       return running;
     };
