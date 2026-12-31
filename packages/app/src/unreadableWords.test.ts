@@ -16,3 +16,7 @@ test("a file that isn't a zip archive holds no tables; anything else is said wit
   assert.equal(unreadableWords("“x.table” couldn’t be read: zip: bad entry").kind, "archive-damaged");
   assert.equal(unreadableWords("something at file:///private/var/a/b/c.table went wrong").detail, "something at c.table went wrong");
 });
+
+test("one that isn't there because it was erased says so, as an open one does", () => {
+  assert.deepEqual(unreadableWords("“Sign-ups” was erased."), { kind: "erased", title: "“Sign-ups” was erased", detail: "There’s nothing left of it to open." });
+});

@@ -5,7 +5,7 @@
 // Takes what was thrown, or the library's own problem text
 // ("“x.table” couldn’t be read: …"), which says the same things.
 
-export type UnreadableKind = "schema-damaged" | "schema-missing" | "not-a-table" | "archive-damaged" | "missing" | "other";
+export type UnreadableKind = "schema-damaged" | "schema-missing" | "not-a-table" | "archive-damaged" | "erased" | "missing" | "other";
 
 export interface UnreadableWords {
   kind: UnreadableKind;
@@ -33,6 +33,8 @@ export function unreadableWords(problem: unknown): UnreadableWords {
   }
   if (/not a zip archive/i.test(text)) return { kind: "not-a-table", title: "Not a Table File", detail: "It holds no tables, so there’s nothing to open or repair." };
   if (/\bzip\b/i.test(text)) return { kind: "archive-damaged", title: "This Table Is Damaged", detail: "Its archive can’t be read." };
+  // Its workspace’s record says so (Workspace’s erasedTableSaid).
+  if (/^“[^”]*” was erased\.$/.test(said)) return { kind: "erased", title: said.slice(0, -1), detail: "There’s nothing left of it to open." };
   if (/isn’t there any more/.test(text)) return { kind: "missing", title: "File Not Found", detail: "It may have been moved, renamed or deleted." };
   // Anything else as it was said, with any path shortened to its file's name.
   return { kind: "other", title: "Can’t Open This Table", detail: said.replace(/(?:file:\/\/)?\/(?:[^\s/]+\/)+([^\s/]+)/g, "$1") };
