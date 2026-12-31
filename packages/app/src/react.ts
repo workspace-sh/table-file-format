@@ -9,6 +9,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { newId, stampEdits, textDirection, type BundleMeta, type EditChange, type EditEvent, type ParsedTable, type TextDirection } from "@workspace.sh/table-core";
 import type { DisplaySettings } from "@workspace.sh/table-ui/shared";
 
+import { changesElsewhere, type ChangesElsewhere } from "./changesElsewhere.ts";
 import { forViews, loadArrangements, saveArrangements } from "./arrangements.ts";
 import { derive, initialAppState, tableApp, viewCallbacks, type AppAction, type AppState, type Derived, type ViewCallbacks } from "./appState.ts";
 import { bundleOf, relatedTables, tableNameOf } from "./bundles.ts";
@@ -340,6 +341,18 @@ export interface EmbeddedTable {
 }
 
 /**
+ * What is changed elsewhere in the files a document or a table draws, told by
+ * the host through `listen`, for as long as it's on screen: given to its reader
+ * (`EmbedReading.changes`), or to what was read (`heardFrom`).
+ */
+export function useChangesElsewhere(listen: (tell: ChangesElsewhere["tell"]) => () => void, placeOf?: (path: string) => string): ChangesElsewhere {
+  const [changes] = useState(() => changesElsewhere(placeOf));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the host's one source of them
+  useEffect(() => listen(changes.tell), []);
+  return changes;
+}
+
+/**
  * A `.table` drawn inside something else (`./embed`), held as an app of
  * its own holds it: the same state and the same actions, so a cell edited
  * in a document is written to the file, goes to its history and can be
@@ -428,6 +441,19 @@ export function useEmbeddedTable(shown: EmbedShown, files: EmbeddedTableFiles, l
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.tables]);
+
+  // What is changed elsewhere in the file, and in those its relations name, from when it began to be read: applied where the table stands.
+  useEffect(() => {
+    const { asOf } = shown;
+    if (!asOf) return;
+    const stops = Object.keys(library.paths).map((bundle) => {
+      const path = (bundle === bundleOf(shown.key) ? asOf.path : undefined) ?? library.singleFiles?.[bundle] ?? library.paths[bundle]!;
+      return asOf.changes.hear(path, asOf.n, (changes) => dispatch({ type: "changesApplied", bundle, changes }));
+    });
+    return () => stops.forEach((stop) => stop());
+    // One reading of it, for as long as it's held.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const derived = derive(useSearchBehind(state), { locale, newTableIn: "none" });
   // The reader's language, as the document's app gives it, formats the cells' dates and numbers too (#830).
