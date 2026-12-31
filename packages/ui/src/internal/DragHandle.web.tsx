@@ -108,6 +108,8 @@ interface PointerEventLike {
   clientX: number;
   clientY: number;
   pointerId: number;
+  button?: number;
+  target?: unknown;
   currentTarget: {
     setPointerCapture?: (id: number) => void;
     releasePointerCapture?: (id: number) => void;
@@ -182,6 +184,8 @@ export function DragHandle({
   // click on whatever was pressed.
   const handlePointerDown = (e: PointerEventLike) => {
     pendingRef.current?.();
+    // Another button's press isn't a drag, nor is one in a menu opened from in here (React passes it on, though it's drawn elsewhere).
+    if (e.button || !(e.currentTarget as unknown as Node).contains(e.target as Node)) return;
     e.preventDefault?.(); // a press that may become a drag selects no text
     const el = e.currentTarget;
     sourceRef.current = el as unknown as Element;

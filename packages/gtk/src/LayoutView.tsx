@@ -10,19 +10,19 @@ import { ChartView } from "./chart.js";
 import { FormView } from "./FormView.js";
 import { TableView, type GtkTableViewProps } from "./TableView.js";
 
-/** The table's own extras (its problem marks, the cell the keyboard is on) reach only a table. */
+/** The table's own extras (its problem marks, the cell the keyboard is on) reach only a table; a menu asked for reaches cards too. */
 type TableOnly = Pick<GtkTableViewProps, "problemCells" | "onFocusCell" | "onMenuAsked" | "restorePlace">;
 
 export function LayoutView({ layout, problemCells, onFocusCell, onMenuAsked, ...props }: ViewProps & { layout: View["layout"] } & TableOnly) {
   switch (layout) {
     case "board":
-      return <BoardView {...props} />;
+      return <BoardView {...props} onMenuAsked={onMenuAsked} />;
     case "gallery":
-      return <GalleryView {...props} />;
+      return <GalleryView {...props} onMenuAsked={onMenuAsked} />;
     case "list":
-      return <ListView {...props} />;
+      return <ListView {...props} onMenuAsked={onMenuAsked} />;
     case "calendar":
-      return <CalendarView {...props} />;
+      return <CalendarView {...props} onMenuAsked={onMenuAsked} />;
     case "chart":
       return <ChartView {...props} />;
     case "form":

@@ -76,6 +76,7 @@ export function IndexedView({ indexed, view, table, tableName, related, sheet, v
             tableKey={tableName}
             {...indexEdits}
             onOpenRelation={onOpenRelation}
+            restorePlace={restorePlace}
           />
         )}
       </FewRows>

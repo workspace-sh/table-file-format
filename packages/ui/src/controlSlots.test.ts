@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
-import { cellActions, columnActions, columnsActions, rangeActions, rowActions, rowsActions } from "./controlSlots.ts";
+import { cardActions, cellActions, columnActions, columnsActions, rangeActions, rowActions, rowsActions } from "./controlSlots.ts";
 
 test("a row's actions: page, inserts, then delete last and destructive", () => {
   const done: string[] = [];
@@ -45,6 +45,24 @@ test("a row without a page offers to add one, opened the same way", () => {
 test("only what the view can do: nothing at all for a read-only view", () => {
   assert.deepEqual(rowActions("r1", { hasBody: true, onDeleteRow: () => {} }).map((a) => a.id), ["delete"]);
   assert.deepEqual(rowActions("r1", {}), []);
+});
+
+test("a card's menu is its row's, without what only a table has", () => {
+  const done: string[] = [];
+  const can = {
+    bodies: { r1: "" },
+    onOpenBody: (id: string) => done.push(`open ${id}`),
+    onDeleteRow: (id: string) => done.push(`delete ${id}`),
+    onUpdateView: (patch: object) => done.push(JSON.stringify(patch)),
+  };
+  const actions = cardActions("r1", { hidden: ["r0"] }, can);
+  assert.deepEqual(actions.map((a) => a.label), ["Open Page", "Hide Row", "Delete Row"]);
+  for (const a of actions) a.onSelect();
+  assert.deepEqual(done, ["open r1", '{"hidden":["r0","r1"]}', "delete r1"]);
+  assert.equal(cardActions("r2", {}, can)[0]!.label, "Add Page");
+  assert.deepEqual(cardActions("r1", {}, {}), []);
+  // A held answer's isn't hidden.
+  assert.deepEqual(cardActions("r1", {}, { ...can, onAddToTable: (ids) => done.push(ids.join()) }).map((a) => a.id), ["add-to-table", "open-page", "delete"]);
 });
 
 test("labels are title case", () => {
