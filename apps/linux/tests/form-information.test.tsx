@@ -31,7 +31,7 @@ it("shows what the box says when its link is pressed, and goes back to the start
     { container: rootElement },
   );
   await screen.findByText(/Research & Design <Studio>/);
-  const link = (await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "About this form and your answers" })) as unknown as Gtk.Widget;
+  const link = (await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "More about this form" })) as unknown as Gtk.Widget;
   let around: Gtk.Widget | null = link;
   while (around && !(around instanceof Gtk.ScrolledWindow)) around = around.getParent();
   const scroller = around as Gtk.ScrolledWindow;

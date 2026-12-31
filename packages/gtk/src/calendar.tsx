@@ -57,7 +57,6 @@ import {
   resizeEntry,
   retimeEntry,
   rotateWeekdays,
-  rowTitle,
   setCalendarRange,
   stepRange,
   useCalendarRange,
@@ -72,6 +71,7 @@ import {
 import { useRef, useState, type ReactNode } from "react";
 import { scrollerHeight, useEmbedded, viewMargins } from "./embedded.js";
 import { useRowColors } from "./rowColors.js";
+import { useRowTitles } from "./rowTitles.js";
 import { CardMenu, isMenuKey, useCardMenus, type CardViewProps } from "./RowMenu.js";
 import { DayCalendar } from "./DayCalendar.js";
 import { StringList } from "./StringList.js";
@@ -155,6 +155,7 @@ export function CalendarView(props: CardViewProps) {
   const colorsOf = useRowColors(view, schema);
   const embedded = useEmbedded();
   const { locale } = useDisplaySettings();
+  const titled = useRowTitles(new Map(schema.fields.map((f) => [f.name, f])), props.relatedTables);
   const calField = view.calendar_field;
   const range: CalendarRangeName = useCalendarRange(view.id) ?? "month";
   // Read once: a calendar left open past midnight keeps its day until it's shown again.
@@ -194,7 +195,7 @@ export function CalendarView(props: CardViewProps) {
   const field = schema.fields.find((f) => f.name === calField);
   const isDatetime = field?.type === "datetime";
   const titleField = schema.fields[0]?.name;
-  const labelOf = (row: Row) => rowTitle(row, titleField);
+  const labelOf = (row: Row) => titled(row, titleField);
   const colorOf = (row: Row) => colorsOf(row).row;
   const weekStart = firstDayOfWeek(locale);
   const offDay = (column: number) => (column + weekStart) % 7 === 0 || (column + weekStart) % 7 === 6;

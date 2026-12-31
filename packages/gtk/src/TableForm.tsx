@@ -237,7 +237,7 @@ function Question({ section, act, hold }: { section: PictureSection; act: Act; h
         ))}
       </AdwPreferencesGroup>
       {section.help ? <GtkLabel label={section.help} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
-      {section.room ? <GtkLabel label={section.room.text} xalign={0} wrap cssClasses={["caption", section.room.over ? "error" : "dim-label"]} /> : null}
+      {section.room ? <GtkLabel label={section.room.text} accessibleLabel={section.room.spoken} xalign={0} wrap cssClasses={["caption", section.room.over ? "error" : "dim-label"]} /> : null}
       {section.wrong ? <Wrong text={section.wrong} /> : null}
     </GtkBox>
   );
