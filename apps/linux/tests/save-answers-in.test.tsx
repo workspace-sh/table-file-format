@@ -4,7 +4,7 @@ import { AdwApplication, AdwApplicationWindow } from "@gtkx/jsx/adw";
 import { rootElement } from "@gtkx/react";
 import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { TableFile } from "@workspace.sh/table-gtk/embed";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -75,8 +75,8 @@ describe("Save Answers In, on Linux", () => {
   it("New Table makes one, named after the form", async () => {
     await show();
     await choose("New Table");
-    await waitFor(() => expect(existsSync(join(path, "tables", "sign-up"))).toBe(true), { timeout: 10_000 });
-    expect(views("sign-up")).toContain("viewformaaaaa form");
+    // Its folder is there before its files are.
+    await waitFor(() => expect(views("sign-up")).toContain("viewformaaaaa form"), { timeout: 10_000 });
     const row = await choice();
     await waitFor(() => expect(options(row)).toEqual(["Answers", "People", "Sign up", "New Table"]));
     expect(options(row)[row.getSelected()]).toBe("Sign up");
