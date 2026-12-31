@@ -66,9 +66,9 @@ test("a history that couldn't be packed into its single file, written again, has
     const history = async () => (await readTableArchive(new Uint8Array(readFileSync(file)))).tables.tasks!.history ?? "";
     const before = await history();
     const [first, second] = stampEdits([{ op: "set", row: "r1", field: "title", to: "One" }, { op: "set", row: "r1", field: "title", to: "Two" }]);
-    chmodSync(dir, 0o555);
+    chmodSync(file, 0o444);
     await assert.rejects(appendHistory(tasks, [first!]));
-    chmodSync(dir, 0o755);
+    chmodSync(file, 0o644);
     assert.equal(await history(), before, "not in the file yet");
     await appendHistory(tasks, [first!, second!]);
     assert.equal(await history(), before + serializeEditEvents([first!, second!]));
