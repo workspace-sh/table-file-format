@@ -209,6 +209,16 @@ export interface IndexHost {
    * not yet in its files.
    */
   packedAs(bundle: string, stamp: string | null, rowWritesBefore: number): Promise<void>;
+  /** Whether a table of the bundle is still being read into its index: its folder doesn't have all its rows until it has been. */
+  stillReading(bundle: string): boolean;
+  /** Whether a table of the bundle has edits in its index that its files here don't have yet. */
+  holdsEdits(bundle: string): Promise<boolean>;
+  /**
+   * Those edits written to its files, as after the app was ended before it
+   * did: the folder is then whole, to be packed. Throws when it can't be made
+   * so, rather than leave a folder that would be packed without its rows.
+   */
+  writeEditsLeft(bundle: string): Promise<void>;
 }
 
 /** Rows a step of the search index takes: small enough that what the screen asks between steps isn't kept waiting. */
@@ -994,6 +1004,31 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     });
   }
 
+  /** The bundle's tables kept in an index here, each with whether it holds edits its files don't, and whether those files are whole. */
+  async function indexedHere(bundle: string): Promise<{ name: string; edits: boolean; whole: boolean }[]> {
+    if (!held.has(bundle) && (await fs.list(bundleDir(bundle))) === null) return [];
+    return inTurn(async () => {
+      const { driver } = await open(bundle);
+      await driver.exec(KEPT);
+      const out: { name: string; edits: boolean; whole: boolean }[] = [];
+      for (const r of await driver.all("select distinct tbl from _keptfiles", [])) {
+        const name = r.tbl as string;
+        const edits = (await indexKey(driver, name)) !== null && (await unsaved(driver, name));
+        out.push({ name, edits, whole: (await keptRows(driver, bundle, name)) !== null });
+      }
+      return out;
+    });
+  }
+
+  async function writeEditsLeft(bundle: string): Promise<void> {
+    for (const { name, edits, whole } of await indexedHere(bundle)) {
+      if (!whole) throw new Error(`The rows of ${name} kept here aren’t whole.`);
+      if (!edits) continue;
+      const schema = JSON.parse((await fs.readText(joinPath(tableDir(bundle, name), TableEntry.schema))) ?? "null") as TableSchema;
+      if (!(await openIndexDatabase(bundle).save(name, schema, true))) throw new Error(`${name} was edited as it was being saved.`);
+    }
+  }
+
   /** Make a table's index: from an archive just read, kept from before, or again from its rows kept here. */
   async function ensure(
     bundle: string,
@@ -1474,5 +1509,5 @@ export function createIndexHost(platform: IndexHostPlatform): IndexHost {
     places.clear();
   }
 
-  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, rowWritesOf, packedAs };
+  return { bundleDir, inPlace, openZip, openIndexDatabase, removeFolder, removeAllFolders, rowWritesOf, packedAs, stillReading: (bundle) => [...waiting.keys()].some((key) => key.startsWith(`${bundle}/`)), holdsEdits: async (bundle) => (await indexedHere(bundle)).some((t) => t.edits), writeEditsLeft };
 }
