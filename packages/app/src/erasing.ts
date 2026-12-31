@@ -27,7 +27,7 @@ function sameTable(a: ParsedTable, b: ParsedTable): boolean {
 }
 
 /** An edit to a row kept in the index, without what was erased; null when nothing of it is left. */
-function indexEditWithout(erased: Erased, edit: IndexEdit): IndexEdit | null {
+export function indexEditWithout(erased: Erased, edit: IndexEdit): IndexEdit | null {
   if (!erased.has(edit.rowId)) return edit;
   if (erased.rows.has(edit.rowId)) return null;
   if (edit.kind === "cell" || edit.kind === "formula" || edit.kind === "note") return erased.stands(edit.rowId, edit.field, undefined) ? edit : null;

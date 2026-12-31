@@ -12,11 +12,11 @@
 
 import { isEditable, type AppAction, type AppState, type IndexNews, type IndexWork } from "./appState.ts";
 import { bundleOf, tableNameOf } from "./bundles.ts";
-import { remoteChanges, remoteEdits, remoteViewRows, type RemoteViewRows } from "./remoteRows.ts";
+import { NOT_TAKEN_IN, remoteChanges, remoteEdits, remoteViewRows, type RemoteViewRows } from "./remoteRows.ts";
 import { fieldChanges, type IndexCheck, type ParsedTable, type Row, type TableSchema, type View, type ViewRows } from "@workspace.sh/table-core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IndexDatabase } from "./indexHost.ts";
-import { changedRow, heldText, withHeld, type HeldRows } from "./indexed.ts";
+import { changedRow, heldText, withHeld, type HeldRows, type RowChange } from "./indexed.ts";
 
 /**
  * A bundle's index, as this hook asks of it: the device's IndexDatabase,
@@ -106,6 +106,13 @@ const BUILD_BATCH = 5000;
 /** How long after a table is ready its search index is started: the view's first rows come first. */
 const SEARCH_AFTER_MS = 1500;
 
+/** Said where a table isn't saved over a change its index hasn't. */
+const notWritten = (table: string) => `“${table}” was changed somewhere else, and that couldn't be read in here, so it wasn't saved over. Your edits are kept, and saved once it can be.`;
+
+/** The pages changes to rows change: what each reads now, null for none. */
+const pagesIn = (changes: readonly RowChange[]) =>
+  Object.fromEntries(changes.flatMap((c): [string, string | null][] => (c.op === "page" ? [[c.row, c.to ?? null]] : c.op === "delete" || (c.op === "erase" && c.erasure.field === undefined) ? [[changedRow(c), null]] : c.op === "insert" && c.page !== undefined ? [[c.row, c.page]] : [])));
+
 /** What of a schema an index is made for: its fields' names and types, and their formulas, whose results it holds. */
 const indexedFor = (schema: TableSchema) => JSON.stringify(schema.fields.map((f) => [f.name, f.type, f.computed ?? null]));
 
@@ -147,7 +154,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
   const unsaved = useRef(new Set<string>());
   // The screen has gone: what an index answers after isn't for anyone.
   const gone = useRef(false);
-  const now = { tell, dispatch, tables: state.tables, news: state.indexNews, openIndexDatabase, isGone: input.isGone, readAgain: input.readAgain };
+  const now = { tell, dispatch, tables: state.tables, news: state.indexNews, dirty: state.dirty, work: state.indexWork, openIndexDatabase, isGone: input.isGone, readAgain: input.readAgain };
   const latest = useRef(now);
   latest.current = now;
 
@@ -247,6 +254,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
         asked.current.delete(key);
         madeFor.current.delete(key);
         unsaved.current.delete(key);
+        lacking.current.delete(key);
       }
       for (const bundle of new Set(dropped.map(bundleOf))) {
         if (!Object.keys(state.tables).some((key) => bundleOf(key) === bundle)) void release(bundle);
@@ -386,58 +394,104 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
   const filed = useRef(new Map<string, string>());
   const filedTo = useRef(new Map<string, number>());
   const taking = useRef(new Map<string, Promise<void>>());
+  // Tables whose index hasn't something their files have: it couldn't be taken in, nor the index made again, when the
+  // news up to this was told. Nothing is written from it, and edits wait, until it can be.
+  const lacking = useRef(new Map<string, number>());
+  // Bundles whose folder lacks a change their single file has: packed over it, that would be gone, so it's never said
+  // to have been taken in, and the pack is refused as changed elsewhere.
+  const strayed = useRef(new Set<string>());
+  const say = (error: unknown) => latest.current.tell("Couldn't show a change made elsewhere", error instanceof Error ? error.message : String(error));
+
   const takeNews = (key: string): Promise<void> => {
     const run = async () => {
-      for (;;) {
+      while (madeFor.current.has(key)) {
+        if (lacking.current.has(key)) {
+          if (!(await makeAgain(key))) return;
+          continue;
+        }
         const next = latest.current.news.find((w) => w.key === key && w.n > (taken.current.get(key)?.n ?? 0));
-        if (!next || !madeFor.current.has(key)) return;
-        await takeOne(key, next).catch((error: unknown) => latest.current.tell("Couldn't show a change made elsewhere", error instanceof Error ? error.message : String(error)));
+        if (!next) return;
+        let why: unknown;
+        const made = await takeOne(key, next).catch((error: unknown) => {
+          why = error;
+          return false;
+        });
+        const bundle = bundleOf(key);
+        if (!made) {
+          if ((await hostOf(bundle)).ofTheFile) {
+            lacking.current.set(key, next.n);
+            if (await makeAgain(key)) continue;
+            return;
+          }
+          strayed.current.add(bundle);
+          filed.current.delete(bundle);
+          if (why !== undefined) say(why);
+          const { tables, dirty, work } = latest.current;
+          latest.current.dispatch({ type: "newsTaken", key, n: next.n, count: tables[key]?.indexed?.count ?? 0, pages: {}, missed: next.changes });
+          // The file read again shows it, and leaves the folder: only with nothing in that to lose.
+          if (!unsaved.current.has(key) && !dirty.includes(bundle) && !work.some((w) => bundleOf(w.key) === bundle)) latest.current.readAgain?.();
+        }
         const at = next.at ?? taken.current.get(key)?.at;
         taken.current.set(key, { n: next.n, ...(at === undefined ? {} : { at }) });
       }
     };
     const done = (taking.current.get(key) ?? Promise.resolve()).then(run);
-    taking.current.set(key, done);
+    taking.current.set(key, done.catch(() => {}));
     return done;
   };
-  const takeOne = async (key: string, news: IndexNews): Promise<void> => {
+  /** Make an index of a table's own files again from them: they have what was changed elsewhere, and its host makes the edits here in it again. Whether it could. */
+  const makeAgain = async (key: string): Promise<boolean> => {
+    const host = await hostOf(bundleOf(key));
+    const name = tableNameOf(key);
+    const schema = latest.current.tables[key]?.schema;
+    if (!schema) return false;
+    // In the files before it was told, all of it.
+    const told = latest.current.news.filter((w) => w.key === key);
+    const n = Math.max(lacking.current.get(key) ?? 0, ...told.map((w) => w.n));
+    setProgress(({ [key]: _old, ...rest }) => rest);
+    readFirst(key, schema, host);
+    setMade((m) => ({ ...m, [key]: "building" }));
+    try {
+      const count = await host.build(name, schema, (done, total) => setProgress((p) => ({ ...p, [key]: { done, total } })));
+      lacking.current.delete(key);
+      taken.current.set(key, { n });
+      latest.current.dispatch({ type: "newsTaken", key, n, count, pages: Object.assign({}, ...told.map((w) => pagesIn(w.changes))) as Record<string, string | null> });
+      ready(key, schema, count, host);
+      return true;
+    } catch (error) {
+      lacking.current.set(key, n);
+      setMade((m) => ({ ...m, [key]: "ready" }));
+      say(error);
+      return false;
+    }
+  };
+  /** One set told, taken into the index. False when it can't be where the index stands. */
+  const takeOne = async (key: string, news: IndexNews): Promise<boolean> => {
     const host = await hostOf(bundleOf(key));
     const name = tableNameOf(key);
     const table = latest.current.tables[key];
-    if (!table?.indexed) return;
+    if (!table?.indexed) return true;
     const { schema } = table;
     const was = madeFor.current.get(key)!;
     // Its fields first, where they're changed as they'd be by an edit here.
-    const answers = indexedFor(was) === indexedFor(schema) || (await host.alter(name, was, schema).catch(() => false));
-    const made = answers ? await remoteChanges(host.rows, name, table, news.changes).catch(() => null) : null;
-    if (made) {
-      if (news.fields) madeFor.current.set(key, schema);
-      const then = await nextShown(host, key, table, made.count);
-      latest.current.dispatch({ type: "newsTaken", key, n: news.n, count: made.count, pages: made.pages });
-      if (then) setSource(then);
-      // What a change of fields left to work out, and its rows' check.
-      if (news.fields) ready(key, schema, made.count, host, 0);
-      return;
-    }
-    const pages = Object.fromEntries(news.changes.flatMap((c): [string, string | null][] => (c.op === "page" ? [[c.row, c.to ?? null]] : c.op === "delete" || (c.op === "erase" && c.erasure.field === undefined) ? [[changedRow(c), null]] : c.op === "insert" && c.page !== undefined ? [[c.row, c.page]] : [])));
-    if (host.ofTheFile) {
-      setProgress(({ [key]: _old, ...rest }) => rest);
-      readFirst(key, schema, host);
-      setMade((m) => ({ ...m, [key]: "building" }));
-      const count = await host.build(name, schema, (done, total) => setProgress((p) => ({ ...p, [key]: { done, total } })));
-      latest.current.dispatch({ type: "newsTaken", key, n: news.n, count, pages });
-      ready(key, schema, count, host);
-      return;
-    }
-    latest.current.dispatch({ type: "newsTaken", key, n: news.n, count: table.indexed.count, pages: {} });
-    if (!unsaved.current.has(key)) latest.current.readAgain?.();
+    const answers = indexedFor(was) === indexedFor(schema) || (await host.alter(name, was, schema));
+    const made = answers ? await remoteChanges(host.rows, name, table, news.changes) : null;
+    if (!made) return false;
+    if (news.fields) madeFor.current.set(key, schema);
+    // It's in: what's on screen is asked for again, at the latest as it's next drawn.
+    const then = await nextShown(host, key, table, made.count).catch(() => undefined);
+    latest.current.dispatch({ type: "newsTaken", key, n: news.n, count: made.count, pages: made.pages });
+    if (then) setSource(then);
+    // What a change of fields left to work out, and its rows' check.
+    if (news.fields) ready(key, schema, made.count, host, 0);
+    return true;
   };
 
   // Queued edits, made in order, one table's at a time; what was changed elsewhere first.
   const busy = useRef(false);
   useEffect(() => {
     if (busy.current) return;
-    const told = state.indexNews.find((w) => made[w.key] === "ready" && w.n > (taken.current.get(w.key)?.n ?? 0));
+    const told = state.indexNews.find((w) => made[w.key] === "ready" && w.n > (taken.current.get(w.key)?.n ?? 0) && w.n > (lacking.current.get(w.key) ?? 0));
     if (told) {
       busy.current = true;
       void takeNews(told.key).finally(() => {
@@ -447,7 +501,10 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
       });
       return;
     }
-    const next = state.indexWork.find((w) => made[w.key] === "ready");
+    // For one that couldn't take in what was changed elsewhere, edits wait: writing them tries again, and says why if it can't.
+    const waits = state.indexWork.find((w) => lacking.current.has(w.key) && !state.dirty.includes(bundleOf(w.key)));
+    if (waits) dispatch({ type: "editsWait", key: waits.key });
+    const next = state.indexWork.find((w) => made[w.key] === "ready" && !lacking.current.has(w.key));
     if (!next) return;
     const work: IndexWork[] = state.indexWork.filter((w) => w.key === next.key);
     const table = state.tables[next.key];
@@ -486,6 +543,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
         const host = await hostOf(bundleOf(key));
         // What was changed elsewhere goes in first: these rows are written over it.
         await takeNews(key);
+        if (lacking.current.has(key)) throw new Error(notWritten(tableNameOf(key)));
         const was = madeFor.current.get(key)!;
         // Matched by id (D62): a field renamed is the same field, its values kept (#709).
         const changed = fieldChanges(was, table.schema);
@@ -542,6 +600,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
           // More came while it was written, which stopped it: written again with that.
           while (!saved && !again) {
             await takeNews(key);
+            if (lacking.current.has(key)) throw new Error(notWritten(tableNameOf(key)));
             if (taken.current.get(key)?.n === upTo?.n) break;
             upTo = taken.current.get(key);
             saved = await host.save(tableNameOf(key), was, rows, gone, again);
@@ -549,7 +608,10 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
         } catch (error) {
           if (rows) unsaved.current.add(key);
           if (again) setMade((m) => ({ ...m, [key]: "ready" }));
-          throw error;
+          if (!(error instanceof Error && error.message.includes(NOT_TAKEN_IN))) throw error;
+          // Found by another view of the same file: made again the next time, as one found here is.
+          lacking.current.set(key, taken.current.get(key)?.n ?? 0);
+          throw new Error(notWritten(tableNameOf(key)));
         }
         if (!saved) {
           // An edit landed while it was written: it's saved again after that edit.
@@ -560,7 +622,7 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
         }
         if (rows) {
           filedTo.current.set(key, upTo?.n ?? 0);
-          if (upTo?.at !== undefined) filed.current.set(bundleOf(key), upTo.at);
+          if (upTo?.at !== undefined && !strayed.current.has(bundleOf(key))) filed.current.set(bundleOf(key), upTo.at);
         }
         if (!again) {
           madeFor.current.set(key, table.schema);
@@ -593,7 +655,10 @@ export function useIndexedTables<D extends IndexedTablesDatabase = IndexedTables
     const waiting = waitingSave.current;
     if (!waiting) return;
     waitingSave.current = null;
-    await save(waiting);
+    await save(waiting).catch((error: unknown) => {
+      waitingSave.current = { ...waiting, ...(waitingSave.current ?? {}) };
+      throw error;
+    });
   }, [save]);
 
   const state_ = active?.indexed ? made[state.active] : undefined;

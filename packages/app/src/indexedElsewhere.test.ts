@@ -4,7 +4,7 @@
 import "./testing/web.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { act, useRef } from "react";
@@ -17,11 +17,12 @@ import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 import { initialAppState, tableApp } from "./appState.ts";
 import { changesElsewhere } from "./changesElsewhere.ts";
 import { embedFilesWith, embedIn, heardFrom, type EmbeddedTableFiles, type EmbedShown } from "./embed.ts";
-import { takeInChanges, type RowChange } from "./indexed.ts";
+import { takeInChanges, type IndexEdit, type RowChange } from "./indexed.ts";
 import { createIndexHost } from "./indexHost.ts";
 import { readLargeTableFile } from "./largeDocument.ts";
 import { loadLibrary } from "./node.ts";
 import { openIndexHost } from "./nodeIndex.ts";
+import { NOT_TAKEN_IN } from "./remoteRows.ts";
 import { useEmbeddedTable } from "./react.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { renderHook, settleUntil } from "./testing/hook.ts";
@@ -44,7 +45,7 @@ const halves = (n: number) => [0, 1].map((k) => ({ name: `000${k + 1}.ndjson`, i
 
 interface Place {
   /** How long the index takes over a change made elsewhere. */
-  slowly: { ms: number; fails?: boolean; readAgain: number };
+  slowly: { ms: number; fails?: boolean; buildFails?: boolean; readAgain: number };
   shown: EmbedShown;
   open: (bundle: string) => IndexedTablesDatabase;
   files: EmbeddedTableFiles;
@@ -83,6 +84,10 @@ async function place(t: { after: (f: () => void) => void }, kind: "device" | "be
       if (request.ask === "elsewhere" && slowly.ms > 0) await new Promise((done) => setTimeout(done, slowly.ms));
       if (request.ask === "elsewhere" && slowly.fails) throw new Error("The index couldn't be changed");
       return db.rows(request);
+    },
+    build: async (...given) => {
+      if (slowly.buildFails) throw new Error("The disk is full");
+      return db.build(...given);
     },
   });
   const as = (read: ReturnType<typeof embedIn>) => heardFrom(read, changes, 0, path) as EmbedShown;
@@ -396,6 +401,141 @@ test("one that can't be taken in is read again instead: beside the file, the ind
     assert.equal(at.slowly.readAgain, kind === "device" ? 1 : 0, kind);
     await h.unmount();
   }
+});
+
+const has = async (at: Place, want: Record<string, Record<string, unknown>>) => {
+  const saved = await at.saved();
+  assert.equal(saved.length, N);
+  for (const [id, values] of Object.entries(want)) {
+    const row = saved.find((r) => r.id === id)!;
+    assert.deepEqual(Object.fromEntries(Object.keys(values).map((k) => [k, row[k]])), values, id);
+  }
+};
+
+test("beside the file: a change that can't be taken in is read with the index made again, and the edits made here before it and after are in what's saved", async (t) => {
+  const at = await place(t, "beside");
+  const { h, until, still, told } = await drawn(at);
+  await still();
+  at.slowly.fails = true;
+  const tell = await at.prepare(change("r1", { title: "Changed" }));
+  // One made here just before, in the index and not in the file yet.
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r2", field: "title", value: "Mine" }));
+  await act(async () => tell());
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r3", field: "town", value: "Bergen" }));
+  const rows = await until((now) => now[1]?.["title"] === "Changed" && now[2]?.["title"] === "Mine" && now[3]?.["town"] === "Bergen");
+  assert.deepEqual([rows[1]!["title"], rows[2]!["title"], rows[3]!["town"]], ["Changed", "Mine", "Bergen"]);
+  await still();
+  await has(at, { r1: { title: "Changed" }, r2: { title: "Mine" }, r3: { town: "Bergen" } });
+  assert.deepEqual(told, []);
+  await h.unmount();
+});
+
+test("beside the file: when the index can't be made again either, nothing is saved from it, the edits made here are kept, and both are in the file once it can be", async (t) => {
+  for (const before of [false, true]) {
+    const at = await place(t, "beside");
+    const { h, until, still, told } = await drawn(at);
+    await still();
+    [at.slowly.fails, at.slowly.buildFails] = [true, true];
+    const tell = await at.prepare(change("r1", { title: "Changed" }));
+    if (before) await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r2", field: "title", value: "Mine" }));
+    await act(async () => tell());
+    await settleUntil(() => told.length > 0, 5000);
+    assert.match(told[0]!, /made elsewhere: The disk is full/);
+    await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r3", field: "town", value: "Bergen" }));
+    const failed = () => h.current().saving.kind === "failed";
+    await settleUntil(failed, 5000);
+    const saving = h.current().saving;
+    assert.match(saving.kind === "failed" ? saving.message : "", /“t” was changed somewhere else.*Your edits are kept/);
+    // Tried again, and still not: the other device's change stays in the file, and the edits here.
+    await act(async () => void (await h.current().flush()));
+    assert.ok(failed());
+    await has(at, { r1: { title: "Changed" } });
+    assert.equal(h.current().state.indexWork.at(-1)?.rowId, "r3");
+    // Something else told meanwhile is with it.
+    await at.elsewhere(change("r4", { title: "Changed too" }));
+    [at.slowly.fails, at.slowly.buildFails] = [false, false];
+    await act(async () => void (await h.current().flush()));
+    await until((now) => now[3]?.["town"] === "Bergen");
+    await still();
+    await has(at, { r1: { title: "Changed" }, r3: { town: "Bergen" }, r4: { title: "Changed too" }, ...(before ? { r2: { title: "Mine" } } : {}) });
+    assert.deepEqual(h.current().state.indexNews, []);
+    await h.unmount();
+  }
+});
+
+test("on a device, a folder without a change its file has is never said to have it, whatever is told after: the edits made here are in the folder, and packing it is refused", async (t) => {
+  const at = await place(t, "device");
+  const { h, still } = await drawn(at);
+  const bundle = at.shown.key.split("/")[0]!;
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r2", field: "title", value: "Mine" }));
+  at.slowly.fails = true;
+  await at.elsewhere(change("r1", { title: "Changed" }), "as of the first");
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r3", field: "town", value: "Bergen" }));
+  await still();
+  at.slowly.fails = false;
+  await at.elsewhere(change("r4", { title: "Changed too" }), "as of the second");
+  await act(async () => h.current().dispatch({ type: "updateRow", rowId: "r5", field: "town", value: "Oslo" }));
+  await still();
+  await has(at, { r2: { title: "Mine" }, r3: { town: "Bergen" }, r4: { title: "Changed too" }, r5: { town: "Oslo" } });
+  assert.equal(h.current().indexed.takenAt(bundle), undefined);
+  await h.unmount();
+});
+
+test("what's erased elsewhere goes from a device's own folder though its index couldn't take it in", async (t) => {
+  const at = await place(t, "device");
+  const { h, still, rows } = await drawn(at);
+  at.slowly.fails = true;
+  await at.elsewhere(({ rows, schema }) => withoutErased({ ...table(2), schema, rows, erased: eraseRows(table(), [{ row: "r1" }, { row: "r2", field: "title" }], { on: "2026-12-31", reason: "asked" }).erased! }), "as of it");
+  await still();
+  const saved = await at.saved();
+  assert.deepEqual([saved.length, saved[1]!.id, saved[1]!["title"]], [N - 1, "r2", undefined]);
+  // And from the table on screen, whose rows are the index's.
+  const shown = await rows();
+  assert.deepEqual([shown[1]!.id, shown[1]!["title"]], ["r2", undefined]);
+  assert.equal(h.current().indexed.takenAt(at.shown.key.split("/")[0]!), undefined);
+  await h.unmount();
+});
+
+test("an index of its files that fails, whichever view of it finds out, writes nothing until it's made again; then it has their rows and every edit made since they were written", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "indexed-elsewhere-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "big.table");
+  await writeBundleTo(nodeFs, path, { path, meta: { tables: ["t"] }, tables: { t: table() } } as ParsedBundle);
+  const host = openIndexHost(path);
+  const { schema } = table(2);
+  const at = join(path, "tables", "t");
+  const edits = (...made: IndexEdit[]) => host.rows({ ask: "edits", name: "t", table: { schema }, edits: made });
+  await host.ensure("t", at);
+  await edits({ kind: "cell", rowId: "r2", field: "title", value: "Written" });
+  assert.equal(await host.save("t", at, true), true);
+  await edits({ kind: "cell", rowId: "r4", field: "title", value: "Gone" }, { kind: "cell", rowId: "r5", field: "title", value: "Gone" }, { kind: "cell", rowId: "r5", field: "town", value: "Kept" });
+  await edits({ kind: "cell", rowId: "r3", field: "title", value: "Mine" }, { kind: "add", rowId: "mine" }, { kind: "cell", rowId: "mine", field: "title", value: "Added" });
+  // (And one of the rows edited here erased, with a field of another.)
+  // Changed elsewhere: r1, and r2 again, in the file; the index is asked to take it in, and can't.
+  const now = await readBundle(nodeFs, path);
+  const erased = eraseRows(now.tables.t!, [{ row: "r4" }, { row: "r5", field: "title" }], { on: "2026-12-31", reason: "asked" });
+  await writeBundleTo(nodeFs, path, { ...now, tables: { t: { ...erased, rows: erased.rows.map((r) => (r.id === "r1" || r.id === "r2" ? { ...r, title: "Changed" } : r)) } } });
+  const [{ n }] = (await host.all("select n from _tables")) as [{ n: number }];
+  await host.exec(`create trigger full before delete on r${n} begin select raise(abort, 'the disk is full'); end`);
+  assert.equal(await host.rows({ ask: "elsewhere", name: "t", table: { schema }, changes: [{ op: "set", table: "t", row: "r1", field: "title", to: "Changed", change: "c" }] }), null);
+  await assert.rejects(host.save("t", at, true), new RegExp(NOT_TAKEN_IN));
+  await assert.rejects(host.save("t", at, false), new RegExp(NOT_TAKEN_IN));
+  // Nor can it be made again: a line of the file can't be read just now.
+  const rows = join(at, "rows", "0001.ndjson");
+  const whole = readFileSync(rows, "utf8");
+  writeFileSync(rows, `${whole}<<<<<<< ours\n`);
+  await assert.rejects(host.build("t", at));
+  await assert.rejects(host.save("t", at, true), new RegExp(NOT_TAKEN_IN));
+  assert.equal(readFileSync(rows, "utf8"), `${whole}<<<<<<< ours\n`);
+  writeFileSync(rows, whole);
+  // Made again by another view opening the file: with everything.
+  assert.equal(await host.ensure("t", at), N);
+  assert.equal(await host.save("t", at, true), true);
+  const saved = (await readBundle(nodeFs, path)).tables.t!.rows;
+  assert.deepEqual([saved[1]!["title"], saved[2]!["title"], saved[3]!["title"], saved.at(-1)], ["Changed", "Changed", "Mine", { id: "mine", title: "Added" }]);
+  assert.deepEqual([saved.some((r) => r.id === "r4"), saved[4]!.id, saved[4]!["title"], saved[4]!["town"]], [false, "r5", undefined, "Kept"]);
+  assert.doesNotMatch(readFileSync(rows, "utf8"), /"Gone"/);
+  await host.close();
 });
 
 test("a save on Linux that has read some rows from before a change stops, for the next to write them all", async (t) => {

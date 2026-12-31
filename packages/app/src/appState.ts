@@ -393,8 +393,10 @@ export type AppAction =
   /** Put back every row the toast counted, as they were before, as one step (#598). */
   | { type: "putBackDeparted" }
   | { type: "indexed"; key: string; count: number; done?: number; back?: Record<number, IndexEdit> }
-  /** The changes made elsewhere numbered up to `n` are in the index: how many rows it has now, and the pages they changed. */
-  | { type: "newsTaken"; key: string; n: number; count: number; pages: Record<string, string | null> }
+  /** The changes made elsewhere numbered up to `n` are in the index: how many rows it has now, and the pages they changed. `missed`: it couldn't take these in, and what they erase goes from it as an edit does. */
+  | { type: "newsTaken"; key: string; n: number; count: number; pages: Record<string, string | null>; missed?: RowChange[] }
+  /** An edit to an indexed table is waiting for its index (something changed elsewhere isn't in it yet): it's to be written, so writing it says why it can't be. */
+  | { type: "editsWait"; key: string }
   /**
    * A table read again, to hold in place of the one held: an indexed table
    * whose index couldn't be made, now in memory. `held` says why, on the
@@ -1367,6 +1369,8 @@ function step(state: AppState, action: AppAction): AppState {
       const editLog = action.unsaved ? saved(state.editLog, action.unsaved, Object.keys(now)) : state.editLog;
       return dirty.length === state.dirty.length && onDisk === state.onDisk && editLog === state.editLog ? state : { ...state, dirty, onDisk, editLog };
     }
+    case "editsWait":
+      return { ...state, dirty: marked(state.dirty, bundleOf(action.key)) };
     case "newsTaken": {
       const table = state.tables[action.key];
       const indexNews = state.indexNews.filter((n) => n.key !== action.key || n.n > action.n);
@@ -1385,7 +1389,9 @@ function step(state: AppState, action: AppAction): AppState {
         ...(checked ? { checked: checked !== "checking" && !checked.stale ? { ...checked, stale: true as const } : checked } : {}),
       };
       const now = { ...table, indexed, ...(Object.keys(action.pages).length > 0 ? { bodies } : {}) };
-      return { ...state, indexNews, tables: { ...state.tables, [action.key]: now }, onDisk: state.onDisk[action.key] === table ? { ...state.onDisk, [action.key]: now } : state.onDisk };
+      const next = { ...state, indexNews, tables: { ...state.tables, [action.key]: now }, onDisk: state.onDisk[action.key] === table ? { ...state.onDisk, [action.key]: now } : state.onDisk };
+      const erased = (action.missed ?? []).flatMap((c) => (c.op === "erase" ? [c.erasure] : []));
+      return erased.length > 0 ? withErased(next, action.key, erased) : next;
     }
     case "reloaded": {
       if (!state.tables[action.key]) return state;
