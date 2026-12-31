@@ -4,5 +4,6 @@
 // embedFrame.tsx on iOS, Android and macOS, as table-ui's own files do.
 
 export { EMBED_MAX_HEIGHT, TableEmbed, type EmbedIndex, type TableEmbedProps } from "./embedFrame";
+export { useChangesElsewhere } from "./react.ts";
 export { useEmbedPreview, type EmbedPreviewing } from "./embedPreviewHook.ts";
 export { embedQueue, useEmbedTurn, useReadEmbedsEarly, type EmbedPage, type EmbedQueue } from "./embedTurns.ts";

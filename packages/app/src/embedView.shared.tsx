@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import { formQuestionList, textDirection, type BundleChange, type ParsedTable, type View } from "@workspace.sh/table-core";
+import { formQuestionList, textDirection, type ParsedTable, type View } from "@workspace.sh/table-core";
 import { AskedOfViewContext, BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
 
 import { bundleOf } from "./bundles.ts";
@@ -57,13 +57,6 @@ export interface TableEmbedProps {
    * Absent: a linked row goes nowhere.
    */
   onOpenLink?: (address: string) => void;
-  /**
-   * Changes made to the file elsewhere (another device, another view, another
-   * app), applied where the table stands: nothing is drawn again, and the
-   * reader's place, scroll and any cell being typed in stay. A new `n` for
-   * each set, applied once. As the table view's own `incoming`.
-   */
-  incoming?: { changes: BundleChange[]; n: number };
   /**
    * Whether its edits are written, each time that changes: saving, saved,
    * or failed. A failed edit stays on screen and is kept, to write again:
@@ -229,11 +222,9 @@ function Shown({
   onAdded,
   onSettled,
   remoteImages,
-  incoming,
   onSaving,
 }: {
   remoteImages: ViewProps["remoteImages"];
-  incoming: TableEmbedProps["incoming"];
   onSaving: TableEmbedProps["onSaving"];
   index: EmbedIndex | undefined;
   /** Opened past its count from the start: its preview's "more" was pressed. */
@@ -287,14 +278,6 @@ function Shown({
     openIndexDatabase: index?.openIndexDatabase ?? noIndex,
   });
   saveIndexed.current = indexed.save;
-  // Changes made elsewhere, each set once, as it arrives: applied where the table stands.
-  const appliedIncoming = useRef(incoming?.n);
-  useEffect(() => {
-    if (!incoming || incoming.n === appliedIncoming.current) return;
-    appliedIncoming.current = incoming.n;
-    dispatch({ type: "changesApplied", bundle: bundleOf(state.active), changes: incoming.changes });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [incoming?.n]);
   useEffect(() => {
     if (index?.first) indexed.hold(index.first);
     // Once: what reading the file gave.
@@ -408,7 +391,7 @@ function Shown({
 
 /** The drop-in, given a platform's frame and its default dialog. */
 export function TableEmbedWith(
-  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages, incoming, onSaving }: TableEmbedProps,
+  { read, files, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, onOpenLink, onOpen, ask, address, index, preview = null, onWanted, remoteImages, onSaving }: TableEmbedProps,
   Frame: EmbedFrame,
   defaultAsk: NonNullable<TableEmbedProps["ask"]>,
 ) {
@@ -468,7 +451,6 @@ export function TableEmbedWith(
         <Shown
           key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`}
           shown={read}
-          incoming={incoming}
           onSaving={onSaving}
           files={files}
           maxHeight={maxHeight}
