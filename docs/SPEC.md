@@ -1690,7 +1690,8 @@ table.
 - **Adding it** writes its `row`, as it is, after the table's last row,
   and takes it out of `held.ndjson`. **Deleting it** takes it out. Both
   are edits, by someone who can edit the table. Neither is checked as an
-  entry again: whoever adds one has looked at it.
+  entry again: whoever adds one has looked at it. An app MAY let them change
+  the `row` first, and add it as changed.
 
 **Why an entry is held.** Each reason is one of these codes. An app may
 hold for reasons of its own, as long as a reason a reader doesn't know
@@ -1711,6 +1712,12 @@ be told of (a value that doesn't fit its question, a consent that isn't
 the form's, a form that has closed or changed) may be refused instead, and
 said, as it is before an entry is sent. So a form's `hold` rules and
 `unique` fields don't stop it having a link.
+
+Where a sender has been told already that their entry was sent, and can't be
+told anything more (a workspace's member, whose entry waits for a device that
+edits the table), an app MUST hold an entry it can't add, whatever the reason
+and however many wait, and say why to the people who can edit the table. One
+that isn't an entry for the form at all is the only kind that isn't kept.
 
 **How many can wait.** An app keeps a ceiling on the entries held for each
 table (5,000 in Workspace). With that many waiting, a form's link answers
