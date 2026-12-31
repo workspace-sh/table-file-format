@@ -27,6 +27,9 @@ export interface CellValueProps {
   inPanel?: boolean;
 }
 
+/** A long choice ends in "…" at its cell's edge. Beside others it keeps this many characters, and what's past the edge is clipped. */
+const PILL_KEEPS = 8;
+
 /** Markup-safe text: GTK parses `&`, `<` and `>` in a markup label. */
 function escapeMarkup(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -185,6 +188,9 @@ export function CellValue({ field, value, relatedTables, onOpenRelation, lines, 
                 key={`${i}\u0000${String(pill.value)}`}
                 label={pill.label}
                 cssClasses={[styles.pill, pillClass(pill.color, dark)]}
+                {...(pill.label.length > PILL_KEEPS
+                  ? { ellipsize: Pango.EllipsizeMode.END, widthChars: shown.pills.length > 1 ? PILL_KEEPS : -1, tooltipText: pill.label }
+                  : {})}
               />
             ))}
           </GtkBox>
