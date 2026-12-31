@@ -14,6 +14,7 @@ import { css, html } from "react-strict-dom";
 import { formQuestionList, textDirection, type BundleChange, type ParsedTable, type View } from "@workspace.sh/table-core";
 import { AskedOfViewContext, BodyEditor, DisplaySettingsProvider, KeyboardOnShow } from "@workspace.sh/table-ui";
 
+import { keptOf } from "./answerKept.ts";
 import { bundleOf } from "./bundles.ts";
 import { isGone } from "./library.ts";
 import type { Confirm } from "./confirm.ts";
@@ -304,6 +305,8 @@ function Shown({
   }, []);
   // Read through the index, counts and totals are of every row in it.
   const derived = indexed.source ? derive(state, { locale, newTableIn: "none", indexedShown: { count: indexed.source.count, inView: indexed.source.inView } }) : drawn;
+  // How long an answer is kept is said here too; keeping one longer is asked for in the table itself.
+  const kept = useMemo(() => keptOf(derived.stored, (rowId) => dispatch({ type: "answerKept", rowId, may: false, ...(locale ? { locale } : {}) }), locale ? { locale } : {}), [derived.stored, locale, dispatch]);
   const { table, view } = derived;
   const rowsSource = indexed.source ?? indexed.reading;
   // How much to show at once: the link's own count of rows, else the limit. Cut to the
@@ -374,6 +377,7 @@ function Shown({
           // A large table's rows: from its index, or as many as are read so far while it's made.
           {...(rowsSource ? { source: rowsSource } : {})}
           {...(readOnly ? {} : callbacks)}
+          kept={kept}
           // With rows left out there is nowhere to add one: it would go after rows that aren't shown.
           {...(leftOut > 0 ? { onAddRow: undefined } : {})}
           // A linked row, said as the file's address, for the app to open there.

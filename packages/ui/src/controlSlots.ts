@@ -5,6 +5,7 @@
 // own where it wants something else. Free of any renderer, as shared.ts.
 
 import type { TableFormProps } from "./formPicture";
+import type { ViewProps } from "./viewProps";
 import type { ComponentType, ForwardRefExoticComponent, ReactElement, ReactNode, RefAttributes } from "react";
 import type { AnchorRect } from "./internal/anchorRect";
 
@@ -445,6 +446,16 @@ export type CellProblemSlot = ((props: CellProblemProps) => ReactElement | null)
 /** A RowActions control, and how a viewer opens it, for the views' hints ("Right-click a row…"). */
 export type RowActionsSlot = ((props: RowActionsProps) => ReactElement) & { gesture?: string };
 
+/**
+ * What every menu of a row says of how long it's kept, where the row is an answer with a last day: the menu of a cell in
+ * it, of the row, and of whole rows selected, when it's the one. A menu of rows made without this says nothing of it.
+ */
+export function keptIn(kept: ViewProps["kept"], rowIds: readonly string[]): { kept?: string; onKept?: () => void } {
+  const [id] = rowIds;
+  const said = rowIds.length === 1 ? kept?.of(id!) : undefined;
+  return said === undefined ? {} : { kept: said.label, onKept: () => kept!.open(id!) };
+}
+
 /** What a row's menu offers, in order, from what the view can do. */
 export function rowActions(
   rowId: string,
@@ -633,6 +644,11 @@ export function rowsActions(
     onEraseRows?: (rowIds: string[]) => void;
     /** Held answers' rows ("To review"): added to the table they're held for. */
     onAddToTable?: (rowIds: string[]) => void;
+    /** One held answer: the same, once it's been changed. */
+    onChangeAndAdd?: (rowId: string) => void;
+    /** One row that is an answer with a last day, as rowActions has it (`keptIn`). */
+    kept?: string | undefined;
+    onKept?: () => void;
   },
 ): MenuAction[] {
   const ids = [...rowIds];
@@ -644,6 +660,10 @@ export function rowsActions(
   if (can.onAddToTable) {
     const add = can.onAddToTable;
     actions.push({ id: "add-to-table", label: ids.length === 1 ? "Add to Table" : `Add ${ids.length} Rows to Table`, symbol: ADD_TO_TABLE, onSelect: () => add(ids) });
+  }
+  if (can.onChangeAndAdd && ids.length === 1) {
+    const change = can.onChangeAndAdd;
+    actions.push({ id: "change-and-add", label: "Change and Add…", symbol: CHANGE, onSelect: () => change(first) });
   }
   if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
   if (can.onOpenBody && ids.length === 1) {
@@ -671,6 +691,7 @@ export function rowsActions(
     const reset = can.onResetRowHeights;
     actions.push({ id: "reset-row-height", label: ids.length === 1 ? "Reset Row Height" : "Reset Row Heights", symbol: { sf: "arrow.counterclockwise", material: "restart_alt" }, onSelect: () => reset(ids) });
   }
+  if (can.kept !== undefined && can.onKept && ids.length === 1) actions.push({ id: "kept", label: `${can.kept}…`, symbol: KEPT, onSelect: can.onKept });
   if (can.onDeleteRows) {
     const del = can.onDeleteRows;
     actions.push({ id: "delete", label: `Delete ${rows}`, symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => del(ids) });

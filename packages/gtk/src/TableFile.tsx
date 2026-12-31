@@ -11,7 +11,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { answerKept, keptForLonger, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { keptForLonger, keptOf, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -222,10 +222,7 @@ function Opened({
   const promisedLonger = keptForLonger(derived.stored, view);
   const older = promisedLonger === 0 ? undefined : { count: promisedLonger, ...((keepsLonger ?? true) ? { apply: () => dispatch({ type: "shortenAnswers" }) } : {}) };
   const keptFor = useMemo(
-    () => ({
-      of: (rowId: string) => answerKept(derived.stored, rowId, { ...(locale ? { locale } : {}) }),
-      open: (rowId: string) => dispatch({ type: "answerKept", rowId, may: mayKeep, ...(locale ? { locale } : {}) }),
-    }),
+    () => keptOf(derived.stored, (rowId) => dispatch({ type: "answerKept", rowId, may: mayKeep, ...(locale ? { locale } : {}) }), locale ? { locale } : {}),
     [derived.stored, locale, dispatch, mayKeep],
   );
   // Looking only, a cell's note is still read from its row's menu, not only by hovering (D57).
@@ -449,7 +446,7 @@ function Opened({
             related={related}
             sheet={derived.shown.sheet}
             viewKey={`${state.active}\u0000${view.id}`}
-            edits={lookOnly ? {} : { ...callbacks, ...erases }}
+            edits={lookOnly ? { kept: keptFor } : { ...callbacks, ...erases, kept: keptFor }}
             onOpenRelation={followLink}
             restorePlace={select}
           />

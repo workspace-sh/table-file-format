@@ -1,7 +1,7 @@
 // Erasing from the tables an app holds, its undo and its indexes (SPEC section 15).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,14 +10,14 @@ import { eraseInFolder, newErasures } from "@workspace.sh/table-core";
 import { bundleToArchive } from "./tableFiles.ts";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
-import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 
 import { initialAppState, tableApp, type AppAction, type AppState } from "./appState.ts";
 import { withCellFormula, withCellNote } from "./edits.ts";
-import { createIndexHost, type IndexHostPlatform } from "./indexHost.ts";
+import { createIndexHost } from "./indexHost.ts";
 import { makeIndexEdits } from "./indexed.ts";
 import { removeIndexesOf } from "./node.ts";
 import { firstRows, openIndexHost, removeIndexBeside } from "./nodeIndex.ts";
+import { platformIn } from "./testing/indexPlatform.ts";
 
 const schema: TableSchema = { fields: [{ id: "f1", name: "name", type: "string" }, { id: "f2", name: "phone", type: "string" }, { id: "f3", name: "met", type: "boolean" }] };
 const ON = { on: "2027-01-04", reason: "chosen" } as const;
@@ -186,25 +186,6 @@ test("an index beside the table forgets an erased row when the table is next mad
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-/** The app's own places, in `dir`: large tables' folders in `home`, indexes of those kept elsewhere in `cache`. */
-const platformIn = (dir: string): IndexHostPlatform => ({
-  fs: nodeFs,
-  home: () => join(dir, "home"),
-  cacheHome: () => join(dir, "cache"),
-  size: async (path) => (existsSync(path) ? statSync(path).size : null),
-  writer: async (path) => {
-    const fd = openSync(path, "w");
-    return { write: (bytes: Uint8Array) => writeSync(fd, bytes), close: () => closeSync(fd) };
-  },
-  *pieces(path, size) {
-    yield readFileSync(path).subarray(0, size);
-  },
-  openDatabase: async (at) => {
-    const db = openNodeDatabase(join(at, "index.sqlite"));
-    return { exec: db.exec, run: db.run, all: db.all, ...(db.batch ? { batch: db.batch } : {}), close: async () => db.close() };
-  },
 });
 
 test("an index kept in the app's cache forgets it too, though a waiting edit was to that row; one with other edits waits until they're saved", async () => {

@@ -65,6 +65,7 @@ import {
   fieldHintText,
   rowActions,
   rowsActions,
+  keptIn,
   groupActions,
   columnActions,
   ADD_FIELD_WIDTH,
@@ -526,7 +527,7 @@ function within(widget: Gtk.Widget | null, of: Gtk.Widget | undefined): boolean 
 }
 
 /** The menu's action for each of table-ui/shared's actions on a group's rows. */
-const GROUP_ACTION: Partial<Record<string, string>> = { "add-to-table": "group.add", delete: "group.delete", erase: "group.erase" };
+const GROUP_ACTION: Partial<Record<string, string>> = { "add-to-table": "group.add", kept: "group.kept", delete: "group.delete", erase: "group.erase" };
 
 /**
  * A group's heading, with a menu of what applies to all of its rows on a right-click (table-ui/shared's
@@ -551,6 +552,7 @@ function GroupMenu({ actions, children }: { actions: { id: string; label: string
           actions={
             <>
               <GSimpleAction name="add" enabled={shown.some((a) => a.id === "add-to-table")} onActivate={() => run("add-to-table")} />
+              <GSimpleAction name="kept" enabled={shown.some((a) => a.id === "kept")} onActivate={() => run("kept")} />
               <GSimpleAction name="delete" enabled={shown.some((a) => a.id === "delete")} onActivate={() => run("delete")} />
               <GSimpleAction name="erase" enabled={shown.some((a) => a.id === "erase")} onActivate={() => run("erase")} />
             </>
@@ -1738,7 +1740,7 @@ export function TableView({
     ) : null;
     // A group of held answers: what applies to all of its rows, from its heading's menu (a right-click).
     const groupIds = group && onAddToTable && groupMembers ? (groupMembers.get(group.key) ?? null) : null;
-    const heading = band && groupIds && groupIds.length > 0 ? <GroupMenu actions={groupActions(groupIds, {}, rowsActions(groupIds, { onAddToTable, ...(onDeleteRows ? { onDeleteRows } : {}), ...(onErase ? { onEraseRows: (ids: string[]) => onErase(ids.map((row) => ({ row }))) } : {}) }))}>{band}</GroupMenu> : band;
+    const heading = band && groupIds && groupIds.length > 0 ? <GroupMenu actions={groupActions(groupIds, {}, rowsActions(groupIds, { onAddToTable, ...keptIn(kept, groupIds), ...(onDeleteRows ? { onDeleteRows } : {}), ...(onErase ? { onEraseRows: (ids: string[]) => onErase(ids.map((row) => ({ row }))) } : {}) }))}>{band}</GroupMenu> : band;
     // On its way from the index: a row of its height with the table's own columns, cells and lines, and no
     // values yet, so the grid stays whole and only the values arrive, and nothing moves. It is made as a
     // row with values is, so that when they come it's the same widgets, given them.
@@ -1897,7 +1899,7 @@ export function TableView({
         canInsert={canInsert}
         onOpenBody={onOpenBody}
         onDeleteRow={onDeleteRow}
-        {...(kept?.of(row.id) ? { kept: kept.of(row.id)!.label, onKept: () => kept.open(row.id) } : {})}
+        {...keptIn(kept, [row.id])}
         {...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {})}
         {...(onErase && menuField !== null && !fieldMap.get(menuField)?.computed ? { onEraseCell: () => onErase([{ row: row.id, field: menuField }]) } : {})}
         {...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {})}

@@ -39,7 +39,7 @@ import { reviewCallbacks, viewSearches } from "./appState.ts";
 import { nextTableName, startOf } from "./creating.ts";
 import { filteredRows, type FilteredRows } from "./filteredRows.ts";
 import { floodedForm, heldAsAsked, isReview, offeredName, waitingCount } from "./review.ts";
-import { answerKept, keptForLonger } from "./answerKept.ts";
+import { keptForLonger, keptOf } from "./answerKept.ts";
 import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
 
@@ -463,10 +463,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
   // How long each answer is kept, said wherever it's shown, and pressed for more.
   const mayKeep = keepsLonger === true && !editsOff;
   const kept = useMemo(
-    () => ({
-      of: (rowId: string) => answerKept(derived.stored, rowId, { ...(locale ? { locale } : {}) }),
-      open: (rowId: string) => dispatch({ type: "answerKept", rowId, may: mayKeep, ...(locale ? { locale } : {}) }),
-    }),
+    () => keptOf(derived.stored, (rowId) => dispatch({ type: "answerKept", rowId, may: mayKeep, ...(locale ? { locale } : {}) }), locale ? { locale } : {}),
     [derived.stored, locale, dispatch, mayKeep],
   );
   // In a table nobody shares, whoever has it may.

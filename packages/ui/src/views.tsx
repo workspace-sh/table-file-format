@@ -204,7 +204,7 @@ import { CellLink } from "./internal/CellLink";
 import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
-import { cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
+import { cellActions, columnActions, columnsActions, groupActions, keptIn, rangeActions, rowActions, rowsActions } from "./controlSlots";
 import { AddRow, type Adding } from "./AddRow";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
@@ -3828,7 +3828,7 @@ export function TableView({
       onFitRow: onUpdateView && !onAddToTable ? (id) => fitRow(id) : undefined,
       onResetRowHeight: onUpdateView && !onAddToTable && view.rowHeights?.[rowId] !== undefined ? (id) => resetRowHeight(id) : undefined,
       onDeleteRow,
-      ...(kept ? { kept: kept.of(rowId)?.label, onKept: () => kept.open(rowId) } : {}),
+      ...keptIn(kept, [rowId]),
       ...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {}),
       ...(onErase && sel?.rowId === rowId && !fieldMap.get(sel.name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: sel.name }]) } : {}),
       ...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {}),
@@ -6344,6 +6344,8 @@ export function TableView({
         hasBody: ids.length === 1 && bodies?.[ids[0]!] !== undefined,
         onInsertRow,
         ...(onAddToTable ? { onAddToTable } : {}),
+        ...(onChangeAndAdd ? { onChangeAndAdd } : {}),
+        ...keptIn(kept, ids),
         ...(onUpdateView && !onAddToTable
           ? {
               onHideRows: (hide: string[]) => {
@@ -6427,7 +6429,7 @@ export function TableView({
       ...(onAddToTable ? { onAddToTable: () => onAddToTable([rowId]) } : {}),
       ...(onChangeAndAdd ? { onChangeAndAdd: () => onChangeAndAdd(rowId) } : {}),
       ...(onAddToTable && onDeleteRow ? { onDeleteRow: () => onDeleteRow(rowId) } : {}),
-      ...(kept ? { kept: kept.of(rowId)?.label, onKept: () => kept.open(rowId) } : {}),
+      ...keptIn(kept, [rowId]),
       ...(onErase && !fieldMap.get(name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: name }]) } : {}),
       ...(onErase && onAddToTable ? { onEraseRow: () => onErase([{ row: rowId }]) } : {}),
     });

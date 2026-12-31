@@ -10,7 +10,7 @@ import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
-import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, isGone, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
+import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, heldFile, isGone, keptOf, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
 import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
 import { useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { DisplaySettingsProvider, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -249,6 +249,8 @@ function Shown({
   });
   saveIndexed.current = indexed.save;
   const derived = indexed.source ? derive(state, { locale, newTableIn: "none", indexedShown: { count: indexed.source.count, inView: indexed.source.inView } }) : drawn;
+  // How long an answer is kept is said here too; keeping one longer is asked for in the table itself.
+  const kept = useMemo(() => keptOf(derived.stored, (rowId) => dispatch({ type: "answerKept", rowId, may: false, ...(locale ? { locale } : {}) }), locale ? { locale } : {}), [derived.stored, locale, dispatch]);
   const { table } = derived;
   // How much to show at once: the link's own count of rows or cards, else the limit. Cut to
   // that count (`rest=more`), the rest isn't drawn until the line beneath is pressed; from
@@ -303,7 +305,7 @@ function Shown({
               related={related}
               sheet={derived.shown.sheet}
               viewKey={derived.view.id}
-              edits={readOnly ? {} : leftOut > 0 ? { ...callbacks, onAddRow: undefined } : callbacks}
+              edits={{ kept, ...(readOnly ? {} : callbacks), ...(leftOut > 0 ? { onAddRow: undefined } : {}) }}
               onOpenRelation={onOpenLink ? followLink : undefined}
               restorePlace={restorePlace}
             />
@@ -323,6 +325,7 @@ function Shown({
               grid={derived.shown.grid}
               restorePlace={restorePlace}
               {...(readOnly ? {} : callbacks)}
+              kept={kept}
               // A row just added stays last until another is chosen (table-app's `fresh`).
               onFocusCell={(cell) => cell && dispatch({ type: "atRow", rowId: cell.rowId })}
               // With rows left out there is nowhere to add one: it would go after rows that aren't shown.

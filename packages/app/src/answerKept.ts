@@ -102,3 +102,8 @@ function shorterAsked(table: ParsedTable, view: View, retain: string, setting: b
     responses: [CANCEL, ...(setting ? [{ id: "new", label: "New Answers Only" }] : []), { id: "shorten", label: "Older Ones Too", destructive: true }],
   };
 }
+
+/** What a view is given to say it of any row (ViewProps' `kept`): of the table as it is stored, whose answers a view's own rows don't carry. */
+export function keptOf(stored: ParsedTable, press: (rowId: string) => void, given: { locale?: string; now?: number } = {}): { of: (rowId: string) => AnswerKept | undefined; open: (rowId: string) => void } {
+  return { of: (rowId) => answerKept(stored, rowId, given), open: press };
+}
