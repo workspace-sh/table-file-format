@@ -9,12 +9,12 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, ren
 import { open, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { alterIndex, builtPlace, rowIdOfBodyFile, buildIndex, buildSearchIndex, CELLS_DIR, fillIndex, FIRST_ROWS_FILE, parseCellsText, storedCellsText, type CellFormula, type ParsedTable, LEGACY_ROWS_FILE, rowsBeingBuilt, rowsFileOrder, ROWS_DIR, ROWS_FILE_BYTES, isIndexStale, checkOf, indexCheck, indexKey, type IndexCheck, queryIndex, setIndexKey, storedRowLines, storedRows, type Row, type SqlDriver, type TableSchema, type View } from "@workspace.sh/table-core";
+import { alterIndex, builtPlace, rowIdOfBodyFile, buildIndex, buildSearchIndex, CELLS_DIR, fillIndex, FIRST_ROWS_FILE, parseCellsText, storedCellsText, type CellFormula, type ParsedTable, LEGACY_ROWS_FILE, rowsBeingBuilt, rowsPlaced, rowsFileOrder, ROWS_DIR, ROWS_FILE_BYTES, isIndexStale, checkOf, indexCheck, indexKey, type IndexCheck, queryIndex, setIndexKey, storedRowLines, storedRows, type Row, type SqlDriver, type TableSchema, type View } from "@workspace.sh/table-core";
 import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 
 import { canBeIndexed, INDEXED_FROM, pagesOf } from "./indexed.ts";
 import { rowFilePlacer, rowFileStarts, setRowFileStarts } from "./rowFilesIndexed.ts";
-import { rowsServer, type RowsRequest } from "./remoteRows.ts";
+import { NOT_TAKEN_IN, rowsServer, type RowsRequest } from "./remoteRows.ts";
 
 /** What an app asks of a bundle's index: the indexer's SqlDriver, and the work on files that goes with it. */
 export interface IndexHost extends SqlDriver {
@@ -275,9 +275,12 @@ async function filesAre(db: SqlDriver, name: string, keys: FileKeys): Promise<vo
   await db.run("delete from _saving where tbl = ?", [name]);
 }
 
+/** A file being written out of the index, beside the one it's for: named apart from core's writer's, as a sync may be writing the same file. */
+const staged = (name: string): string => `${name}.index.tmp`;
+
 /** Put the files of a save in place of the ones there: each `.tmp` over its file, and what's in none of them removed. */
 function putInPlace(dir: string, names: readonly string[]): void {
-  for (const name of names) if (existsSync(join(dir, `${name}.tmp`))) renameSync(join(dir, `${name}.tmp`), join(dir, name));
+  for (const name of names) if (existsSync(join(dir, staged(name)))) renameSync(join(dir, staged(name)), join(dir, name));
   const kept = new Set(names);
   for (const old of rowsFileOrder(readdirSync(dir))) if (!kept.has(old)) rmSync(join(dir, old), { force: true });
 }
@@ -296,8 +299,8 @@ async function writeWhatWasLeft(db: SqlDriver, name: string, tableDir: string, s
   if (cut) {
     const names = JSON.parse(cut.files as string) as string[];
     // A file still waiting to be replaced, and written by something else since: that one is the truth.
-    const since = names.some((n) => existsSync(join(dir, `${n}.tmp`)) && existsSync(join(dir, n)) && statSync(join(dir, n)).mtimeMs > Number(cut.at));
-    if (since) for (const n of names) rmSync(join(dir, `${n}.tmp`), { force: true });
+    const since = names.some((n) => existsSync(join(dir, staged(n))) && existsSync(join(dir, n)) && statSync(join(dir, n)).mtimeMs > Number(cut.at));
+    if (since) for (const n of names) rmSync(join(dir, staged(n)), { force: true });
     else {
       putInPlace(dir, names);
       interrupted = true;
@@ -363,7 +366,7 @@ export async function saveTableRows(
     await file.close();
   };
   const start = async (file: string) => {
-    out = await open(join(dir, `${file}.tmp`), "w");
+    out = await open(join(dir, staged(file)), "w");
   };
   let stopped = false;
   try {
@@ -393,11 +396,11 @@ export async function saveTableRows(
   } catch (error) {
     // The folder gone, the disk full: the files are as they were, and the edits are still in the index.
     await (out as FileHandle | null)?.close().catch(() => {});
-    for (const w of written) rmSync(join(dir, `${w.name}.tmp`), { force: true });
+    for (const w of written) rmSync(join(dir, staged(w.name)), { force: true });
     throw error;
   }
   if (stopped) {
-    for (const w of written) rmSync(join(dir, `${w.name}.tmp`), { force: true });
+    for (const w of written) rmSync(join(dir, staged(w.name)), { force: true });
     return false;
   }
   // Said first, so that an app ended between two of them has it finished when the table is next opened (writeWhatWasLeft).
@@ -495,13 +498,35 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
         close: () => whole.close(),
       }
     : whole;
+  // The edits each table's index has that its files haven't: made again after it's built from them.
+  const unwritten = new Map<string, Extract<RowsRequest, { ask: "edits" }>[]>();
+  // Tables whose files have something changed elsewhere that their index hasn't: written nowhere until it's built again.
+  const behind = new Set<string>();
+  const built = async (name: string, tableDir: string, onProgress?: (done: number, total: number) => void): Promise<number> => {
+    behind.add(name);
+    let count = await buildTableIndex(db, name, tableDir, onProgress);
+    // Every one there is by then, one made meanwhile included.
+    for (let i = 0; i < (unwritten.get(name)?.length ?? 0); i++) {
+      const asked = unwritten.get(name)![i]!;
+      // A row put in here that the files have by now stays as they have it, with the edits to it made after.
+      const adds = asked.edits.flatMap((e) => (e.kind === "add" || e.kind === "restore" ? [e.rowId] : []));
+      const there = new Set(adds.length === 0 ? [] : (await rowsPlaced(db, name, { ids: adds })).rows.map((r) => r.row.id));
+      const mine = asked.edits.filter((e) => !((e.kind === "add" || e.kind === "restore") && there.has(e.rowId)));
+      count = ((await serve({ ...asked, edits: mine })) as { count: number }).count;
+    }
+    behind.delete(name);
+    return count;
+  };
   // Saves under way: closing waits for them, so none is cut off by its own app.
   const saving = new Set<Promise<void>>();
   async function saveNow(name: string, tableDir: string, rows: boolean, omit?: string[], wholeFile?: boolean): Promise<boolean> {
+    if (behind.has(name)) throw new Error(NOT_TAKEN_IN);
     const had = edits.get(name) ?? 0;
+    const written = unwritten.get(name)?.length ?? 0;
     const editedSince = () => !wholeFile && (edits.get(name) ?? 0) !== had;
     // Read through `db`: a piece of rows in each turn, the rest of what's asked between them.
     if (rows && !(await saveTableRows(db, name, tableDir, omit, { stop: editedSince, ...(saveBatch ? { batchSize: saveBatch } : {}) }))) return false;
+    if (rows) unwritten.get(name)?.splice(0, written);
     const keys = await fileKeys(tableDir);
     const key = keys.content;
     // The rows are in the files whatever happens next; an edit since has given the index another key.
@@ -518,8 +543,27 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
   }
   return {
     rows: (request) => {
-      if (request.ask === "edits") edits.set(request.name, (edits.get(request.name) ?? 0) + 1);
-      return serve(request);
+      // A save under way has read some rows from before it: stopped, and made again after.
+      if (request.ask !== "edits" && request.ask !== "elsewhere") return serve(request);
+      const { name } = request;
+      edits.set(name, (edits.get(name) ?? 0) + 1);
+      if (request.ask === "elsewhere") {
+        // Its files have it already: until the index has too, it's behind them.
+        const was = behind.has(name);
+        behind.add(name);
+        return serve(request).then((made) => {
+          if (made && !was) behind.delete(name);
+          return made;
+        });
+      }
+      const mine = unwritten.get(name) ?? [];
+      unwritten.set(name, mine);
+      mine.push(request);
+      return serve(request).catch((error: unknown) => {
+        // Not made: whoever asked is told, and it isn't made later.
+        if (mine.includes(request)) mine.splice(mine.indexOf(request), 1);
+        throw error;
+      });
     },
     peek: (name, start, end) => rowsBeingBuilt(whole, name, start, end),
     exec: whole.exec,
@@ -529,11 +573,11 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
     inProcess: true,
     async ensure(name, tableDir, onProgress) {
       const schema = JSON.parse(readFileSync(join(tableDir, "schema.json"), "utf8")) as TableSchema;
-      await writeWhatWasLeft(db, name, tableDir, schema);
-      const fresh = !(await isIndexStale(db, name, await tableContentKey(tableDir)));
+      if (!behind.has(name)) await writeWhatWasLeft(db, name, tableDir, schema);
+      const fresh = !behind.has(name) && !(await isIndexStale(db, name, await tableContentKey(tableDir)));
       const held = fresh ? await queryIndex(db, { name, schema }) : null;
       if (held) return held.count;
-      const count = await buildTableIndex(db, name, tableDir, onProgress);
+      const count = await built(name, tableDir, onProgress);
       // The build is in the file itself, not left in its journal beside it.
       await db.exec("pragma wal_checkpoint(truncate)");
       return count;
@@ -553,7 +597,7 @@ export function openIndexHost(bundleDir: string, options: IndexHostOptions = {})
       return checkOf(whole, name);
     },
     async build(name, tableDir, onProgress) {
-      const count = await buildTableIndex(db, name, tableDir, onProgress);
+      const count = await built(name, tableDir, onProgress);
       await db.exec("pragma wal_checkpoint(truncate)");
       return count;
     },

@@ -156,9 +156,12 @@ export interface EmbeddedTableFiles {
   /**
    * After a write of `bundle` is whole, a large table's rows from its index
    * included: for a host that keeps a single-file `.table` as a working
-   * folder, to pack it back into the file then (singleFile.ts).
+   * folder, to pack it back into the file then (singleFile.ts). `takenAt`:
+   * what that file was as of the last change made elsewhere the folder now
+   * holds, where it's a folder only this table's index writes: packed over
+   * the file as it was then, nothing is lost.
    */
-  written?: (library: Library, bundle: string) => Promise<void>;
+  written?: (library: Library, bundle: string, takenAt?: string) => Promise<void>;
 }
 
 /** The tallest an embedded view is before it scrolls within itself, as on GTK. */

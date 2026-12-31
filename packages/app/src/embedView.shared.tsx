@@ -104,6 +104,8 @@ export interface EmbedIndex {
   openIndexDatabase: (bundle: string) => IndexedTablesDatabase | Promise<IndexedTablesDatabase>;
   /** Its large tables' first rows by `bundle/table` key, shown while the rest is read. */
   first?: Record<string, Row[]>;
+  /** Read the file again: a change made elsewhere can't be taken into its index where it stands. */
+  readAgain?: () => void;
 }
 
 const noIndex = (): IndexedTablesDatabase => {
@@ -247,6 +249,7 @@ function Shown({
 }) {
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<((tables: Record<string, ParsedTable>) => Promise<boolean>) | null>(null);
+  const takenAt = useRef((_bundle: string): string | undefined => undefined);
   const writing = useMemo(
     () =>
       index || files.written
@@ -255,7 +258,7 @@ function Shown({
             write: async (...args: Parameters<EmbeddedTableFiles["write"]>) => {
               await files.write(...args);
               await saveIndexed.current?.(args[1]);
-              await files.written?.(args[0], args[3]);
+              await files.written?.(args[0], args[3], takenAt.current(args[3]));
             },
           }
         : files,
@@ -276,8 +279,10 @@ function Shown({
     view: drawn.shown.view,
     tell: (heading, body) => dispatch({ type: "tell", message: { heading, ...(body ? { body } : {}) } }),
     openIndexDatabase: index?.openIndexDatabase ?? noIndex,
+    ...(index?.readAgain ? { readAgain: index.readAgain } : {}),
   });
   saveIndexed.current = indexed.save;
+  takenAt.current = indexed.takenAt;
   useEffect(() => {
     if (index?.first) indexed.hold(index.first);
     // Once: what reading the file gave.

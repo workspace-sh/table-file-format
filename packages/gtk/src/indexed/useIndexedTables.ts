@@ -31,6 +31,7 @@ export interface IndexedTables extends Pick<SharedIndexedTables, "building" | "r
 function nodeDatabase(host: IndexHost, bundleDir: string): IndexedTablesDatabase {
   const dirOf = (name: string) => `${bundleDir}/tables/${name}`;
   return {
+    ofTheFile: true,
     ensure: (name, _schema, onProgress) => host.ensure(name, dirOf(name), onProgress),
     build: (name, _schema, onProgress) => host.build(name, dirOf(name), onProgress),
     async save(name, _schema, rows, omit, whole) {
