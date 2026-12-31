@@ -130,12 +130,17 @@ export interface AnswerDue {
 /** The answers whose last day is before `day`, soonest first: past it, they're to be erased (SPEC section 15, `expired`). */
 export function answersBefore(table: Pick<ParsedTable, "answers" | "agreed">, day: string): AnswerDue[] {
   const out: AnswerDue[] = [];
+  // Thousands were told the same, and it's looked up once.
+  const told = new Map<string | undefined, string | undefined>();
+  const words = (a: Answer) => {
+    if (!told.has(a.information)) told.set(a.information, longerWords(table, a));
+    return told.get(a.information);
+  };
   for (const a of answers(table)) {
-    // Most have long to go: what they were told is read only where it counts.
     if (a.until === undefined || a.until >= day) continue;
-    const last = lastDayOf(table, a)!;
+    const longer = words(a);
+    const last = longer !== undefined && a.longer !== undefined && a.longer > a.until ? a.longer : a.until;
     if (last >= day) continue;
-    const longer = longerWords(table, a);
     out.push({ id: a.id, form: a.form, last, ...(longer === undefined ? {} : { longer }) });
   }
   return out.sort((a, b) => (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
