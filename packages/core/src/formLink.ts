@@ -123,7 +123,7 @@ export function takeLinkedEntry(bundle: Tables, view: string, entry: string, giv
   const at = formIn(bundle, view);
   if (at === null) return null;
   if (!isForLinks(at.table, at.view)) return { answer: "closed" };
-  return taken(at, entry, given, true);
+  return taken(at, entry, given, false);
 }
 
 /**
@@ -132,11 +132,16 @@ export function takeLinkedEntry(bundle: Tables, view: string, entry: string, giv
  * table takes it: the same checks as an entry from a link, for a form view
  * whoever its link audience is. Who could send it was the workspace's to
  * decide, before it reached here.
+ *
+ * Its sender was told it was sent, and nobody can be told otherwise now. So
+ * whatever is wrong with it, it's held for the table's editors, however many
+ * wait already, and never let go of unsaid: `invalid` is only for what isn't
+ * an answer to this form at all, and `changed` and `closed` are for links.
  */
 export function takeMemberEntry(bundle: Tables, view: string, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[] }): TakenEntry | null {
   const at = formIn(bundle, view);
   if (at === null) return null;
-  return taken(at, entry, given, false);
+  return taken(at, entry, given, true);
 }
 
 /** What holds an entry for its table's editors, rather than being said to its sender. */
@@ -175,7 +180,8 @@ function kept({ name, table, view }: { name: string; table: ParsedTable; view: V
   return [...keeping(name, table, now), answerChange(name, { id, form: view.id, received, ...(until !== undefined ? { until } : {}), ...(version !== undefined ? { information: version } : {}) })];
 }
 
-function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }, hold: boolean): TakenEntry {
+/** `sent`: its sender has been told it was, so it's held whatever is wrong with it. */
+function taken(at: { name: string; table: ParsedTable; view: View }, entry: string, given: { id: string; receivedAt: string; log: readonly BundleChange[]; many?: number; mostHeld?: number }, sent: boolean): TakenEntry {
   const { name, table } = at;
   if (idOf(entry) !== given.id) return { answer: "invalid" };
   // Erased, or taken and deleted since, it's never taken again: a folder with no log still says so.
@@ -188,11 +194,11 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
       return { answer: "invalid" };
     case "held": {
       const has = (code: string) => result.problems.some((p) => p.code === code);
-      if (has("entry.closed")) return { answer: "closed" };
-      if (hold && result.problems.every((p) => HELD_FOR_EDITORS.has(p.code))) {
-        if (isFull(table, given.mostHeld)) return { answer: "closed" };
+      if (!sent && has("entry.closed")) return { answer: "closed" };
+      if (sent || result.problems.every((p) => HELD_FOR_EDITORS.has(p.code))) {
+        if (!sent && isFull(table, given.mostHeld)) return { answer: "closed" };
         const id = result.row.id;
-        const sent = sentAt(entry);
+        const madeAt = sentAt(entry);
         return {
           answer: "held",
           changes: [
@@ -201,7 +207,7 @@ function taken(at: { name: string; table: ParsedTable; view: View }, entry: stri
               id,
               form: at.view.id,
               received: given.receivedAt,
-              ...(sent !== undefined ? { at: sent } : {}),
+              ...(madeAt !== undefined ? { at: madeAt } : {}),
               reasons: result.problems.map(({ message: _, ...p }) => p),
               row: result.row,
               ...(result.earlier.length > 0 ? { earlier: result.earlier } : {}),

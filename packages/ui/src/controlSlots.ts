@@ -21,7 +21,7 @@ interface Action<Id extends string> {
 }
 
 /** Something that can be done to a row as a whole, from its row menu. */
-export type RowAction = Action<"add-to-table" | "open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "merge-range" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "kept" | "delete" | "erase" | "erase-cell">;
+export type RowAction = Action<"add-to-table" | "change-and-add" | "open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "merge-range" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "kept" | "delete" | "erase" | "erase-cell">;
 
 /** Something that can be done to a column, from its header's menu (columnActions). */
 export type FieldAction = Action<"insert-left" | "insert-right" | "reset-width" | "delete-field">;
@@ -456,6 +456,8 @@ export function rowActions(
     onFitRow?: (rowId: string) => void;
     /** A held answer's row ("To review"): added to the table it's held for. */
     onAddToTable?: (rowId: string) => void;
+    /** The same, once it's been changed. */
+    onChangeAndAdd?: (rowId: string) => void;
     /** Only for a row the user has resized: back to the view's height. */
     onResetRowHeight?: (rowId: string) => void;
     onDeleteRow?: (rowId: string) => void;
@@ -480,9 +482,10 @@ export function rowActions(
   },
 ): RowAction[] {
   const actions: RowAction[] = [];
-  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells, onMergeRange, onAddToTable, kept, onKept, onEraseRow, onEraseCell } = can;
+  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells, onMergeRange, onAddToTable, onChangeAndAdd, kept, onKept, onEraseRow, onEraseCell } = can;
   // A held answer: what's done with it comes first.
   if (onAddToTable) actions.push({ id: "add-to-table", label: "Add to Table", symbol: ADD_TO_TABLE, onSelect: () => onAddToTable(rowId) });
+  if (onChangeAndAdd) actions.push({ id: "change-and-add", label: "Change and Add…", symbol: CHANGE, onSelect: () => onChangeAndAdd(rowId) });
   // A row's page opens from here, or starts here: on a touch screen
   // the menu is the only way in to a row without one.
   if (onOpenBody) {
@@ -530,6 +533,7 @@ export function rowActions(
 const KEPT = { sf: "calendar.badge.clock", material: "event" };
 const ERASE = { sf: "eraser", material: "ink_eraser" };
 const COPY = { sf: "doc.on.doc", material: "content_copy" };
+const CHANGE = { sf: "pencil", material: "edit" };
 const ADD_TO_TABLE = { sf: "tray.and.arrow.down", material: "move_to_inbox" };
 
 /** A group's heading menu (touch and hold, or right-click): its rows selected, and what applies to them all (rowsActions). */
@@ -561,6 +565,7 @@ export function cellActions(can: {
   onSelectColumn?: () => void;
   /** A held answer's row ("To review"): added to the table it's held for, first; or deleted, last. */
   onAddToTable?: () => void;
+  onChangeAndAdd?: () => void;
   onDeleteRow?: () => void;
   /** Its row is an answer with a last day, as rowActions has it. */
   kept?: string | undefined;
@@ -571,6 +576,7 @@ export function cellActions(can: {
 }): MenuAction[] {
   const actions: MenuAction[] = [];
   if (can.onAddToTable) actions.push({ id: "add-to-table", label: "Add to Table", symbol: ADD_TO_TABLE, onSelect: can.onAddToTable });
+  if (can.onChangeAndAdd) actions.push({ id: "change-and-add", label: "Change and Add…", symbol: CHANGE, onSelect: can.onChangeAndAdd });
   if (can.onCopy) actions.push({ id: "copy", label: "Copy", symbol: COPY, onSelect: can.onCopy });
   // A row's page opens from here, or starts here: on a touch screen the menu is the only way in to a row without one.
   if (can.onOpenBody) {

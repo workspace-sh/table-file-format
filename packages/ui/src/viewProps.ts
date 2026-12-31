@@ -139,6 +139,8 @@ export interface ViewProps {
    * held for, from a row's menu or whole rows selected. Absent: nothing offers Add to Table.
    */
   onAddToTable?: (rowIds: string[]) => void;
+  /** Change a held answer, and then add it. Absent: it's added as it is, and changed there. */
+  onChangeAndAdd?: (rowId: string) => void;
   /**
    * The whole rows selected, as they change: their ids in the order shown, or none. For a host that
    * offers what can be done to them in its own bar (a Mac's toolbar, a phone's bottom bar).

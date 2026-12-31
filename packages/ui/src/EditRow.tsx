@@ -31,10 +31,12 @@ export interface EditRowProps {
   kept?: { label: string; open: () => void };
   /** Erase the row for good (SPEC section 15): for who may. */
   onErase?: () => void;
+  /** It isn't in the table yet: done, it's added, changed or not (a held answer's). */
+  adds?: boolean;
   onClose: () => void;
 }
 
-export function EditRow({ title, row, view, schema, onSave, page, kept, onDelete, onErase, onClose }: EditRowProps): ReactElement {
+export function EditRow({ title, row, view, schema, onSave, page, kept, onDelete, onErase, adds = false, onClose }: EditRowProps): ReactElement {
   const { Sheet, Form } = usePlatformControls();
   const Drawn = Form ?? TableForm;
   const asked = useMemo(() => addingView(view, schema), [view, schema]);
@@ -68,7 +70,7 @@ export function EditRow({ title, row, view, schema, onSave, page, kept, onDelete
       check={(values, given) => changedProblems(was, values, checkEntry(form, values, given))}
       onSubmit={async (values) => {
         const changes = rowChanges(was, asked.fields ?? [], values);
-        if (Object.keys(changes).length > 0) onSave(changes);
+        if (adds || Object.keys(changes).length > 0) onSave(changes);
         onClose();
         return { ok: true };
       }}
@@ -80,7 +82,7 @@ export function EditRow({ title, row, view, schema, onSave, page, kept, onDelete
       fill
       title={title}
       cancel={{ label: "Cancel", onPress: () => leaving(onClose) }}
-      confirm={{ label: "Done", onPress: () => (typed ? handle.current?.send() : onClose()) }}
+      confirm={{ label: adds ? "Add to Table" : "Done", onPress: () => (typed || adds ? handle.current?.send() : onClose()) }}
       dismissible={!typed}
       onDismiss={() => leaving(onClose)}
     >

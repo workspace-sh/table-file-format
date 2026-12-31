@@ -3686,6 +3686,7 @@ export function TableView({
   kept,
   onErase,
   onAddToTable,
+  onChangeAndAdd,
   onSelectRows,
   onDeleteFields,
   onCopyText,
@@ -3831,6 +3832,7 @@ export function TableView({
       ...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {}),
       ...(onErase && sel?.rowId === rowId && !fieldMap.get(sel.name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: sel.name }]) } : {}),
       ...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {}),
+      ...(onChangeAndAdd ? { onChangeAndAdd } : {}),
       ...(onAskCellNote && sel?.rowId === rowId ? { onCellNote: () => onAskCellNote(rowId, sel.name, noteFor(rowId, sel.name)) } : {}),
       // Android: a formula for the selected cell, as its keyboard for a number has no `=` to start one with.
       ...(PLATFORM_OS === "android" && onSetCellFormula && sel?.rowId === rowId && editable(sel.name) && !askedHere.has(sel.name) && takesCellFormula(fieldMap.get(sel.name))
@@ -6423,6 +6425,7 @@ export function TableView({
       ...(rangesHere ? { onSelectRow: () => selectRows(rowId), onSelectColumn: () => selectColumns(name) } : {}),
       // A held answer ("To review"): what's done with it, from the menu every cell has here.
       ...(onAddToTable ? { onAddToTable: () => onAddToTable([rowId]) } : {}),
+      ...(onChangeAndAdd ? { onChangeAndAdd: () => onChangeAndAdd(rowId) } : {}),
       ...(onAddToTable && onDeleteRow ? { onDeleteRow: () => onDeleteRow(rowId) } : {}),
       ...(kept ? { kept: kept.of(rowId)?.label, onKept: () => kept.open(rowId) } : {}),
       ...(onErase && !fieldMap.get(name)?.computed ? { onEraseCell: () => onErase([{ row: rowId, field: name }]) } : {}),

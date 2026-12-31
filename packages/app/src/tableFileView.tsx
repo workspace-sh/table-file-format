@@ -38,7 +38,7 @@ import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
 import { nextTableName, startOf } from "./creating.ts";
 import { filteredRows, type FilteredRows } from "./filteredRows.ts";
-import { floodedForm, isReview, offeredName, waitingCount } from "./review.ts";
+import { floodedForm, heldAsAsked, isReview, offeredName, waitingCount } from "./review.ts";
 import { answerKept, keptForLonger } from "./answerKept.ts";
 import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
@@ -629,7 +629,7 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
         // A large table's rows: from its index, or as many as are read so far while it's made.
         {...(indexed.source ?? indexed.reading ? { source: (indexed.source ?? indexed.reading)! } : {})}
         {...(editsOff ? {} : reviewing ? reviewCallbacks(dispatch) : callbacks)}
-        {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows } : {})}
+        {...(reviewing && !editsOff ? { onSelectRows: setSelectedRows, onChangeAndAdd: setEditing } : {})}
         {...(erase && !editsOff ? { onErase: askToErase } : {})}
         kept={kept}
         {...(view.layout === "form" && !editsOff && !reviewing ? { onAddQuestion: addQuestion } : {})}
@@ -667,6 +667,19 @@ function Opened({ incoming, shown, files, readOnly, locale, at, onOpenLink, ask,
             setAskQuestion(0);
             dispatch({ type: "settings", open: false, revert: true });
           }}
+        />
+      ) : null}
+      {edited && reviewing && !editsOff ? (
+        <EditRow
+          key={edited.id}
+          title={rowNameFor(derived.stored, edited.id) ?? "Answer"}
+          row={edited}
+          view={heldAsAsked(derived.stored, edited.id)}
+          schema={derived.stored.schema}
+          adds
+          onSave={(values) => dispatch({ type: "addHeld", rowIds: [edited.id], values })}
+          onDelete={() => dispatch({ type: "deleteHeld", rowIds: [edited.id] })}
+          onClose={() => setEditing(null)}
         />
       ) : null}
       {edited && opensRows ? (

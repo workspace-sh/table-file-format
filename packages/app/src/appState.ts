@@ -277,7 +277,7 @@ export type AppAction =
   // Several, from a range of cells selected: asked once, undone as one.
   | { type: "deleteRows"; rowIds: string[] }
   // Held answers, from "To review" (review.ts): added as rows, or deleted (asked first). Each undone as one.
-  | { type: "addHeld"; rowIds: string[] }
+  | { type: "addHeld"; rowIds: string[]; /** Of one answer: what whoever looked at it changed first. */ values?: Record<string, unknown> }
   /** Whether a form's links ask for the app's stronger check against spam (`extra_check`). */
   | { type: "extraCheck"; form: string; on: boolean }
   | { type: "deleteHeld"; rowIds: string[] }
@@ -1011,7 +1011,7 @@ function step(state: AppState, action: AppAction): AppState {
       const held = new Set(reviewTable(table).rows.map((r) => r.id));
       const rowIds = action.rowIds.filter((id) => held.has(id));
       if (rowIds.length === 0) return state;
-      return edit(state, addingName(rowIds.length), (t) => withHeldAdded(t, rowIds));
+      return edit(state, addingName(rowIds.length), (t) => withHeldAdded(t, rowIds, rowIds.length === 1 ? action.values : undefined));
     }
     case "deleteHeld": {
       const table = state.tables[state.active];

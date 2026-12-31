@@ -241,6 +241,8 @@ function Cell({
 const ROW_ACTION: Record<RowAction["id"], string> = {
   // A held answer's ("To review").
   "add-to-table": "row.add",
+  // Never listed here: GTK has no sheet to change an answer in, so it is added and then changed.
+  "change-and-add": "row.change",
   "open-page": "row.open",
   "add-page": "row.open",
   "insert-above": "row.above",
