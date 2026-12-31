@@ -1393,6 +1393,10 @@ A form view asks for a new row, and shows none:
   until someone deletes it. It needs no field of the table's: an app that
   carries it out knows when an entry came from its own record of it ("What is
   kept of an answer", below).
+- `retain_longer` (with a `retain` that is a duration): plain text, at most
+  500 characters, that says when an entry may be kept longer than that. It's
+  told to people beside `retain`. Longer than 500, or not text, is as if
+  absent. Without it no entry the form takes can be kept past its last day.
 - `hold`: what holds an entry back for an owner to look at, as a list of
   rules, each with a `filter` written as a colour rule's is ("Colour rules"
   above): an entry that meets every condition of one rule is held. A rule
@@ -1616,7 +1620,8 @@ or multiple-choice questions can never take a large entry:
   included (section 15), and reaches no copy made before: a backup, an
   export, another person's device. One that doesn't tells the people who can
   edit the table that it's theirs to do. Neither tells the person filling in
-  a form that more than that happens.
+  a form that more than that happens. A device's clock can be wrong, so an app
+  that erases by itself MUST be sure of the day from more than that.
 
 **An entry**, as it travels from the person who made it to the table, is:
 
@@ -1804,18 +1809,27 @@ keeps one line for each answer its forms took, in `answers.ndjson`:
   entry and the form say different times, the shorter counts;
   `until_deleted` is no last day. A year or a
   month on is the same day of that month, or its last. After that
-  day the answer is erased (section 15, `expired`).
+  day the answer is erased (section 15, `expired`). A form given a shorter
+  `retain` gives the answers it has already an earlier `until`, counted the
+  same way, once whoever changes it has been told how many; one given a
+  longer `retain`, or `until_deleted`, changes none.
+- `longer` (optional): a later last day, for an answer somebody has kept
+  longer. It counts only where its sender was told that it might be: the
+  text under its `information` id, whose id it is, has a `retain_longer`.
+  Anywhere else a reader MUST ignore it, and a writer MUST NOT write one.
+  Taken back, it's `until` again. An app offers it to few: a workspace, to
+  those who manage it.
 - `information` (optional): which version of what the form tells people its
   sender was shown, by the id of its text, made as a consent's wording's is.
   The text is JSON with no spaces: `about` (its members in the table's order
-  above), `retain`, and `sections`, each its `title` and `text`; a member the
+  above), `retain`, `retain_longer`, and `sections`, each its `title` and `text`; a member the
   form hasn't is left out. A form with neither `about` nor `retain` has none.
   While the form still says it, whoever takes the entry keeps the text in
   `agreed.ndjson`, once, so it can be read after the form has changed.
 - Nothing in it is what the sender wrote, nor which questions they answered.
 - Where there are two lines for an `id` (a merge), the first is the answer's,
   with the **earliest** `until` either gives: a shorter promise already made
-  is kept.
+  is kept. The last line that has a `longer` gives it.
 - A line whose `id` is neither a row's nor held is an answer that was
   deleted. It's kept: the answer may be put back, and until it's erased the
   line is how an app knows never to take another copy of it. Erasing the

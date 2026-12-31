@@ -83,9 +83,11 @@ export interface FormWords {
     why: string;
     contact: string;
     kept: string;
-    /** "1 year after you send them", from the length in words. */
+    /** "1 year, then erased the next time one of our devices opens the app", from the length in words. */
     keptFor(length: string): string;
     untilDeleted: string;
+    /** When one may be kept longer, in the words of whoever is asking. */
+    mayKeepLonger(when: string): string;
     law: string;
     mustAnswer: string;
     passedOn: string;
@@ -193,8 +195,9 @@ export const FORM_WORDS: FormWords = {
     why: "Why",
     contact: "Contact",
     kept: "How long answers are kept",
-    keptFor: (length) => `${length} after you send them`,
+    keptFor: (length) => `${length}, then erased the next time one of our devices opens the app`,
     untilDeleted: "Until they’re deleted",
+    mayKeepLonger: (when) => `One may be kept longer: ${when}`,
     law: "The reason in law",
     mustAnswer: "Do you have to answer?",
     passedOn: "Who else gets your answers",

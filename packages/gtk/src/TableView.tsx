@@ -258,6 +258,7 @@ const ROW_ACTION: Record<RowAction["id"], string> = {
   delete: "row.delete",
   erase: "row.erase",
   "erase-cell": "row.erase-cell",
+  kept: "row.kept",
 };
 
 /**
@@ -267,7 +268,7 @@ const ROW_ACTION: Record<RowAction["id"], string> = {
  */
 function rowMenu(actions: RowAction[]): MenuItem[] {
   const section = (ids: RowAction["id"][]) => actions.filter((a) => ids.includes(a.id)).map((a) => ({ label: a.label, action: ROW_ACTION[a.id] }));
-  return [section(["add-to-table"]), section(["open-page", "add-page", "cell-note", "merge-cells", "unmerge-cells"]), section(["insert-above", "insert-below"]), section(["hide-row", "fit-row", "reset-row-height"]), section(["delete"]), section(["erase-cell", "erase"])]
+  return [section(["add-to-table"]), section(["open-page", "add-page", "cell-note", "merge-cells", "unmerge-cells"]), section(["insert-above", "insert-below"]), section(["hide-row", "fit-row", "reset-row-height"]), section(["kept"]), section(["delete"]), section(["erase-cell", "erase"])]
     .filter((items) => items.length > 0)
     .map((items) => ({ section: items }));
 }
@@ -361,6 +362,8 @@ function BodyRow({
   onDeleteRow,
   onEraseRow,
   onEraseCell,
+  kept,
+  onKept,
   onInsertRow,
   onFitRow,
   onResetRowHeight,
@@ -383,6 +386,9 @@ function BodyRow({
   /** Erase the row for good, or its selected cell (SPEC section 15). */
   onEraseRow?: (rowId: string) => void;
   onEraseCell?: () => void;
+  /** What's said of how long it's kept, for an answer with a last day, and more when it's pressed. */
+  kept?: string;
+  onKept?: () => void;
   /** A held answer ("To review"): added to the table it's held for. */
   onAddToTable?: (rowId: string) => void;
   onInsertRow?: (anchor: string, where: "above" | "below") => void;
@@ -450,6 +456,7 @@ function BodyRow({
               <GSimpleAction name="merge" enabled={!!onMergeCells} onActivate={() => onMergeCells?.()} />
               <GSimpleAction name="unmerge" enabled={!!onUnmergeCells} onActivate={() => onUnmergeCells?.()} />
               <GSimpleAction name="delete" enabled={!!onDeleteRow} onActivate={() => onDeleteRow?.(rowId)} />
+              <GSimpleAction name="kept" enabled={!!onKept} onActivate={() => onKept?.()} />
               <GSimpleAction name="erase" enabled={!!onEraseRow} onActivate={() => onEraseRow?.(rowId)} />
               <GSimpleAction name="erase-cell" enabled={!!onEraseCell} onActivate={() => onEraseCell?.()} />
             </>
@@ -471,7 +478,7 @@ function BodyRow({
             <GtkPopoverMenu
               flags={Gtk.PopoverMenuFlags.NESTED}
               hasArrow={false}
-              menuModel={<GMenu items={rowMenu(rowActions(rowId, { onOpenBody, hasBody, ...(canInsert ? { onInsertRow } : {}), onFitRow, onResetRowHeight, onDeleteRow, ...(onEraseRow ? { onEraseRow } : {}), ...(onEraseCell ? { onEraseCell } : {}), ...(onAddToTable ? { onAddToTable } : {}), ...(onCellNote ? { onCellNote } : {}), ...(onHideRow ? { onHideRow } : {}), ...(onMergeCells ? { onMergeCells } : {}), ...(onUnmergeCells ? { onUnmergeCells } : {}) }))} />}
+              menuModel={<GMenu items={rowMenu(rowActions(rowId, { onOpenBody, hasBody, ...(canInsert ? { onInsertRow } : {}), onFitRow, onResetRowHeight, onDeleteRow, ...(onEraseRow ? { onEraseRow } : {}), ...(onEraseCell ? { onEraseCell } : {}), ...(kept !== undefined && onKept ? { kept, onKept } : {}), ...(onAddToTable ? { onAddToTable } : {}), ...(onCellNote ? { onCellNote } : {}), ...(onHideRow ? { onHideRow } : {}), ...(onMergeCells ? { onMergeCells } : {}), ...(onUnmergeCells ? { onUnmergeCells } : {}) }))} />}
             />
             ) : undefined
           }
@@ -583,6 +590,7 @@ export function TableView({
   onDeleteRow,
   onDeleteRows,
   onErase,
+  kept,
   onAddToTable,
   onInsertRow,
   onOpenBody,
@@ -1843,11 +1851,12 @@ export function TableView({
       <BodyRow
         rowId={row.id}
         tint={tintClass(colors.row, dark)}
-        menu={hasMenu}
+        menu={hasMenu || kept?.of(row.id) !== undefined}
         hasBody={bodies?.[row.id] !== undefined}
         canInsert={canInsert}
         onOpenBody={onOpenBody}
         onDeleteRow={onDeleteRow}
+        {...(kept?.of(row.id) ? { kept: kept.of(row.id)!.label, onKept: () => kept.open(row.id) } : {})}
         {...(onErase ? { onEraseRow: (id: string) => onErase([{ row: id }]) } : {})}
         {...(onErase && focusedCell?.startsWith(`${row.id}\u0000`) ? { onEraseCell: () => onErase([{ row: row.id, field: focusedCell.slice(row.id.length + 1) }]) } : {})}
         {...(onAddToTable ? { onAddToTable: (id: string) => onAddToTable([id]) } : {})}

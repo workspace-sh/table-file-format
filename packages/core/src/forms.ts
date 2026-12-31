@@ -93,6 +93,8 @@ export interface FormDefinition {
   send_label?: string;
   /** How long an answer is kept, as whoever is asking says: `until_deleted`, or an ISO 8601 duration from when it's received. */
   retain?: string;
+  /** When one may be kept longer than that, in the words of whoever is asking. Absent: never. */
+  retain_longer?: string;
   /** An entry through a link needs the app's stronger check against spam: a page asks the person for it. */
   extra_check?: true;
   "schema-version"?: number;
@@ -290,13 +292,23 @@ export function formProblems(schema: TableSchema, view: View): FormProblem[] {
   return call<Omit<FormProblem, "message">[]>("forms.problems", { schema, view }).map((p) => ({ ...p, message: formMessage(p) }));
 }
 
+/** The longest `retain_longer`, in characters: what `about`'s other texts may be. */
+const MOST_LONGER = 500;
+
 /**
  * A form as it's given to whoever fills it in. Safe to send to anyone: it holds only what the form
  * asks, and nothing else of the table. Throws when the view isn't a form.
  */
 export function formDefinition(schema: TableSchema, view: View): FormDefinition {
   const definition = call<FormDefinition>("forms.definition", { schema: withFieldIds(schema), view });
-  return view.form?.extra_check === true ? { ...definition, extra_check: true } : definition;
+  // Said of a length of time only, and in full or not at all.
+  const said = view.form?.retain_longer;
+  const longer = typeof said === "string" && definition.retain?.startsWith("P") ? said.trim() : "";
+  return {
+    ...definition,
+    ...(longer !== "" && [...longer].length <= MOST_LONGER ? { retain_longer: longer } : {}),
+    ...(view.form?.extra_check === true ? { extra_check: true as const } : {}),
+  };
 }
 
 /**
@@ -325,12 +337,13 @@ export function checkEntry(form: FormDefinition, values: Values, given: { consen
  * Two forms that say the same have the same text, so its id (`wordingId`) is a version of it.
  */
 export function informationText(form: FormDefinition): string | undefined {
-  const { about, retain } = form;
+  const { about, retain, retain_longer } = form;
   if (!about && retain === undefined) return undefined;
   const said = (["who", "contact", "why", "law", "must_answer", "passed_on", "complain"] as const).flatMap((k) => (about?.[k] === undefined ? [] : [[k, about[k]] as const]));
   return JSON.stringify({
     ...(about ? { about: { ...Object.fromEntries(said), ...(about.links ? { links: about.links.map(({ title, address }) => ({ title, address })) } : {}) } } : {}),
     ...(retain !== undefined ? { retain } : {}),
+    ...(retain_longer !== undefined ? { retain_longer } : {}),
     ...(form.sections?.length ? { sections: form.sections.map(({ title, text }) => ({ ...(title !== undefined ? { title } : {}), ...(text !== undefined ? { text } : {}) })) } : {}),
   });
 }

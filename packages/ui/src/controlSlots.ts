@@ -21,7 +21,7 @@ interface Action<Id extends string> {
 }
 
 /** Something that can be done to a row as a whole, from its row menu. */
-export type RowAction = Action<"add-to-table" | "open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "merge-range" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "delete" | "erase" | "erase-cell">;
+export type RowAction = Action<"add-to-table" | "open-page" | "add-page" | "insert-above" | "insert-below" | "cell-note" | "cell-formula" | "merge-cells" | "merge-range" | "unmerge-cells" | "hide-row" | "fit-row" | "reset-row-height" | "kept" | "delete" | "erase" | "erase-cell">;
 
 /** Something that can be done to a column, from its header's menu (columnActions). */
 export type FieldAction = Action<"insert-left" | "insert-right" | "reset-width" | "delete-field">;
@@ -471,13 +471,16 @@ export function rowActions(
     onUnmergeCells?: () => void;
     /** A range of cells is selected: merge it into one block (D58). */
     onMergeRange?: () => void;
+    /** The row is an answer with a last day: what's said of that, and more when it's pressed. */
+    kept?: string | undefined;
+    onKept?: () => void;
     /** Erase the row for good, or the selected cell in it (SPEC section 15): offered only to who may, last. */
     onEraseRow?: (rowId: string) => void;
     onEraseCell?: () => void;
   },
 ): RowAction[] {
   const actions: RowAction[] = [];
-  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells, onMergeRange, onAddToTable, onEraseRow, onEraseCell } = can;
+  const { onOpenBody, onInsertRow, onFitRow, onResetRowHeight, onDeleteRow, onCellNote, onCellFormula, onHideRow, onMergeCells, onUnmergeCells, onMergeRange, onAddToTable, kept, onKept, onEraseRow, onEraseCell } = can;
   // A held answer: what's done with it comes first.
   if (onAddToTable) actions.push({ id: "add-to-table", label: "Add to Table", symbol: ADD_TO_TABLE, onSelect: () => onAddToTable(rowId) });
   // A row's page opens from here, or starts here: on a touch screen
@@ -515,6 +518,7 @@ export function rowActions(
   if (onResetRowHeight) {
     actions.push({ id: "reset-row-height", label: "Reset Row Height", symbol: { sf: "arrow.counterclockwise", material: "restart_alt" }, onSelect: () => onResetRowHeight(rowId) });
   }
+  if (kept !== undefined && onKept) actions.push({ id: "kept", label: `${kept}…`, symbol: KEPT, onSelect: onKept });
   if (onDeleteRow) {
     actions.push({ id: "delete", label: "Delete Row", symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: () => onDeleteRow(rowId) });
   }
@@ -523,6 +527,7 @@ export function rowActions(
   return actions;
 }
 
+const KEPT = { sf: "calendar.badge.clock", material: "event" };
 const ERASE = { sf: "eraser", material: "ink_eraser" };
 const COPY = { sf: "doc.on.doc", material: "content_copy" };
 const ADD_TO_TABLE = { sf: "tray.and.arrow.down", material: "move_to_inbox" };
@@ -557,6 +562,9 @@ export function cellActions(can: {
   /** A held answer's row ("To review"): added to the table it's held for, first; or deleted, last. */
   onAddToTable?: () => void;
   onDeleteRow?: () => void;
+  /** Its row is an answer with a last day, as rowActions has it. */
+  kept?: string | undefined;
+  onKept?: () => void;
   /** Erase what the cell holds for good, or its whole row (SPEC section 15): offered only to who may, last. */
   onEraseCell?: () => void;
   onEraseRow?: () => void;
@@ -582,6 +590,7 @@ export function cellActions(can: {
   }
   if (can.onSelectRow) actions.push({ id: "select-row", label: "Select Row", symbol: { sf: "rectangle.split.1x2", material: "table_rows" }, onSelect: can.onSelectRow });
   if (can.onSelectColumn) actions.push({ id: "select-column", label: "Select Column", symbol: { sf: "rectangle.split.2x1", material: "view_column" }, onSelect: can.onSelectColumn });
+  if (can.kept !== undefined && can.onKept) actions.push({ id: "kept", label: `${can.kept}…`, symbol: KEPT, onSelect: can.onKept });
   if (can.onDeleteRow) actions.push({ id: "delete", label: "Delete Row", symbol: { sf: "trash", material: "delete" }, destructive: true, onSelect: can.onDeleteRow });
   if (can.onEraseCell) actions.push({ id: "erase-cell", label: "Erase Cell…", symbol: ERASE, destructive: true, onSelect: can.onEraseCell });
   if (can.onEraseRow) actions.push({ id: "erase", label: "Erase Row…", symbol: ERASE, destructive: true, onSelect: can.onEraseRow });

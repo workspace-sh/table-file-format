@@ -295,7 +295,12 @@ function diffTable(name: string, was: ParsedTable, now: ParsedTable, change: str
   out.push(...diffAgreed(name, before, after));
   if (after.answers?.length) {
     const kept = new Map(answers(before).map(a => [a.id, a]));
-    for (const a of answers(after)) if (!same(kept.get(a.id), a)) out.push({ op: "answer", table: name, id: a.id, to: copy(a) });
+    for (const now of answers(after)) {
+      const was = kept.get(now.id);
+      // No longer kept longer: said, as a change that leaves it out says nothing of it (one made without knowing).
+      const a = was?.longer !== undefined && now.longer === undefined && now.until !== undefined ? { ...now, longer: now.until } : now;
+      if (!same(was, a)) out.push({ op: "answer", table: name, id: a.id, to: copy(a) });
+    }
   }
   return out;
 }

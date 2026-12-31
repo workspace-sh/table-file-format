@@ -417,6 +417,8 @@ export interface ViewForm {
   about?: ViewFormAbout;
   /** How long an answer is kept, from when it's received: an ISO 8601 duration, or `until_deleted`. */
   retain?: string;
+  /** When one may be kept longer than that, as people are told before they send. Absent: never. */
+  retain_longer?: string;
   /** What holds an entry back for an owner to look at. Never given to anyone filling in the form. */
   hold?: ViewFormRule[];
   [key: string]: unknown;
@@ -636,6 +638,8 @@ export interface Answer {
   received: string;
   /** The last day it's kept, fixed when it was received; absent when the form didn't say how long. */
   until?: string;
+  /** The last day someone has kept it to since, past `until`: it counts only where its sender was told it might be (`lastDayOf`). */
+  longer?: string;
   /** Which version of the form's information its sender was shown. */
   information?: string;
 }

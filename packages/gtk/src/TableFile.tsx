@@ -11,7 +11,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
-import { bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
+import { answerKept, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, type Confirm, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
@@ -98,6 +98,8 @@ export interface TableFileProps {
    * is here may. `title`: what it is, for the app to say.
    */
   erase?: (what: { table: string; row: string; field?: string }[], title: string) => void;
+  /** Whether whoever this is may keep an answer past its last day, where its sender was told that it might be. */
+  keepsLonger?: boolean;
 }
 
 /** The table's own Back and Forward: whether each can go, and going. */
@@ -127,6 +129,7 @@ function Opened({
   remoteImages,
   extraCheckName,
   erase,
+  keepsLonger,
   onReadAgain,
 }: {
   path: string;
@@ -137,6 +140,7 @@ function Opened({
   remoteImages?: TableFileProps["remoteImages"];
   extraCheckName: string | undefined;
   erase: TableFileProps["erase"];
+  keepsLonger: boolean;
   store: KeyValueStore | null;
   openIndex: (bundleDir: string) => IndexHost;
   readOnly: boolean;
@@ -209,6 +213,15 @@ function Opened({
   // Erasing for good: asked here, and the app's to do.
   const [toErase, setToErase] = useState<{ what: { row: string; field?: string }[]; question: Confirm } | null>(null);
   const erases = erase && !lookOnly ? { onErase: (what: { row: string; field?: string }[]) => setToErase({ what, question: erasing(derived.stored, what) }) } : {};
+  // How long each answer is kept, in its row's menu, and pressed for more.
+  const mayKeep = keepsLonger && !lookOnly;
+  const keptFor = useMemo(
+    () => ({
+      of: (rowId: string) => answerKept(derived.stored, rowId, { ...(locale ? { locale } : {}) }),
+      open: (rowId: string) => dispatch({ type: "answerKept", rowId, may: mayKeep, ...(locale ? { locale } : {}) }),
+    }),
+    [derived.stored, locale, dispatch, mayKeep],
+  );
   // Looking only, a cell's note is still read from its row's menu, not only by hovering (D57).
   // The table and view last looked at in this file, on this device (never in the file), back
   // before the first paint; then kept as they change. table-app's tableFileView does the same.
@@ -451,6 +464,7 @@ function Opened({
             grid={derived.shown.grid}
             {...(lookOnly ? readNote : reviewing ? reviewCallbacks(dispatch) : callbacks)}
             {...erases}
+            kept={keptFor}
             {...(view.layout === "form" && !lookOnly && !reviewing ? { onAddQuestion: () => setSettingsOpen("question") } : {})}
             {...(cellFiles.onAttachFile && !reviewing ? { onAttachFile: cellFiles.onAttachFile } : {})}
             onOpenRelation={followLink}
@@ -518,7 +532,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages, extraCheckName, erase }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, incoming, renderProblem, remoteImages, extraCheckName, erase, keepsLonger = false }: TableFileProps) {
   const [read, setRead] = useState<EmbedRead | null>(null);
   const [reading, setReading] = useState(0);
   useEffect(() => {
@@ -531,7 +545,7 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path, reading]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} erase={erase} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} incoming={incoming} remoteImages={remoteImages} extraCheckName={extraCheckName} erase={erase} keepsLonger={keepsLonger} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (

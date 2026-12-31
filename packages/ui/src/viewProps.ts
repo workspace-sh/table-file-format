@@ -4,6 +4,13 @@
 
 import type { AgreedWording, CellFormula, Field, ParsedTable, Row, SheetRef, TableSchema, View, ViewRows } from "@workspace.sh/table-core";
 
+/** How long an answer is kept, as a menu or a line says it. */
+export interface AnswerKept {
+  /** "Kept Until 4 January 2027", or "Past Its Last Day, 4 January 2027". */
+  label: string;
+  past: boolean;
+}
+
 export interface ViewProps {
   /**
    * Fields a form of this table fills (core's formQuestionFields): they hold values only, so `=` typed
@@ -125,6 +132,8 @@ export interface ViewProps {
    * first. Absent for whoever may not: nothing then offers Erase.
    */
   onErase?: (what: { row: string; field?: string }[]) => void;
+  /** How long a row that is an answer is kept, and what says more of it when that's pressed. Absent, or undefined for a row: nothing to say. */
+  kept?: { of: (rowId: string) => AnswerKept | undefined; open: (rowId: string) => void };
   /**
    * A view of held answers ("To review", SPEC section 4's `held: true`): add rows to the table they're
    * held for, from a row's menu or whole rows selected. Absent: nothing offers Add to Table.

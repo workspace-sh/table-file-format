@@ -50,6 +50,7 @@ import {
 } from "./edits.ts";
 import { afterCellEdit, departedCount, type Departed } from "./departed.ts";
 import { indexChanges, logged, NO_EDIT_LOG, pruned, recorded, settledPages, written, type EditLogState } from "./editLog.ts";
+import { keptPrompt, withKeptLonger } from "./answerKept.ts";
 import { withErased } from "./erasing.ts";
 import { filesTree, type FilesTreeBundle } from "./filesTree.ts";
 import type { IndexEdit } from "./indexed.ts";
@@ -88,6 +89,7 @@ export type Pending =
   | { type: "deleteTable"; key: string }
   | { type: "close"; bundle: string }
   | { type: "note"; key: string; rowId: string; field: string }
+  | { type: "keepLonger"; key: string; rowId: string }
   | { type: "merge"; key: string; viewId: string };
 
 /** A question waiting for its answer: a Confirm, or a name to type. */
@@ -269,6 +271,8 @@ export type AppAction =
   | { type: "addRow"; id: string; values?: Record<string, unknown>; agreed?: AgreedWording }
   | { type: "insertRow"; anchor: string; where: "above" | "below"; id: string }
   | { type: "deleteRow"; rowId: string }
+  /** How long an answer is kept, pressed: what there is to say of it, and keeping it longer, for whoever `may`. */
+  | { type: "answerKept"; rowId: string; may: boolean; locale?: string }
   // Several, from a range of cells selected: asked once, undone as one.
   | { type: "deleteRows"; rowIds: string[] }
   // Held answers, from "To review" (review.ts): added as rows, or deleted (asked first). Each undone as one.
@@ -1229,6 +1233,10 @@ function step(state: AppState, action: AppAction): AppState {
           on: { type: "reset", fresh: action.fresh },
         },
       };
+    case "answerKept": {
+      const prompt = state.tables[state.active] ? keptPrompt(state.tables[state.active]!, action.rowId, action) : null;
+      return prompt ? { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "keepLonger", key: state.active, rowId: action.rowId } } } : state;
+    }
     case "answer":
       return state.asking ? answered({ ...state, asking: null }, state.asking, action) : state;
     case "tell":
@@ -1432,6 +1440,8 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
       }
       return edit(state, "Edit Note", (t) => withCellNote(t, on.rowId, on.field, action.text ?? ""), on.key);
     }
+    case "keepLonger":
+      return edit(state, "Keep Longer", (t) => withKeptLonger(t, on.rowId, action.response), on.key);
     case "deleteRow":
       // Its page, if open, goes with it (settle's rule).
       if (state.tables[on.key]?.indexed) {

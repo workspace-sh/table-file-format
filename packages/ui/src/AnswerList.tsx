@@ -15,13 +15,14 @@ import type { FormLead } from "./formPicture";
 import { usePlatformControls } from "./PlatformControls";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { questionLabel } from "./viewEdit";
+import type { ViewProps } from "./viewProps";
 import { OptionsInBar, useAskedOfView } from "./viewMemory";
 
 /**
  * The form's row for its answers, and their sheet. `rows` is null where the
  * answers aren't held (a table read from its index), which has no row.
  */
-export function useAnswers({ view, schema, rows, onEdit, onDelete }: { view: View; schema: TableSchema; rows: readonly Row[] | null; /** Correcting one, or deleting it: absent where the table is to look at only. */ onEdit?: (id: string) => void; onDelete?: (id: string) => void }): { lead: FormLead | undefined; sheet: ReactNode } {
+export function useAnswers({ view, schema, rows, kept, onEdit, onDelete }: { /** How long each is kept, where that's known. */ kept?: ViewProps["kept"]; view: View; schema: TableSchema; rows: readonly Row[] | null; /** Correcting one, or deleting it: absent where the table is to look at only. */ onEdit?: (id: string) => void; onDelete?: (id: string) => void }): { lead: FormLead | undefined; sheet: ReactNode } {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -40,7 +41,7 @@ export function useAnswers({ view, schema, rows, onEdit, onDelete }: { view: Vie
     setQuery("");
     setChosen(null);
   };
-  const sheet = open ? <AnswerSheet view={view} schema={schema} rows={rows} query={query} onQuery={setQuery} chosen={chosen} onChoose={setChosen} {...(onEdit ? { onEdit: (id: string) => { close(); onEdit(id); } } : {})} {...(onDelete ? { onDelete } : {})} onClose={close} /> : null;
+  const sheet = open ? <AnswerSheet view={view} schema={schema} rows={rows} {...(kept ? { kept } : {})} query={query} onQuery={setQuery} chosen={chosen} onChoose={setChosen} {...(onEdit ? { onEdit: (id: string) => { close(); onEdit(id); } } : {})} {...(onDelete ? { onDelete } : {})} onClose={close} /> : null;
   return { lead, sheet };
 }
 
@@ -48,6 +49,7 @@ interface AnswerSheetProps {
   view: View;
   schema: TableSchema;
   rows: readonly Row[];
+  kept?: ViewProps["kept"];
   query: string;
   onQuery: (query: string) => void;
   /** The answer opened whole, by its row. */
@@ -58,7 +60,7 @@ interface AnswerSheetProps {
   onClose: () => void;
 }
 
-function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onEdit, onDelete, onClose }: AnswerSheetProps): ReactElement {
+function AnswerSheet({ view, schema, rows, kept, query, onQuery, chosen, onChoose, onEdit, onDelete, onClose }: AnswerSheetProps): ReactElement {
   const { Sheet, SettingsForm } = usePlatformControls();
   const locale = useDisplaySettings().locale;
   const asked = (view.fields ?? []).flatMap((name) => schema.fields.find((f) => f.name === name) ?? []);
@@ -66,7 +68,15 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onE
   const timed = view.form?.time_field;
   const one = chosen === null ? undefined : rows.find((r) => r.id === chosen);
   const found = rows.filter((row) => answerMatches(row, names, query)).reverse();
-  const summary = (row: Row) => answerSummary(row, asked, timed, locale);
+  const summary = (row: Row) => {
+    const said = answerSummary(row, asked, timed, locale);
+    // One past its last day says so before anything else it says.
+    const time = kept?.of(row.id);
+    return time?.past ? { ...said, line: [time.label, said.line].filter(Boolean).join(" · ") } : said;
+  };
+  // Its question is asked over the page, so this sheet makes way for it.
+  const time = one && kept?.of(one.id);
+  const openKept = one && time ? () => { onClose(); kept!.open(one.id); } : undefined;
   // An answer open is a page of its own: its heading, and the way back to the list.
   const bar = {
     title: one ? summary(one).heading : "Answers",
@@ -83,11 +93,12 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onE
             ...(timed && sentAt(one[timed], locale) ? { title: sentAt(one[timed], locale)! } : {}),
             rows: asked.map((f) => ({ kind: "info" as const, id: `answer-${f.name}`, label: questionLabel(view, f), value: answerText(f, one[f.name]) || "—" })),
           },
-          ...(onEdit || onDelete
+          ...(onEdit || onDelete || openKept
             ? [
                 {
                   id: "answer-actions",
                   rows: [
+                    ...(openKept ? [{ kind: "action" as const, id: "answer-kept", label: `${time!.label}…`, onPress: openKept }] : []),
                     ...(onEdit ? [{ kind: "action" as const, id: "answer-edit", label: "Edit Answer", onPress: () => onEdit(one.id) }] : []),
                     ...(onDelete ? [{ kind: "action" as const, id: "answer-delete", label: "Delete Answer", role: "destructive" as const, onPress: () => onDelete(one.id) }] : []),
                   ],
@@ -124,6 +135,11 @@ function AnswerSheet({ view, schema, rows, query, onQuery, chosen, onChoose, onE
                 <html.span dir="auto" style={styles.said}>{answerText(f, one[f.name]) || "—"}</html.span>
               </html.div>
             ))}
+            {openKept ? (
+              <html.button style={styles.answer} onClick={openKept}>
+                <html.span style={styles.said}>{`${time!.label}…`}</html.span>
+              </html.button>
+            ) : null}
             {onEdit ? (
               <html.button style={styles.answer} onClick={() => onEdit(one.id)}>
                 <html.span style={styles.said}>Edit Answer</html.span>
