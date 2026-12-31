@@ -262,11 +262,12 @@ export const syncedSingleFiles = {
     return inTurn(file, async () => {
       if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
       const dir = workDirFor(singleFilesHome(), file);
+      // Made afresh under a view, what it saves next would undo what changed the file: once it's closed. Nor are the
+      // edits it couldn't save kept as a copy before then: whoever made them is asked.
+      if (onScreen.has(file) && !(await unpackedFrom(nodeFs, dir, stampOf(file)))) throw new Error(`${basename(file)} was changed outside the app while it is open here`);
       await finishLastSave(file, dir);
       const stamp = stampOf(file);
       if (await unpackedFrom(nodeFs, dir, stamp)) return { dir, stamp };
-      // Made afresh under a view, what it saves next would undo what changed the file: once it's closed.
-      if (onScreen.has(file)) throw new Error(`${basename(file)} was changed outside the app while it is open here`);
       await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), dir, stamp);
       // A view that has just closed holds the file as it was: nothing more of it is written.
       readings.set(file, (readings.get(file) ?? 0) + 1);

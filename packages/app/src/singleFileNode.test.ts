@@ -275,6 +275,7 @@ test("closed without choosing what becomes of the edits: they're kept as a copy,
     writeFileSync(file, await bundleToArchive("projects", { ...(await readBundle(nodeFs, join(fixtures, "projects.table"))), meta: { title: "Theirs" } }));
     await assert.rejects(open.save("Mine"), (e: unknown) => e instanceof ChangedElsewhere);
     await assert.rejects(syncedSingleFiles.open(file), /open here/);
+    assert.equal(existsSync(join(dir, "projects (edited here).table")), false, "no copy while whoever made them is still being asked");
     const told: string[] = [];
     const stop = onTableSaved((path) => told.push(path));
     close();
