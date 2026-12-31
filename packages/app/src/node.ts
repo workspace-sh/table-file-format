@@ -24,6 +24,7 @@ import { attachmentName, openLibrary, writeLibraryBundle, type Library } from ".
 import { largeTables, tablesStamp } from "./nodeIndex.ts";
 import { keepEditsAsCopy, singleFilePacker, takeFileAsItIs, unpackedFrom, unpackTableFile, workDirFor } from "./singleFile.ts";
 import type { KeyValueStore } from "./savedTables.ts";
+import { whyNot } from "./whyNot.ts";
 
 export { bundleKey, type Library } from "./library.ts";
 export type { EmbedTarget } from "./embed.ts";
@@ -121,7 +122,13 @@ export function openSingleFile(path: string, held: Iterable<string> = [], option
   const file = resolve(path);
   const workDir = workDirFor(options.home ?? singleFilesHome(), file);
   return inTurn(file, async () => {
-    await finishLastSave(file, workDir);
+    try {
+      await finishLastSave(file, workDir);
+    } catch (error) {
+      // It still can't be saved: shown with the edits, from the folder that has them, and what couldn't be done said.
+      if (!(await unpackedFrom(nodeFs, workDir, stampOf(file)))) throw error;
+      tellSaving(file, { error, kept: true });
+    }
     await unpackTableFile(nodeFs, new Uint8Array(readFileSync(file)), workDir, stampOf(file));
     singleFiles.set(workDir, { target: file });
     const library = await loadLibrary([workDir], held, options);
@@ -146,6 +153,26 @@ export function onTableSaved(listener: (path: string) => void): () => void {
   savedListeners.add(listener);
   return () => void savedListeners.delete(listener);
 }
+/** A save that failed: why, and whether the edits are in the file's working folder still, to be saved from there. */
+export interface NotSaved {
+  error: unknown;
+  kept: boolean;
+}
+const savingListeners = new Set<(path: string, failed: NotSaved | null) => void>();
+/**
+ * Hear each save of a table's file from a view come out: why it failed, or
+ * null once its edits are in it (or were let go, or kept as a copy). For a
+ * host to say a failed one once the view it was made in has gone. Returns
+ * what stops it.
+ */
+export function onTableSaving(listener: (path: string, failed: NotSaved | null) => void): () => void {
+  savingListeners.add(listener);
+  return () => void savingListeners.delete(listener);
+}
+const tellSaving = (path: string, failed: NotSaved | null): void => {
+  for (const listener of [...savingListeners]) listener(path, failed);
+};
+
 const tellSaved = (path: string): void => {
   for (const listener of [...savedListeners]) listener(path);
 };
@@ -191,6 +218,7 @@ async function finishLastSave(file: string, workDir: string): Promise<void> {
   if (packedAt !== undefined && writtenSince(workDir, packedAt)) {
     if (await unpackedFrom(nodeFs, workDir, stampOf(file))) await pack(workDir, file);
     else await keepEditsAsCopy(nodeFs, workDir, file);
+    tellSaving(file, null);
   }
   finished.add(workDir);
 }
@@ -294,7 +322,16 @@ export function packSingleFile(path: string): Promise<void> {
   const dir = workDirOf(path);
   const held = dir === undefined ? undefined : singleFiles.get(dir);
   if (!held || dir === undefined) return Promise.resolve();
-  return inTurn(held.target, () => pack(dir, held.target)).then(() => tellSaved(held.target));
+  return inTurn(held.target, () => pack(dir, held.target)).then(
+    () => {
+      tellSaving(held.target, null);
+      tellSaved(held.target);
+    },
+    (error: unknown) => {
+      tellSaving(held.target, { error, kept: true });
+      throw error;
+    },
+  );
 }
 
 /** Write in `path`, and where it's in a single file's working folder, in that file's turn and packed back into it. */
@@ -326,13 +363,16 @@ function letGo(file: string): string | undefined {
 export async function keepSingleFileEdits(file: string): Promise<string> {
   const dir = letGo(file);
   if (dir === undefined) throw new Error(`${file} isn't open here`);
-  return inTurn(resolve(file), () => keepEditsAsCopy(nodeFs, dir, resolve(file)));
+  const copy = await inTurn(resolve(file), () => keepEditsAsCopy(nodeFs, dir, resolve(file)));
+  tellSaving(resolve(file), null);
+  return copy;
 }
 
 /** After ChangedElsewhere: the edits to `file` let go, so opening it again shows it as it now is. */
 export async function discardSingleFileEdits(file: string): Promise<void> {
   const dir = letGo(file);
   if (dir !== undefined) await inTurn(resolve(file), () => takeFileAsItIs(nodeFs, dir));
+  tellSaving(resolve(file), null);
 }
 
 /**
@@ -345,8 +385,19 @@ export async function saveBundle(library: Library, tables: Record<string, Parsed
   const write = () => writeLibraryBundle(nodeFs, library, tables, bundles, key);
   const path = library.paths[key];
   if (path === undefined) return write();
-  await writeAt(path, write);
-  tellSaved(library.singleFiles?.[key] ?? path);
+  const file = library.singleFiles?.[key] ?? path;
+  let written = false;
+  try {
+    await writeAt(path, async () => {
+      await write();
+      written = true;
+    });
+  } catch (error) {
+    tellSaving(file, { error, kept: written });
+    throw error;
+  }
+  tellSaving(file, null);
+  tellSaved(file);
 }
 
 /**
@@ -538,7 +589,7 @@ export async function readTableFile(path: string): Promise<EmbedRead> {
       // A single file: edited as its working folder, and packed back into it after each write.
       library = await openSingleFile(path, [], { indexedFrom: INDEXED_FROM });
     } catch (error) {
-      return embedProblem(`“${file}” couldn’t be read: ${error instanceof Error ? error.message : String(error)}`);
+      return embedProblem(`“${file}” couldn’t be read: ${whyNot(error, "open")}`);
     }
   }
   // The file's first table, in the order its manifest gives.

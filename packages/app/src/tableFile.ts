@@ -11,6 +11,7 @@ import { embedProblem, withOtherFiles, type EmbedRead } from "./embed.ts";
 import { settled } from "./heldFiles.ts";
 import { openLibrary, type Library } from "./library.ts";
 import { openArchive } from "./tableFiles.ts";
+import { whyNot } from "./whyNot.ts";
 
 /** The last part of a path or `file://` URL, without a trailing slash. */
 const fileName = (path: string): string => {
@@ -57,6 +58,6 @@ export async function readTableArchiveFile(bytes: Uint8Array, file: string): Pro
     const archive = await openArchive(bytes, []);
     return opened({ tables: fromBundle(archive.key, archive.bundle), bundles: { [archive.key]: archive.bundle.meta }, paths: {}, problems: {} }, file);
   } catch (error) {
-    return embedProblem(`“${file}” couldn’t be read: ${error instanceof Error ? error.message : String(error)}`);
+    return embedProblem(`“${file}” couldn’t be read: ${whyNot(error, "open")}`);
   }
 }

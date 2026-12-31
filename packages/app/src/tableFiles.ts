@@ -11,6 +11,7 @@ import { fieldKey } from "@workspace.sh/table-ui/fieldKey";
 import type { ParsedBundle } from "@workspace.sh/table-core";
 
 import { tableKeyFor } from "./tableKey.ts";
+import { whyNot } from "./whyNot.ts";
 
 /** The single file a bundle is saved or downloaded as: `<key>.table` (D50). */
 export function singleFileName(key: string): string {
@@ -141,12 +142,12 @@ export function skippedText(title: string, skipped: string[]): { heading: string
 
 /** What an app says when a bundle can't be exported. */
 export function exportFailedText(fileName: string, error: unknown): string {
-  return `Couldn't export ${fileName}: ${error instanceof Error ? error.message : String(error)}`;
+  return `Couldn't export ${fileName}: ${whyNot(error)}`;
 }
 
 /** What an app says when a file can't be opened at all. */
 export function openFailedText(fileName: string, error: unknown): string {
-  return `Couldn't open ${fileName}: ${error instanceof Error ? error.message : String(error)}`;
+  return `Couldn't open ${fileName}: ${whyNot(error, "open")}`;
 }
 
 
