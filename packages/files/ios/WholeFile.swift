@@ -19,7 +19,7 @@ enum WholeFile {
     // server's own rules aren't in its permissions.
     let now = open(url.path, O_WRONLY | O_NONBLOCK)
     if now >= 0 { close(now) } else if [EACCES, EPERM, EROFS].contains(errno) { throw failure() }
-    try put(at: url, contents: { data }) { try data.write(to: $0) }
+    try put(at: url, as: link, contents: { data }) { try data.write(to: $0) }
   }
 
   /// Move the finished file `staged` over the one at `url`, in one step, flushed first.
@@ -32,7 +32,7 @@ enum WholeFile {
     } catch { why = error }
     // Another volume, or one that can't rename over a file: as `write` does it. A folder is only ever moved.
     guard !wouldCutShort(why), isFile(staged), isFile(url) || !exists(url) else { throw why }
-    try put(at: url, contents: { try Data(contentsOf: staged) }) { try FileManager.default.copyItem(at: staged, to: $0) }
+    try put(at: url, as: url, contents: { try Data(contentsOf: staged) }) { try FileManager.default.copyItem(at: staged, to: $0) }
     try? FileManager.default.removeItem(at: staged)
   }
 
@@ -85,7 +85,8 @@ enum WholeFile {
 
   // MARK: Each way in turn
 
-  private static func put(at url: URL, contents: () throws -> Data, stage: (URL) throws -> Void) throws {
+  /// `asked`: the name it was written by, where that's a link to it.
+  private static func put(at url: URL, as asked: URL, contents: () throws -> Data, stage: (URL) throws -> Void) throws {
     let fm = FileManager.default
     var made: [URL] = []
     defer { for one in made { try? fm.removeItem(at: one) } }
@@ -129,7 +130,7 @@ enum WholeFile {
         if wouldCutShort(error), exists(url) { throw error }
       }
     }
-    try writeInPlace(try contents(), at: url)
+    try writeInPlace(try contents(), at: url, as: asked)
   }
 
   /// `staged`, with what the system keeps for the file at `url`, over it: one step, once it's on the disk.
@@ -167,7 +168,7 @@ enum WholeFile {
   // MARK: Where it is
 
   /// `new` over what the file at `url` holds, which is kept in the app's own folder until it's there.
-  private static func writeInPlace(_ new: Data, at url: URL) throws {
+  private static func writeInPlace(_ new: Data, at url: URL, as asked: URL) throws {
     guard exists(url) else {
       let file = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
       guard file >= 0 else { throw failure() }
@@ -181,7 +182,7 @@ enum WholeFile {
     putBack(name(for: url), at: url)
     let old = try? Data(contentsOf: url)
     // Kept if it can be: with no room in the app's own folder, it's still put back should the write itself fail.
-    let kept = old.flatMap { keep($0, while: new, at: url) }
+    let kept = old.flatMap { keep($0, while: new, at: url, as: asked) }
     let file = open(url.path, O_WRONLY)
     guard file >= 0 else {
       let why = failure()
@@ -263,7 +264,7 @@ enum WholeFile {
   #endif
 
   /// Held, by the lock on the file returned, for as long as this app is writing: a launch meanwhile leaves it be.
-  private static func keep(_ old: Data, while new: Data, at url: URL) -> Int32? {
+  private static func keep(_ old: Data, while new: Data, at url: URL, as asked: URL) -> Int32? {
     guard var folder = keptIn, let files = files(name(for: url)) else { return nil }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     var alone = URLResourceValues()
@@ -273,7 +274,7 @@ enum WholeFile {
     guard held >= 0 else { return nil }
     flock(held, LOCK_EX | LOCK_NB)
     do {
-      var place: [String: Any] = ["path": url.path]
+      var place: [String: Any] = ["path": url.path, "asked": asked.path]
       // What lets the next launch into a document the person gave this app.
       place["bookmark"] = (try? url.bookmarkData(options: making)) ?? (try? url.bookmarkData())
       let named = try PropertyListSerialization.data(fromPropertyList: place, format: .binary, options: 0)
@@ -293,7 +294,7 @@ enum WholeFile {
   private static func letGo(of url: URL) { letGo(name(for: url)) }
 
   private static func letGo(_ name: String) {
-    guard let files = files(name), exists(files.was) else { return }
+    guard let files = files(name), exists(files.was) || exists(files.place) else { return }
     for file in [files.place, files.part, files.now, files.was] { unlink(file.path) }
   }
 
@@ -306,22 +307,65 @@ enum WholeFile {
     guard !cut.isEmpty else { return }
     let done = DispatchSemaphore(value: 0)
     DispatchQueue.global(qos: .userInitiated).async {
-      for name in cut {
-        guard let place = files(name)?.place, let data = try? Data(contentsOf: place),
-              let kept = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let path = kept["path"] as? String else { continue }
-        var stale = false
-        let marked = (kept["bookmark"] as? Data).flatMap { mark in
-          (try? URL(resolvingBookmarkData: mark, options: finding, bookmarkDataIsStale: &stale)) ?? (try? URL(resolvingBookmarkData: mark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale))
-        }
-        let scoped = marked?.startAccessingSecurityScopedResource() == true
-        defer { if scoped { marked?.stopAccessingSecurityScopedResource() } }
-        _ = coordinated(marked ?? URL(fileURLWithPath: path)) { putBack(name, at: $0) }
-      }
+      for name in cut { reach(name) { url, _ in putBack(name, at: url) } }
       done.signal()
     }
     // A server that doesn't answer isn't waited for: it's put back when it does.
     _ = done.wait(timeout: .now() + 2)
+  }
+
+  /// The file kept as `name`, with leave to write it, as one change; and the names it goes by.
+  private static func reach(_ name: String, _ body: (URL, _ names: [String]) -> Void) {
+    guard let place = files(name)?.place, let data = try? Data(contentsOf: place),
+          let kept = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+          let path = kept["path"] as? String else { return }
+    var stale = false
+    let marked = (kept["bookmark"] as? Data).flatMap { mark in
+      (try? URL(resolvingBookmarkData: mark, options: finding, bookmarkDataIsStale: &stale)) ?? (try? URL(resolvingBookmarkData: mark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale))
+    }
+    let scoped = marked?.startAccessingSecurityScopedResource() == true
+    defer { if scoped { marked?.stopAccessingSecurityScopedResource() } }
+    let url = marked ?? URL(fileURLWithPath: path)
+    let names = [kept["asked"] as? String ?? path, path, url.path]
+    if coordinated(url, { body($0, names) }) != nil { body(url, names) }
+  }
+
+  /// Something in `folder` was erased, so nothing kept may bring it back. A file that is here is put back as it was,
+  /// for what was erased to be taken out of it, and nothing of it is kept. One in something named `…ending` that isn't
+  /// here, or can't be put back, loses what was kept of it, and only that it was cut short stays known, until it's
+  /// written whole or `settled`. What's left of those: its path, and why (`away`, `torn`, or `busy`: being written now).
+  static func clearKept(in folder: URL, ending: String) -> [[String: String]] {
+    guard let at = keptIn, let all = try? FileManager.default.contentsOfDirectory(atPath: at.path) else { return [] }
+    let roots = Set([folder.path, folder.resolvingSymlinksInPath().path])
+    var left: [[String: String]] = []
+    for name in all.filter({ $0.hasSuffix(".plist") }).map({ String($0.dropLast(6)) }) {
+      reach(name) { url, names in
+        let under = names.lazy.compactMap { n in roots.first { n == $0 || n.hasPrefix($0 + "/") }.map { n.dropFirst($0.count) } }.first
+        guard let under, let files = files(name) else { return }
+        // As the folder was named to us.
+        let mine = folder.path + under
+        let held = mine.lowercased().split(separator: "/").contains { $0.hasSuffix(ending) }
+        if isBeingWritten(name) {
+          if held { left.append(["path": mine, "state": "busy"]) }
+          return
+        }
+        putBack(name, at: url)
+        guard held, exists(files.place) else { return }
+        unlink(files.was.path)
+        unlink(files.now.path)
+        left.append(["path": mine, "state": (try? Data(contentsOf: url, options: .mappedIfSafe)) == nil ? "away" : "torn"])
+      }
+    }
+    return left
+  }
+
+  /// The file at `path`, which was cut short, is whole again by other means.
+  static func settled(_ path: String) {
+    guard let at = keptIn, let all = try? FileManager.default.contentsOfDirectory(atPath: at.path) else { return }
+    let its = [path, URL(fileURLWithPath: path).resolvingSymlinksInPath().path]
+    for name in all.filter({ $0.hasSuffix(".plist") }).map({ String($0.dropLast(6)) }) {
+      reach(name) { _, names in if names.contains(where: its.contains), !isBeingWritten(name) { letGo(name) } }
+    }
   }
 
   private static func isBeingWritten(_ name: String) -> Bool {
@@ -333,13 +377,14 @@ enum WholeFile {
   }
 
   private static func putBack(_ name: String, at url: URL) {
-    guard let files = files(name), exists(files.place), !isBeingWritten(name),
-          let was = try? Data(contentsOf: files.was), let new = try? Data(contentsOf: files.now) else { return }
+    guard let files = files(name), exists(files.place), !isBeingWritten(name) else { return }
     guard let now = try? Data(contentsOf: url) else {
       // Deleted since; or its volume isn't here, and then it waits for the next launch.
       if !exists(url), exists(url.deletingLastPathComponent()) { letGo(name) }
       return
     }
+    // Something in it was erased while it was away: only that it was cut short is known.
+    guard let was = try? Data(contentsOf: files.was), let new = try? Data(contentsOf: files.now) else { return }
     // As it was, or all there. Or written since by something else, whose it is now.
     guard now != was, now != new, isPart(now, of: new, over: was) else { return letGo(name) }
     if restore(was, at: url) { letGo(name) }
