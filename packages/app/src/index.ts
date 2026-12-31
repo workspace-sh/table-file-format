@@ -53,5 +53,6 @@ export { asStored, ingestingText, readingText } from "./reading.ts";
 export * from "./problemWords.ts";
 export { addFormEntry, type FormEntryTarget } from "./formEntry.ts";
 export * from "./unreadableWords.ts";
+export * from "./whyNot.ts";
 export { rowsFilling, type EmbedPreview, type PreviewStore } from "./embedPreview.ts";
 export { previewLinkAddress, previewLinked, previewRows, readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";

@@ -15,15 +15,20 @@ enum WholeFile {
   static func write(_ data: Data, to link: URL) throws {
     // A link's file, not the link: the link stays one.
     let url = link.resolvingSymlinksInPath()
-    // One nobody may write stays as it is, though its folder would let another take its place. Asked by opening it: a
-    // server's own rules aren't in its permissions.
+    try mayBeWritten(url)
+    try put(at: url, as: link, contents: { data }) { try data.write(to: $0) }
+  }
+
+  /// A file nobody may write stays as it is, though its folder would let another take its place. Asked by opening it: a
+  /// server's own rules aren't in its permissions.
+  private static func mayBeWritten(_ url: URL) throws {
     let now = open(url.path, O_WRONLY | O_NONBLOCK)
     if now >= 0 { close(now) } else if [EACCES, EPERM, EROFS].contains(errno) { throw failure() }
-    try put(at: url, as: link, contents: { data }) { try data.write(to: $0) }
   }
 
   /// Move the finished file `staged` over the one at `url`, in one step, flushed first.
   static func place(_ staged: URL, over url: URL) throws {
+    try mayBeWritten(url)
     let why: Error
     do {
       try swapIn(staged, over: url)
@@ -56,6 +61,8 @@ enum WholeFile {
   static func placeAllCoordinated(_ moves: [(staged: URL, over: URL)], in folder: URL) throws {
     var failed: Error?
     func all() {
+      // One that can't be written, and none of them is.
+      do { for move in moves { try mayBeWritten(move.over) } } catch { return failed = error }
       let lock = NSLock()
       var why: Error?
       DispatchQueue.concurrentPerform(iterations: moves.count) { i in

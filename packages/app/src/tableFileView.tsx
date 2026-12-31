@@ -43,6 +43,7 @@ import { floodedForm, heldAsAsked, isReview, offeredName, waitingCount } from ".
 import { keptForLonger, keptOf } from "./answerKept.ts";
 import { askName, asksNames } from "./askName";
 import { problemItems, type ProblemItem } from "./problemWords";
+import { whyNot } from "./whyNot.ts";
 
 /** What the host draws around the view: the file's tables and views, and what can be done to them. */
 export interface TableFileChrome {
@@ -394,7 +395,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
         callbacks.onUpdateRow?.(rowId, fieldName, name === "" ? undefined : name);
       },
       (error: unknown) =>
-        dispatch({ type: "tell", message: { heading: "Couldn't attach the file", body: error instanceof Error ? error.message : String(error) } }),
+        dispatch({ type: "tell", message: { heading: "Couldn't attach the file", body: whyNot(error) } }),
     );
   };
 

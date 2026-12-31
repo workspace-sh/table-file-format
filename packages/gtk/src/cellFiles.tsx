@@ -7,7 +7,7 @@ import * as Adw from "@gtkx/gi/adw";
 import * as Gio from "@gtkx/gi/gio";
 import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
-import { attachedNames, attachmentPath, bundleOf, droppedAttachments, tableNameOf, type AppState, type EmbedShown } from "@workspace.sh/table-app";
+import { attachedNames, attachmentPath, bundleOf, droppedAttachments, tableNameOf, whyNot, type AppState, type EmbedShown } from "@workspace.sh/table-app";
 import { goneSince, openedNow } from "@workspace.sh/table-core";
 import { attachFile, packSingleFile } from "@workspace.sh/table-app/node";
 import { rmSync } from "node:fs";
@@ -108,7 +108,7 @@ export function useCellFiles({
         (attachedSince.current[key] ??= []).push(name);
         setCell(rowId, field, name);
       } catch (error) {
-        tell("Couldn’t attach the file", error instanceof Error ? error.message : String(error));
+        tell("Couldn’t attach the file", whyNot(error));
       }
     });
   };

@@ -17,6 +17,7 @@ import type { AsOf, ChangesElsewhere } from "./changesElsewhere.ts";
 import { settled, writesNoted } from "./heldFiles.ts";
 import { appendFolderHistory } from "./editHistory.ts";
 import { isGone, openLibrary, writeLibraryBundle, type BundleWrite, type Library } from "./library.ts";
+import { whyNot } from "./whyNot.ts";
 
 /**
  * How much of the view is shown before it scrolls within itself, from the
@@ -405,7 +406,7 @@ async function readEmbedFrom(
     library = await opening.library;
   } catch (error) {
     if (!file) throw error;
-    return embedProblem(`“${lastPart(path)}” couldn’t be read: ${error instanceof Error ? error.message : String(error)}`);
+    return embedProblem(`“${lastPart(path)}” couldn’t be read: ${whyNot(error, "open")}`);
   }
   const read = embedIn(library, parsed, lastPart(path), { readsIndex: reading.readsIndex === true });
   return reading.changes ? heardFrom(read, reading.changes, opening.n) : read;
