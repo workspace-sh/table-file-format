@@ -41,7 +41,7 @@ async function firstRow(): Promise<{ title: Gtk.Widget; fields: number; page: Gt
   while (page && !(page instanceof Gtk.ScrolledWindow)) page = page.getParent();
   return { title, fields, page: page as Gtk.ScrolledWindow };
 }
-const TITLE = (JSON.parse(readFileSync(join(fixturesDir()!, "library.table/tables/books/rows/0001.ndjson"), "utf8").split("\n")[0]!) as { title: string }).title;
+const { title: TITLE, author: AUTHOR } = JSON.parse(readFileSync(join(fixturesDir()!, "library.table/tables/books/rows/0001.ndjson"), "utf8").split("\n")[0]!) as { title: string; author: string };
 
 it("shows as many fields as fit, and the window can be made narrower and wider again", async () => {
   await render(<App library={await loadLibrary([bundle])} initialTable="library/books" initialView="widelist00000" />);
@@ -57,6 +57,9 @@ it("shows as many fields as fit, and the window can be made narrower and wider a
       expect(across.getUpper()).toBeLessThanOrEqual(across.getPageSize());
       expect(title.getParent()!.getWidth()).toBeGreaterThanOrEqual(200);
       expect(title.getParent()!.getWidth()).toBeLessThan(200 + 156 + 1);
+      // A value that fits its place is drawn whole.
+      const author = (await screen.findAllByText(AUTHOR))[0] as Gtk.Label;
+      expect(author.getLayout().isEllipsized()).toBe(false);
       shown.push(fields);
     });
   }

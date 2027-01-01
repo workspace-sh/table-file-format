@@ -600,9 +600,10 @@ export function ListView(props: CardViewProps) {
                     {bodies?.[row.id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
                   </GtkBox>
                   {secondary.map((name) => (
-                    // That wide whatever it holds: a long value would take the next one's place, and the title's.
-                    <AdwClamp key={name} maximumSize={LIST_FIELD} tighteningThreshold={LIST_FIELD} widthRequest={LIST_FIELD} cssClasses={[styles.listSecondary]}>
-                      <GtkBox halign={Gtk.Align.END}>
+                    // That wide whatever it holds: a long value would take the next one's place, and the title's. The value fills it, and
+                    // what's left of the row is the title's, though a text asks to grow.
+                    <AdwClamp key={name} hexpand={false} maximumSize={LIST_FIELD} tighteningThreshold={LIST_FIELD} widthRequest={LIST_FIELD} cssClasses={[styles.listSecondary]}>
+                      <GtkBox>
                         <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={1} xalign={1} />
                       </GtkBox>
                     </AdwClamp>
