@@ -523,10 +523,9 @@ export function ListView(props: CardViewProps) {
   const reorderable = !!onUpdateView;
   const fields = visibleFields(view, schema);
   const [titleField, ...rest] = fields;
-  // As many as fit beside the title, from the first: the rest are on the row's page. Null until the width is known, and
-  // no rows either: drawn without their fields and then again with them, a long list would take twice as long.
-  const [fitting, setFitting] = useState<number | null>(null);
-  const secondary = rest.slice(0, fitting ?? 0);
+  // As many as fit beside the title, from the first: the rest are on the row's page. None until the width is known.
+  const [fitting, setFitting] = useState(0);
+  const secondary = rest.slice(0, fitting);
   const fitInto = (width: number) => {
     const inside = width - (embedded ? 2 * (embedded.gutter ?? 0) : 24) - LIST_PADDING;
     setFitting(Math.max(0, Math.floor((inside - LIST_TITLE) / (LIST_FIELD + LIST_GAP))));
@@ -535,7 +534,7 @@ export function ListView(props: CardViewProps) {
   const titled = useRowTitles(fieldMap, relatedTables);
   const everyRow = groupedRows(view, rows, schema);
   // Embedded and cut to a count, only the first rows are drawn.
-  const listed = fitting === null ? [] : everyRow.slice(0, drawnOf(embedded, embedded?.rows, everyRow.length));
+  const listed = everyRow.slice(0, drawnOf(embedded, embedded?.rows, everyRow.length));
   const [adding, setAdding] = useState<Adding | null>(null);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
   const keys = useCardKeys({
