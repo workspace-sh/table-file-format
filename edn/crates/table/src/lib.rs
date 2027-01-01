@@ -20,7 +20,9 @@ pub mod edit;
 pub mod forms;
 pub mod held;
 mod pattern;
+pub mod phones;
 pub mod problems;
+pub mod profiles;
 pub mod rows;
 pub mod save;
 pub mod values;
@@ -67,6 +69,9 @@ pub const OPS: &[&str] = &[
     "forms.entry",
     "forms.shown",
     "forms.accept",
+    "profiles.read",
+    "phones.read",
+    "phones.countries",
     "values.check",
     "values.kinds",
     "values.columns",

@@ -9,6 +9,9 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { useTyped } from "./typing";
 import { html, css } from "react-strict-dom";
+import { useDisplaySettings } from "./DisplaySettings";
+import { phoneCountryChoices, SERVICE_CHOICES, takesPhone, withService } from "./fieldEdit";
+import { Services } from "./SchemaEditor";
 import { Select, Toggle, usePlatformControls } from "./PlatformControls";
 import type { ChartBucket, ChartType, Field, FilterOperator, TableSchema, View, ViewFilter, ViewFormSection, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
 import { TOTAL_NAMES, totalKindsFor } from "./display";
@@ -53,6 +56,7 @@ import {
   formTextPatch,
   formTextPlaceholder,
   questionWordsPatch,
+  COUNTRY_NOTE,
   NEW_QUESTION,
   QUESTION_KINDS,
   questionField,
@@ -141,6 +145,7 @@ export function ViewSettings({
   textFiles,
 }: ViewSettingsProps) {
   // A question being added.
+  const { locale } = useDisplaySettings();
   const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
   // Asked for again with this already open (a Mac's inspector stays): a question being written is kept.
   useEffect(() => {
@@ -411,6 +416,12 @@ export function ViewSettings({
               </Toggle>
             )}
           </FieldRow>
+          {takesPhone(opened) && (
+            <FieldRow label="Country">
+              <Select value={view.form?.questions?.[opened.name]?.country ?? ""} options={phoneCountryChoices(locale)} onChange={(country) => onChange(questionWordsPatch(view, opened.name, { country }))} style={styles.input} />
+              <html.span style={styles.note}>{COUNTRY_NOTE}</html.span>
+            </FieldRow>
+          )}
           {view.fields?.includes(opened.name) && (
             <>
               <html.span style={styles.section}>Show Only If</html.span>
@@ -595,6 +606,11 @@ export function ViewSettings({
                   style={[styles.input, styles.textInput]}
                 />
               </FieldRow>
+              {draft.kind === "profile" && (
+                <FieldRow label="Services">
+                  <Services picked={draft.services} onChange={(s, on) => setDraft({ ...draft, services: withService(draft.services, s, on) })} />
+                </FieldRow>
+              )}
               {draft.kind === "choice" && (
                 <FieldRow label="Choices">
                   <html.input
@@ -839,7 +855,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking, about: openedAbout, onAbout: setAboutOpen, copyRows: copying.rows })}
+          sections={viewSettingsSections({ locale, view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking, about: openedAbout, onAbout: setAboutOpen, copyRows: copying.rows })}
         />
       </SheetControl>
     );
@@ -1081,9 +1097,11 @@ function viewSettingsSections({
   about,
   onAbout,
   copyRows: copied = [],
+  locale,
   reorderHint = "Touch and hold to reorder.",
 }: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders" | "answersIn"> & {
   arrange: ViewSettingsProps["onChange"];
+  locale: string | undefined;
   /** How the form's rows are reordered, said under the sorts: a phone's gesture unless the form says otherwise. */
   reorderHint?: string;
   /** A form's questions and text as they're listed. */
@@ -1409,6 +1427,7 @@ function viewSettingsSections({
           { kind: "text", id: `label-${name}`, label: "Wording", value: asked?.label ?? "", placeholder: field.title ?? columnWords(name), grows: true, onChange: (label) => onChange(questionWordsPatch(view, name, { label })) },
           { kind: "text", id: `help-${name}`, label: "Help", value: asked?.help ?? "", placeholder: "Said under the question", grows: true, onChange: (help) => onChange(questionWordsPatch(view, name, { help })) },
           ...(field.constraints?.required ? [] : [{ kind: "toggle" as const, id: `required-${name}`, label: "Required", value: asked?.required === true, onChange: (required: boolean) => onChange(questionWordsPatch(view, name, { required })) }]),
+          ...(takesPhone(field) ? [choice(`country-${name}`, "Country", asked?.country ?? "", phoneCountryChoices(locale), (country) => onChange(questionWordsPatch(view, name, { country })))] : []),
         ],
       },
       // One that's off is asked of nobody.
@@ -1449,6 +1468,9 @@ function viewSettingsSections({
       ...(draft.kind === "choice"
         ? [{ kind: "text" as const, id: "new-question-choices", label: "Choices", placeholder: "Yes, No, Maybe", value: draft.choices, follows: true, onChange: (choices: string) => set({ ...draft, choices }) }]
         : []),
+      ...(draft.kind === "profile"
+        ? SERVICE_CHOICES.map((s) => ({ kind: "toggle" as const, id: `new-question-${s.value}`, label: s.label, value: draft.services.includes(s.value), onChange: (on: boolean) => set({ ...draft, services: withService(draft.services, s.value, on) }) }))
+        : []),
       { kind: "action", id: "new-question-add", label: "Add", role: "add", disabled: !adding.ready, onPress: adding.add },
       { kind: "action", id: "new-question-cancel", label: draft.words ? "Cancel" : "Close", onPress: () => set(null) },
     ];
@@ -1465,8 +1487,10 @@ function viewSettingsSections({
       id: "questions",
       title: "Questions",
       footer:
-        adding?.draft?.words.trim() && !adding.ready && adding.draft.kind === "choice"
-          ? "Add its choices, or cancel the question."
+        adding?.draft?.words.trim() && !adding.ready && (adding.draft.kind === "choice" || adding.draft.kind === "profile")
+          ? adding.draft.kind === "choice"
+            ? "Add its choices, or cancel the question."
+            : "Choose at least one service, or cancel the question."
           : questionsNote(view, schema, reorderHint),
       onMove: lines.move,
       rows: [

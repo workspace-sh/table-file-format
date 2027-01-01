@@ -1844,3 +1844,49 @@ questions, so a page needs no element of its own.
 **Choosing an answer doesn't go on.** Some tools go to the next question as
 soon as a choice is pressed. A slip then can't be seen, and it's a change of
 page nobody asked for (WCAG 2.2, 3.2.2). Next is pressed.
+
+## D74: profiles, and phone numbers that are checked
+
+Decided 1 Jan 2027 (#1148, #834). A field can ask for a profile on one of
+the services it lists (`profiles`), and a form takes only a whole phone
+number.
+
+**The profile's own address, not an object.** An address says which service
+it's on, opens, sorts, exports to anything that holds text, and is compared
+as one value. An object of a service and a name would be a type of this
+format's own.
+
+**`format: "uri"` with a key beside it, not a `format` of its own.**
+`format` is Table Schema's closed list, and a strict reader may refuse a
+token it doesn't know. One that has never heard of `profiles` has a column
+of links, which is what it is.
+
+**One form for each service,** so `@ada`, `ada` and a pasted link are the
+same answer, and the same person twice can be seen. Capitals are dropped
+where the service takes no notice of them.
+
+**Never looked up.** Asking a service whether a name is there would tell it
+who is filling in which form, and would make an answer depend on the
+service being up. A name that could be one is taken.
+
+**Signal's link, and no username.** Only Signal can make its link of a
+username. Keeping the name alone would need an address nobody else can
+open, in a file meant to outlive the apps that write it, under a scheme
+somebody else may define one day. A person is asked to share the link from
+Signal and paste that. A form that only wants the name asks for text.
+
+**WhatsApp by number.** It has usernames, and no documented address for
+one yet.
+
+**Secret keys.** Somebody asked for their Nostr key may paste the wrong
+one. A form's answers are read by others, so it's refused before it's sent,
+dropped again by whoever receives it, and never in a message, which is
+where logs come from. 64 hexadecimal digits are refused too: a public key
+and a secret one look the same written so, and `npub1…` says which it is.
+
+**Phone numbers by libphonenumber's metadata,** cut to each country's
+calling code, its dialling prefixes and one pattern for its numbers: 13 KB
+in place of a library of several hundred. It's the data other tools check
+by. It doesn't say which numbers are mobiles, nor how each is spaced.
+
+**One answer a question.** A form that wants two profiles asks twice.

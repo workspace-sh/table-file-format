@@ -38,7 +38,7 @@ export function displayOf(field: Pick<Field, "format" | "display"> | undefined):
  * D68's form: a link is `format: "uri"`, an address `format: "email"`, and
  * anything else `display`. Keys set to `undefined` are removed when written.
  */
-export function displayPatch(field: Pick<Field, "type" | "format" | "display">, token: string): Partial<Field> {
+export function displayPatch(field: Pick<Field, "type" | "format" | "display" | "profiles">, token: string): Partial<Field> {
   const keepFormat = typeof field.format === "string" && STRING_FORMATS.has(field.format) && field.format !== "uri" && field.format !== "email" ? field.format : undefined;
   let want: { format?: string; display?: string };
   if (!token || token === "plain") want = { format: keepFormat };
@@ -49,6 +49,8 @@ export function displayPatch(field: Pick<Field, "type" | "format" | "display">, 
   const patch: Partial<Field> = {};
   if (want.format !== field.format && (want.format !== undefined || field.format !== undefined)) patch.format = want.format;
   if (want.display !== field.display && (want.display !== undefined || field.display !== undefined)) patch.display = want.display;
+  // Profiles are links: shown as anything else, it's a field of them no longer.
+  if (field.profiles !== undefined && want.format !== "uri") patch.profiles = undefined;
   return patch;
 }
 

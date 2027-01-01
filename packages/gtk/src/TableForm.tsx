@@ -6,6 +6,7 @@
 // follows the system's light and dark.
 
 import * as Gtk from "@gtkx/gi/gtk";
+import * as Pango from "@gtkx/gi/pango";
 import type * as Adw from "@gtkx/gi/adw";
 import { AdwActionRow, AdwButtonRow, AdwClamp, AdwComboRow, AdwDialog, AdwEntryRow, AdwHeaderBar, AdwPreferencesGroup, AdwSwitchRow, AdwToolbarView } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkEventControllerFocus, GtkImage, GtkLabel, GtkListBoxRow, GtkProgressBar, GtkScrolledWindow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
@@ -311,6 +312,7 @@ function Question({ section, act, hold, alone }: { section: PictureSection; act:
         </AdwPreferencesGroup>
       )}
       {section.help ? <GtkLabel label={section.help} xalign={0} wrap cssClasses={["caption", "dim-label"]} /> : null}
+      {section.sentAs ? <GtkLabel label={section.sentAs} xalign={0} wrap wrapMode={Pango.WrapMode.WORD_CHAR} selectable cssClasses={["caption", "dim-label"]} /> : null}
       {section.room ? <GtkLabel label={section.room.text} accessibleLabel={section.room.spoken} xalign={0} wrap cssClasses={["caption", section.room.over ? "error" : "dim-label"]} /> : null}
       {section.wrong ? <Wrong text={section.wrong} /> : null}
     </GtkBox>

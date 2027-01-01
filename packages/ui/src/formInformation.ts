@@ -49,7 +49,7 @@ export interface FormInformation {
 /** What the information is known by among a form's places: not an id a section can have, so no link in a form's text goes there. */
 export const INFORMATION = "_about";
 
-const DETAILS: readonly PersonalDetail[] = ["name", "email", "phone", "address", "birthday"];
+const DETAILS: readonly PersonalDetail[] = ["name", "email", "phone", "profile", "address", "birthday"];
 
 /** The personal details a form is known to ask for, each once, in one order. */
 export function personalDetails(form: Pick<FormDefinition, "fields">): PersonalDetail[] {

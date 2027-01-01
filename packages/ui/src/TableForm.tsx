@@ -13,7 +13,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import type { FormDefinition, FormField, FormSection } from "@workspace.sh/table-core";
+import type { FormDefinition, FormField, FormSection, ProfileService } from "@workspace.sh/table-core";
 
 import { useDisplaySettings } from "./DisplaySettings";
 import { focusInput } from "./focusInput";
@@ -35,6 +35,10 @@ import {
   formTroubles,
   monthDraft,
   monthParts,
+  namedServices,
+  profileDraft,
+  profileParts,
+  sentAs,
   nextStop,
   requiredNote,
   roomLeft,
@@ -241,7 +245,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         leaving.current.delete(at);
         const field = latest.current.context.form.fields.find((f) => f.name === at);
         const draft = latest.current.state.drafts[at];
-        if (field?.format === "uri" && typeof draft === "string" && tidyAddress(draft) !== draft) tell({ type: "answer", at, draft: tidyAddress(draft) });
+        if (field?.format === "uri" && !field.profiles && typeof draft === "string" && tidyAddress(draft) !== draft) tell({ type: "answer", at, draft: tidyAddress(draft) });
         tell({ type: "leave", at, unfinished: isPartial(controls.current.get(at)) });
       }, LEAVE_MS),
     );
@@ -596,7 +600,7 @@ export function TableForm({ form, check, onSubmit, renderMarkdown, closed = fals
         {drawn.map((piece) =>
           piece.kind === "question" ? (
             <html.div key={piece.field.id || piece.field.name} ref={hold(places, piece.field.name)} {...(here ? { tabIndex: -1 } : {})} style={[styles.question, here && styles.quietFocus]}>
-              <Question field={piece.field} draft={state.drafts[piece.field.name]} trouble={wordsFor(piece.field.name)} {...control} />
+              <Question field={piece.field} draft={state.drafts[piece.field.name]} trouble={wordsFor(piece.field.name)} typing={state.typing[piece.field.name] === true} {...control} />
             </html.div>
           ) : (
             <html.div key={`#${piece.section.id}`} ref={hold(places, `#${piece.section.id}`)} tabIndex={-1} style={styles.question}>
@@ -886,6 +890,8 @@ interface QuestionProps {
   field: FormField;
   draft: FormDraft | undefined;
   trouble: string | undefined;
+  /** It's being typed in. */
+  typing: boolean;
   words: FormWords;
   /** The only one on screen. */
   big: boolean;
@@ -902,18 +908,20 @@ interface QuestionProps {
   enterHint: (at: string) => "next" | "send";
 }
 
-function Question({ field, draft, trouble, words, big, bare, locale, sending, idOf, tell, leave, stay, hold, enter, enterHint }: QuestionProps) {
+function Question({ field, draft, trouble, typing, words, big, bare, locale, sending, idOf, tell, leave, stay, hold, enter, enterHint }: QuestionProps) {
   const at = field.name;
   const kind = formControl(field);
   const id = idOf(at);
   const typed = typeof draft === "string" ? draft : "";
   const answer = (next: FormDraft | undefined) => tell({ type: "answer", at, draft: next });
-  const hint = kind === "datetime" ? words.localTime : kind === "list" ? words.onePerLine : undefined;
+  const hint = kind === "datetime" ? words.localTime : kind === "list" ? words.onePerLine : field.profiles && !field.help ? words.profileHint(field) : undefined;
   const room = kind === "line" || kind === "lines" ? roomLeft(field, draft) : null;
   // A count goes in the box it's of; words, and what's too long, go under it.
   const saidRoom = room === null ? null : roomSaid(field, room, words);
   const inside = saidRoom !== null && saidRoom.text !== saidRoom.spoken ? saidRoom : null;
-  const describedBy = [(field.help || hint) && idOf(at, "h"), room !== null && idOf(at, "r"), trouble && idOf(at, "t")].filter(Boolean).join(" ") || undefined;
+  // What it will be sent as, to look over: not while it's typed, when it would change under each letter.
+  const read = typing || trouble ? null : sentAs(field, draft, locale);
+  const describedBy = [read !== null && idOf(at, "s"), (field.help || hint) && idOf(at, "h"), room !== null && idOf(at, "r"), trouble && idOf(at, "t")].filter(Boolean).join(" ") || undefined;
 
   const name = (
     <>
@@ -930,7 +938,16 @@ function Question({ field, draft, trouble, words, big, bare, locale, sending, id
         {hint ? <html.span>{hint}</html.span> : null}
       </html.div>
     ) : null;
-  const wrong = <Trouble id={idOf(at, "t")} text={trouble} />;
+  const wrong = (
+    <>
+      {read !== null ? (
+        <html.div id={idOf(at, "s")} dir="auto" style={[styles.room, styles.sentAs]}>
+          {words.sentAs(read)}
+        </html.div>
+      ) : null}
+      <Trouble id={idOf(at, "t")} text={trouble} />
+    </>
+  );
   const moves = { onFocus: () => stay(at), onBlur: () => leave(at) };
   const said = {
     "aria-required": field.required ? true : undefined,
@@ -1088,6 +1105,47 @@ function Question({ field, draft, trouble, words, big, bare, locale, sending, id
   }
 
   const hints = formInputHints(field);
+  if (kind === "profile") {
+    const { service, typed: who } = profileParts(field, draft);
+    const services = [...namedServices(field), ...(field.profiles!.includes("other") ? (["other"] as const) : [])];
+    return (
+      <html.fieldset role="group" aria-labelledby={idOf(at, "l")} aria-describedby={describedBy} {...moves} style={styles.group}>
+        <html.div id={idOf(at, "l")} style={[styles.label, big && styles.bigLabel]}>
+          {name}
+        </html.div>
+        {help}
+        <html.div style={styles.halves}>
+          <Choose
+            label={words.service}
+            value={service}
+            options={services.map((s) => ({ value: s, label: words.services[s] }))}
+            empty={words.chooseService}
+            onChange={(v) => answer(profileDraft(v as ProfileService | "", who))}
+            hold={undefined}
+            wrong={!!trouble}
+            half
+          />
+          <html.input
+            id={id}
+            ref={hold(at)}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint={enterHint(at)}
+            aria-label={field.label}
+            value={who}
+            onChange={(e: any) => answer(profileDraft(service, e.target.value))}
+            {...text}
+            aria-required={said["aria-required"]}
+            aria-invalid={said["aria-invalid"]}
+            style={[shape, styles.half, styles.wide]}
+          />
+        </html.div>
+        {wrong}
+      </html.fieldset>
+    );
+  }
   return (
     <>
       <html.label for={id} style={[styles.label, big && styles.bigLabel]}>
@@ -1123,9 +1181,9 @@ function Question({ field, draft, trouble, words, big, bare, locale, sending, id
           id={id}
           ref={hold(at)}
           // A number is typed as text: a number input gives nothing at all for what it can't read, and so loses it.
-          type={field.format === "email" ? "email" : field.format === "uri" ? "url" : "text"}
+          type={field.format === "email" ? "email" : field.format === "phone" ? "tel" : field.format === "uri" && !field.profiles ? "url" : "text"}
           inputMode={hints.mode}
-          autoComplete={hints.autocomplete as any}
+          autoComplete={(field.profiles ? "off" : hints.autocomplete) as any}
           autoCapitalize={hints.autocapitalize}
           spellCheck={hints.autocorrect}
           enterKeyHint={enterHint(at)}
@@ -1651,6 +1709,14 @@ const styles = css.create({
     flexShrink: 1,
     flexBasis: "7.5rem",
     width: "auto",
+  },
+  /** Beside a list: what's typed has more of the width, and a line of its own on a phone. */
+  wide: {
+    flexGrow: 2,
+    flexBasis: "14rem",
+  },
+  sentAs: {
+    overflowWrap: "anywhere",
   },
   pick: {
     position: "relative",

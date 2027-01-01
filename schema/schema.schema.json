@@ -270,6 +270,30 @@
         "display": {
           "$ref": "#/$defs/display"
         },
+        "profiles": {
+          "description": "The services the field takes a profile on, in order, for a string whose format is uri.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "x",
+              "bluesky",
+              "nostr",
+              "mastodon",
+              "instagram",
+              "linkedin",
+              "threads",
+              "tiktok",
+              "youtube",
+              "github",
+              "signal",
+              "telegram",
+              "whatsapp",
+              "other"
+            ]
+          }
+        },
         "categories": {
           "type": "array",
           "items": {

@@ -1254,6 +1254,43 @@
       }
     },
     {
+      "description": "a field of profiles on two services",
+      "rule": "SPEC 2, Profiles",
+      "valid": true,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "format": "uri",
+            "profiles": [
+              "bluesky",
+              "nostr"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a service the vocabulary doesn't have",
+      "rule": "SPEC 2, Profiles",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "format": "uri",
+            "profiles": [
+              "Bluesky"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "description": "a display token the vocabulary doesn't have",
       "rule": "SPEC 2, Field display",
       "valid": false,

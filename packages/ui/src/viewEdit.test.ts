@@ -298,7 +298,10 @@ test("a column with nothing else to call it is shown as words, as the engine sho
 });
 
 test("a new question makes the column its answers need, titled with the words asked", () => {
-  const make = (kind: typeof NEW_QUESTION.kind, words: string, choices = "") => questionField({ kind, words, choices }, formSchema);
+  const make = (kind: typeof NEW_QUESTION.kind, words: string, choices = "", services: typeof NEW_QUESTION.services = []) => questionField({ kind, words, choices, services }, formSchema);
+  assert.deepEqual(make("phone", "Your number"), { name: "your_number", title: "Your number", type: "string", display: "phone" });
+  assert.equal(make("profile", "Where are you?"), null, "on no service, it could take nothing");
+  assert.deepEqual(make("profile", "Where are you?", "", ["nostr", "x"]), { name: "where_are_you", title: "Where are you?", type: "string", format: "uri", profiles: ["nostr", "x"] });
   assert.deepEqual(make("words", " What do you do? "), { name: "what_do_you_do", title: "What do you do?", type: "string" });
   assert.deepEqual(make("email", "email"), { name: "email_2", title: "email", type: "string", format: "email" });
   assert.equal(make("number", "Team size")!.type, "number");

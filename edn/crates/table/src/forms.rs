@@ -11,6 +11,8 @@
 //! - `forms.shown {form, values}`: the names of the questions asked, given the answers so far (`when`).
 //! - `forms.shownSections {form, values}`: the ids of the sections shown, the same way.
 //! - `forms.wordingId {text}`: the id a consent's wording is kept under.
+//! - `profiles.read {text, services, picked?, country?}` and `phones.read {text, country?}`: what was typed,
+//!   as it's kept (`{value}`), or why it can't be (`{problem}`).
 //! - `forms.accept {schema, view, entry, receivedAt, taken?}`: what adding an entry (its JSON text, as
 //!   received) to the table comes to. The rows aren't here, so it's asked twice: without `taken` it
 //!   answers `{"answer": "ask", "ask": {id, unique, keys}}`, what to look for among the rows, or that
@@ -41,7 +43,9 @@ use serde_json::{Map, Value as J};
 mod sections;
 
 use crate::encoding::{instant_of, is_date_time, is_duration, is_email, is_uri, is_uuid};
+use crate::phones;
 use crate::problems::{field_of, keys_of, stringify, truthy, value_details, value_problems, write_js, Code, Field};
+use crate::profiles::{self, Service};
 use crate::view::{kind_of, Js, Kind, Order, Test};
 
 /// The largest entry any form takes, in bytes of its JSON: past what its own questions can hold
@@ -103,6 +107,8 @@ mod key {
     pub const HELP: &str = "help";
     pub const REQUIRED: &str = "required";
     pub const AUTOCOMPLETE: &str = "autocomplete";
+    /// The country a phone number typed without its own is of.
+    pub const COUNTRY: &str = "country";
     /// A question's conditions on earlier answers: it is asked only when all are met.
     pub const WHEN: &str = "when";
     /// A definition's: a conditional question that has to be answered when it is asked. Kept from `required`,
@@ -139,6 +145,8 @@ mod key {
     // A definition's fields.
     pub const TYPE: &str = "type";
     pub const FORMAT: &str = "format";
+    /// The services a field takes a profile on, in order.
+    pub const PROFILES: &str = "profiles";
     pub const CHOICES: &str = "choices";
     pub const CONSTRAINTS: &str = "constraints";
     pub const UNSUPPORTED: &str = "unsupported";
@@ -244,7 +252,8 @@ fn personal(field: &J, autocomplete: Option<&str>, label: &str) -> Option<&'stat
     }
     let said_so = match autocomplete {
         _ if format(field) == Some("email") => Some("email"),
-        _ if said(field.get("display")) == Some("phone") => Some("phone"),
+        _ if format(field) == Some("phone") => Some("phone"),
+        _ if !services(field).is_empty() => Some("profile"),
         Some("name" | "given-name" | "additional-name" | "family-name" | "nickname") => Some("name"),
         Some("email") => Some("email"),
         Some(a) if a.starts_with("tel") => Some("phone"),
@@ -292,13 +301,37 @@ fn choices(field: &J) -> impl Iterator<Item = (&str, Option<&J>)> {
 
 /// How a value has to be written, when its field says so and a form can check it.
 fn format(field: &J) -> Option<&'static str> {
-    match (said(field.get("type")).unwrap_or("string"), said(field.get("format"))?) {
-        ("string", "email") => Some("email"),
+    if said(field.get("type")).unwrap_or("string") != "string" {
+        return None;
+    }
+    match said(field.get("format")) {
+        Some("email") => Some("email"),
         // `url` as a file from before D68 has it.
-        ("string", "uri" | "url") => Some("uri"),
-        ("string", "uuid") => Some("uuid"),
+        Some("uri" | "url") => Some("uri"),
+        Some("uuid") => Some("uuid"),
+        // A field's `display`, whose SPEC says how a number is stored.
+        _ if said(field.get("display")) == Some("phone") && choices(field).next().is_none() => Some("phone"),
         _ => None,
     }
+}
+
+/// The services a field (or a definition's) takes a profile on, in its order, each once: those known here.
+/// None: it isn't a field of profiles.
+fn services(field: &J) -> Vec<Service> {
+    let mut out = Vec::new();
+    if format(field) == Some("uri") && choices(field).next().is_none() {
+        for s in names(field.get(key::PROFILES)).filter_map(Service::named) {
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+/// Whether an answer to `field` can be a phone number, whose country a question may say.
+fn takes_number(field: &J) -> bool {
+    format(field) == Some("phone") || services(field).iter().any(|s| matches!(s, Service::WhatsApp | Service::Signal))
 }
 
 /// How many characters an answer may have when the form's creator hasn't said, sized to what the
@@ -316,7 +349,8 @@ fn default_length(field: &J, autocomplete: Option<&str>) -> Option<u64> {
             // What browsers take.
             Some("uri") => 2048,
             // E.164's 15 digits, with room for a +, spaces and an extension.
-            _ if display == Some("phone") || autocomplete.is_some_and(|a| a.starts_with("tel")) => 32,
+            Some("phone") => 32,
+            _ if autocomplete.is_some_and(|a| a.starts_with("tel")) => 32,
             // Microsoft Forms' long answer.
             _ if display == Some("markdown") => 4000,
             // The UK Government Data Standards Catalogue's person full name.
@@ -594,6 +628,13 @@ fn problems(schema: &J, view: &J) -> Result<J, String> {
             say(if required { "form.when-required" } else { "form.when" }, Some(name), Some(key::QUESTIONS));
         }
     }
+    for field in &asks {
+        let Some(name) = said(field.get("name")) else { continue };
+        let country = of(key::QUESTIONS).and_then(|q| q.get(name)).and_then(|q| q.get(key::COUNTRY)).filter(|c| !c.is_null());
+        if country.is_some_and(|c| !c.as_str().is_some_and(phones::is_country)) {
+            say("form.country", Some(name), Some(key::QUESTIONS));
+        }
+    }
     let (sections, not_shown) = sections::read(of(key::SECTIONS));
     let consent = said(of(key::CONSENT));
     let agreed = sections::linked(consent, &sections);
@@ -734,6 +775,10 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
         if let Some(how) = self::format(field) {
             put(&mut f, key::FORMAT, how);
         }
+        let services = services(field);
+        if !services.is_empty() {
+            put(&mut f, key::PROFILES, services.iter().map(|s| J::from(s.token())).collect::<Vec<_>>());
+        }
         let question = |k: &str| of(key::QUESTIONS).and_then(|q| q.get(name)).and_then(|q| q.get(k));
         let label = said(question(key::LABEL)).or(said(field.get("title"))).map(str::to_string).unwrap_or_else(|| words(name));
         if let Some(h) = said(question(key::HELP)) {
@@ -743,6 +788,9 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
         let autocomplete = said(question(key::AUTOCOMPLETE)).and_then(|a| AUTOFILL.iter().find(|n| a.eq_ignore_ascii_case(n))).copied();
         if let Some(a) = autocomplete {
             put(&mut f, key::AUTOCOMPLETE, a);
+        }
+        if let Some(c) = said(question(key::COUNTRY)).filter(|c| takes_number(field) && phones::is_country(c)) {
+            put(&mut f, key::COUNTRY, c);
         }
         if let Some(what) = personal(field, autocomplete, &label) {
             put(&mut f, key::PERSONAL, what);
@@ -869,6 +917,7 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
 struct Ask {
     id: String,
     format: Option<String>,
+    profiles: Vec<Service>,
     unsupported: Option<String>,
     field: Field,
     /// Asked only when the earlier answers meet all of these.
@@ -900,7 +949,7 @@ impl Form {
             // Required when asked: only of a question whose conditions were read.
             field.required = truthy(f.get(key::REQUIRED)) || (when.is_some() && truthy(f.get(key::REQUIRED_WHEN_ASKED)));
             field.max_items = f.get(key::CONSTRAINTS).and_then(|c| c.get("maxItems")).and_then(J::as_f64);
-            asks.push(Ask { id: text(f, key::ID).ok_or("a form's field needs its \"id\"")?, format: text(f, key::FORMAT), unsupported: text(f, key::UNSUPPORTED), field, when });
+            asks.push(Ask { id: text(f, key::ID).ok_or("a form's field needs its \"id\"")?, format: text(f, key::FORMAT), profiles: services(f), unsupported: text(f, key::UNSUPPORTED), field, when });
         }
         let sections = form
             .get(key::SECTIONS)
@@ -1034,10 +1083,16 @@ fn written(v: &J) -> String {
     raw
 }
 
-/// A value's problems in its field, each said to `push`. Whether the value is of its field's type.
-fn value_said(field: &Field, format: Option<&str>, value: Option<&J>, push: &mut dyn FnMut(Code, Map<String, J>)) -> bool {
+/// A value's problems in its field, each said to `push`, and as its question has it written (`ask`). Whether
+/// the value is of its field's type.
+fn value_said(field: &Field, ask: Option<&Ask>, value: Option<&J>, push: &mut dyn FnMut(Code, Map<String, J>)) -> bool {
     let nothing = J::Null;
     let v = value.unwrap_or(&nothing);
+    // Before anything that may say what was written back.
+    if let Some(kind) = ask.and_then(|ask| secret_in(ask, v)) {
+        push(Code::Format, not_a_profile(profiles::Wrong::Secret(kind)));
+        return true;
+    }
     let raw = written(v);
     let cell = || js(v, &raw);
     let mut fits = true;
@@ -1049,18 +1104,75 @@ fn value_said(field: &Field, format: Option<&str>, value: Option<&J>, push: &mut
         });
         push(code, d);
     });
-    if let (true, Some(how), J::String(s)) = (fits, format, v) {
-        let ok = match how {
-            "email" => is_email(s),
-            "uri" => is_uri(s),
-            "uuid" => is_uuid(s),
-            _ => true,
+    if let (true, Some(ask), J::String(s)) = (fits && !v.as_str().is_some_and(str::is_empty), ask, v) {
+        let how = ask.format.as_deref().unwrap_or_default();
+        let wrong = match how {
+            _ if !ask.profiles.is_empty() => match profiles::read(s, &ask.profiles, None, None) {
+                Ok(address) if address == *s => None,
+                Ok(_) => Some(not_a_profile(profiles::Wrong::Shape(None))),
+                Err(wrong) => Some(not_a_profile(wrong)),
+            },
+            "phone" if !phones::is_phone(s) => Some(not_a_number(phones::read(s, None).err().unwrap_or(phones::Wrong::Number))),
+            "email" if !is_email(s) => Some(details(&[("format", how.into())])),
+            "uri" if !is_uri(s) => Some(details(&[("format", how.into())])),
+            "uuid" if !is_uuid(s) => Some(details(&[("format", how.into())])),
+            _ => None,
         };
-        if !s.is_empty() && !ok {
-            push(Code::Format, details(&[("format", how.into())]));
+        if let Some(d) = wrong {
+            push(Code::Format, d);
         }
     }
     fits
+}
+
+/// The secret key in an answer to a question that asks for a profile.
+fn secret_in(ask: &Ask, v: &J) -> Option<profiles::Secret> {
+    (!ask.profiles.is_empty()).then(|| v.as_str().and_then(profiles::secret)).flatten()
+}
+
+/// Why an answer isn't a profile the question takes: never with what was written.
+fn not_a_profile(wrong: profiles::Wrong) -> Map<String, J> {
+    use profiles::{Secret, Wrong};
+    let mut d = details(&[("format", "profile".into())]);
+    let (reason, service) = match wrong {
+        Wrong::Secret(kind) => {
+            put(&mut d, "kind", match kind {
+                Secret::Key => "key",
+                Secret::Hex => "hex",
+                Secret::Words => "words",
+            });
+            ("secret", None)
+        }
+        Wrong::Service(s) => ("service", Some(s)),
+        Wrong::Pick => ("pick", None),
+        Wrong::Shape(s) => ("written", s),
+    };
+    put(&mut d, "reason", reason);
+    if let Some(s) = service {
+        put(&mut d, "service", s.token());
+    }
+    d
+}
+
+fn not_a_number(wrong: phones::Wrong) -> Map<String, J> {
+    details(&[("format", "phone".into()), ("reason", if wrong == phones::Wrong::Country { "country" } else { "number" }.into())])
+}
+
+/// What somebody typed as a profile or a phone number, read: `{"value": …}`, or `{"problem": …}`, the details
+/// of the `value.format` it would be as an answer. A `country` not known is as if it weren't there.
+fn typed(input: &J, read: impl Fn(&str, Option<&str>) -> Result<String, Map<String, J>>) -> Result<J, String> {
+    let text = input.get("text").and_then(J::as_str).ok_or("the input needs \"text\"")?;
+    let country = said(input.get(key::COUNTRY)).filter(|c| phones::is_country(c));
+    Ok(J::Object(match read(text, country) {
+        Ok(value) => details(&[("value", value.into())]),
+        Err(problem) => details(&[("problem", problem.into())]),
+    }))
+}
+
+fn read_profile(input: &J) -> Result<J, String> {
+    let services: Vec<Service> = names(input.get("services")).filter_map(Service::named).collect();
+    let picked = said(input.get("picked")).and_then(Service::named);
+    typed(input, |text, country| profiles::read(text, &services, picked, country).map_err(not_a_profile))
 }
 
 /// The JSON of `text`, when it's no larger than `most` and can be read.
@@ -1102,7 +1214,7 @@ fn check(form: &Form, input: &J) -> Result<J, String> {
                     Some(why) if value.is_some() || ask.field.required => out.say("entry.unsupported", Some(name), details(&[("reason", why.as_str().into())])),
                     Some(_) => {}
                     None => {
-                        value_said(&ask.field, ask.format.as_deref(), value, &mut |code, d| out.say(code.name(), Some(name), d));
+                        value_said(&ask.field, Some(ask), value, &mut |code, d| out.say(code.name(), Some(name), d));
                     }
                 }
             }
@@ -1162,6 +1274,9 @@ fn entry(form: &Form, input: &J) -> Result<J, String> {
     for (ask, shown) in form.asks.iter().zip(shown) {
         put(&mut asked, &ask.field.name, ask.id.as_str());
         if let Some(v) = answer(given.get(&ask.field.name)).filter(|_| shown && ask.unsupported.is_none()) {
+            if secret_in(ask, v).is_some() {
+                return Err(format!("the answer to {:?} holds a secret key, or what may be one: it isn't sent", ask.field.name));
+            }
             put(&mut values, &ask.field.name, v.clone());
         }
     }
@@ -1294,7 +1409,7 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
             }
             continue;
         }
-        let fits = value_said(&ask.field, ask.format.as_deref(), value, &mut |code, mut d| {
+        let fits = value_said(&ask.field, Some(ask), value, &mut |code, mut d| {
             if code == Code::Type {
                 // Asked for, and no longer takes its value: kept with the entry, as from an earlier version.
                 put(&mut d, "id", ask.id.as_str());
@@ -1304,6 +1419,8 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
             }
         });
         match (given, value) {
+            // Nothing keeps a secret key: not the row, nor the entry held.
+            (_, Some(v)) if secret_in(ask, v).is_some() => {}
             (Some((was, id, _)), Some(v)) if !fits => keep(was, id, v),
             (_, Some(v)) => {
                 set(&ask.field, v, &mut out);
@@ -1421,7 +1538,10 @@ fn accept(schema: &J, view: &J, input: &J) -> Result<J, String> {
     for (name, id, value) in &entry.asked {
         if let Some(v) = value.as_ref().filter(|_| !form.asks.iter().any(|a| a.id == *id)) {
             out.say("entry.earlier-field", Some(name), details(&[("id", id.as_str().into())]));
-            keep(name, id, v);
+            // Nor one written for a question that's gone.
+            if v.as_str().and_then(profiles::secret) != Some(profiles::Secret::Key) {
+                keep(name, id, v);
+            }
         }
     }
 
@@ -1453,6 +1573,9 @@ pub fn call(op: &str, input: &J) -> Option<Result<String, String>> {
         "forms.shown" => given().map(|f| shown_names(&f, input)),
         "forms.shownSections" => given().map(|f| shown_sections(&f, input)),
         "forms.wordingId" => said(input.get("text")).map(|t| J::from(sections::wording_id(t))).ok_or_else(|| "the input needs \"text\"".to_string()),
+        "profiles.read" => read_profile(input),
+        "phones.read" => typed(input, |text, country| phones::read(text, country).map_err(not_a_number)),
+        "phones.countries" => Ok(J::from(phones::ids())),
         "forms.accept" => named("schema").and_then(|s| accept(s, named("view")?, input)),
         _ => return None,
     };

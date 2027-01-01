@@ -5,7 +5,7 @@
 
 import { chartPatch, chartSettings, hasChoices } from "@workspace.sh/table-core";
 import type { TextFiles } from "./aboutEdit";
-import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewForm, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { enumOptions, type ChartBucket, type ChartType, type EnumColor, type Field, type FieldType, type FilterOperator, type ProfileService, type TableSchema, type View, type ViewColorRule, type ViewFilter, type ViewForm, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import { newField, type AddableChoice } from "./fieldEdit";
 import { fieldKey } from "./fieldKey";
 import { totalKindsFor } from "./display";
@@ -600,7 +600,7 @@ export function addingView(view: View, schema: TableSchema): View {
 // ─── Adding a question, which adds its column ───
 
 /** What a new question's answer is. */
-export type QuestionKind = "words" | "choice" | "number" | "date" | "yesno" | "email";
+export type QuestionKind = "words" | "choice" | "number" | "date" | "yesno" | "email" | "phone" | "profile";
 
 export const QUESTION_KINDS: { value: QuestionKind; label: string }[] = [
   { value: "words", label: "Words" },
@@ -609,30 +609,36 @@ export const QUESTION_KINDS: { value: QuestionKind; label: string }[] = [
   { value: "date", label: "Date" },
   { value: "yesno", label: "Yes or No" },
   { value: "email", label: "Email" },
+  { value: "phone", label: "Phone Number" },
+  { value: "profile", label: "Profile" },
 ];
 
-const COLUMN_FOR: Record<QuestionKind, Exclude<AddableChoice, "formula">> = { words: "string", choice: "choice", number: "number", date: "date", yesno: "boolean", email: "email" };
+const COLUMN_FOR: Record<QuestionKind, Exclude<AddableChoice, "formula">> = { words: "string", choice: "choice", number: "number", date: "date", yesno: "boolean", email: "email", phone: "phone", profile: "profile" };
 
-/** A question being written. `choices`: the options of a choice, separated by commas. */
+/** A question being written. `choices`: the options of a choice, separated by commas. `services`: where a profile may be, in order. */
 export interface QuestionDraft {
   kind: QuestionKind;
   words: string;
   choices: string;
+  services: readonly ProfileService[];
 }
 
-export const NEW_QUESTION: QuestionDraft = { kind: "words", words: "", choices: "" };
+export const NEW_QUESTION: QuestionDraft = { kind: "words", words: "", choices: "", services: [] };
 
 /**
  * The column a new question makes: its title the words asked, its key made from
- * them. Null until there are words, and, for a choice, an option.
+ * them. Null until there are words, and, for a choice, an option, or for a
+ * profile, a service.
  */
 export function questionField(draft: QuestionDraft, schema: TableSchema): Field | null {
   const choices = [...new Set(draft.choices.split(/[,\n]/).map((c) => c.trim()).filter(Boolean))];
   if (draft.kind === "choice" && choices.length === 0) return null;
+  if (draft.kind === "profile" && draft.services.length === 0) return null;
   const existing = new Set(["id", ...schema.fields.map((f) => f.name)]);
   const { field } = newField({ name: draft.words, type: COLUMN_FOR[draft.kind], existing, fields: schema.fields });
   if (!field) return null;
   const made = field.name.length > NAME_LENGTH ? { ...field, name: fieldKey(shortened(field.name), existing), title: draft.words.trim() } : field;
+  if (draft.kind === "profile") return { ...made, profiles: [...draft.services] };
   return draft.kind === "choice" ? { ...made, categories: choices } : made;
 }
 
@@ -774,8 +780,11 @@ export function formTextPatch(view: View, key: FormTextKey, value: string): Part
   return { form: withSaid(view.form, key, value) };
 }
 
-/** How the form asks `question`: its wording, help, or that it must be answered. */
-export function questionWordsPatch(view: View, question: string, words: { label?: string; help?: string; required?: boolean }): Partial<View> {
+/** Said with the country of a question's phone number. */
+export const COUNTRY_NOTE = "For a number typed without its country’s code.";
+
+/** How the form asks `question`: its wording, help, that it must be answered, or the country of a phone number. */
+export function questionWordsPatch(view: View, question: string, words: { label?: string; help?: string; required?: boolean; country?: string }): Partial<View> {
   let asked = view.form?.questions?.[question];
   for (const [key, value] of Object.entries(words)) asked = withSaid(asked, key, value);
   return { form: withSaid(view.form, "questions", withSaid(view.form?.questions, question, asked)) };
