@@ -93,7 +93,7 @@ describe("choices on Linux", () => {
   it("several choices are ticked in a list of pills in their colours", async () => {
     await render(<EditableCell field={tags} value={["won"]} onCommit={() => {}} />);
     const shown = ((await screen.findAllByText("Won"))[0]! as Gtk.Label).getCssClasses();
-    await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON)).find((b) => b instanceof Gtk.MenuButton)!);
+    ((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON)).find((b) => b instanceof Gtk.MenuButton) as Gtk.MenuButton).popup();
     const listed = (await screen.findAllByRole(Gtk.AccessibleRole.CHECKBOX)).map((b) => labelsIn(b)[0]!);
     expect(listed.map((l) => l.getLabel())).toEqual(["Won", "Lost"]);
     expect(listed[0]!.getCssClasses()).toEqual(shown);
@@ -111,5 +111,18 @@ describe("choices on Linux", () => {
       const found = await dots();
       expect([found.get("Won"), found.get("Red"), found.get("Choose…")]).toEqual([2, 2, 1]);
     });
+  });
+
+  it("the one chosen is ticked in the list, and the tick goes with the choice", async () => {
+    const view = { id: "v", name: "All", layout: "table", filter: [{ field: "stage", operator: "eq", value: "won" }] } as unknown as View;
+    await render(<ViewSettings view={view} schema={{ fields: [stage] } as TableSchema} onChange={() => {}} onClose={() => {}} />);
+    const down = (await screen.findAllByRole(Gtk.AccessibleRole.COMBO_BOX)).find((w) => w instanceof Gtk.DropDown && labelsIn(w).some((l) => l.getLabel() === "Won")) as Gtk.DropDown;
+    await userEvent.click(down);
+    // Those with something after their name: the list's, not the button's.
+    const ticked = () => labelsIn(down).filter((l) => l.getNextSibling() instanceof Gtk.Image && l.getNextSibling()!.getOpacity() === 1).map((l) => l.getLabel());
+    await waitFor(() => expect(labelsIn(down).map((l) => l.getLabel())).toContain("Lost"));
+    await waitFor(() => expect(ticked()).toEqual(["Won"]));
+    down.setSelected(2);
+    await waitFor(() => expect(ticked()).toEqual(["Lost"]));
   });
 });
