@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import type { FormDefinition, FormField } from "@workspace.sh/table-core";
 import { EMPTY_FORM } from "./formFill";
-import { formInformation, INFORMATION, nameInWords, type AnswerFactsOf } from "./formInformation";
+import { formInformation, INFORMATION, nameInWords, type AnswerFactsOf, type InformationRow } from "./formInformation";
 import { formPictureOf, questionsOnly } from "./formPicture";
 import { FORM_WORDS, formFormat } from "./formWords";
 
@@ -17,16 +17,25 @@ const form: FormDefinition = {
 };
 const facts: AnswerFactsOf = ({ who, contact }) => ({ where: `To ${who ?? "them"}.`, can: `Ask ${contact ?? "them"}.` });
 const told = (f: FormDefinition, given: { facts?: AnswerFactsOf; preview?: boolean } = { facts }) => formInformation(f, { words: FORM_WORDS, format: formFormat("en-GB"), ...given });
+/** Rows as they're read, without their icons. */
+const read = (rows: readonly InformationRow[]) => rows.map(({ icon: _icon, ...row }) => row);
 const all = (f: FormDefinition) => JSON.stringify(told(f));
 
 test("by the start: who's asking, why, and which personal details it asks for", () => {
-  assert.deepEqual(told(form).start, [{ label: "Who’s asking", text: "Example Studio" }, { label: "Why", text: "To choose who to invite first." }, { text: "This form asks for your name and email address." }]);
+  assert.deepEqual(read(told(form).start), [{ label: "Who’s asking", text: "Example Studio" }, { label: "Why", text: "To choose who to invite first." }, { text: "Your name and email address are asked for, but you can leave them out." }]);
+});
+
+test("a personal detail that has to be given is never said to be one that can be left out", () => {
+  const must = (more: Partial<FormField>) => told({ ...form, fields: [ask("mail", { personal: "email", ...more })] }).start.at(-1)!.text;
+  assert.equal(must({}), "Your email address is asked for, but you can leave it out.");
+  assert.equal(must({ required: true }), "This form asks for your email address.");
+  assert.equal(must({ required_when_asked: true }), "This form asks for your email address.");
 });
 
 test("the rest is theirs, then the app's, each said to be whose it is", () => {
   const [theirs, ours] = told(form).groups;
   assert.equal(theirs!.title, "What Example Studio says");
-  assert.deepEqual(theirs!.rows, [
+  assert.deepEqual(read(theirs!.rows), [
     { label: "Who’s asking", text: "Example Studio" },
     { label: "Contact", text: "hello@example.org", opens: "mailto:hello@example.org" },
     { label: "Why", text: "To choose who to invite first." },
@@ -35,14 +44,14 @@ test("the rest is theirs, then the app's, each said to be whose it is", () => {
   ]);
   assert.equal(ours!.title, "What happens to your answers");
   assert.equal(ours!.note, "Added to every form automatically, not written by Example Studio.");
-  assert.deepEqual(ours!.rows.map((r) => r.text), ["To Example Studio.", "Ask hello@example.org.", "This form asks for your name and email address."]);
+  assert.deepEqual(ours!.rows.map((r) => r.text), ["To Example Studio.", "Ask hello@example.org.", "Your name and email address are asked for, but you can leave them out."]);
 });
 
 test("nothing is claimed of the answers where the host doesn't say, and a preview says when it will be", () => {
   assert.deepEqual(told(form, {}).groups.map((g) => g.title), ["What Example Studio says"]);
   assert.deepEqual(told(form, { preview: true }).groups[1]!.rows, [{ text: FORM_WORDS.information.addedWhenShared }]);
   const { about: _a, retain: _r, ...bare } = form;
-  assert.deepEqual(told({ ...bare, fields: [ask("tea")] }, {}), { start: [], title: FORM_WORDS.information.title, groups: [] });
+  assert.deepEqual(told({ ...bare, fields: [ask("tea")] }, {}), { start: [], title: FORM_WORDS.information.title, more: FORM_WORDS.information.more, inside: FORM_WORDS.information.insideAnswers, groups: [] });
   // With nothing written, it's still said where answers go.
   assert.deepEqual(told(bare).groups.map((g) => g.rows[0]!.text), ["To them."]);
 });
@@ -55,14 +64,14 @@ test("what a stranger wrote can't pass for the app's words, run or go anywhere b
   const said = told(odd);
   assert.ok(!all(odd).includes('"opens"'));
   assert.equal(said.start[0]!.text, "Example What happens to your answers");
-  assert.deepEqual(told({ ...odd, about: { contact: "javascript:alert(1)" } }).groups[1]!.rows[1], { label: "What you can do", text: "Ask them." });
+  assert.deepEqual(read(told({ ...odd, about: { contact: "javascript:alert(1)" } }).groups[1]!.rows)[1], { label: "What you can do", text: "Ask them." });
 });
 
 test("a native form has it folded above Send, by the start a way to it, and still there once it's sent; a sheet of questions has neither", () => {
   const picture = (more: Partial<Parameters<typeof formPictureOf>[0]> = {}) => formPictureOf({ form, state: EMPTY_FORM, check: () => [], words: FORM_WORDS, locale: "en-GB", canSubmit: true, facts, ...more });
   const p = picture();
   assert.equal(p.start!.lines.length, 3);
-  assert.deepEqual(p.start!.link, { to: INFORMATION, label: "About this form and your answers" });
+  assert.deepEqual(p.start!.link, { to: INFORMATION, label: "More about this form" });
   assert.deepEqual([p.information!.open, p.information!.at, p.information!.back], [false, "#_about", undefined]);
   const came = picture({ opened: new Set([INFORMATION]), trail: [{ from: "", to: INFORMATION }] });
   assert.equal(came.information!.open, true);

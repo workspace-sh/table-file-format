@@ -8,7 +8,7 @@ import { type BundleChange, diffBundle, filesOfFolder, parseEditLog, readTableAr
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { TableFile } from "@workspace.sh/table-gtk/embed";
-import { mkdirSync, chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -147,6 +147,47 @@ describe("a single-file .table as a document, on Linux", () => {
     expect(await companiesIn(file)).not.toContain("Atlas Shipping");
     await waitFor(() => expect(screen.queryByText(said)).toBeNull());
   }, 90_000);
+
+  it("left with edits that couldn't be saved, and opened again: still said, and saved when tried again", async () => {
+    await show();
+    await screen.findAllByText("Atlas Freight");
+    chmodSync(file, 0o444);
+    await rename("Atlas Freight", "Atlas Shipping");
+    await waitFor(() => screen.findByText("Your changes aren’t saved yet"), { timeout: 15000 });
+    await cleanup();
+    await show();
+    await screen.findAllByText("Atlas Shipping");
+    await screen.findByText("Your changes aren’t saved yet");
+    expect(await companiesIn(file)).not.toContain("Atlas Shipping");
+    // Still not writable: it goes on saying so.
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Try Again" }));
+    await screen.findByText("Your changes aren’t saved yet");
+    chmodSync(file, 0o644);
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Try Again" }));
+    await waitFor(async () => expect(await companiesIn(file)).toContain("Atlas Shipping"), { timeout: 15000 });
+    await waitFor(() => expect(screen.queryByText("Your changes aren’t saved yet")).toBeNull());
+  }, 60_000);
+
+  it("moved by the sync just after it's opened at its new place: shown once it's there, with what couldn't be saved", async () => {
+    const was = file;
+    await show();
+    await screen.findAllByText("Atlas Freight");
+    chmodSync(file, 0o444);
+    await rename("Atlas Freight", "Atlas Shipping");
+    await waitFor(() => screen.findByText("Your changes aren’t saved yet"), { timeout: 15000 });
+    await cleanup();
+    file = join(dir, "clients.table");
+    await show();
+    await screen.findByText(/isn’t there any more/);
+    await syncedSingleFiles.move(was, file, async () => renameSync(was, file));
+    await screen.findAllByText("Atlas Shipping");
+    await screen.findByText("Your changes aren’t saved yet");
+    expect(readdirSync(dir).filter((name) => name.endsWith(".table"))).toEqual(["clients.table"]);
+    chmodSync(file, 0o644);
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Try Again" }));
+    await waitFor(async () => expect(await companiesIn(file)).toContain("Atlas Shipping"), { timeout: 15000 });
+    expect(readdirSync(dir).filter((name) => name.endsWith(".table"))).toEqual(["clients.table"]);
+  }, 60_000);
 
   it("a history that can't be written, though the table is: said once, and written when the window is come back to", async () => {
     await show();

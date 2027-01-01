@@ -16,6 +16,7 @@ export type { DisplaySettings } from "./DisplaySettings";
 export { CalendarRangeInBar, OptionsInBar, AskedOfViewContext, useAskedOfView, type AskedOfView, calendarRange, remember, remembered, setCalendarRange, setViewMemory, tableViewKey, useCalendarRange, type CalendarRangeName, type ViewMemory } from "./viewMemory";
 export { Hinted } from "./FieldHint";
 export { AttachmentsProvider, isImageFile, type AttachmentUrl } from "./Attachments";
+export { Icon, type IconName } from "./internal/Icon";
 export { PortalHost } from "./internal/PortalHost";
 export { PlatformControlsProvider, usePlatformControls } from "./PlatformControls";
 export type { PageEditorProps } from "./controlSlots";

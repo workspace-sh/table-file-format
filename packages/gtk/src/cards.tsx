@@ -20,7 +20,6 @@ import {
   galleryLayout,
   groupedRows,
   pillFor,
-  rowTitle,
   visibleFields,
   type ViewProps,
   columnLabel,
@@ -38,6 +37,7 @@ import { CellValue } from "./CellValue.js";
 import { dragRow, dropRow } from "./drag.js";
 import { styles, tintClass, useDark } from "./theme.js";
 import { useRowColors } from "./rowColors.js";
+import { useRowTitles } from "./rowTitles.js";
 import { CardMenu, useCardMenus, type CardViewProps } from "./RowMenu.js";
 import { bottomIn, childAt, drawnOf, useEmbedded, useEmbeddedScroller, viewMargins } from "./embedded.js";
 
@@ -87,12 +87,13 @@ function CardFields({ row, fields, fieldMap, relatedTables, onOpenRelation }: Ca
 
 function Card({ row, fields, fieldMap, relatedTables, onOpenRelation, titled = true, hasBody }: CardProps) {
   const [titleField, ...rest] = fields;
+  const titleOf = useRowTitles(fieldMap, relatedTables);
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={4}>
       {titled && titleField ? (
         <GtkBox spacing={6}>
           {/* The badge follows the title, as on the web's card: the title takes only the room its words need, up to the card's. */}
-          <GtkLabel label={rowTitle(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.cardTitle]} tooltipText={rowTitle(row, titleField)} />
+          <GtkLabel label={titleOf(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.cardTitle]} tooltipText={titleOf(row, titleField)} />
           {hasBody ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
         </GtkBox>
       ) : null}
@@ -413,6 +414,7 @@ export function GalleryView(props: CardViewProps) {
   const heroField = view.gallery_field;
   const fields = cardFields(view, schema, heroField);
   const fieldMap = fieldsByName(schema);
+  const titled = useRowTitles(fieldMap, relatedTables);
   // Every picture on the web the cards lead with, so one question can cover them all.
   const webPictures = heroField ? rows.flatMap((r) => (isWebPicture(r[heroField]) ? [(r[heroField] as string).trim()] : [])) : [];
   // The gallery's width, less its margins, from the scroller's own page.
@@ -460,12 +462,12 @@ export function GalleryView(props: CardViewProps) {
           // every card is the same width and lines up with the one above.
           <GtkBox key={line[0]?.id ?? "add"} spacing={GALLERY_GAP} homogeneous>
             {line.map((row) => {
-              const excerpt = bodyExcerpt(bodies?.[row.id], fields[0] ? rowTitle(row, fields[0]) : undefined);
+              const excerpt = bodyExcerpt(bodies?.[row.id], fields[0] ? titled(row, fields[0]) : undefined);
               return (
                 <CardMenu key={row.id} {...menus.of(row.id)}>
                   <CardButton tint={tintClass(colorsOf(row).row, dark)} onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined} cardRef={keys.cardRef(row.id)} onKey={keys.onKey(row.id)}>
                     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-                      {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={rowTitle(row, heroField)} name={fields[0] ? rowTitle(row, fields[0]) : ""} remoteImages={remoteImages} all={webPictures} /> : null}
+                      {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={titled(row, heroField)} name={fields[0] ? titled(row, fields[0]) : ""} remoteImages={remoteImages} all={webPictures} /> : null}
                       <Card
                         row={row}
                         fields={fields}
@@ -514,6 +516,7 @@ export function ListView(props: CardViewProps) {
   const fields = visibleFields(view, schema);
   const [titleField, ...secondary] = fields;
   const fieldMap = fieldsByName(schema);
+  const titled = useRowTitles(fieldMap, relatedTables);
   const everyRow = groupedRows(view, rows, schema);
   // Embedded and cut to a count, only the first rows are drawn.
   const listed = everyRow.slice(0, drawnOf(embedded, embedded?.rows, everyRow.length));
@@ -572,7 +575,7 @@ export function ListView(props: CardViewProps) {
                 {/* The title at the start, with its page's badge; what else the list shows at the end, quieter. */}
                 <GtkBox spacing={16}>
                   <GtkBox spacing={6} hexpand>
-                    <GtkLabel label={rowTitle(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.listTitle]} tooltipText={rowTitle(row, titleField)} />
+                    <GtkLabel label={titled(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.listTitle]} tooltipText={titled(row, titleField)} />
                     {bodies?.[row.id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
                   </GtkBox>
                   {secondary.map((name) => (

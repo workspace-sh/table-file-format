@@ -34,6 +34,7 @@ export { rowLayout, type RowLayout, type RowMark } from "./rowLayout";
 export { isImmediate, useViewFacts, useViewWindow, VIEW_PAGE, type ViewFacts } from "./useViewRows";
 export { addDays, agendaDays, calendarEntries, daysBetween, dayTimeline, entriesOn, hiddenOnDay, hourWindow, isTimed, monthStart, moveEntry, pickerYears, resizeEntry, retimeEntry, stepRange, weekDays, weekSegments, type CalendarEntry, type TimedEntry, type WeekSegment } from "./calendar";
 export * from "./formFill";
+export * from "./formSteps";
 export { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, plainParagraphs, troubleWords, type DurationUnit, type FormFormat, type FormRun, type FormWords } from "./formWords";
 export { formInformation, INFORMATION, nameInWords, personalDetails, rowWords, type AnswerFacts, type AnswerFactsOf, type Asker, type FormInformation, type InformationRow } from "./formInformation";
 // A form as a platform draws it with its own controls (SwiftUI, AppKit, GTK): what's on screen, and what is done in it.

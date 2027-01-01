@@ -384,6 +384,9 @@ export interface View {
 }
 
 /** A form view's own settings (SPEC section 4, "Forms"; D69). Its `fields` are the view's. */
+/** How a form is shown, other than on one page (SPEC section 4, `pages`). */
+export type FormPages = "sections" | "questions";
+
 export interface ViewForm {
   /** The form's heading; the view's name when absent. */
   title?: string;
@@ -399,6 +402,8 @@ export interface ViewForm {
   max_answers?: number;
   /** An entry through the form's links needs the app's stronger check against spam too. */
   extra_check?: boolean;
+  /** Shown a section or a question at a time; on one page when absent. Only how it's shown. */
+  pages?: FormPages;
   /** A datetime with an offset, after which the form takes no entries. */
   closes?: string;
   /** Markdown: what a person agrees to by sending an entry. */

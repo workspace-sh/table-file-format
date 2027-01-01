@@ -3,6 +3,7 @@
 
 import { ScrollView } from "react-native";
 import { html, css } from "react-strict-dom";
+import { Icon } from "@workspace.sh/table-ui";
 import { groupsOf, type TablesListProps } from "./tablesList.types";
 
 export function TablesList({ tree, active, onChoose, onNewTable, onClose, unavailable }: TablesListProps) {
@@ -23,7 +24,7 @@ export function TablesList({ tree, active, onChoose, onNewTable, onClose, unavai
                 style={[styles.row, i > 0 && styles.rowRule]}
               >
                 <html.span dir="auto" style={[styles.rowTitle, t.key === active && styles.rowTitleOn]}>{t.title}</html.span>
-                <html.span style={styles.rowCount}>{t.key === active ? "✓" : String(t.rowCount)}</html.span>
+                {t.key === active ? <Icon name="check" tint="link" /> : <html.span style={styles.rowCount}>{String(t.rowCount)}</html.span>}
               </html.button>
             ))}
             <html.button

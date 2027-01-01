@@ -12,14 +12,15 @@ import * as Pango from "@gtkx/gi/pango";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
 import { keptForLonger, keptOf, bundleOf, bundleTables, derive, erasing, filteredRows, floodedForm, formTables, heardFrom, isGone, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, whyNot, writingAfter, type Confirm, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
-import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
+import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, notSavedOf, onTableArrived, onTableSaving, packSingleFile, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable, useUntilErased } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
 import { addressedView, formQuestionList, newId, parseAddress, type Fix, type ParsedTable } from "@workspace.sh/table-core";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { resolve } from "node:path";
 
 import { useCellFiles } from "./cellFiles.js";
 import { ChooseLayout } from "./ChooseLayout.js";
@@ -159,6 +160,10 @@ function Opened({
   const files = writingAfter(embedFiles, ({ bundle, tables }) => saveIndexed.current([bundle], tables));
   const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
   useShowsSingleFiles(shown.library);
+  // Edits from before it was opened, which still can't be saved: in its folder, and shown, though nothing has been changed here.
+  const single = shown.library.singleFiles?.[bundleOf(shown.key)];
+  const from = shown.library.paths[bundleOf(shown.key)];
+  const before = useSyncExternalStore(onTableSaving, () => (single === undefined ? null : notSavedOf(single)));
   /** A single file changed elsewhere: the edits kept as a copy beside it or let go, and either way it's read again. */
   const settleElsewhere = (file: string, how: "copy" | "discard") => {
     void (how === "copy" ? keepSingleFileEdits(file) : discardSingleFileEdits(file)).then(onReadAgain, (error: unknown) =>
@@ -344,6 +349,7 @@ function Opened({
         controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}
       >
         {saving.kind !== "failed" ? null : saving.changedElsewhere ? <ChangedElsewhereBar file={saving.changedElsewhere} onAnswer={settleElsewhere} /> : <NotSavedBar message={saving.message} onTryAgain={() => void flush()} />}
+        {saving.kind !== "failed" && before?.kept && from !== undefined ? <NotSavedBar message={whyNot(before.error)} onTryAgain={() => void packSingleFile(from).catch(() => {})} /> : null}
         <GtkBox spacing={8} marginStart={12} marginEnd={12} marginTop={6} marginBottom={6}>
           {keys.length > 1 || !lookOnly ? (
             <TablesMenu
@@ -537,6 +543,9 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path, reading]);
+  // Looked for before it was moved here (renamed while open): read once it has come.
+  const shown = read?.kind === "shown";
+  useEffect(() => (shown ? undefined : onTableArrived((at) => at === resolve(path) && setReading((n) => n + 1))), [path, shown]);
   if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} erase={erase} keepsLonger={keepsLonger} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;

@@ -7,6 +7,7 @@
 import { Alert, Linking } from "react-native";
 import { html, css } from "react-strict-dom";
 import { ASK_BEFORE_OPENING, linkOpening, type CellLinkProps } from "./cellLinkParts";
+import { Icon } from "./Icon";
 
 export type { CellLinkProps } from "./cellLinkParts";
 
@@ -23,7 +24,7 @@ export function CellLink({ href, onOpen, label, style, children }: CellLinkProps
         }}
         style={styles.open}
       >
-        ↗
+        <Icon name="leaves" size={15} tint="link" />
       </html.button>
     </html.div>
   );

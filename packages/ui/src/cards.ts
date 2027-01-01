@@ -2,9 +2,10 @@
 // which cards go where, and where one lands when it's moved. What every
 // renderer of them needs, with no renderer in it.
 
-import { applyGroup, enumOptions, enumValues, type Field, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
+import { applyGroup, enumOptions, enumValues, type Field, type ParsedTable, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
 
-import { EMPTY_GROUP, formatValue, visibleFields } from "./display";
+import { shownText } from "./cellCopy";
+import { describeCell, EMPTY_GROUP, formatValue, visibleFields } from "./display";
 
 /** A board's columns: the group field, its column keys in order, and each column's rows. */
 export interface BoardColumns {
@@ -119,9 +120,19 @@ export function galleryLayout(containerWidth: number): { perRow: number; cardWid
   return { perRow, cardWidth: Math.floor((containerWidth - (perRow - 1) * GALLERY_GAP) / perRow) };
 }
 
-/** A card's or chip's title: its first field's value, or its id. */
-export function rowTitle(row: Row, titleField: string | undefined): string {
-  return titleField ? formatValue(row[titleField]) : row.id;
+/** What says how a row's title field is shown: the field itself, the reader's settings, and the tables it may link to. */
+export interface TitleShown {
+  field: Field | undefined;
+  display: Parameters<typeof describeCell>[2];
+  relatedTables?: Record<string, ParsedTable> | undefined;
+}
+
+/** What a row is called, on a card, in a menu or by the cell being edited: its first field as its cell shows it (a choice's label, never its stored value), or its id. */
+export function rowTitle(row: Row, titleField: string | undefined, as?: TitleShown): string {
+  if (!titleField) return row.id;
+  const value = row[titleField];
+  if (as) return shownText(describeCell(as.field, value, as.display, as.relatedTables));
+  return Array.isArray(value) && value.length > 0 ? value.map((item) => formatValue(item)).join(", ") : formatValue(value);
 }
 
 // ─── Calendar ──────────────────────────────────────────────────────────

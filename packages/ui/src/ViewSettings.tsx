@@ -45,7 +45,11 @@ import {
   type TextDraft,
   columnWords,
   conditionFor,
+  FORM_PAGES,
   FORM_TEXTS,
+  formPagesNote,
+  formPagesOf,
+  formPagesPatch,
   formTextPatch,
   formTextPlaceholder,
   questionWordsPatch,
@@ -104,6 +108,7 @@ import { CHART_BUCKETS, CHART_TYPES, chartBucket, chartType } from "./chart";
 
 export type { ViewSettingsProps } from "./viewEdit";
 import type { ViewSettingsProps } from "./viewEdit";
+import { Icon } from "./internal/Icon";
 
 
 /** A form's questions and its text, as they're listed, and changing them. */
@@ -387,8 +392,9 @@ export function ViewSettings({
 
       {opened && (
         <>
-          <html.button style={styles.add} onClick={() => setEditing(null)}>
-            ← Questions
+          <html.button style={[styles.add, styles.withIcon]} onClick={() => setEditing(null)}>
+            <Icon name="back" size={13} />
+            <html.span>Questions</html.span>
           </html.button>
           <html.span style={styles.section}>{questionLabel(view, opened)}</html.span>
           <FieldRow label="Wording">
@@ -444,8 +450,9 @@ export function ViewSettings({
 
       {openedText && (
         <>
-          <html.button style={styles.add} onClick={() => setEditingText(null)}>
-            {openedAbout ? "← About this form" : "← Questions"}
+          <html.button style={[styles.add, styles.withIcon]} onClick={() => setEditingText(null)}>
+            <Icon name="back" size={13} />
+            <html.span>{openedAbout ? "About this form" : "Questions"}</html.span>
           </html.button>
           <html.span style={styles.section}>{sectionName(openedText)}</html.span>
           <Rows rows={copying.rows} />
@@ -496,8 +503,9 @@ export function ViewSettings({
 
       {openedAbout && !openedText && (
         <>
-          <html.button style={styles.add} onClick={() => setAboutOpen(false)}>
-            ← Questions
+          <html.button style={[styles.add, styles.withIcon]} onClick={() => setAboutOpen(false)}>
+            <Icon name="back" size={13} />
+            <html.span>Questions</html.span>
           </html.button>
           {aboutSections({ view, onChange, openText: setEditingText, older }).map((section) => (
             <Fragment key={section.id}>
@@ -522,10 +530,10 @@ export function ViewSettings({
               count > 1 && (
                 <>
                   <html.button style={[styles.remove, i === 0 && styles.off]} aria-label={`Move ${words} earlier`} disabled={i === 0} onClick={() => move(i - 1)}>
-                    ↑
+                    <Icon name="up" />
                   </html.button>
                   <html.button style={[styles.remove, i === count - 1 && styles.off]} aria-label={`Move ${words} later`} disabled={i === count - 1} onClick={() => move(i + 1)}>
-                    ↓
+                    <Icon name="down" />
                   </html.button>
                 </>
               );
@@ -536,7 +544,7 @@ export function ViewSettings({
                   <html.span style={styles.check}>{words}</html.span>
                   <html.span style={styles.note}>Text</html.span>
                   <html.button style={styles.remove} aria-label={`Edit ${words}`} onClick={() => setEditingText(line.section.id)}>
-                    ✎
+                    <Icon name="edit" />
                   </html.button>
                   {arrows(words)}
                 </html.div>
@@ -560,7 +568,7 @@ export function ViewSettings({
                 {lines.refused === name && <html.span style={styles.note}>{ONE_QUESTION}</html.span>}
                 {!q.cannot && (
                   <html.button style={styles.remove} aria-label={`Edit ${words}`} onClick={() => setEditing(name)}>
-                    ✎
+                    <Icon name="edit" />
                   </html.button>
                 )}
                 {arrows(words)}
@@ -636,6 +644,10 @@ export function ViewSettings({
             </html.div>
           )}
 
+          <FieldRow label="Show">
+            <Select value={formPagesOf(view)} options={[...FORM_PAGES]} onChange={(picked) => onChange(formPagesPatch(view, picked))} style={styles.input} />
+          </FieldRow>
+          <html.span style={styles.note}>{formPagesNote(view)}</html.span>
           <html.span style={styles.section}>Words</html.span>
           {FORM_TEXTS.map((text) => (
             <Fragment key={text.key}>
@@ -754,15 +766,15 @@ export function ViewSettings({
           {sorts.length > 1 && (
             <>
               <html.button style={[styles.remove, i === 0 && styles.off]} aria-label="Sort earlier" disabled={i === 0} onClick={() => setSorts(moveSort(sorts, i, i - 1))}>
-                ↑
+                <Icon name="up" />
               </html.button>
               <html.button style={[styles.remove, i === sorts.length - 1 && styles.off]} aria-label="Sort later" disabled={i === sorts.length - 1} onClick={() => setSorts(moveSort(sorts, i, i + 1))}>
-                ↓
+                <Icon name="down" />
               </html.button>
             </>
           )}
           <html.button style={styles.remove} aria-label="Remove sort" onClick={() => setSorts(sorts.filter((_, j) => j !== i))}>
-            ×
+            <Icon name="close" />
           </html.button>
         </html.div>
       ))}
@@ -855,7 +867,7 @@ export function ViewSettings({
       <html.div style={styles.row}>
         <html.span style={styles.heading}>View settings</html.span>
         <html.button style={styles.close} onClick={done} aria-label="Close view settings">
-          ×
+          <Icon name="close" />
         </html.button>
       </html.div>
       {body}
@@ -876,7 +888,7 @@ const LINKING: ReadonlySet<string> = new Set(["description", "consent"]);
 /** What a link's row says it goes to. */
 const goesTo = (sections: readonly ViewFormSection[], id: string) => {
   const section = sections.find((s) => s.id === id);
-  return `→ ${section ? sectionName(section) : "text that isn’t there"}`;
+  return `goes to ${section ? sectionName(section) : "text that isn’t there"}`;
 };
 
 /** A field's links, each in words with a way to take it off, and making one: nothing of how they're written. */
@@ -895,7 +907,7 @@ function Links({ field, markdown, view, not, draft, onDraft, onChange }: { field
             “{link.words}” {goesTo(all, link.to)}
           </html.span>
           <html.button style={styles.remove} aria-label={`Remove the link on ${link.words}`} onClick={() => onChange(unlinkAt(markdown, i))}>
-            ×
+            <Icon name="close" />
           </html.button>
         </html.div>
       ))}
@@ -1002,9 +1014,9 @@ function Rows({ rows }: { rows: readonly SettingsRow[] }) {
             );
           case "link":
             return (
-              <html.button key={row.id} style={styles.add} onClick={row.onPress}>
-                {row.label}
-                {row.value ? ` (${row.value})` : ""} →
+              <html.button key={row.id} style={[styles.add, styles.withIcon]} onClick={row.onPress}>
+                <html.span>{row.value ? `${row.label} (${row.value})` : row.label}</html.span>
+                <Icon name="next" size={13} />
               </html.button>
             );
           case "action":
@@ -1264,7 +1276,7 @@ function viewSettingsSections({
   if (view.layout === "form") {
     const personalSaid = personalNote(view, schema);
     if (onAbout) sections.push({ id: "about", title: "What People Are Told", ...(personalSaid ? { footer: personalSaid } : {}), rows: aboutRows(view, schema, () => onAbout(true)) });
-    sections.push(questionSection(), wordsSection());
+    sections.push(questionSection(), { id: "pages", footer: formPagesNote(view), rows: [choice("form-pages", "Show", formPagesOf(view), [...FORM_PAGES], (picked) => onChange(formPagesPatch(view, picked)))] }, wordsSection());
   }
   function wordsSection(): SettingsSection {
     return {
@@ -1705,7 +1717,7 @@ function FilterRow({
           />
         ))}
       <html.button style={styles.remove} aria-label="Remove filter" onClick={onRemove}>
-        ×
+        <Icon name="close" />
       </html.button>
     </html.div>
   );
@@ -1772,6 +1784,8 @@ const styles = css.create({
     cursor: "pointer",
     color: { default: "#6e6e73", "@media (prefers-color-scheme: dark)": "#8a8a93" },
   },
+  /** An icon beside its words. */
+  withIcon: { display: "flex", flexDirection: "row", alignItems: "center", columnGap: 4 },
   /** A button that can't act here (the first sort can't go earlier). */
   off: { opacity: 0.3, cursor: "default" },
   remove: {

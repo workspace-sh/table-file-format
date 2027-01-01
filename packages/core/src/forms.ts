@@ -8,7 +8,7 @@ import { call, formulaEngineSet } from "./engine.js";
 import { withFieldIds } from "./fieldIds.js";
 import { newId } from "./id.js";
 import { heldEntries } from "./held.js";
-import type { AgreedWording, ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
+import type { AgreedWording, FormPages, ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
 import { valueMessage, type ValueProblem } from "./validator.js";
 
 /** One field as a form asks for it: what a person filling it in is given, and nothing else of the table. */
@@ -97,6 +97,8 @@ export interface FormDefinition {
   retain_longer?: string;
   /** An entry through a link needs the app's stronger check against spam: a page asks the person for it. */
   extra_check?: true;
+  /** Shown a section or a question at a time; on one page when absent. */
+  pages?: FormPages;
   "schema-version"?: number;
 }
 
@@ -302,12 +304,13 @@ const MOST_LONGER = 500;
 export function formDefinition(schema: TableSchema, view: View): FormDefinition {
   const definition = call<FormDefinition>("forms.definition", { schema: withFieldIds(schema), view });
   // Said of a length of time only, and in full or not at all.
-  const said = view.form?.retain_longer;
+  const { retain_longer: said, extra_check: extra, pages } = view.form ?? {};
   const longer = typeof said === "string" && definition.retain?.startsWith("P") ? said.trim() : "";
   return {
     ...definition,
     ...(longer !== "" && [...longer].length <= MOST_LONGER ? { retain_longer: longer } : {}),
-    ...(view.form?.extra_check === true ? { extra_check: true as const } : {}),
+    ...(extra === true ? { extra_check: true as const } : {}),
+    ...(pages === "sections" || pages === "questions" ? { pages } : {}),
   };
 }
 

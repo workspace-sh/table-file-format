@@ -330,6 +330,12 @@ test("a form that asks for the stronger check says so in its questions, and one 
   assert.equal("extra_check" in questions(bundleOf()), false);
 });
 
+test("a form shown a step at a time says so in its questions, and one in a way nobody knows is one page", () => {
+  for (const pages of ["sections", "questions"] as const) assert.equal(questions(bundleOf({ form: { ...signUp.form, pages } })).pages, pages);
+  assert.equal("pages" in questions(bundleOf()), false);
+  assert.equal("pages" in questions(bundleOf({ form: { ...signUp.form, pages: "cards" as never } })), false);
+});
+
 test("an entry deleted from the table isn't added again when it's sent again, whoever sends it", () => {
   const log: BundleChange[] = [];
   let bundle = bundleOf({ form: { ...signUp.form, hold: [{ filter: [{ field: "name", operator: "contains", value: "Hal" }] }] } });

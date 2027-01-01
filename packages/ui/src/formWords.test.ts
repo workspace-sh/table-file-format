@@ -87,3 +87,9 @@ test("a length of time is plural where it should be, though the device's own wor
   const said = (time: string) => formFormat("en-GB").bound("duration", time);
   assert.deepEqual(["P3M", "P1M", "P1Y", "P2Y6M", "P1DT2H"].map(said), ["3 months", "1 month", "1 year", "2 years 6 months", "1 day 2 hours"]);
 });
+
+test("a length of time is counted in words, one or many", () => {
+  const said = (iso: string, locale = "en-GB") => formFormat(locale).bound("duration", iso);
+  assert.deepEqual(["P1Y", "P3M", "P1DT2H", "P0D"].map((iso) => said(iso)), ["1 year", "3 months", "1 day 2 hours", "0 days"]);
+  assert.equal(said("P3M", "es"), "3 meses");
+});

@@ -73,12 +73,20 @@ export interface FormWords {
   /** Where a date is picked with the platform's own control, which always shows one: the switch that says one is given. */
   giveDate: Record<"date" | "time" | "datetime", string>;
   charactersLeft(left: number): string;
+  /** The same where there's only room for the count: "740/1,000". It's spoken as `charactersLeft`. */
+  charactersOf(left: number, most: number): string;
   charactersOver(over: number): string;
 
   /** What someone is told before they send (formInformation.ts). A name or a detail in these is already written as it goes in a sentence. */
   information: {
     /** Its title while it's folded, and the link to it by the start. */
     title: string;
+    /** What's inside, under its title while it's folded. */
+    inside: string;
+    /** The same, where the form doesn't say who's asking or why. */
+    insideAnswers: string;
+    /** Who's asking, as one short line by the start. */
+    askedBy(who: string): string;
     who: string;
     why: string;
     contact: string;
@@ -104,8 +112,30 @@ export interface FormWords {
     personal: string;
     details: Record<PersonalDetail, string>;
     asksFor(details: readonly string[]): string;
+    /** The same, where every one of them can be left out. */
+    mayGive(details: readonly string[]): string;
+    /** The way to all of it, from the start. */
+    more: string;
     /** In a preview, where the app doesn't know yet who will be asked. */
     addedWhenShared: string;
+  };
+
+  /** The way out of what's opened over the form. */
+  close: string;
+
+  /** A form shown a step at a time. */
+  steps: {
+    start: string;
+    next: string;
+    back: string;
+    /** "Question 4 of 9": the pages there are now, which change as follow-ups come and go. */
+    question(n: number, of: number): string;
+    section(n: number, of: number): string;
+    /** What the line across the top is, read out. */
+    progress: string;
+    /** Over the last step, and under it. */
+    last: string;
+    lastNote: string;
   };
 
   /** Above the send button: how many answers have a problem, with each listed under it. */
@@ -139,6 +169,9 @@ const characters = (n: string) => (n === "1" ? "1 character" : `${n} characters`
 export function sendLabel(form: Pick<FormDefinition, "send_label">, words: Pick<FormWords, "send">): string {
   return form.send_label?.trim() || words.send;
 }
+
+/** "name, phone number and email address". */
+const listed = (words: readonly string[], and: string) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}` : (words[0] ?? ""));
 
 export const FORM_WORDS: FormWords = {
   optional: "(optional)",
@@ -186,11 +219,15 @@ export const FORM_WORDS: FormWords = {
   localTime: "In your local time.",
   onePerLine: "Put each one on its own line.",
   giveDate: { date: "Choose a date", time: "Choose a time", datetime: "Choose a date and time" },
-  charactersLeft: (n) => (n === 1 ? "1 character left" : `${n} characters left`),
-  charactersOver: (n) => (n === 1 ? "1 character too many" : `${n} characters too many`),
+  charactersOf: (left, most) => `${left.toLocaleString("en")}/${most.toLocaleString("en")}`,
+  charactersLeft: (n) => (n === 1 ? "1 character left" : `${n.toLocaleString("en")} characters left`),
+  charactersOver: (n) => (n === 1 ? "1 character too many" : `${n.toLocaleString("en")} characters too many`),
 
   information: {
-    title: "About this form and your answers",
+    title: "About this form",
+    inside: "Who’s asking, and where your answers go",
+    insideAnswers: "Where your answers go",
+    askedBy: (who) => `Asked by ${who}`,
     who: "Who’s asking",
     why: "Why",
     contact: "Contact",
@@ -211,8 +248,23 @@ export const FORM_WORDS: FormWords = {
     can: "What you can do",
     personal: "Personal details",
     details: { name: "name", email: "email address", phone: "phone number", address: "address", birthday: "date of birth" },
-    asksFor: (details) => `This form asks for your ${details.length > 1 ? `${details.slice(0, -1).join(", ")} and ` : ""}${details.at(-1)}.`,
+    asksFor: (details) => `This form asks for your ${listed(details, "and")}.`,
+    mayGive: (details) => `Your ${listed(details, "and")} ${details.length > 1 ? "are" : "is"} asked for, but you can leave ${details.length > 1 ? "them" : "it"} out.`,
+    more: "More about this form",
     addedWhenShared: "When this form is shared, people are also told here where their answers go and what they can do about them.",
+  },
+
+  close: "Close",
+
+  steps: {
+    start: "Start",
+    next: "Next",
+    back: "Back",
+    question: (n, of) => `Question ${n} of ${of}`,
+    section: (n, of) => `Section ${n} of ${of}`,
+    progress: "How far along you are",
+    last: "That’s everything",
+    lastNote: "Send your answers, or go back to change them.",
   },
 
   summary: (n) => `${answers(n)} another look`,
@@ -398,14 +450,12 @@ function lengthWords(iso: string, locale?: string): string | null {
   const parts = /^P(?:([\d.,]+)Y)?(?:([\d.,]+)M)?(?:([\d.,]+)W)?(?:([\d.,]+)D)?(?:T(?:([\d.,]+)H)?(?:([\d.,]+)M)?(?:([\d.,]+)S)?)?$/.exec(iso);
   if (!parts) return null;
   try {
+    // English in its own words: iOS's engine writes "3 month".
+    const english = /^en\b/i.test(new Intl.NumberFormat(locale).resolvedOptions().locale);
+    const count = (n: number, unit: string) => (english ? `${new Intl.NumberFormat(locale).format(n)} ${unit}${n === 1 ? "" : "s"}` : new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(n));
     const said = (["year", "month", "week", "day", "hour", "minute", "second"] as const).flatMap((unit, i) => {
       const n = parts[i + 1];
-      if (n === undefined) return [];
-      const count = Number(n.replace(",", "."));
-      const format = new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" });
-      // The iPhone's gives every count its singular: "3 month".
-      if (/^en\b/.test(format.resolvedOptions().locale)) return [`${new Intl.NumberFormat(locale).format(count)} ${unit}${count === 1 ? "" : "s"}`];
-      return [format.format(count)];
+      return n === undefined ? [] : [count(Number(n.replace(",", ".")), unit)];
     });
     return said.length > 0 ? said.join(" ") : null;
   } catch {

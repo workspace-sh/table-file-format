@@ -14,6 +14,7 @@ import { html, css } from "react-strict-dom";
 import { measureAnchor, type AnchorRect } from "./measureAnchor";
 import { Portal } from "./Portal";
 import { ITEM_HEIGHT, placeMenu } from "./selectMenu";
+import { Icon } from "./Icon";
 
 export type { SelectHandle, SelectOption, SelectProps } from "../controlSlots";
 
@@ -130,7 +131,7 @@ export const Select = forwardRef<SelectHandle, SelectProps>(function Select(
                     onClick={() => choose(o.value)}
                     style={[styles.item, o.disabled && styles.itemDisabled]}
                   >
-                    <html.span style={styles.tick}>{o.value === value ? "✓" : ""}</html.span>
+                    <html.div style={styles.tick}>{o.value === value ? <Icon name="check" size={13} /> : null}</html.div>
                     <html.span style={[styles.itemLabel, o.disabled && styles.itemLabelDisabled]}>{o.label}</html.span>
                   </html.button>
                 ))}

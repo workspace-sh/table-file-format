@@ -7,7 +7,7 @@
 import { completeSeconds, displayOf, shownFields, shownSections, type EntryProblem, type Field, type FormDefinition, type FormField, type FormSection } from "@workspace.sh/table-core";
 
 import { dateOfStored, storedOfDate } from "./dateEntry";
-import type { DurationUnit } from "./formWords";
+import type { DurationUnit, FormWords } from "./formWords";
 import { inputHints, inputModeOf, type InputHints } from "./inputHints";
 
 /**
@@ -269,12 +269,28 @@ export function entryValues(form: FormDefinition, drafts: FormDrafts, locale?: s
   return values;
 }
 
-/** How much room is left in an answer with a limit, once it's worth saying: near the end, or past it. */
+/** The longest limit that says something of how much is wanted. Past it (a form that set none can allow 20,000) it's only a limit. */
+const WANTED = 5_000;
+
+/** What's said of that: a count from the start where there are lines to write in ("740/1,000"), and words where it's only near the end. `spoken` is how a count is read out. */
+export function roomSaid(field: FormField, left: number, words: Pick<FormWords, "charactersLeft" | "charactersOf" | "charactersOver">): { text: string; spoken: string; over: boolean } {
+  if (left < 0) return { text: words.charactersOver(-left), spoken: words.charactersOver(-left), over: true };
+  const spoken = words.charactersLeft(left);
+  const most = field.constraints.maxLength ?? 0;
+  return { text: most <= WANTED && formControl(field) === "lines" ? words.charactersOf(left, most) : spoken, spoken, over: false };
+}
+
+/**
+ * How much room is left in an answer with a limit, where it's worth saying:
+ * from the start where there are lines to write, as it says how much is
+ * wanted; and near the end, or past it, on one line.
+ */
 export function roomLeft(field: FormField, draft: FormDraft | undefined): number | null {
   const most = field.constraints.maxLength;
-  if (most === undefined || typeof draft !== "string") return null;
+  if (most === undefined || (draft !== undefined && typeof draft !== "string")) return null;
   // Characters as the check counts them: Unicode code points, not UTF-16's units.
-  const left = most - Array.from(draft.trim()).length;
+  const left = most - Array.from((draft ?? "").trim()).length;
+  if (most <= WANTED && formControl(field) === "lines") return left;
   return left <= Math.max(10, Math.min(50, Math.floor(most / 5))) ? left : null;
 }
 
@@ -326,7 +342,8 @@ export interface FormTrouble {
 }
 
 export type FormCheck = (values: Record<string, unknown>, given: { consent: boolean }) => readonly EntryProblem[];
-export type FormAnswer = { ok: true } | { ok: false; problems?: readonly EntryProblem[]; message?: string };
+/** `note`: said under the form's own thanks, where being sent isn't the whole of it (it waits on this device for another to be online). */
+export type FormAnswer = { ok: true; note?: string } | { ok: false; problems?: readonly EntryProblem[]; message?: string };
 
 export interface FormState {
   drafts: FormDrafts;
@@ -340,6 +357,8 @@ export interface FormState {
   /** What whoever receives entries said was wrong, until that answer changes. */
   refused: readonly FormTrouble[];
   phase: "filling" | "sending" | "sent";
+  /** What the host says of an entry just sent. */
+  sentNote?: string;
   /** The last try to send it failed: with the host's reason, if it gave one. */
   failed: { code: "entry.closed" | "other"; message?: string } | null;
 }
@@ -358,7 +377,7 @@ export type FormEvent =
   /** Focus left the question: what's wrong with it can be said now. */
   | { type: "leave"; at: string; unfinished?: boolean }
   /** Send was pressed and something isn't right: everything wrong is said. */
-  | { type: "tried" }
+  | { type: "tried"; /** The questions it's said of: those on one step. Absent: all of them. */ only?: readonly string[] }
   | { type: "sending" }
   | { type: "answered"; answer: FormAnswer }
   | { type: "another" };
@@ -479,12 +498,15 @@ export function formReduce(state: FormState, event: FormEvent, context: FormCont
       if (trouble.code === "value.required" && !state.typing[event.at] && !left.said[event.at]) return left;
       return { ...left, said: { ...left.said, [event.at]: trouble.code } };
     }
-    case "tried":
-      return { ...state, typing: {}, failed: null, said: Object.fromEntries(formTroubles(state, context).map((t) => [t.at, t.code])) };
+    case "tried": {
+      const { only } = event;
+      const said = Object.fromEntries(formTroubles(state, context).flatMap((t) => (!only || only.includes(t.at) ? [[t.at, t.code]] : [])));
+      return { ...state, typing: {}, failed: null, said: only ? { ...Object.fromEntries(Object.entries(state.said).filter(([at]) => !only.includes(at))), ...said } : said };
+    }
     case "sending":
       return { ...state, typing: {}, said: {}, failed: null, phase: "sending" };
     case "answered": {
-      if (event.answer.ok) return { ...EMPTY_FORM, phase: "sent" };
+      if (event.answer.ok) return { ...EMPTY_FORM, phase: "sent", ...(event.answer.note ? { sentNote: event.answer.note } : {}) };
       const problems = event.answer.problems ?? [];
       const refused = problems.flatMap((p): FormTrouble[] => {
         const at = whereOf(context.form, p);

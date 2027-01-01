@@ -181,6 +181,14 @@ test("room left is said near the limit, and past it", () => {
   assert.equal(roomLeft(ask("a", "string"), "x"), null);
   // Characters as the check counts them: an emoji is one.
   assert.equal(roomLeft(field, "😀".repeat(95)), 5);
+  // Lines to write in say how much is wanted from the start; a limit nobody would reach doesn't.
+  const long = { ...field, constraints: { maxLength: 1000 } };
+  assert.equal(formControl(long), "lines");
+  assert.equal(roomLeft(long, undefined), 1000);
+  assert.equal(roomLeft(long, "x".repeat(260)), 740);
+  const most = { ...field, constraints: { maxLength: 20_000 } };
+  assert.equal(roomLeft(most, "x"), null);
+  assert.equal(roomLeft(most, "x".repeat(19_960)), 40);
 });
 
 test("what's wrong is said once someone leaves an answer, not while they type it", () => {
@@ -315,4 +323,12 @@ test("a section sits above the question it names, and the rest follow the last o
   } as unknown as FormDefinition;
   const names = formPieces(form, askedForm(form, {}), {}).map((p) => (p.kind === "section" ? `#${p.section.id}` : p.field.name));
   assert.deepEqual(names, ["a", "#above-b", "b", "#end", "#gone"]);
+});
+
+test("what the host says of an entry just sent stays until another is begun", () => {
+  const context = { form: { id: "f", title: "Join", fields: [] }, check: () => [] };
+  const sent = formReduce({ ...EMPTY_FORM, phase: "sending" }, { type: "answered", answer: { ok: true, note: "It waits here." } }, context);
+  assert.deepEqual([sent.phase, sent.sentNote], ["sent", "It waits here."]);
+  assert.equal(formReduce(sent, { type: "another" }, context).sentNote, undefined);
+  assert.equal("sentNote" in formReduce({ ...EMPTY_FORM, phase: "sending" }, { type: "answered", answer: { ok: true } }, context), false);
 });

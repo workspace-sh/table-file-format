@@ -1182,7 +1182,7 @@ So an author who needs two choices told apart at a glance should pick from diffe
 
 **Amends** D14 (no longer parked) and builds on D17 (the file is the at-rest form of the sync op log, so the event vocabulary is one).
 
-(In files under `tables/{name}/history/` since D73.) The file is `tables/{name}/history.ndjson`, in the table's own directory because row ids are per table (D14 said "directory root"). Events are `set`, `insert`, `delete` and `page`, each carrying whole values (SPEC section 14).
+(In files under `tables/{name}/history/` since D74.) The file is `tables/{name}/history.ndjson`, in the table's own directory because row ids are per table (D14 said "directory root"). Events are `set`, `insert`, `delete` and `page`, each carrying whole values (SPEC section 14).
 
 **Whole values, not diffs.** The Workspace P2P core already keeps each revision's full contents and restores from them (`foldHistory`, `packages/core/src/documents.ts`, over an append-only Hypercore log, ADR 0003); with D17 the two should agree. A diff chain makes a reader replay every earlier line correctly, and one damaged line spoils all that follow. A hash with periodic full text can't restore the states in between, which is the point of history.
 
@@ -1825,7 +1825,27 @@ when the question is asked.
 person looking; a condition on a question fails towards asking, since an
 answer never given can't be got back.
 
-## D73: erasing, and what a delete says
+## D73: a form shown a step at a time
+
+Decided 31 Dec 2026 (#1147). A form can say it's shown a section or a
+question at a time (`form.pages`). One page stays the default.
+
+**How it's shown, and nothing else.** An entry is the same either way, so a
+form can be changed over while it's open, and a reader that doesn't know the
+key loses nothing by showing one page.
+
+**No jumps.** Survey tools with pages send people from one to another by
+their answers. A question's `when` (D72) already decides what's asked, and a
+page nobody is asked anything on is passed over.
+
+**Sections make the pages.** A form already has titled text among its
+questions, so a page needs no element of its own.
+
+**Choosing an answer doesn't go on.** Some tools go to the next question as
+soon as a choice is pressed. A slip then can't be seen, and it's a change of
+page nobody asked for (WCAG 2.2, 3.2.2). Next is pressed.
+
+## D74: erasing, and what a delete says
 
 Decided 30 Dec 2026. A row, or one field of it, can be erased for good (SPEC
 section 15). What a delete says of itself changed with it.

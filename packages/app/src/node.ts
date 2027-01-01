@@ -172,13 +172,25 @@ export function onTableSaving(listener: SavingListener): () => void {
   savingListeners.add(listener);
   return () => void savingListeners.delete(listener);
 }
+const notSaved = new Map<string, NotSaved>();
+/** What the last save of the table's file at `path` from a view failed on, with nothing saved since: null when it's saved. */
+export const notSavedOf = (path: string): NotSaved | null => notSaved.get(resolve(path)) ?? null;
 const tellSaving = (path: string, failed: NotSaved | null, copy?: string): void => {
+  if (failed === null) notSaved.delete(path);
+  else notSaved.set(path, failed);
   for (const listener of [...savingListeners]) listener(path, failed, copy);
 };
 
 const tellSaved = (path: string): void => {
   for (const listener of [...savedListeners]) listener(path);
 };
+
+const arrivedListeners = new Set<(path: string) => void>();
+/** Hear of each `.table` the sync has moved, by where it is now: for a view that looked there before it came. Returns what stops it. */
+export function onTableArrived(listener: (path: string) => void): () => void {
+  arrivedListeners.add(listener);
+  return () => void arrivedListeners.delete(listener);
+}
 
 /** Pack `file` from its working folder, whose stamp then says when: what's written there later isn't in the file yet. */
 async function pack(workDir: string, file: string): Promise<void> {
@@ -392,25 +404,19 @@ export const syncedSingleFiles = {
   async unsaved(path: string): Promise<boolean> {
     return (await editsIn(nodeFs, singleFilesHome(), resolve(path))).length > 0;
   },
-  /** The file at `from` is at `to` now, by whoever moved it: edits it hasn't got go with it, and are saved there, or are still to be. */
-  async moved(from: string, to: string): Promise<void> {
-    for (const { workDir, target } of await editsIn(nodeFs, singleFilesHome(), resolve(from))) {
-      const file = resolve(to) + target.slice(resolve(from).length);
-      const dir = workDirFor(singleFilesHome(), file);
-      await inTurn(file, () =>
-        inTurn(target, async () => {
-          if (!(await moveEdits(nodeFs, workDir, dir, file))) return;
-          // A view of it where it was writes nothing more.
-          letGo(target);
-          tellSaving(target, null);
-          await pack(dir, file).then(
-            () => tellSaving(file, null),
-            (error: unknown) => tellSaving(file, { error, kept: true }),
-          );
-        }),
-      );
-    }
+  /**
+   * Move the table at `from` to `to` with `rename`, once what's being saved into it has been: a save that ended after
+   * would put it back where it was. Edits it hasn't got go with it (`moved`).
+   */
+  async move(from: string, to: string, rename: () => Promise<void>): Promise<void> {
+    await inTurn(resolve(from), async () => {
+      await rename();
+      await carryEdits(from, to, resolve(from));
+    });
+    for (const listener of [...arrivedListeners]) listener(resolve(to));
   },
+  /** The file at `from` is at `to` now, by whoever moved it: edits it hasn't got go with it, and are saved there, or are still to be. */
+  moved: (from: string, to: string): Promise<void> => carryEdits(from, to),
 };
 
 /**
@@ -421,6 +427,25 @@ export async function removeIndexesOf(path: string): Promise<void> {
   const file = resolve(path);
   for (const dir of [file, workDirFor(singleFilesHome(), file)]) {
     if (statSync(dir, { throwIfNoEntry: false })?.isDirectory() && !(await removeIndexBeside(dir))) throw new Error(`${basename(file)}’s index is open`);
+  }
+}
+
+/** `syncedSingleFiles.moved`. `inTurnOf`: the file whose turn this already is. */
+async function carryEdits(from: string, to: string, inTurnOf?: string): Promise<void> {
+  for (const { workDir, target } of await editsIn(nodeFs, singleFilesHome(), resolve(from))) {
+    const file = resolve(to) + target.slice(resolve(from).length);
+    const dir = workDirFor(singleFilesHome(), file);
+    const carry = async () => {
+      if (!(await moveEdits(nodeFs, workDir, dir, file))) return;
+      // A view of it where it was writes nothing more.
+      letGo(target);
+      tellSaving(target, null);
+      await pack(dir, file).then(
+        () => tellSaving(file, null),
+        (error: unknown) => tellSaving(file, { error, kept: true }),
+      );
+    };
+    await inTurn(file, () => (target === inTurnOf ? carry() : inTurn(target, carry)));
   }
 }
 
