@@ -17,6 +17,14 @@ public struct SettingsOptionData: Decodable, Equatable {
   var color: String?
 }
 
+/// Who a row picks, drawn before its words: a "person", by their initials on a colour of theirs, or a figure for
+/// someone who has given no name; or a "group".
+public struct SettingsSwatchData: Decodable, Equatable {
+  var kind: String
+  var initials: String?
+  var color: String?
+}
+
 /// One row, of any kind: "text", "info", "choice", "toggle", "compound", "action", "link" or "qr".
 public struct SettingsRowData: Decodable, Equatable, Identifiable {
   var kind: String
@@ -47,6 +55,8 @@ public struct SettingsRowData: Decodable, Equatable, Identifiable {
   /// One of the settings of the switch above it: set in from it. They come and go with
   /// that switch, so the form opens and closes them in place.
   var under: Bool?
+  /// A toggle's or a link's: who it picks.
+  var swatch: SettingsSwatchData?
   /// An info's buttons, at its trailing edge; given (even empty), its value goes under its label.
   var actions: [SettingsRowData]?
 }
@@ -176,10 +186,38 @@ private struct ChoiceRow: View {
   }
 }
 
+/// A small disc of a person's colour with their initials, or a figure on grey. Not read out: the row's label is.
+private struct Swatch: View {
+  let swatch: SettingsSwatchData
+
+  var body: some View {
+    let initials = swatch.initials
+    Circle()
+      .fill(Color(nsColor: ChoiceColour.of(initials == nil ? "gray" : swatch.color ?? "gray")).gradient)
+      .frame(width: 24, height: 24)
+      .overlay {
+        if let initials {
+          Text(initials).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+        } else {
+          Image(systemName: swatch.kind == "group" ? "person.2.fill" : "person.fill").font(.system(size: 10)).foregroundStyle(.white)
+        }
+      }
+      .accessibilityHidden(true)
+  }
+}
+
 private struct RowView: View {
   let row: SettingsRowData
   var compact = false
   let send: ([String: Any]) -> Void
+
+  /// The row's label, and its value under it.
+  private var words: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(row.label ?? "").foregroundStyle(.primary)
+      if let value = row.value, !value.isEmpty { Text(value).font(.caption).foregroundStyle(.secondary) }
+    }
+  }
 
   var body: some View {
     switch row.kind {
@@ -223,9 +261,16 @@ private struct RowView: View {
         }
       } else {
         Toggle(isOn: isOn) {
-          // A second Text is the system's line under a label.
-          Text(row.label ?? "")
-          if let value = row.value, !value.isEmpty { Text(value) }
+          if let swatch = row.swatch {
+            HStack(spacing: 8) {
+              Swatch(swatch: swatch)
+              words
+            }
+          } else {
+            // A second Text is the system's line under a label.
+            Text(row.label ?? "")
+            if let value = row.value, !value.isEmpty { Text(value) }
+          }
         }
         .disabled(row.disabled == true)
       }
@@ -248,10 +293,8 @@ private struct RowView: View {
         HStack {
           // The way back to the page before: its chevron is in front and points there.
           if row.id == "back" { Image(systemName: "chevron.left").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
-          VStack(alignment: .leading, spacing: 2) {
-            Text(row.label ?? "").foregroundStyle(.primary)
-            if let value = row.value, !value.isEmpty { Text(value).font(.caption).foregroundStyle(.secondary) }
-          }
+          if let swatch = row.swatch { Swatch(swatch: swatch) }
+          words
           Spacer(minLength: 8)
           if let detail = row.detail, !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
           if row.id != "back" { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }
