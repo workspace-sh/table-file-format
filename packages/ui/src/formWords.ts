@@ -5,9 +5,9 @@
 // problem says what to do, never which rule was broken. Free of any renderer,
 // as shared.ts.
 
-import type { FormDefinition, FormField, PersonalDetail } from "@workspace.sh/table-core";
+import type { ContactDetails, FormDefinition, FormField, PersonalDetail, ProfileService } from "@workspace.sh/table-core";
 
-import { formControl, type FormTrouble } from "./formFill";
+import { formControl, namedServices, type FormTrouble } from "./formFill";
 
 export type DurationUnit = "minutes" | "hours" | "days" | "weeks" | "months" | "years";
 
@@ -68,6 +68,16 @@ export interface FormWords {
   amount: string;
   unit: string;
   units: Record<DurationUnit, string>;
+  /** Beside a profile's name or link: which service it's on. */
+  service: string;
+  chooseService: string;
+  services: Record<ProfileService, string>;
+  /** Under a question that asks for a profile: what to write. */
+  profileHint(field: FormField): string;
+  /** What's typed, as it will be sent. */
+  sentAs(value: string): string;
+  /** What to do about a profile or a phone number that can't be read as one. */
+  contact(field: FormField, why: ContactDetails): string;
   localTime: string;
   onePerLine: string;
   /** Where a date is picked with the platform's own control, which always shows one: the switch that says one is given. */
@@ -171,6 +181,61 @@ export function sendLabel(form: Pick<FormDefinition, "send_label">, words: Pick<
 /** "name, phone number and email address". */
 const listed = (words: readonly string[], and: string) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}` : (words[0] ?? ""));
 
+const SERVICES: Record<ProfileService, string> = {
+  x: "X",
+  bluesky: "Bluesky",
+  nostr: "Nostr",
+  mastodon: "Mastodon",
+  instagram: "Instagram",
+  linkedin: "LinkedIn",
+  threads: "Threads",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+  github: "GitHub",
+  signal: "Signal",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  other: "Another link",
+};
+
+/** What somebody writes for each, with an example. */
+const WRITES: Record<ProfileService, string> = {
+  x: "your name on X, like @ada, or a link to your profile",
+  bluesky: "your handle, like ada.bsky.social, or a link to your profile",
+  nostr: "your public key, which starts with npub1",
+  mastodon: "your name and server, like @ada@social.example, or a link to your profile",
+  instagram: "your name on Instagram, like @ada, or a link to your profile",
+  linkedin: "a link to your LinkedIn profile, like linkedin.com/in/ada",
+  threads: "your name on Threads, like @ada, or a link to your profile",
+  tiktok: "your name on TikTok, like @ada, or a link to your profile",
+  youtube: "your handle, like @ada, or a link to your channel",
+  github: "your name on GitHub, like ada, or a link to your profile",
+  signal: "your username link, shared from Signal, or your phone number with its country’s code",
+  telegram: "your username, like @ada_l, or a link to your profile",
+  whatsapp: "your WhatsApp number with its country’s code, like +44 20 7946 0000",
+  other: "the whole link, like https://example.com",
+};
+
+/** What was given in place of what's asked for. */
+const IS_A: Record<ProfileService, string> = {
+  x: "an X link",
+  bluesky: "a Bluesky handle",
+  nostr: "a Nostr key",
+  mastodon: "a Mastodon name",
+  instagram: "an Instagram link",
+  linkedin: "a LinkedIn link",
+  threads: "a Threads link",
+  tiktok: "a TikTok link",
+  youtube: "a YouTube link",
+  github: "a GitHub link",
+  signal: "a Signal link",
+  telegram: "a Telegram link",
+  whatsapp: "a WhatsApp link",
+  other: "a link to another page",
+};
+
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
 export const FORM_WORDS: FormWords = {
   optional: "(optional)",
   needed: "(required)",
@@ -213,6 +278,42 @@ export const FORM_WORDS: FormWords = {
   year: "Year",
   amount: "How long",
   unit: "Unit",
+  service: "Service",
+  chooseService: "Choose a service",
+  services: SERVICES,
+  profileHint: (field) => {
+    const services = namedServices(field);
+    const link = field.profiles?.includes("other") ? "a link to any page of yours" : "a link to your profile";
+    if (services.length === 0) return `Paste ${link}.`;
+    if (services.length > 1) return `Your name there, or ${link}.`;
+    return `${sentence(WRITES[services[0]!])}${field.profiles?.includes("other") ? `, or ${link}` : ""}.`;
+  },
+  sentAs: (value) => `Sent as ${value.replace(/;ext=/, " ext. ")}`,
+  contact: (field, why) => {
+    const asked = listed((field.profiles ?? []).map((s) => SERVICES[s]), "or");
+    switch (why.reason) {
+      case "secret": {
+        const instead = field.profiles?.includes("nostr") ? " Your public key starts with npub1." : "";
+        if (why.kind === "hex") return `This may be a private key, so it can’t be sent.${instead}`;
+        if (why.kind === "words") return `These look like the words that make a private key. Keep them to yourself.${instead}`;
+        return `That’s a private key. Anyone who has it can post as you, so keep it to yourself.${instead}`;
+      }
+      case "service":
+        return `That’s ${IS_A[why.service]}. This asks for ${asked}`;
+      case "pick":
+        return "Choose which service this is on";
+      case "country":
+        return "Start with + and the country’s code, like +44 20 7946 0000";
+      case "number":
+        return "Check this phone number. If it’s from another country, start with + and that country’s code";
+      case "written": {
+        const service = why.service ?? ((field.profiles?.length ?? 0) === 1 ? field.profiles![0] : undefined);
+        if (service === "signal") return "Signal usernames can’t be opened from here. In Signal, share your username link and paste that";
+        if (service === "nostr") return "Check this key. A public key starts with npub1, and every letter of it counts";
+        return service ? `Enter ${WRITES[service]}` : `Enter a name or a link on ${asked}`;
+      }
+    }
+  },
   units: { minutes: "minutes", hours: "hours", days: "days", weeks: "weeks", months: "months", years: "years" },
   localTime: "In your local time.",
   onePerLine: "Put each one on its own line.",
@@ -244,7 +345,7 @@ export const FORM_WORDS: FormWords = {
     where: "Where they go",
     can: "What you can do",
     personal: "Personal details",
-    details: { name: "name", email: "email address", phone: "phone number", address: "address", birthday: "date of birth" },
+    details: { name: "name", email: "email address", phone: "phone number", profile: "online profile", address: "address", birthday: "date of birth" },
     asksFor: (details) => `This form asks for your ${listed(details, "and")}.`,
     mayGive: (details) => `Your ${listed(details, "and")} ${details.length > 1 ? "are" : "is"} asked for, but you can leave ${details.length > 1 ? "them" : "it"} out.`,
     more: "More about this form",
@@ -278,7 +379,9 @@ export const FORM_WORDS: FormWords = {
       case "line":
       case "lines":
       case "list":
-        return field.format === "email" || field.format === "uri" ? kind(field) : "Enter an answer";
+        return field.format === "email" || field.format === "uri" || field.format === "phone" ? kind(field) : "Enter an answer";
+      case "profile":
+        return kind(field);
       default:
         return kind(field);
     }
@@ -331,6 +434,9 @@ const THING: Partial<Record<FormField["type"], string>> = {
 /** What to enter, with an example, for a field whose answer is missing or of another kind. */
 function kind(field: FormField): string {
   if (field.format === "email") return "Enter an email address, like name@example.com";
+  if (field.format === "phone") return "Enter a phone number, like +44 20 7946 0000";
+  const services = field.profiles ?? [];
+  if (services.length > 0) return services.length === 1 ? `Enter ${WRITES[services[0]!]}` : `Enter a name or a link on ${listed(services.map((s) => SERVICES[s]), "or")}`;
   if (field.format === "uri") return "Enter a web address, like https://example.com";
   if (field.format === "uuid") return "Enter the whole code, like 123e4567-e89b-12d3-a456-426614174000";
   switch (field.type) {
@@ -376,6 +482,7 @@ export function troubleWords(trouble: Pick<FormTrouble, "code" | "details">, fie
       return words.unfinished(field);
     case "value.type":
     case "value.format":
+      if (details["reason"] !== undefined && (details["format"] === "profile" || details["format"] === "phone")) return words.contact(field, details as unknown as ContactDetails);
       return words.wrongKind(field);
     case "value.minimum":
     case "value.maximum":

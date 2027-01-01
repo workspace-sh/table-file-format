@@ -50,7 +50,7 @@ export {
   type FormAbout,
   type PersonalDetail,
 } from "./forms.js";
-export { PROFILE_SERVICES, isPhoneCountry, profilesOf, readPhone, readProfile, type ContactDetails, type ContactRead } from "./contacts.js";
+export { PROFILE_SERVICES, phoneCountries, profilesOf, readPhone, readProfile, serviceOf, type ContactDetails, type ContactRead } from "./contacts.js";
 export { addressOf, missingForPublic, oneLine, type PublicPart } from "./formAbout.js";
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
 export { AGREED_FILE, agreedChange, agreedText, agreedWording, agreedWordingOf, agreedWordings, parseAgreedText } from "./agreed.js";
@@ -161,7 +161,7 @@ export {
   type Place,
   type PlaceRow,
 } from "./expr.js";
-export { setRowsThroughEngine } from "./engine.js";
+export { formulaEngineSet, setRowsThroughEngine } from "./engine.js";
 export { startCheck, checkRules, CHECK_WINDOW, type RowsCheck } from "./engineCheck.js";
 export { holdRows, freeRows, type HeldRows } from "./engineViews.js";
 export { applyToHeld, applyChangesThroughEngine, heldRowsAll, isRowChange, dropSteps, undoDepth, undoHeld, type HeldApplied, type ProblemsChanged, type RowChange, type UndoDepth } from "./engineEdits.js";

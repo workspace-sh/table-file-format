@@ -101,6 +101,9 @@ pub fn read(text: &str, services: &[Service], picked: Option<Service>, country: 
     if text.contains("://") || text.contains('/') {
         return if services.contains(&Other) { other(text) } else { None }.ok_or(Wrong::Shape(None));
     }
+    if services.contains(&Other) && (picked == Some(Other) || services.len() == 1) {
+        return Err(Wrong::Shape(Some(Other)));
+    }
     let named: Vec<Service> = services.iter().copied().filter(|s| *s != Other).collect();
     let one = picked.filter(|p| named.contains(p)).or(match named[..] {
         [one] => Some(one),
@@ -543,6 +546,7 @@ mod tests {
         assert_eq!(read_("https://Ada.example/About?x=1", &[X, Other], None), Ok("https://ada.example/About?x=1".into()));
         assert_eq!(read_("ada.example/me", &[Other], None), Ok("https://ada.example/me".into()));
         assert_eq!(read_("https://medium.com/@ada", &[Mastodon, Other], None), Ok("https://medium.com/@ada".into()));
+        assert_eq!(read_("ada", &[X, Other], Some(Other)), Err(Wrong::Shape(Some(Other))), "it was to be a link");
         for w in ["ada", "http://ada.example/", "javascript://ada.example/%0aalert(1)", "https://localhost/", "mailto:ada@example.org"] {
             assert!(read_(w, &[Other], None).is_err(), "{w}");
         }

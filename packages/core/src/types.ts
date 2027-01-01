@@ -469,6 +469,8 @@ export interface ViewFormQuestion {
   required?: boolean;
   /** What it asks of the person themselves, as one of HTML's autofill field names. */
   autocomplete?: string;
+  /** The country a phone number typed without its own is of (`GB`); the region of the person's device when absent. */
+  country?: string;
   /** Asked only when the answers to earlier questions meet every one of these. */
   when?: ViewFilter[];
   [key: string]: unknown;

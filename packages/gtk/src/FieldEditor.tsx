@@ -18,7 +18,7 @@ import {
 } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
 import { FORMULA_DIALECT, storedAsTyped, useTyped } from "@workspace.sh/table-ui/shared";
-import { defaultAlignFor, enumOptions, renameProblem, type CompileResult, type EnumOption, type Field, type Grid } from "@workspace.sh/table-core";
+import { defaultAlignFor, enumOptions, profilesOf, renameProblem, type CompileResult, type EnumOption, type Field, type Grid } from "@workspace.sh/table-core";
 import {
   addableChoices,
   CHOICE_COLOURS,
@@ -46,6 +46,8 @@ import {
   DECIMAL_PLACES,
   deprecatedPatch,
   formulaPlaceholder,
+  SERVICE_CHOICES,
+  servicePatch,
 } from "@workspace.sh/table-ui/shared";
 import { useRef, useState } from "react";
 import { columnsFor, FormulaEntry } from "./FormulaEntry.js";
@@ -147,6 +149,7 @@ export function FieldEditor({ field, fieldIndex, totalFields, fields, onUpdate, 
   const auto = alignLabel(defaultAlignFor(field.type), rtl).toLowerCase();
   const dark = useDark();
   const choices = enumOptions(field);
+  const services = profilesOf(field);
   const setChoices = (next: EnumOption[]) => {
     if (next !== choices) onUpdate(choicesPatch(field, next));
   };
@@ -247,6 +250,22 @@ export function FieldEditor({ field, fieldIndex, totalFields, fields, onUpdate, 
             <AdwPreferencesGroup>
               {format.notes.map((n) => (
                 <GtkLabel key={n.text} label={n.text} xalign={0} wrap cssClasses={[n.kind === "warn" ? "warning" : "dim-label", "caption"]} />
+              ))}
+            </AdwPreferencesGroup>
+          ) : null}
+
+          {services.length > 0 ? (
+            <AdwPreferencesGroup title="Services" description="A profile on any of these is taken. One always is.">
+              {SERVICE_CHOICES.map((s) => (
+                <AdwSwitchRow
+                  key={s.value}
+                  title={s.label}
+                  active={services.includes(s.value)}
+                  sensitive={services.length > 1 || !services.includes(s.value)}
+                  onNotifyActive={(on) => {
+                    if (!!on !== services.includes(s.value)) onUpdate(servicePatch(field, s.value, !!on));
+                  }}
+                />
               ))}
             </AdwPreferencesGroup>
           ) : null}

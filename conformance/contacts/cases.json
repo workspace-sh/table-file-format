@@ -44,7 +44,7 @@
     {"description": "any other link, where it's asked for", "text": "https://Ada.example/About?x=1", "services": ["x", "other"], "value": "https://ada.example/About?x=1"},
     {"description": "another service's link, where any is", "text": "https://github.com/ada", "services": ["x", "other"], "value": "https://github.com/ada"},
     {"description": "any other link, where it isn't", "text": "https://ada.example/about", "services": ["x"], "problem": {"format": "profile", "reason": "written"}},
-    {"description": "a name isn't a link", "text": "ada", "services": ["other"], "problem": {"format": "profile", "reason": "written"}},
+    {"description": "a name isn't a link", "text": "ada", "services": ["other"], "problem": {"format": "profile", "reason": "written", "service": "other"}},
     {"description": "not https", "text": "http://ada.example/", "services": ["other"], "problem": {"format": "profile", "reason": "written"}}
   ],
   "phones": [

@@ -6,7 +6,7 @@ import type { EnumOption, CompileResult, ComputeOptions, Field, Grid, Row } from
 import type { ReactNode } from "react";
 import type { SettingsRow, SettingsSection } from "./controlSlots";
 import { movesBack, revertPatch } from "./revert";
-import {
+import { profilesOf, type ProfileService,
   defaultAlignFor,
   enumOptions,
   printFormula,
@@ -41,6 +41,8 @@ import {
   type AddableChoice,
   DECIMAL_PLACES,
   deprecatedPatch,
+  SERVICE_CHOICES,
+  servicePatch,
 } from "./fieldEdit";
 import { useDirection, useDisplaySettings } from "./DisplaySettings";
 import { measureAnchor, type AnchorRect } from "./internal/measureAnchor";
@@ -76,14 +78,32 @@ function typeShown(field: Field): string {
   if (n > 0) return `${field.type === "array" ? "Choices" : "Choice"} · ${n} option${n === 1 ? "" : "s"}`;
   if (Array.isArray(field.categories)) return field.type === "array" ? "Choices" : "Choice";
   if (field.attachment) return "Image or file";
-  if (field.format === "uri") return "Link";
+  if (field.format === "uri") return profilesOf(field).length > 0 ? "Profile" : "Link";
   if (field.format === "email") return "Email";
   if (field.display === "phone") return "Phone";
   if (field.display === "markdown") return "Long text";
   return friendlyType(field.type);
 }
 
+/** The services a profile may be on, each on or off. */
+export function Services({ picked, onChange }: { picked: readonly ProfileService[]; onChange: (service: ProfileService, on: boolean) => void }) {
+  return (
+    <html.div role="group" aria-label="Services" style={styles.services}>
+      {SERVICE_CHOICES.map((s) => (
+        <Toggle key={s.value} role="setting" checked={picked.includes(s.value)} onChange={(on) => onChange(s.value, on)} style={styles.checkRow}>
+          {s.label}
+        </Toggle>
+      ))}
+    </html.div>
+  );
+}
+
 const styles = css.create({
+  services: {
+    display: "grid",
+    gridTemplateColumns: "1fr 1fr",
+    gap: 4,
+  },
   /**
    * Fullscreen transparent backdrop captures outside-tap dismiss. Inside
    * a `<Portal>` (web: detached from the table; native: inside an RN
@@ -804,6 +824,8 @@ export function SchemaFieldEditor({
 
   // A list field can always gain choices: that's what makes it a multi-select (D35).
   const hasEnum = takesChoices(field);
+  // Where its profiles may be: one always is.
+  const services = profilesOf(field);
 
   const setRequired = (next: boolean) => onUpdate(requiredPatch(field, next));
 
@@ -917,6 +939,13 @@ export function SchemaFieldEditor({
         />
 
         <FormatPicker field={field} fields={fields ?? []} onUpdate={onUpdate} />
+
+        {services.length > 0 && (
+          <>
+            <html.span style={styles.label}>Services</html.span>
+            <Services picked={services} onChange={(s, on) => onUpdate(servicePatch(field, s, on))} />
+          </>
+        )}
 
         <html.div style={styles.checkRow}>
           <Toggle role="setting" checked={field.constraints?.required === true} onChange={setRequired} style={styles.checkRow}>
@@ -1141,6 +1170,14 @@ export function SchemaFieldEditor({
         { kind: "toggle", id: "deprecated", label: "Deprecated", value: field.deprecated === true, onChange: (on) => onUpdate(deprecatedPatch(on)) },
       ],
     });
+    if (services.length > 0) {
+      sections.push({
+        id: "services",
+        title: "Services",
+        footer: "A profile on any of these is taken.",
+        rows: SERVICE_CHOICES.map((s) => ({ kind: "toggle", id: `service-${s.value}`, label: s.label, value: services.includes(s.value), onChange: (on) => onUpdate(servicePatch(field, s.value, on)) })),
+      });
+    }
     if (hasEnum) {
       const options = enumOptions(field);
       sections.push({

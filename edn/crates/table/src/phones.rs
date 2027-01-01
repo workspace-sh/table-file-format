@@ -79,7 +79,12 @@ fn braced(template: &str) -> String {
     out
 }
 
-/// Whether `id` is a country here: two capital letters (ISO 3166-1).
+/// Every country here, by its two capital letters (ISO 3166-1).
+pub fn ids() -> Vec<&'static str> {
+    countries().map(|c| c.id).filter(|id| id.len() == 2).collect()
+}
+
+/// Whether `id` is a country here.
 pub fn is_country(id: &str) -> bool {
     id.len() == 2 && countries().any(|c| c.id == id)
 }

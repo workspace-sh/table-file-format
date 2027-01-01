@@ -71,7 +71,7 @@ pub const OPS: &[&str] = &[
     "forms.accept",
     "profiles.read",
     "phones.read",
-    "phones.isCountry",
+    "phones.countries",
     "values.check",
     "values.kinds",
     "values.columns",

@@ -1575,7 +1575,7 @@ pub fn call(op: &str, input: &J) -> Option<Result<String, String>> {
         "forms.wordingId" => said(input.get("text")).map(|t| J::from(sections::wording_id(t))).ok_or_else(|| "the input needs \"text\"".to_string()),
         "profiles.read" => read_profile(input),
         "phones.read" => typed(input, |text, country| phones::read(text, country).map_err(not_a_number)),
-        "phones.isCountry" => said(input.get("text")).map(|t| J::from(phones::is_country(t))).ok_or_else(|| "the input needs \"text\"".to_string()),
+        "phones.countries" => Ok(J::from(phones::ids())),
         "forms.accept" => named("schema").and_then(|s| accept(s, named("view")?, input)),
         _ => return None,
     };

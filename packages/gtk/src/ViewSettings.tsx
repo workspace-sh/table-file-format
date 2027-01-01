@@ -71,6 +71,12 @@ import {
   questionLabel,
   questionShownPatch,
   questionsNote,
+  questionWordsPatch,
+  COUNTRY_NOTE,
+  phoneCountryChoices,
+  SERVICE_CHOICES,
+  takesPhone,
+  withService,
   newFilter,
   newSort,
   operatorsFor,
@@ -103,7 +109,7 @@ import { startAt } from "./startAt.js";
 import { growWithText } from "./textHeight.js";
 import { useSelected } from "./useSelected.js";
 import { useEffect, useRef, useState } from "react";
-import { useTyped } from "@workspace.sh/table-ui/shared";
+import { useDisplaySettings, useTyped } from "@workspace.sh/table-ui/shared";
 import { TypedRow } from "./TypedRow.js";
 
 const label = (f: Field) => f.title ?? f.name;
@@ -361,6 +367,8 @@ export interface GtkViewSettingsProps extends ViewSettingsProps {
 export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
   // What the form tells people: a page of its own, in place of the rest.
   const [aboutOpen, setAboutOpen] = useState(false);
+  const { locale } = useDisplaySettings();
+  const numbered = view.layout === "form" ? questionColumns(view, schema).filter((q) => q.asked && takesPhone(q.field)).map((q) => q.field) : [];
   const [draft, setDraft] = useState<QuestionDraft | null>(askQuestion > 0 ? NEW_QUESTION : null);
   const madeField = draft && questionField(draft, schema);
   const addQuestion = () => {
@@ -577,6 +585,18 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                   }}
                 />
               ) : null}
+              {draft?.kind === "profile"
+                ? SERVICE_CHOICES.map((s) => (
+                    <AdwSwitchRow
+                      key={`service-${s.value}`}
+                      title={s.label}
+                      active={draft.services.includes(s.value)}
+                      onNotifyActive={(on) => {
+                        if (!!on !== draft.services.includes(s.value)) setDraft({ ...draft, services: withService(draft.services, s.value, !!on) });
+                      }}
+                    />
+                  ))
+                : null}
               {draft?.kind === "choice" ? (
                 <AdwEntryRow
                   title="Choices, with commas between"
@@ -598,6 +618,21 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                   }
                 />
               ) : null}
+            </AdwPreferencesGroup>
+          ) : null}
+
+          {/* The country of a number typed without one, for each question that takes a number. */}
+          {numbered.length > 0 ? (
+            <AdwPreferencesGroup title="Country of Phone Numbers" description={COUNTRY_NOTE}>
+              {numbered.map((f) => (
+                <Choice
+                  key={f.name}
+                  title={questionLabel(view, f)}
+                  options={phoneCountryChoices(locale)}
+                  value={view.form?.questions?.[f.name]?.country ?? ""}
+                  onChange={(country) => onChange(questionWordsPatch(view, f.name, { country }))}
+                />
+              ))}
             </AdwPreferencesGroup>
           ) : null}
 

@@ -4,7 +4,7 @@
 // stores, and the field a name and type become. The web field editor and
 // table-gtk's both run these.
 
-import { categoriesPatch, displayOf, displayPatch, hasChoices, rawChoices } from "@workspace.sh/table-core";
+import { categoriesPatch, displayOf, displayPatch, formulaEngineSet, hasChoices, phoneCountries, PROFILE_SERVICES, profilesOf, rawChoices, type ProfileService } from "@workspace.sh/table-core";
 import {
   compileFormula,
   currencyOf,
@@ -23,6 +23,7 @@ import {
 } from "@workspace.sh/table-core";
 
 import { fieldKey } from "./fieldKey";
+import { FORM_WORDS } from "./formWords";
 import { FORMULA_DIALECT, typeFamily } from "./formulaCell";
 
 /**
@@ -334,6 +335,8 @@ const KINDS = {
   link: { label: "Link", field: { type: "string", format: "uri" } },
   email: { label: "Email", field: { type: "string", format: "email" } },
   phone: { label: "Phone", field: { type: "string", display: "phone" } },
+  // Any of them, until whoever makes it says which.
+  profile: { label: "Profile", field: { type: "string", format: "uri", profiles: PROFILE_SERVICES.filter((s) => s !== "other") } },
   file: { label: "Image or file", field: { type: "string", attachment: true } },
 } as const satisfies Record<string, { label: string; field: Partial<Field> & { type: FieldType } }>;
 
@@ -344,7 +347,7 @@ export const ADDABLE: readonly (FieldType | Kind)[] = [
   "string", "longText", "choice", "list",
   "integer", "number", "boolean",
   "date", "datetime", "time", "duration",
-  "link", "email", "phone", "file",
+  "link", "email", "phone", "profile", "file",
   "any",
 ];
 
@@ -363,8 +366,46 @@ function keysOf(choice: Exclude<AddableChoice, "formula">): Partial<Field> & { t
   if (!(choice in KINDS)) return { type: choice as FieldType };
   const { field } = KINDS[choice as Kind];
   // A fresh list of choices for each field, never one shared between them.
-  return "categories" in field ? { ...field, categories: [] } : { ...field };
+  if ("categories" in field) return { ...field, categories: [] };
+  return "profiles" in field ? { ...field, profiles: [...field.profiles] } : { ...field };
 }
+
+/** The patch that takes a field's profiles on `service`, or no longer: added last, and the last one left stays. */
+export function servicePatch(field: Pick<Field, "profiles">, service: ProfileService, on: boolean): Partial<Field> {
+  const profiles = withService(field.profiles ?? [], service, on);
+  return profiles.length > 0 ? { profiles } : {};
+}
+
+export function withService(services: readonly ProfileService[], service: ProfileService, on: boolean): ProfileService[] {
+  const rest = services.filter((s) => s !== service);
+  return on ? (services.includes(service) ? [...services] : [...rest, service]) : rest;
+}
+
+/** The services a profile may be on, as whoever makes a field picks them: one order, whatever is picked. */
+export const SERVICE_CHOICES: readonly { value: ProfileService; label: string }[] = PROFILE_SERVICES.map((value) => ({ value, label: value === "other" ? "Any other link" : FORM_WORDS.services[value] }));
+
+const countriesIn = new Map<string | undefined, { value: string; label: string }[]>();
+
+/** Every country a phone number can be of, by its name in the reader's language; first, the person's own. */
+export function phoneCountryChoices(locale?: string): { value: string; label: string }[] {
+  const own = { value: "", label: "The person's own" };
+  if (!formulaEngineSet()) return [own];
+  const made = countriesIn.get(locale);
+  if (made) return made;
+  let named: (code: string) => string = (code) => code;
+  try {
+    const names = new Intl.DisplayNames(locale, { type: "region" });
+    named = (code) => names.of(code) ?? code;
+  } catch {
+    // No names here: their codes.
+  }
+  const all = [own, ...phoneCountries().map((value) => ({ value, label: named(value) })).sort((a, b) => a.label.localeCompare(b.label, locale))];
+  countriesIn.set(locale, all);
+  return all;
+}
+
+/** Whether an answer to `field` can be a phone number, whose country a question may say. */
+export const takesPhone = (field: Field): boolean => displayOf(field) === "phone" || profilesOf(field).some((s) => s === "whatsapp" || s === "signal");
 
 /** Whether a cell's value is nothing: absent, null, "" or an empty list. */
 export function isBlankValue(value: unknown): boolean {
@@ -379,7 +420,7 @@ export function kindOf(field: Field): Exclude<AddableChoice, "formula"> | null {
   if (field.computed || field.relation) return null;
   if (hasChoices(field)) return field.type === "array" ? "list" : field.type === "string" ? "choice" : null;
   if (field.attachment) return "file";
-  if (field.format === "uri") return "link";
+  if (field.format === "uri") return profilesOf(field).length > 0 ? "profile" : "link";
   if (field.format === "email") return "email";
   if (displayOf(field) === "phone") return "phone";
   if (displayOf(field) === "markdown") return "longText";
@@ -398,6 +439,7 @@ export function retypePatch(field: Field, choice: Exclude<AddableChoice, "formul
   return {
     format: undefined,
     display: undefined,
+    profiles: undefined,
     attachment: undefined,
     categories: undefined,
     align: undefined,

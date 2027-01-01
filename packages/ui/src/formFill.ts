@@ -4,7 +4,7 @@
 // here: `check` says (table-core's forms, worked out by the engine), so a
 // form accepts what the table will. Free of any renderer, as shared.ts.
 
-import { completeSeconds, displayOf, shownFields, shownSections, type EntryProblem, type Field, type FormDefinition, type FormField, type FormSection } from "@workspace.sh/table-core";
+import { completeSeconds, displayOf, formulaEngineSet, readPhone, readProfile, serviceOf, shownFields, shownSections, type ContactRead, type EntryProblem, type Field, type FormDefinition, type FormField, type FormSection, type ProfileService } from "@workspace.sh/table-core";
 
 import { dateOfStored, storedOfDate } from "./dateEntry";
 import type { DurationUnit, FormWords } from "./formWords";
@@ -13,9 +13,10 @@ import { inputHints, inputModeOf, type InputHints } from "./inputHints";
 /**
  * What a question is answered with. `line` and `lines` are text, one line or
  * several; `one` is a list to choose from, all shown, and `pick` one that
- * opens; `list` is several values typed, one on each line.
+ * opens; `list` is several values typed, one on each line; `profile` is a
+ * name or a link, beside the service it's on (one service alone is a `line`).
  */
-export type FormControl = "line" | "lines" | "number" | "checkbox" | "yesNo" | "date" | "datetime" | "time" | "month" | "duration" | "one" | "pick" | "many" | "list" | "unsupported";
+export type FormControl = "line" | "lines" | "number" | "checkbox" | "yesNo" | "date" | "datetime" | "time" | "month" | "duration" | "profile" | "one" | "pick" | "many" | "list" | "unsupported";
 
 /**
  * Text allowed to be longer than this gets several lines to be written in: past the 255 characters
@@ -32,6 +33,7 @@ export function formControl(field: FormField): FormControl {
   switch (field.type) {
     case "string":
     case "any":
+      if (namedServices(field).length > 1) return "profile";
       return field.format === undefined && (field.constraints.maxLength ?? 0) > LONG_TEXT ? "lines" : "line";
     case "number":
     case "integer":
@@ -70,7 +72,8 @@ export function requiredNote(form: FormDefinition): "all" | "some" | null {
 /**
  * An answer as it's being given: text as typed, a box ticked, or the choices
  * chosen. Two-part answers are one text: a month as "2026-05" with either
- * half empty, a duration as "90 minutes".
+ * half empty, a duration as "90 minutes", a profile as "x @ada", its service
+ * left out until one is picked.
  */
 export type FormDraft = string | boolean | readonly string[];
 export type FormDrafts = Readonly<Record<string, FormDraft | undefined>>;
@@ -83,6 +86,7 @@ export function draftOf(field: FormField, value: unknown): FormDraft | undefined
   if (Array.isArray(value)) return value.map(String);
   if (typeof value === "boolean") return formControl(field) === "yesNo" ? (value ? "yes" : "no") : value;
   const typed = String(value);
+  if (formControl(field) === "profile") return profileDraft("", typed);
   if (field.type === "date") return typed.slice(0, 10);
   if (field.type === "datetime") return typed.slice(0, 16);
   return typed;
@@ -134,6 +138,59 @@ function unitOf(iso: string | undefined): DurationUnit | undefined {
   const last = (time || day).at(-1);
   return time ? (last === "H" ? "hours" : "minutes") : ({ Y: "years", M: "months", W: "weeks", D: "days" } as const)[last as "Y"];
 }
+
+// ---- Profiles and phone numbers (SPEC section 2; D74) ----
+
+/** The services a name can be on, which a person may have to pick from. Any other link says what it is. */
+export const namedServices = (field: FormField): ProfileService[] => (field.profiles ?? []).filter((s) => s !== "other");
+
+export const profileDraft = (service: ProfileService | "", typed: string): string => (service === "" && typed === "" ? "" : `${service} ${typed}`);
+
+/** A profile's two halves: what's typed, and its service, which is what the typed text says by itself before the one picked. */
+export function profileParts(field: FormField, draft: FormDraft | undefined): { service: ProfileService | ""; typed: string } {
+  const all = text(draft);
+  const at = all.indexOf(" ");
+  const typed = at < 0 ? "" : all.slice(at + 1);
+  const picked = (at < 0 ? all : all.slice(0, at)) as ProfileService | "";
+  const says = typed.trim() === "" || !formulaEngineSet() ? undefined : readProfile(typed, field.profiles ?? []).value;
+  return { service: (says !== undefined ? serviceOf(says, field.profiles) : undefined) ?? picked, typed };
+}
+
+/**
+ * What's typed as a profile or a phone number, as it's sent, or why it can't be. Null for a question that
+ * asks for neither, an answer not given, and while the engine is on its way. `locale` says the country of a
+ * number typed without one, where the question doesn't.
+ */
+export function contactRead(field: FormField, draft: FormDraft | undefined, locale?: string): ContactRead | null {
+  const phone = field.format === "phone";
+  if ((!phone && !field.profiles?.length) || !formulaEngineSet()) return null;
+  const { service, typed } = formControl(field) === "profile" ? profileParts(field, draft) : { service: "" as const, typed: text(draft) };
+  if (typed.trim() === "") return null;
+  const country = field.country ?? regionOf(locale);
+  if (phone) return readPhone(typed, country);
+  return readProfile(typed, field.profiles!, { ...(service ? { picked: service } : {}), ...(country ? { country } : {}) });
+}
+
+/** The country a locale names ("en-GB"), and none guessed for one that doesn't. */
+function regionOf(locale: string | undefined): string | undefined {
+  let named = locale;
+  try {
+    named ??= Intl.DateTimeFormat().resolvedOptions().locale;
+  } catch {
+    // No locale: no country.
+  }
+  return /[-_]([A-Z]{2})(?![A-Za-z])/.exec(named ?? "")?.[1];
+}
+
+/** What an answer will be sent as, where that isn't what's typed: to be looked over before it goes. */
+export function sentAs(field: FormField, draft: FormDraft | undefined, locale?: string): string | null {
+  const value = contactRead(field, draft, locale)?.value;
+  const typed = formControl(field) === "profile" ? profileParts(field, draft).typed : text(draft);
+  return value !== undefined && value !== typed.trim() ? value : null;
+}
+
+/** Stands for a secret key wherever an answer goes: refused as one, and nobody's. */
+const NOT_KEPT = "nsec1notkeptnotkept";
 
 const MINUTES = { minutes: 1, hours: 60, days: 1440, weeks: 10080 } as const;
 
@@ -253,9 +310,15 @@ export function entryValue(field: FormField, draft: FormDraft | undefined, local
       const n = readNumber(amount, locale);
       return (n === null ? undefined : durationOf(n, unit)) ?? amount.trim();
     }
-    default:
-      if (typed === "") return undefined;
-      return field.format === "uri" ? tidyAddress(typed) : typed;
+    case "profile":
+    default: {
+      const read = contactRead(field, draft, locale);
+      if (read?.value !== undefined) return read.value;
+      if (read?.problem.reason === "secret") return NOT_KEPT;
+      const given = formControl(field) === "profile" ? profileParts(field, draft).typed.trim() : typed;
+      if (given === "") return undefined;
+      return field.format === "uri" && !field.profiles ? tidyAddress(given) : given;
+    }
   }
 }
 
@@ -287,6 +350,8 @@ export function roomSaid(field: FormField, left: number, words: Pick<FormWords, 
  */
 export function roomLeft(field: FormField, draft: FormDraft | undefined): number | null {
   const most = field.constraints.maxLength;
+  // What's typed isn't what's limited.
+  if (field.format === "phone" || field.profiles) return null;
   if (most === undefined || (draft !== undefined && typeof draft !== "string")) return null;
   // Characters as the check counts them: Unicode code points, not UTF-16's units.
   const left = most - Array.from((draft ?? "").trim()).length;
@@ -309,9 +374,12 @@ export interface FormInputHints extends Omit<InputHints, "autocapitalize"> {
 export function formInputHints(field: FormField): FormInputHints {
   // Only what the form says, or what the format leaves no doubt about: a guess from a field's name fills in the wrong thing.
   const said = field.autocomplete !== undefined && !NEVER_FILLED_IN.test(field.autocomplete) ? field.autocomplete : undefined;
-  const autocomplete = said ?? (field.format === "email" ? "email" : field.format === "uri" ? "url" : undefined);
+  const profile = (field.profiles?.length ?? 0) > 0;
+  const autocomplete = said ?? (field.format === "email" ? "email" : field.format === "phone" ? "tel" : field.format === "uri" && !profile ? "url" : undefined);
   const as: Field = { name: field.name, type: field.type, constraints: field.constraints };
-  if (field.format) as.format = field.format;
+  // A profile is a name as often as a link, and a WhatsApp one a number.
+  if (profile ? field.profiles!.every((s) => s === "whatsapp") : field.format === "phone") as.display = "phone";
+  else if (field.format && !profile) as.format = field.format;
   if (autocomplete !== undefined && /^tel(-national)?$/.test(autocomplete)) as.display = "phone";
   const hints = inputHints(as, { then: "next" });
   // A code, and nobody's year of birth needs a minus sign.
@@ -423,7 +491,11 @@ export function formTroubles(state: FormState, context: FormContext): FormTroubl
   for (const p of check(entryValues(form, state.drafts, locale), { consent: state.consent })) {
     const at = whereOf(form, p);
     // Said where the question would be, and nothing anyone here can put right (cannotSend).
-    if (at !== null && p.code !== "entry.unsupported") add({ at, code: p.code, details: p.details });
+    if (at === null || p.code === "entry.unsupported") continue;
+    // Why, as it's read here, with the service picked and the country: the check has only what would be sent.
+    const field = p.code === "value.format" ? form.fields.find((f) => f.name === at) : undefined;
+    const why = field && contactRead(field, state.drafts[at], locale)?.problem;
+    add({ at, code: p.code, details: why ? ({ ...why } as EntryProblem["details"]) : p.details });
   }
   return formStops(form).flatMap((at) => found.get(at) ?? []);
 }

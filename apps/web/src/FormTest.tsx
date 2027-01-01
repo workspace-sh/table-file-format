@@ -50,6 +50,12 @@ const every = form("Every kind of question", [
   ask("cv", "Your CV", "string", { unsupported: "attachment" }),
 ]);
 
+const reach = form("Where can we find you?", [
+  ask("bluesky", "Your Bluesky", "string", { required: true, format: "uri", profiles: ["bluesky"], personal: "profile" }),
+  ask("anywhere", "Anywhere else?", "string", { format: "uri", profiles: ["x", "mastodon", "nostr", "signal", "whatsapp", "other"], personal: "profile" }),
+  ask("phone", "Phone number", "string", { format: "phone", country: "GB", personal: "phone", constraints: { maxLength: 32 } }),
+]);
+
 const branching = form("Which devices?", [
   ask("devices", "What do you use?", "array", { required: true, choices: choices("Laptop", "Phone", "Tablet") }),
   ask("phone", "Which phone?", "string", { when: [{ field: "devices", operator: "contains", value: "phone" }], required_when_asked: true, choices: choices("iPhone", "Android", "Other") }),
@@ -74,6 +80,7 @@ const sections = form(
 
 const CASES: Record<string, { form: FormDefinition } & Partial<TableFormProps> & { dir?: "rtl"; answer?: () => FormAnswer }> = {
   signups: { form: signups },
+  reach: { form: reach },
   branching: { form: branching },
   sections: { form: sections },
   "cannot-reach": { form: signups, answer: () => ({ ok: false }) },

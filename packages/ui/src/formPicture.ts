@@ -9,7 +9,7 @@
 // browser's own controls and keeps its own.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormDefinition, FormField } from "@workspace.sh/table-core";
+import type { FormDefinition, FormField, ProfileService } from "@workspace.sh/table-core";
 
 import { useDisplaySettings } from "./DisplaySettings";
 import {
@@ -31,10 +31,14 @@ import {
   formTroubles,
   monthDraft,
   monthParts,
+  namedServices,
   nextStop,
+  profileDraft,
+  profileParts,
   requiredNote,
   roomLeft,
   roomSaid,
+  sentAs,
   tidyAddress,
   troublesSaid,
   type FormAnswer,
@@ -164,10 +168,10 @@ export type PictureRow =
   /** Every option a row of its own, the chosen ones ticked: one of them, or several. */
   | { kind: "options"; at: string; many: boolean; options: { value: string; label: string; on: boolean }[]; clear?: string }
   /** One choice from a menu. `part` says which of a two-part answer it is. */
-  | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string }[]; part?: "month" | "unit" }
+  | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string }[]; part?: "month" | "unit" | "service" }
   /** The system's date picker, over a draft as the web's inputs write it (`2027-03-04`, `2027-03-04T19:30`, `19:30`). */
   | { kind: "date"; at: string; label: string; mode: "date" | "time" | "datetime"; draft: string; clear: string }
-  /** Two controls side by side that make one answer (a month and its year, an amount and its unit). */
+  /** Two controls side by side that make one answer (a month and its year, an amount and its unit, a service and the name on it). */
   | { kind: "pair"; at: string; parts: [PictureRow, PictureRow] }
   /**
    * Words in place of a control: a kind of answer that can't be given here; or, with `own`, a piece of the
@@ -193,6 +197,8 @@ export interface PictureSection {
   help?: string;
   room?: { text: string; spoken: string; over: boolean };
   wrong?: string;
+  /** What's typed, as it will be sent, where that isn't the same: a profile's address, a whole phone number. */
+  sentAs?: string;
   /** Where a link brought the reader from, while this is what it brought them to. */
   back?: { label: string };
   /** A folded piece of text: only its title until it's opened. A drawing with no way to fold shows it all, under `header`. */
@@ -265,11 +271,11 @@ export interface FormPicture {
 /** What's done in a native form, from its drawing. */
 export type PictureAction =
   | { type: "text"; at: string; text: string }
-  /** A month's year, or a duration's amount, typed. */
+  /** A month's year, a duration's amount or a profile's name, typed. */
   | { type: "part"; at: string; text: string }
   | { type: "toggle"; at: string; on: boolean }
   | { type: "choose"; at: string; value: string }
-  | { type: "menu"; at: string; value: string; part?: "month" | "unit" }
+  | { type: "menu"; at: string; value: string; part?: "month" | "unit" | "service" }
   | { type: "date"; at: string; draft: string }
   | { type: "clear"; at: string }
   | { type: "focus"; at: string; focused: boolean }
@@ -407,7 +413,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
         leaving.current.delete(at);
         const field = latest.current.context.form.fields.find((f) => f.name === at);
         const draft = latest.current.state.drafts[at];
-        if (field?.format === "uri" && typeof draft === "string" && tidyAddress(draft) !== draft) tell({ type: "answer", at, draft: tidyAddress(draft) });
+        if (field?.format === "uri" && !field.profiles && typeof draft === "string" && tidyAddress(draft) !== draft) tell({ type: "answer", at, draft: tidyAddress(draft) });
         tell({ type: "leave", at });
       }, LEAVE_MS),
     );
@@ -469,6 +475,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
           const f = field();
           if (!f) return;
           if (formControl(f) === "duration") answer(a.at, durationDraft(a.text, durationParts(f, draft()).unit));
+          else if (formControl(f) === "profile") answer(a.at, profileDraft(profileParts(f, draft()).service, a.text));
           else answer(a.at, monthDraft(a.text, monthParts(draft()).month));
           return;
         }
@@ -476,6 +483,7 @@ export function useFormPicture({ form, check, onSubmit, closed = false, alreadyS
           const f = field();
           if (!f) return;
           if (a.part === "unit") answer(a.at, durationDraft(durationParts(f, draft()).amount, a.value as DurationUnit));
+          else if (a.part === "service") answer(a.at, profileDraft(a.value as ProfileService | "", profileParts(f, draft()).typed));
           else if (a.part === "month") answer(a.at, monthDraft(monthParts(draft()).year, a.value));
           else answer(a.at, a.value === "" ? undefined : a.value);
           return;
@@ -716,7 +724,7 @@ export function formPictureOf({
     if (steps || shown.fields.length > 2) picture.progress = formProgress(shown, state.drafts, steps, stepIndex);
     const stops = here ? stepStops(shown, here) : null;
     picture.sections = (here ? here.pieces : pieces).map((piece) => {
-      if (piece.kind === "question") return question(piece.field, state.drafts[piece.field.name], wordsFor(piece.field.name), words, locale, round, here ? onLast && stops!.at(-1) === piece.field.name : nextStop(shown, piece.field.name) === null, bare);
+      if (piece.kind === "question") return question(piece.field, state.drafts[piece.field.name], wordsFor(piece.field.name), words, locale, round, state.typing[piece.field.name] === true, here ? onLast && stops!.at(-1) === piece.field.name : nextStop(shown, piece.field.name) === null, bare);
       const { id, title, text, folded } = piece.section;
       // The whole of it is one block: its paragraphs a blank line apart, and the places it links to after it.
       const paragraphs = formRuns(text ?? "");
@@ -753,11 +761,11 @@ export function formPictureOf({
   return picture;
 }
 
-function question(field: FormField, draft: FormDraft | undefined, trouble: string | undefined, words: FormWords, locale: string | undefined, round: number, last: boolean, bare: boolean): PictureSection {
+function question(field: FormField, draft: FormDraft | undefined, trouble: string | undefined, words: FormWords, locale: string | undefined, round: number, typing: boolean, last: boolean, bare: boolean): PictureSection {
   const at = field.name;
   const kind = formControl(field);
   const typed = typeof draft === "string" ? draft : "";
-  const hint = kind === "datetime" ? words.localTime : kind === "list" ? words.onePerLine : undefined;
+  const hint = kind === "datetime" ? words.localTime : kind === "list" ? words.onePerLine : field.profiles && !field.help ? words.profileHint(field) : undefined;
   const room = kind === "line" || kind === "lines" ? roomLeft(field, draft) : null;
   const help = [field.help, hint].filter(Boolean).join(" ");
   const section: PictureSection = {
@@ -769,6 +777,9 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
     ...(room !== null ? { room: roomSaid(field, room, words) } : {}),
     ...(trouble ? { wrong: trouble } : {}),
   };
+  // Not while it's typed, when it would change under each letter.
+  const sent = typing || trouble ? null : sentAs(field, draft, locale);
+  if (sent !== null) section.sentAs = words.sentAs(sent);
   const key = `${round}:${field.id || at}`;
   const returns = last ? ("send" as const) : ("next" as const);
 
@@ -814,6 +825,17 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
         ? { kind: "menu", at, part: "unit", label: words.unit, value: durationParts(field, draft).unit, options: DURATION_UNITS.map((u) => ({ value: u, label: words.units[u] })) }
         : { kind: "menu", at, part: "month", label: words.month, value: monthParts(draft).month, options: [{ value: "", label: words.month }, ...monthNames(locale).map((label, i) => ({ value: two(i + 1), label }))] };
     section.rows.push({ kind: "pair", at, parts: kind === "duration" ? [amount, list] : [list, amount] });
+  } else if (kind === "profile") {
+    const { service, typed: name } = profileParts(field, draft);
+    const services = [...namedServices(field), ...(field.profiles!.includes("other") ? (["other"] as const) : [])];
+    section.rows.push({
+      kind: "pair",
+      at,
+      parts: [
+        { kind: "menu", at, part: "service", label: words.service, value: service, options: [{ value: "", label: words.chooseService }, ...services.map((s) => ({ value: s, label: words.services[s] }))] },
+        { kind: "text", at, key, seed: name, placeholder: field.label, label: field.label, keyboard: "default", capitalize: "never", autocorrect: false, several: false, returns },
+      ],
+    });
   } else {
     const hints = formInputHints(field);
     const several = kind === "lines" || kind === "list";
@@ -829,7 +851,7 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
       autocorrect: hints.autocorrect,
       several,
       ...(content ? { content } : {}),
-      ...(field.constraints.maxLength !== undefined ? { maxLength: field.constraints.maxLength } : {}),
+      ...(field.constraints.maxLength !== undefined && field.format !== "phone" && !field.profiles ? { maxLength: field.constraints.maxLength } : {}),
       ...(several ? {} : { returns }),
     });
   }
