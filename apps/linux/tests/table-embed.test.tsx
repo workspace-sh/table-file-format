@@ -635,7 +635,8 @@ describe("a large table embedded in a document", () => {
     await userEvent.keyboard(entry, "{Enter}");
     // The other view reads its rows again from the index they share, once the edit is saved.
     await waitFor(async () => expect((await screen.findAllByText("Edited in one view")).filter((w) => w.getMapped())).toHaveLength(2), { timeout: 30_000 });
-    expect(screen.queryAllByText("Big 0").filter((w) => w.getMapped())).toHaveLength(0);
+    // The view it was typed in draws its cell again on its own, maybe after the other.
+    await waitFor(() => expect(screen.queryAllByText("Big 0").filter((w) => w.getMapped())).toHaveLength(0));
   }, 120_000);
 });
 
