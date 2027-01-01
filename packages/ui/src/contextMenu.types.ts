@@ -5,11 +5,23 @@
 import type { ReactNode, Ref } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 
+/** A symbol; `tint`ed `alwaysOriginal`, in a colour of its own, which a menu's symbols haven't otherwise. */
+export interface MenuIcon {
+  type: "IMAGE_SYSTEM";
+  imageValue: { systemName: string };
+  imageOptions?: { tint: MenuTint; renderingMode: "alwaysOriginal" };
+}
+
+/** UIKit's name for a colour, one of those the package knows, or a colour for light and one for dark. */
+export type MenuTint = string | { dynamic: { light: string; dark: string } };
+
 export interface ContextMenuItem {
   actionKey: string;
   actionTitle: string;
-  menuAttributes?: "destructive"[];
-  icon?: { type: "IMAGE_SYSTEM"; imageValue: { systemName: string } };
+  menuAttributes?: ("destructive" | "disabled")[];
+  /** Ticked, as the one chosen. */
+  menuState?: "on" | "off";
+  icon?: MenuIcon;
 }
 
 export interface ContextMenuConfig {
@@ -58,6 +70,7 @@ export interface ContextMenuViewProps {
 export interface ContextMenuButtonProps {
   menuConfig: ContextMenuConfig;
   isMenuPrimaryAction?: boolean;
+  style?: StyleProp<ViewStyle>;
   onPressMenuItem?: (e: { nativeEvent: { actionKey: string } }) => void;
   children?: ReactNode;
 }

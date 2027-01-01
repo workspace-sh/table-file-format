@@ -16,7 +16,7 @@ import { Select, Toggle, usePlatformControls } from "./PlatformControls";
 import type { ChartBucket, ChartType, Field, FilterOperator, TableSchema, View, ViewFilter, ViewFormSection, ViewLayout, ViewSort, ViewTotal } from "@workspace.sh/table-core";
 import { TOTAL_NAMES, totalKindsFor } from "./display";
 import type { SelectOption, SettingsRow, SettingsSection } from "./controlSlots";
-import { chartPatch, chartSettings, enumOptions } from "@workspace.sh/table-core";
+import { chartPatch, chartSettings } from "@workspace.sh/table-core";
 
 import {
   OPERATOR_LABELS,
@@ -81,7 +81,7 @@ import {
   sheetPatch,
   orderNote,
   RULE_COLORS,
-  colorLabel,
+  RULE_COLOR_CHOICES,
   hiddenRowsText,
   frozenColumnsOf,
   frozenOptions,
@@ -110,6 +110,7 @@ import {
 import { aboutSections, aboutSummary, copyPatch, copyRows, fileChanged, personalNote, type TextFiles } from "./aboutEdit";
 import { CHART_BUCKETS, CHART_TYPES, chartBucket, chartType } from "./chart";
 
+import { choiceOptions } from "./choiceDots";
 export type { ViewSettingsProps } from "./viewEdit";
 import type { ViewSettingsProps } from "./viewEdit";
 import { Icon } from "./internal/Icon";
@@ -733,7 +734,7 @@ export function ViewSettings({
             <html.div style={styles.row}>
               <Select
                 value={RULE_COLORS.includes(rule.color as never) ? rule.color : "gray"}
-                options={RULE_COLORS.map((c) => ({ value: c, label: colorLabel(c) }))}
+                options={RULE_COLOR_CHOICES}
                 onChange={(next) => set({ ...rule, color: next })}
                 style={styles.input}
               />
@@ -1163,7 +1164,7 @@ function viewSettingsSections({
             `${key}-value`,
             "Value",
             String(flt.value ?? ""),
-            [{ value: "", label: "Choose…" }, ...enumOptions(field).map((c) => ({ value: c.value, label: c.label ?? c.value }))],
+            [{ value: "", label: "Choose…" }, ...choiceOptions(field)],
             (value) => set({ ...flt, value }),
           ),
         );
@@ -1562,7 +1563,7 @@ function viewSettingsSections({
         if (rule.filter.length > 1) parts.push({ kind: "info", id: `color-${i}-more`, label: "And", value: `${rule.filter.length - 1} more condition${rule.filter.length === 2 ? "" : "s"}` });
         const firstLine = parts.length;
         parts.push(
-          choice(`color-${i}-color`, "Colour", RULE_COLORS.includes(rule.color as never) ? rule.color : "gray", RULE_COLORS.map((c) => ({ value: c, label: colorLabel(c) })), (c) => set({ ...rule, color: c })),
+          choice(`color-${i}-color`, "Colour", RULE_COLORS.includes(rule.color as never) ? rule.color : "gray", RULE_COLOR_CHOICES, (c) => set({ ...rule, color: c })),
           choice(`color-${i}-target`, "Colours", rule.field ?? "", [{ value: "", label: "Whole row" }, ...fieldOptions(live).map((o) => ({ ...o, label: `${o.label} only` }))], (t) => set(colorTargetPatch(rule, t))),
         );
         return { kind: "compound", id: `color-${i}`, parts, firstLine, removeLabel: "Remove colour" };
@@ -1688,7 +1689,6 @@ function FilterRow({
   onRemove: () => void;
 }) {
   const operators = operatorsFor(field);
-  const choices = enumOptions(field);
   // What's typed, kept as typed, so "1," on the way to "1, 2" isn't
   // tidied away under the cursor. The stored value follows it.
   const [draft, setDraft] = useState(() => filterValueText(filter.value));
@@ -1721,7 +1721,7 @@ function FilterRow({
             value={String(filter.value ?? "")}
             options={[
               { value: "", label: "Choose…" },
-              ...choices.map((c) => ({ value: c.value, label: c.label ?? c.value })),
+              ...choiceOptions(field),
             ]}
             onChange={(next) => onChange({ ...filter, value: next })}
             style={styles.input}

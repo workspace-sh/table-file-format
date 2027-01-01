@@ -96,6 +96,16 @@ test("choices are ticked, and an optional one can be let go of", () => {
   ]);
 });
 
+test("a choice's colour goes with its name, in rows and in a menu, for every platform that draws the picture", () => {
+  const coloured = (n: number) => Array.from({ length: n }, (_, i) => ({ value: `${i}`, label: `Choice ${i}`, ...(i > 0 ? { color: "teal" } : {}) }));
+  for (const n of [3, 12]) {
+    const form = formOf(ask("stage", "string", { choices: coloured(n) }));
+    const row = rowsOf(form, EMPTY_FORM)[0]![0] as unknown as { kind: string; options: { value: string; color?: string }[] };
+    assert.equal(row.kind, n === 3 ? "options" : "menu");
+    assert.deepEqual(row.options.filter((o) => o.value !== "").slice(0, 2).map((o) => o.color), [undefined, "teal"]);
+  }
+});
+
 test("what's wrong is said under its question, and listed by Send once it's been pressed", () => {
   const form = formOf(ask("name", "string", { required: true }));
   asked = form;

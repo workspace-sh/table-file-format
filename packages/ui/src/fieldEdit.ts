@@ -261,12 +261,13 @@ export function newChoice(field: Field, typed: string): string | null {
 }
 
 /** The schema's choice colours (SPEC "enum colours"), for a choice's colour picker: "none" first. */
-export const CHOICE_COLOURS: { value: "none" | EnumColor; label: string }[] = [
+export const CHOICE_COLOURS: { value: "none" | EnumColor; label: string; color?: EnumColor }[] = [
   // Not "": an empty selection draws a native picker blank.
   { value: "none", label: "None" },
   ...(["gray", "brown", "red", "orange", "yellow", "lime", "green", "mint", "teal", "cyan", "blue", "indigo", "purple", "pink"] as const).map((c) => ({
     value: c,
     label: c === "gray" ? "Grey" : c[0]!.toUpperCase() + c.slice(1),
+    color: c,
   })),
 ];
 

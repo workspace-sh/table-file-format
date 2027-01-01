@@ -5,7 +5,7 @@
 import { css } from "@gtkx/css";
 import * as Adw from "@gtkx/gi/adw";
 import { useProperty } from "@gtkx/react";
-import { chartColor, pillColors } from "@workspace.sh/table-ui/shared";
+import { chartColor, dotColor, pillColors } from "@workspace.sh/table-ui/shared";
 
 /** Whether libadwaita is drawing dark, followed live as the system switches. */
 export function useDark(): boolean {
@@ -212,6 +212,8 @@ export const styles = {
   calendarToday: css({ color: "@accent_color", fontWeight: "700" }),
   /** A choice's colour, as a dot before it in Field settings. */
   choiceSwatch: css({ minWidth: "14px", minHeight: "14px", borderRadius: "7px" }),
+  /** A choice's colour, as a dot before its name in a list of them. */
+  choiceDot: css({ minWidth: "12px", minHeight: "12px", borderRadius: "6px" }),
   /** A calendar's month or week, bold, as its heading: a button that opens a date to go to. */
   calendarHeading: css({ fontSize: "15px", fontWeight: "700" }),
   calendarOffDay: css({ backgroundColor: "alpha(currentColor, 0.025)" }),
@@ -257,7 +259,15 @@ const swatchClasses = new Map<string, string>();
 
 /** The class that fills a chart's key with its series' colour. */
 export function swatchClass(color: string, dark: boolean): string {
-  const fill = chartColor(color, dark);
+  return fillClass(chartColor(color, dark));
+}
+
+/** The class that fills a choice's dot with its colour. */
+export function dotClass(color: string, dark: boolean): string {
+  return fillClass(dotColor(color, dark));
+}
+
+function fillClass(fill: string): string {
   let name = swatchClasses.get(fill);
   if (name === undefined) {
     name = css({ backgroundColor: fill });

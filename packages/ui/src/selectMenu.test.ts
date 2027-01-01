@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ITEM_HEIGHT, MENU_MAX, MENU_PADDING, placeMenu } from "./internal/selectMenu.ts";
+import { ITEM_HEIGHT, MENU_MAX, MENU_PADDING, ROOMY_ITEM_HEIGHT, placeMenu } from "./internal/selectMenu.ts";
 
 const screen = { width: 1200, height: 800 };
 const button = { top: 100, left: 200, width: 90, height: 28 };
@@ -42,4 +42,10 @@ test("never wider than the screen", () => {
   const m = placeMenu(button, ["x".repeat(400)], { width: 300, height: 800 });
   assert.equal(m.width, 300 - 16);
   assert.equal(m.left, 8);
+});
+
+test("a list with dots has their room, and one pressed with a finger has taller rows", () => {
+  const long = ["A choice with a long enough name"];
+  assert.equal(placeMenu(button, long, screen, { dotted: true }).width, placeMenu(button, long, screen).width + 18);
+  assert.equal(placeMenu(button, ["A", "B"], screen, { itemHeight: ROOMY_ITEM_HEIGHT }).height, 2 * ROOMY_ITEM_HEIGHT + 2 * MENU_PADDING);
 });

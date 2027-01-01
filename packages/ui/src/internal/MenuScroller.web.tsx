@@ -1,0 +1,23 @@
+/** What a drawn menu's choices scroll in, in a browser. */
+import { forwardRef, useImperativeHandle, useRef } from "react";
+import { html, css } from "react-strict-dom";
+import type { MenuScrollerHandle, MenuScrollerProps } from "./MenuScroller.types";
+
+export const MenuScroller = forwardRef<MenuScrollerHandle, MenuScrollerProps>(function MenuScroller({ children }, ref) {
+  const view = useRef<HTMLDivElement | null>(null);
+  useImperativeHandle(ref, () => ({
+    scrollTo: (y) => {
+      if (view.current) view.current.scrollTop = y;
+    },
+  }));
+  return (
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    <html.div ref={view as any} style={styles.scroller}>
+      {children}
+    </html.div>
+  );
+});
+
+const styles = css.create({
+  scroller: { height: "100%", overflowY: "auto" },
+});

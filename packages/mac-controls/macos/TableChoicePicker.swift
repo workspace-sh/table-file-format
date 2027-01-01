@@ -206,7 +206,7 @@ private struct Tag: View {
   let choice: Choice
 
   var body: some View {
-    let tint = colour(choice.color)
+    let tint = choice.color.map { Color(nsColor: ChoiceColour.of($0)) } ?? .secondary
     if choice.value.isEmpty {
       // No choice: its word, not a tag.
       Text(choice.label)
@@ -222,25 +222,64 @@ private struct Tag: View {
         .background(Capsule().fill(tint.opacity(choice.color == nil ? 0.12 : 0.22)))
     }
   }
+}
 
-  /// The table's choice colours (EnumColor) as the system's.
-  private func colour(_ name: String?) -> Color {
+/// The table's choice colours (EnumColor) as the system's, and a choice's dot
+/// where a menu or a form names it.
+enum ChoiceColour {
+  static func of(_ name: String) -> NSColor {
     switch name {
-    case "gray": return .gray
-    case "brown": return .brown
-    case "red": return .red
-    case "orange": return .orange
-    case "yellow": return .yellow
-    case "lime": return Color(red: 0.55, green: 0.78, blue: 0.2)
-    case "green": return .green
-    case "mint": return .mint
-    case "teal": return .teal
-    case "cyan": return .cyan
-    case "blue": return .blue
-    case "indigo": return .indigo
-    case "purple": return .purple
-    case "pink": return .pink
-    default: return .secondary
+    case "brown": return .systemBrown
+    case "red": return .systemRed
+    case "orange": return .systemOrange
+    case "yellow": return .systemYellow
+    case "lime": return NSColor(srgbRed: 0.55, green: 0.78, blue: 0.2, alpha: 1)
+    case "green": return .systemGreen
+    case "mint": return .systemMint
+    case "teal": return .systemTeal
+    case "cyan": return .systemCyan
+    case "blue": return .systemBlue
+    case "indigo": return .systemIndigo
+    case "purple": return .systemPurple
+    case "pink": return .systemPink
+    // Gray, and a name this reader doesn't know (SPEC section 4).
+    default: return .systemGray
+    }
+  }
+
+  /// Drawn as it's shown, so it follows light and dark. Not a template: a menu would fill that with its text's colour.
+  /// Nil is a dot's room, with nothing in it.
+  static func dot(_ name: String?) -> NSImage {
+    let color = name.map(of) ?? .clear
+    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+      color.setFill()
+      NSBezierPath(ovalIn: rect).fill()
+      return true
+    }
+    image.isTemplate = false
+    return image
+  }
+}
+
+/// A choice by its name, the dot of its colour before it. Where any of a list's choices has one (`dotted`), the
+/// rest keep a dot's room, so the names start in line. Only the name is read out.
+struct ChoiceName: View {
+  let label: String
+  let color: String?
+  let dotted: Bool
+
+  init(_ label: String, color: String?, dotted: Bool) {
+    self.label = label
+    self.color = color
+    self.dotted = dotted
+  }
+
+  var body: some View {
+    if dotted {
+      Label { Text(label) } icon: { Image(nsImage: ChoiceColour.dot(color)).accessibilityHidden(true) }
+        .labelStyle(.titleAndIcon)
+    } else {
+      Text(label)
     }
   }
 }

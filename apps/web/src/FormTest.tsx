@@ -106,6 +106,15 @@ const CASES: Record<string, { form: FormDefinition } & Partial<TableFormProps> &
       ask("choice", "Pneumonoultramicroscopicsilicovolcanoconiosisresearch", "string", { choices: choices("Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz", "A choice with quite a lot to say for itself, so much that it can’t be said on one line on any phone") }),
     ]),
   },
+  // Choices with colours: as rows, ticked and not, and in a list, where one has none.
+  colours: {
+    bare: true,
+    form: form("Order", [
+      ask("size", "Which colour?", "string", { choices: ["Red", "Yellow", "Green"].map((label) => ({ value: label, label, color: label.toLowerCase() })) }),
+      ask("extras", "Any others?", "array", { choices: [{ value: "none", label: "Undyed" }, { value: "b", label: "Blue", color: "blue" }] }),
+      ask("lining", "And its lining", "string", { choices: ["Plain", "Brown", "Red", "Orange", "Yellow", "Lime", "Green", "Mint", "Teal", "Cyan", "Blue", "Purple", "Pink"].map((label) => ({ value: label, label, ...(label === "Plain" ? {} : { color: label.toLowerCase() }) })) }),
+    ]),
+  },
   blocked: { form: form("Apply", [ask("name", "Your name", "string", { required: true }), ask("cv", "Your CV", "string", { required: true, unsupported: "attachment" })]) },
   rtl: {
     dir: "rtl",

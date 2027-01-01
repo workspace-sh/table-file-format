@@ -1,11 +1,12 @@
 import * as Gtk from "@gtkx/gi/gtk";
 import { cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { loadLibrary } from "@workspace.sh/table-app/node";
-import { enumOptions } from "@workspace.sh/table-core";
+import { enumOptions, type Field, type TableSchema, type View } from "@workspace.sh/table-core";
 import { parseTable } from "@workspace.sh/table-core/parser";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EditableCell, ViewSettings } from "@workspace.sh/table-gtk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { fixturesDir } from "../src/fixtures.js";
@@ -84,5 +85,31 @@ describe("choices on Linux", () => {
       expect(deals.rows.filter((r) => r.stage === "On hold")).toHaveLength(1);
     });
     expect(await screen.findAllByText("On hold")).not.toHaveLength(0);
+  });
+
+  const tags = { name: "tags", type: "array", constraints: { enum: [{ value: "won", label: "Won", color: "green" }, { value: "lost", label: "Lost", color: "red" }] } } as unknown as Field;
+  const stage = { ...tags, name: "stage", type: "string" } as Field;
+
+  it("several choices are ticked in a list of pills in their colours", async () => {
+    await render(<EditableCell field={tags} value={["won"]} onCommit={() => {}} />);
+    const shown = ((await screen.findAllByText("Won"))[0]! as Gtk.Label).getCssClasses();
+    await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON)).find((b) => b instanceof Gtk.MenuButton)!);
+    const listed = (await screen.findAllByRole(Gtk.AccessibleRole.CHECKBOX)).map((b) => labelsIn(b)[0]!);
+    expect(listed.map((l) => l.getLabel())).toEqual(["Won", "Lost"]);
+    expect(listed[0]!.getCssClasses()).toEqual(shown);
+    expect(listed[1]!.getCssClasses()).not.toEqual(shown);
+  });
+
+  it("a filter's value and a rule's colour have their dot, and what has no colour keeps its room", async () => {
+    const view = { id: "v", name: "All", layout: "table", filter: [{ field: "stage", operator: "eq", value: "won" }], colors: [{ filter: [{ field: "stage", operator: "eq", value: "" }], color: "red" }] } as unknown as View;
+    await render(<ViewSettings view={view} schema={{ fields: [stage] } as TableSchema} onChange={() => {}} onClose={() => {}} />);
+    const dots = async () => {
+      const downs = (await screen.findAllByRole(Gtk.AccessibleRole.COMBO_BOX)).filter((w) => w instanceof Gtk.DropDown) as Gtk.DropDown[];
+      return new Map(downs.flatMap(labelsIn).map((l) => [l.getLabel(), l.getPrevSibling()?.getCssClasses().length ?? 0]));
+    };
+    await waitFor(async () => {
+      const found = await dots();
+      expect([found.get("Won"), found.get("Red"), found.get("Choose…")]).toEqual([2, 2, 1]);
+    });
   });
 });

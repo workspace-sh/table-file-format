@@ -4,6 +4,7 @@
 // without pulling the views themselves in.
 
 export * from "./display";
+export * from "./choiceDots";
 export { checkEntry, coerceValue, type CellCheck } from "./cellCheck";
 export { moveInColumns, moveInGrid, nudge } from "./cardNav";
 export { fieldKey } from "./fieldKey";
