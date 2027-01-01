@@ -21,6 +21,9 @@ beforeEach(() => {
   const views = JSON.parse(readFileSync(path, "utf8")) as object[];
   views.push({ id: "widelist00000", name: "Everything", layout: "list" });
   writeFileSync(path, JSON.stringify(views));
+  // A few rows: a list draws every one it has, and a thousand take seconds.
+  const rows = join(bundle, "tables/books/rows/0001.ndjson");
+  writeFileSync(rows, `${readFileSync(rows, "utf8").split("\n").slice(0, 20).join("\n")}\n`);
 });
 
 afterEach(async () => {
