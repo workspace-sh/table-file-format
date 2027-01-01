@@ -166,9 +166,9 @@ export type PictureRow =
   /** On or off: a yes/no box, or the switch that gives a date. */
   | { kind: "toggle"; at: string; label: string; on: boolean; role: "answer" | "giveDate" }
   /** Every option a row of its own, the chosen ones ticked: one of them, or several. */
-  | { kind: "options"; at: string; many: boolean; options: { value: string; label: string; on: boolean }[]; clear?: string }
+  | { kind: "options"; at: string; many: boolean; options: { value: string; label: string; on: boolean; /** Its colour's name (EnumColor), for a dot before its own. */ color?: string }[]; clear?: string }
   /** One choice from a menu. `part` says which of a two-part answer it is. */
-  | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string }[]; part?: "month" | "unit" | "service" }
+  | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string; color?: string }[]; part?: "month" | "unit" | "service" }
   /** The system's date picker, over a draft as the web's inputs write it (`2027-03-04`, `2027-03-04T19:30`, `19:30`). */
   | { kind: "date"; at: string; label: string; mode: "date" | "time" | "datetime"; draft: string; clear: string }
   /** Two controls side by side that make one answer (a month and its year, an amount and its unit, a service and the name on it). */
@@ -791,17 +791,17 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
     section.rows.push({ kind: "toggle", at, label: field.label, on: draft === true, role: "answer" });
   } else if (kind === "one" || kind === "yesNo" || kind === "many") {
     const many = kind === "many";
-    const options = kind === "yesNo" ? [{ value: "yes", label: words.yes }, { value: "no", label: words.no }] : field.choices;
+    const options: FormField["choices"] = kind === "yesNo" ? [{ value: "yes", label: words.yes }, { value: "no", label: words.no }] : field.choices;
     const chosen: readonly string[] = many ? (Array.isArray(draft) ? (draft as readonly string[]) : []) : typed === "" ? [] : [typed];
     section.rows.push({
       kind: "options",
       at,
       many,
-      options: options.map((o) => ({ value: o.value, label: o.label, on: chosen.includes(o.value) })),
+      options: options.map((o) => ({ value: o.value, label: o.label, on: chosen.includes(o.value), ...(o.color ? { color: o.color } : {}) })),
       ...(!many && !field.required && chosen.length > 0 ? { clear: words.clearAnswer } : {}),
     });
   } else if (kind === "pick") {
-    section.rows.push({ kind: "menu", at, label: field.label, value: typed, options: [{ value: "", label: words.chooseOne }, ...field.choices.map((o) => ({ value: o.value, label: o.label }))] });
+    section.rows.push({ kind: "menu", at, label: field.label, value: typed, options: [{ value: "", label: words.chooseOne }, ...field.choices.map((o) => ({ value: o.value, label: o.label, ...(o.color ? { color: o.color } : {}) }))] });
   } else if (kind === "date" || kind === "time" || kind === "datetime") {
     // Nothing yet: a switch that gives one. Filled in: the date itself, and a way to take it away.
     if (typed === "") section.rows.push({ kind: "toggle", at, label: words.giveDate[kind], on: false, role: "giveDate" });

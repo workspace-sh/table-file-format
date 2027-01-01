@@ -24,15 +24,18 @@ export interface DrawnSelectProps extends SelectProps {
   id?: string;
   /** Rows a finger can press, in text as large as a page's: a form's. */
   roomy?: boolean;
-  /** Focus coming to the button. */
+  /** The button itself, to put focus on without opening the menu, as `focus()` does. */
+  button?: ((el: unknown) => void) | undefined;
+  /** Whether the button says it opens a menu: not where the caller draws that. */
+  mark?: boolean;
   onFocus?: () => void;
-  /** Said when nothing is chosen and something has to be, or the choice is wrong. */
+  "aria-required"?: boolean | undefined;
   "aria-invalid"?: boolean | undefined;
   "aria-describedby"?: string | undefined;
 }
 
 export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function DrawnSelect(
-  { value, options, onChange, style, onKeyDown, onBlur, label, id, roomy = false, onFocus, ...said },
+  { value, options, onChange, style, onKeyDown, onBlur, label, id, roomy = false, button, mark = true, onFocus, ...said },
   ref,
 ) {
   const [rect, setRect] = useState<AnchorRect | null>(null);
@@ -115,20 +118,34 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ref={(el: any) => {
           anchor.current = el;
+          button?.(el);
         }}
         id={id}
-        // Its name doesn't take its value's place.
-        aria-label={label && chosen ? `${label}, ${chosen.label}` : label}
+        // In a browser, a box with a list: its name, and what it says is its value. A button's
+        // name takes the place of what it says, so there the name has both.
+        {...(PLATFORM_OS === "web" ? { role: "combobox" as const } : {})}
+        aria-label={PLATFORM_OS !== "web" && label && chosen ? `${label}, ${chosen.label}` : label}
         aria-haspopup="listbox"
         aria-expanded={rect !== null}
         onClick={() => void open()}
         onFocus={onFocus}
+        {...(PLATFORM_OS === "web" && rect === null
+          ? {
+              // Left for another control, rather than for its own menu.
+              onBlur,
+              onKeyDown: (e: { key: string; preventDefault?: () => void }) => {
+                if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                e.preventDefault?.();
+                void open();
+              },
+            }
+          : {})}
         {...said}
-        style={[styles.button, chosen?.color !== undefined && styles.dotted, style as never]}
+        style={[styles.button, style as never, chosen?.color !== undefined && styles.dotted]}
       >
         {chosen?.color !== undefined ? <ChoiceDot color={chosen.color} /> : null}
         {/* One string, so it takes the caller's text style as a button's own label does. */}
-        {`${chosen?.label ?? ""}  ▾`}
+        {`${chosen?.label ?? ""}${mark ? "  ▾" : ""}`}
       </html.button>
       {rect && (
         <Portal>

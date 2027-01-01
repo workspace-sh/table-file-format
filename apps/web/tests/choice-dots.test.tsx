@@ -5,9 +5,10 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Field, TableSchema, View } from "@workspace.sh/table-core";
+import type { Field, FormDefinition, TableSchema, View } from "@workspace.sh/table-core";
 import { ViewSettings } from "@workspace.sh/table-ui";
 import { dotColor } from "@workspace.sh/table-ui/shared";
+import { TableForm } from "@workspace.sh/table-ui/form";
 import { SchemaFieldEditor } from "../../../packages/ui/src/SchemaEditor";
 
 const stage = { id: "f1", name: "stage", type: "string", constraints: { enum: [{ value: "won", label: "Won", color: "green" }, { value: "lost", label: "Lost" }] } } as unknown as Field;
@@ -55,5 +56,25 @@ test("a filter's value and a rule's colour show theirs", async () => {
   await act(async () => (document.querySelector('[aria-selected="true"]') as HTMLElement).click());
   const colours = shown(await open(at.root, "Purple"));
   assert.deepEqual(colours.find(([name]) => name === "Purple"), ["Purple", dotColor("purple", false)]);
+  await at.done();
+});
+
+test("a form's choices show theirs, as rows and, when there are many, in a list; picking one answers it", async () => {
+  const coloured = (n: number) => Array.from({ length: n }, (_, i) => ({ value: `v${i}`, label: `Choice ${i}`, ...(i === 1 ? { color: "blue" } : {}) }));
+  const ask = (name: string, n: number) => ({ id: name, name, type: "string", label: name, required: false, choices: coloured(n), constraints: {} });
+  const form = { name: "f", title: "F", fields: [ask("few", 3), ask("many", 12)] } as unknown as FormDefinition;
+  let told: unknown;
+  const at = await draw(<TableForm form={form} bare check={() => []} onSubmit={async (values: unknown) => ((told = values), { ok: true })} {...({} as any)} />);
+  const rows = [...at.root.querySelectorAll("fieldset label")] as HTMLElement[];
+  assert.deepEqual(shown(rows), [["Choice 0", null], ["Choice 1", dotColor("blue", false)], ["Choice 2", null]]);
+  // The list is a box named by its question, and doesn't open as focus comes to it.
+  const box = at.root.querySelector('[role="combobox"]') as HTMLElement;
+  assert.equal(box.getAttribute("aria-label"), "many");
+  await act(async () => box.focus());
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  const options = await open(at.root, "Choose");
+  assert.deepEqual(shown(options)[2], ["Choice 1", dotColor("blue", false)]);
+  await act(async () => options[2]!.click());
+  assert.equal((at.root.querySelector('[role="combobox"]') as HTMLElement).textContent, "Choice 1");
   await at.done();
 });

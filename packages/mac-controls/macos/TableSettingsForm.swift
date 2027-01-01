@@ -162,9 +162,10 @@ private struct ChoiceRow: View {
       get: { row.value ?? "" },
       set: { next in if next != row.value { send(["what": "change", "id": row.id, "value": next]) } }
     )
+    let dotted = row.options?.contains { $0.color != nil } ?? false
     let picker = Picker(row.label ?? "", selection: selection) {
       ForEach(row.options ?? [], id: \.value) { option in
-        ChoiceName(option.label, color: option.color).tag(option.value).selectionDisabled(option.disabled == true)
+        ChoiceName(option.label, color: option.color, dotted: dotted).tag(option.value).selectionDisabled(option.disabled == true)
       }
     }
     switch row.style {

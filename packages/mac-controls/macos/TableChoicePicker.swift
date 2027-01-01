@@ -248,8 +248,9 @@ enum ChoiceColour {
   }
 
   /// Drawn as it's shown, so it follows light and dark. Not a template: a menu would fill that with its text's colour.
-  static func dot(_ name: String) -> NSImage {
-    let color = of(name)
+  /// Nil is a dot's room, with nothing in it.
+  static func dot(_ name: String?) -> NSImage {
+    let color = name.map(of) ?? .clear
     let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
       color.setFill()
       NSBezierPath(ovalIn: rect).fill()
@@ -260,18 +261,21 @@ enum ChoiceColour {
   }
 }
 
-/// A choice by its name, its dot before it where it has a colour. Only the name is read out.
+/// A choice by its name, the dot of its colour before it. Where any of a list's choices has one (`dotted`), the
+/// rest keep a dot's room, so the names start in line. Only the name is read out.
 struct ChoiceName: View {
   let label: String
   let color: String?
+  let dotted: Bool
 
-  init(_ label: String, color: String?) {
+  init(_ label: String, color: String?, dotted: Bool) {
     self.label = label
     self.color = color
+    self.dotted = dotted
   }
 
   var body: some View {
-    if let color {
+    if dotted {
       Label { Text(label) } icon: { Image(nsImage: ChoiceColour.dot(color)).accessibilityHidden(true) }
         .labelStyle(.titleAndIcon)
     } else {

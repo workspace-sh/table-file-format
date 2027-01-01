@@ -8,7 +8,7 @@
 import type React from "react";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { Animated, Dimensions, Linking, PlatformColor, StyleSheet, View } from "react-native";
-import { BottomSheet, Button, DatePicker, Form, Group, HStack, Host, Image, NavigationStack, Picker, ProgressView, Section, Spacer, Text, TextField, Toggle, Toolbar, ToolbarItem, VStack, useNativeState } from "@expo/ui/swift-ui";
+import { BottomSheet, Button, Circle, DatePicker, Form, Group, HStack, Host, Image, LabeledContent, NavigationStack, Picker, ProgressView, RNHostView, Section, Spacer, Text, TextField, Toggle, Toolbar, ToolbarItem, VStack, useNativeState } from "@expo/ui/swift-ui";
 import type { TextFieldRef } from "@expo/ui/swift-ui";
 import {
   accessibilityAddTraits,
@@ -49,7 +49,10 @@ import { PageScrollContext } from "./pageScroll";
 import { CONSENT, TOP } from "./formFill";
 import { INFORMATION, rowWords, type InformationRow } from "./formInformation";
 import { FORM_WORDS } from "./formWords";
+import { hasDots } from "./choiceDots";
+import { ChoiceMenuButton, systemDot } from "./internal/ChoiceMenu.ios";
 import { ICONS } from "./internal/icons";
+import { useDark } from "./internal/useDark";
 import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureLink, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
 
 export type { FormAnswer, FormCheck, FormWords, TableFormProps } from "./formPicture";
@@ -532,6 +535,7 @@ function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: A
           {row.options.map((o) => (
             <Button key={o.value} onPress={() => act({ type: "choose", at: row.at, value: o.value })} modifiers={[accessibilityLabel(o.label), ...(o.on ? [accessibilityAddTraits(["isSelected"])] : [])]}>
               <HStack>
+                {hasDots(row.options) ? <Dot color={o.color} /> : null}
                 <Text modifiers={[foregroundStyle("primary")]}>{o.label}</Text>
                 <Spacer />
                 {o.on ? <Image systemName="checkmark" modifiers={[accessibilityHidden(), font({ weight: "semibold" })]} /> : null}
@@ -542,6 +546,16 @@ function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: A
         </>
       );
     case "menu":
+      if (hasDots(row.options)) {
+        // In UIKit's menu, with a dot of each (menuDots.ts).
+        return (
+          <LabeledContent label={row.label}>
+            <RNHostView matchContents>
+              <ChoiceMenuButton value={row.value} options={row.options} onChange={(v) => act({ type: "menu", at: row.at, value: v, ...(row.part ? { part: row.part } : {}) })} label={row.label} />
+            </RNHostView>
+          </LabeledContent>
+        );
+      }
       return (
         <Picker
           label={row.label}
@@ -581,6 +595,12 @@ function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: A
     case "text":
       return <Typed key={row.key} row={row} act={act} hold={hold} />;
   }
+}
+
+/** A choice's colour, before its name; with none, a dot's room, so the names start in line. Not read out: the name is. */
+function Dot({ color }: { color?: string | undefined }) {
+  const dark = useDark();
+  return <Circle modifiers={[foregroundStyle((color === undefined ? "transparent" : systemDot(color, dark)) as string), frame({ width: 12, height: 12 }), accessibilityHidden()]} />;
 }
 
 /** A text field whose text is its own (native state), seeded once: the form hears each change. */

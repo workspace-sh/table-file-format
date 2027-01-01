@@ -74,7 +74,13 @@ struct FormPicture: Decodable {
     let wrong: String?
   }
 
-  struct Option: Decodable { let value: String; let label: String; let on: Bool? }
+  struct Option: Decodable {
+    let value: String
+    let label: String
+    let on: Bool?
+    /// A choice's colour (EnumColor): a dot before its name.
+    let color: String?
+  }
 
   indirect enum Row: Decodable {
     case text(Text)
@@ -407,12 +413,14 @@ private struct RowView: View {
     case .options(let at, let many, let options, let clear):
       if many {
         ForEach(options, id: \.value) { o in
-          Toggle(o.label, isOn: Binding(get: { o.on ?? false }, set: { _ in act(["type": "choose", "at": at, "value": o.value]) }))
-            .toggleStyle(.checkbox)
+          Toggle(isOn: Binding(get: { o.on ?? false }, set: { _ in act(["type": "choose", "at": at, "value": o.value]) })) {
+            ChoiceName(o.label, color: o.color, dotted: dotted(options))
+          }
+          .toggleStyle(.checkbox)
         }
       } else {
         Picker(selection: Binding(get: { options.first { $0.on == true }?.value ?? "" }, set: { act(["type": "choose", "at": at, "value": $0]) })) {
-          ForEach(options, id: \.value) { o in SwiftUI.Text(o.label).tag(o.value) }
+          ForEach(options, id: \.value) { o in ChoiceName(o.label, color: o.color, dotted: dotted(options)).tag(o.value) }
         } label: {
           EmptyView()
         }
@@ -426,7 +434,7 @@ private struct RowView: View {
         if let part { a["part"] = part }
         act(a)
       })) {
-        ForEach(options, id: \.value) { o in SwiftUI.Text(o.label).tag(o.value) }
+        ForEach(options, id: \.value) { o in ChoiceName(o.label, color: o.color, dotted: dotted(options)).tag(o.value) }
       }
       .pickerStyle(.menu)
       .labelsHidden(part != nil)
@@ -506,6 +514,11 @@ private func contentType(_ content: String?) -> NSTextContentType? {
     return NSTextContentType(rawValue: content!)
   default: return nil
   }
+}
+
+/// Whether any of a question's choices has a colour.
+private func dotted(_ options: [FormPicture.Option]) -> Bool {
+  options.contains { $0.color != nil }
 }
 
 private func components(_ mode: String) -> DatePickerComponents {
