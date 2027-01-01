@@ -5,11 +5,12 @@
  * after that the menu goes and the card is dragged. The system draws the card
  * under the finger, so no floating copy is drawn here.
  *
- * Null in an app built without the native view: DragHandle's gesture drags.
+ * Null in an app without table-files, which isn't a dependency of this package: DragHandle's gesture drags.
  */
 import { requireNativeView, requireOptionalNativeModule } from "expo";
-import { useContext, useRef, type ComponentType, type ReactNode } from "react";
+import { useContext, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { PageScrollContext } from "../pageScroll";
+import type { DragEvent } from "./DragHandle";
 import type { SystemDragProps } from "./systemDragProps";
 
 interface Place {
@@ -19,34 +20,42 @@ interface Place {
 /** Over nothing: a drag the system took back ends here, so it moves nothing. */
 const NOWHERE = { pageX: -1e6, pageY: -1e6 };
 
-const hasView = requireOptionalNativeModule<{ dragsCards?: boolean }>("TableFiles")?.dragsCards === true;
-
 const CardDragView: ComponentType<{
   children?: ReactNode;
   draggable: boolean;
   onCardDragStart: (e: Place) => void;
   onCardDragMove: (e: Place) => void;
-  onCardDragEnd: (e: { nativeEvent: Place["nativeEvent"] & { dropped: boolean } }) => void;
-}> | null = hasView ? requireNativeView("TableFiles") : null;
+  /** Where it was let go; not `dropped` when the system took the drag back, which has no place. */
+  onCardDragEnd: (e: { nativeEvent: { dropped: false } | ({ dropped: true } & Place["nativeEvent"]) }) => void;
+}> | null = requireOptionalNativeModule("TableFiles") ? requireNativeView("TableFiles") : null;
 
 function CardDrag({ children, onDragStart, onDragMove, onDragEnd }: SystemDragProps) {
   const page = useContext(PageScrollContext);
   const pageRef = useRef(page);
   pageRef.current = page;
+  const dragging = useRef(false);
+  const end = (at: DragEvent) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    pageRef.current?.lock?.(false);
+    onDragEnd?.(at);
+  };
+  const endNow = useRef(end);
+  endNow.current = end;
+  // A card taken away while it's dragged (its row was deleted on another device) hears no more of the drag.
+  useEffect(() => () => endNow.current(NOWHERE), []);
   if (!CardDragView) return children;
-  const at = (e: Place) => ({ pageX: e.nativeEvent.x, pageY: e.nativeEvent.y });
+  const at = ({ x, y }: Place["nativeEvent"]): DragEvent => ({ pageX: x, pageY: y });
   return (
     <CardDragView
       draggable={!!onDragStart}
       onCardDragStart={(e) => {
+        dragging.current = true;
         pageRef.current?.lock?.(true);
-        onDragStart?.(at(e));
+        onDragStart?.(at(e.nativeEvent));
       }}
-      onCardDragMove={(e) => onDragMove?.(at(e))}
-      onCardDragEnd={(e) => {
-        pageRef.current?.lock?.(false);
-        onDragEnd?.(e.nativeEvent.dropped ? at(e) : NOWHERE);
-      }}
+      onCardDragMove={(e) => onDragMove?.(at(e.nativeEvent))}
+      onCardDragEnd={({ nativeEvent }) => end(nativeEvent.dropped ? at(nativeEvent) : NOWHERE)}
     >
       {children}
     </CardDragView>
