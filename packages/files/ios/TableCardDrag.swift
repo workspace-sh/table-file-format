@@ -9,6 +9,10 @@
 // JavaScript in the window's points, and what a drop there does is decided
 // there. UIKit draws the card under the finger. A drop is taken anywhere in
 // the window while the drag lasts, or UIKit would fly the card back home first.
+// By the window itself: UIKit offers a drop to the view under the finger and
+// to those it's in, and an open menu is a view of its own beside the app's. It
+// is still there, going, when a card is moved and let go soon after it opened,
+// and a drop over it was taken back.
 
 import ExpoModulesCore
 import UIKit
@@ -30,9 +34,10 @@ final class TableCardDragView: ExpoView, UIDragInteractionDelegate, UIDropIntera
     drag.isEnabled = true
     return drag
   }()
-  /// The window's top view, taking drops while a drag of this card lasts.
-  private var dropping: (view: UIView, interaction: UIDropInteraction)?
-  private var dragging = false
+  /// On the window while a drag of this card lasts.
+  private lazy var drop = UIDropInteraction(delegate: self)
+  /// The drag going on, until JavaScript is told of its end: the last one may still be flying home.
+  private var dragging: UIDragSession?
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -43,7 +48,7 @@ final class TableCardDragView: ExpoView, UIDragInteractionDelegate, UIDropIntera
   /// (its row may have been drawn again), before UIKit asks which gestures the touch is for.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     let hit = super.hitTest(point, with: event)
-    guard hit != nil, !dragging else { return hit }
+    guard hit != nil, dragging == nil else { return hit }
     var holder: UIView = self
     var view = hit
     while let at = view, at !== self {
@@ -60,7 +65,7 @@ final class TableCardDragView: ExpoView, UIDragInteractionDelegate, UIDropIntera
   // MARK: The drag
 
   func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
-    guard draggable, !dragging else { return [] }
+    guard dragging == nil else { return [] }
     let item = UIDragItem(itemProvider: NSItemProvider())
     item.localObject = self
     return [item]
@@ -86,28 +91,22 @@ final class TableCardDragView: ExpoView, UIDragInteractionDelegate, UIDropIntera
   func dragInteraction(_ interaction: UIDragInteraction, sessionAllowsMoveOperation session: UIDragSession) -> Bool { true }
 
   func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
-    dragging = true
-    if let window {
-      var top: UIView = self
-      while let above = top.superview, above !== window { top = above }
-      let interaction = UIDropInteraction(delegate: self)
-      top.addInteraction(interaction)
-      dropping = (top, interaction)
-    }
+    dragging = session
+    window?.addInteraction(drop)
     onCardDragStart(place(session))
   }
 
   func dragInteraction(_ interaction: UIDragInteraction, sessionDidMove session: UIDragSession) {
-    if dragging { onCardDragMove(place(session)) }
+    if dragging === session { onCardDragMove(place(session)) }
   }
 
   func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, willEndWith operation: UIDropOperation) {
-    if operation == .cancel || operation == .forbidden { ended(at: place(session), dropped: false) }
+    if operation == .cancel || operation == .forbidden { ended(session, droppedAt: nil) }
   }
 
   func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation) {
     // Said already, by the drop or by its being taken back; this is for neither having come.
-    ended(at: place(session), dropped: false)
+    ended(session, droppedAt: nil)
   }
 
   // MARK: The drop
@@ -121,20 +120,19 @@ final class TableCardDragView: ExpoView, UIDragInteractionDelegate, UIDropIntera
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
-    ended(at: place(session), dropped: true)
+    if let dragging { ended(dragging, droppedAt: place(session)) }
   }
 
-  private func ended(at place: [String: Any], dropped: Bool) {
-    guard dragging else { return }
-    dragging = false
-    if let dropping { dropping.view.removeInteraction(dropping.interaction) }
-    dropping = nil
-    onCardDragEnd(place.merging(["dropped": dropped]) { $1 })
+  private func ended(_ session: UIDragSession, droppedAt place: [String: Any]?) {
+    guard dragging === session else { return }
+    dragging = nil
+    drop.view?.removeInteraction(drop)
+    onCardDragEnd((place ?? [:]).merging(["dropped": place != nil]) { $1 })
   }
 
+  /// Where the finger is in the window, which is what React Native's views are measured from.
   private func place(_ session: UIDragDropSession) -> [String: Any] {
-    guard let view = dropping?.view ?? window else { return ["x": 0, "y": 0] }
-    let at = session.location(in: view)
+    let at = session.location(in: window ?? self)
     return ["x": at.x, "y": at.y]
   }
 }
