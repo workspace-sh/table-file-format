@@ -7,7 +7,7 @@
 
 import * as Gtk from "@gtkx/gi/gtk";
 import { rowLayout } from "@workspace.sh/table-ui/shared";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /** A view of this many rows or fewer is made whole. */
 const WHOLE = 100;
@@ -133,7 +133,8 @@ export function useLongStack({
   const latest = useRef({ follow, measure, scrollToAim });
   latest.current = { follow, measure, scrollToAim };
   useEffect(() => latest.current.scrollToAim());
-  useEffect(() => {
+  // Before the first layout, which says so once: heard after it, nothing would be measured.
+  useLayoutEffect(() => {
     const down = scroller.current?.getVadjustment();
     if (!down) return;
     let soon: ReturnType<typeof setTimeout> | null = null;

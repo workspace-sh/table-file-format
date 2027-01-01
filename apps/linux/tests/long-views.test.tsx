@@ -188,6 +188,13 @@ it("makes a board's cards near the screen, in every column", async () => {
   const down = scroller.getVadjustment();
   await waitFor(() => expectColumnsFull(scroller, 8));
   expect(made().length).toBeLessThan(400);
+  // As tall as what's in it needs, with nothing left over.
+  await waitFor(() => {
+    const card = buttonOf(made()[0]!);
+    const [, bounds] = card.computeBounds(scroller);
+    expect(bounds.getHeight()).toBeGreaterThan(0);
+    expect(bounds.getHeight()).toBe(card.measure(Gtk.Orientation.VERTICAL, card.getWidth())[1]);
+  });
   const seen = new Set<number>();
   for (let at = 0; at < 4000; at += Math.floor(down.getPageSize() / 2)) {
     down.setValue(at);
