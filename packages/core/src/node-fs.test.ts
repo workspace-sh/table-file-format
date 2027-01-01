@@ -7,7 +7,7 @@ import test from "node:test";
 import { appendRow } from "./appendRow.js";
 import { writeTableFileTo } from "./document.js";
 import { memoryFs, readTable, writeTableTo } from "./io.js";
-import { nodeFs, saveFilesWith } from "./node-fs.js";
+import { entriesIn, nodeFs, saveFilesWith } from "./node-fs.js";
 
 test("files moved together: each over its own, in order, read by whoever read the one before", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "node-fs-"));
@@ -117,4 +117,22 @@ test("an app's own way of writing a file is what a document is saved by", async 
   await nodeFs.rename(join(root, "one.tmp"), join(root, "one"));
   assert.equal(await readFile(join(root, "two"), "utf8"), "new");
   assert.deepEqual(asked, [file, join(root, "one")]);
+});
+
+test("a listing that left out a file as another took its place isn't believed", async () => {
+  const entries = (names: string[]) => names.map((name) => ({ name, directory: false }));
+  const host = (lists: string[][], changed: number[], gone: string[] = []) => ({
+    list: async () => entries(lists.shift()!),
+    changedAt: async (path: string) => {
+      if (path === "/rows") return changed.shift()!;
+      if (gone.some((name) => path === `/rows/${name}`)) throw new Error("ENOENT");
+      return 0;
+    },
+  });
+  assert.deepEqual(await entriesIn("/rows", host([["1"], ["1", "2"]], [1, 2, 2, 2])), entries(["1", "2"]));
+  // One that was there and isn't any more isn't in it.
+  assert.deepEqual(await entriesIn("/rows", host([["1", "2"], ["1"]], [1, 2, 2, 2])), entries(["1"]));
+  // A folder that goes on changing: what any of them had, but what has gone since.
+  const lists = [["1"], ["1", "3"], ["2"], ["1"], ["1"]];
+  assert.deepEqual((await entriesIn("/rows", host(lists, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], ["3"]))).map((e) => e.name).sort(), ["1", "2"]);
 });

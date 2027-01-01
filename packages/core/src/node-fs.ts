@@ -87,6 +87,38 @@ async function prepare(from: string, to: string): Promise<void> {
   }
 }
 
+/** How often a folder that keeps changing is listed. */
+const LISTINGS = 5;
+type Entries = { name: string; directory: boolean }[];
+
+/**
+ * What is in the folder `dir`. One listing can leave out a file that is there,
+ * where another takes its place as the folder is being listed (seen on btrfs),
+ * and a table read then has none of that file's rows. So one counts only where
+ * the folder didn't change meanwhile, and of a folder that goes on changing
+ * it's what any of a few listings had, and is still there.
+ */
+export async function entriesIn(
+  dir: string,
+  host: { list(dir: string): Promise<Entries>; changedAt(path: string): Promise<number> } = {
+    list: async (at) => (await readdir(at, { withFileTypes: true })).map((e) => ({ name: e.name, directory: e.isDirectory() })),
+    changedAt: async (at) => (await stat(at)).mtimeMs,
+  },
+): Promise<Entries> {
+  const all = new Map<string, Entries[number]>();
+  let last: Entries = [];
+  for (let n = 0; n < LISTINGS; n++) {
+    const before = await host.changedAt(dir).catch(() => null);
+    last = await host.list(dir);
+    if (before !== null && (await host.changedAt(dir).catch(() => null)) === before) return last;
+    for (const entry of last) all.set(entry.name, entry);
+  }
+  const sure = new Set(last.map((e) => e.name));
+  const found: Entries = [];
+  for (const entry of all.values()) if (sure.has(entry.name) || (await host.changedAt(`${dir}/${entry.name}`).then(() => true, () => false))) found.push(entry);
+  return found;
+}
+
 export const nodeFs: TableFs = {
   async readText(path) {
     try {
@@ -123,7 +155,7 @@ export const nodeFs: TableFs = {
   async list(path) {
     if (!existsSync(path)) return null;
     try {
-      return (await readdir(path, { withFileTypes: true })).map((e) => ({ name: e.name, directory: e.isDirectory() }));
+      return await entriesIn(path);
     } catch (err) {
       if (missing(err) || (err as NodeJS.ErrnoException).code === "ENOTDIR") return null;
       throw err;
