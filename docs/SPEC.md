@@ -347,6 +347,10 @@ labels apply to each item.
 - `format: "<token>"` — how the stored value is written, as Table
   Schema means it (D68): for a `string`, `email`, `uri`, `uuid` or
   `binary`; otherwise `default`. Absent is `default`.
+- `profiles: ["<service>", …]` — the value is somebody's profile on one of
+  these services, for a `string` whose `format` is `uri` (see "Profiles"
+  below). The first is the one offered first. A reader that doesn't know
+  the key, or any of the services, has a column of links.
 - `display: "<token>"` — how the value is shown, from a closed
   vocabulary (see "Field display" below). Renderer hint; no validator
   effect. Stored values stay raw.
@@ -435,6 +439,50 @@ and calls it as `tel:+442079460000;ext=204`. A number that can't be
 made international, such as a short code (`999`, `111`), is stored as
 typed, digits only. A value written by another tool that doesn't fit
 is shown as it is, as plain text, and kept.
+
+A number is **whole** when it's `+`, a calling code and a number as long as
+that country's are and starting as they do, by libphonenumber's metadata,
+with nothing typed there only to dial it (`+44 (0)20 …` is `+4420…`).
+Nobody is asked whether anyone has it. A form takes only a whole one, so no
+short code (section 4). `conformance/contacts` has cases.
+
+**Profiles** (`format: "uri"` with `profiles`, D74). The value is the
+profile's own address, in one form for each service, so one profile is one
+value however it was typed:
+
+| Service | Its address |
+|---|---|
+| `x` | `https://x.com/<name>` |
+| `bluesky` | `https://bsky.app/profile/<handle>`; a name with no dot is `<name>.bsky.social`. Or a `did:` in the handle's place |
+| `nostr` | `nostr:npub1…` |
+| `mastodon` | `https://<server>/@<name>` |
+| `instagram` | `https://www.instagram.com/<name>` |
+| `linkedin` | `https://www.linkedin.com/in/<name>`, or `/company/<name>` |
+| `threads` | `https://www.threads.com/@<name>` |
+| `tiktok` | `https://www.tiktok.com/@<name>` |
+| `youtube` | `https://www.youtube.com/@<name>`, or `/channel/<id>` |
+| `github` | `https://github.com/<name>` |
+| `signal` | The link Signal makes: `https://signal.me/#eu/<code>` for a username, `https://signal.me/#p/<number>` for a whole phone number |
+| `telegram` | `https://t.me/<name>` |
+| `whatsapp` | `https://wa.me/<digits>`, a whole phone number without its `+` |
+| `other` | Any other `https` address, and nothing but an address. Only where it's listed |
+
+- **What's typed is read** as a name, with or without an `@` before it, or a
+  link, with or without `https://`, its query and its `www.`. A name is kept
+  in lower case where its service takes no notice of capitals; a channel's
+  id and a code in a link keep theirs.
+- **Which service** is the one what's typed says: a link by its host,
+  `npub1…`, `@name@server`, `….bsky.social`. Anything else is a name on the
+  only service listed, or on the one the person picks.
+- It's checked for how it's written, a Nostr key by its checksum (NIP-19),
+  and a reader MUST NOT ask the service whether anyone has it: that would
+  tell the service who is answering.
+- **A secret key is never kept.** An `nsec1…` or `ncryptsec1…`, 64
+  hexadecimal digits (a secret key as easily as a public one), or the words
+  a key is made from again, is refused wherever it is in what's typed. What
+  was typed MUST NOT be stored, sent, logged or said back.
+
+`conformance/contacts` has cases.
 
 ### Computed fields
 
@@ -1343,6 +1391,10 @@ A form view asks for a new row, and shows none:
     so their device can offer to fill it in. An app ignores a name it
     doesn't know, and MUST ignore those for passwords, one-time codes and
     payment cards, which a form is no place for.
+  - `country`: the country a phone number typed without its own is of, as
+    two capital letters (ISO 3166-1: `GB`), for a question that takes one.
+    Absent: the region of the device it's typed on. What's sent is the whole
+    number either way, so whoever checks it again needs no country.
 - `max_per_person`: how many entries each person may add, a whole number
   from 1. Absent: any number.
 - `anonymous`: `true` when an entry must not say who sent it. A member of the
@@ -1538,9 +1590,9 @@ whoever makes the form:
   An app says it apart from `about`, and that it's the app that says it.
 
 **Personal details.** A definition says of a question which personal detail
-it asks for, as `personal`: `name`, `email`, `phone`, `address` or
-`birthday`. It's worked out: from the field (`format: email`, `display:
-phone`), from the question's `autocomplete`, or from words that can only mean
+it asks for, as `personal`: `name`, `email`, `phone`, `profile`, `address`
+or `birthday`. It's worked out: from the field (`format: email`, `display:
+phone`, `profiles`), from the question's `autocomplete`, or from words that can only mean
 one ("Your name", "Date of birth"), in English for now. An app tells whoever
 fills the form in, and whoever makes it. A question without one may still
 ask for something personal, and an app never says that a form asks for
@@ -1552,9 +1604,13 @@ A definition is at most 64 KiB; a longer one is a problem of the view's.
 
 - Each value is checked against its field's type, constraints and choices,
   as a row's is (section 9), and against what the form requires. A form adds
-  no other rules about values but two: a value in a field whose `format` is
-  `email`, `uri` or `uuid` has to be written as one, and every question has
-  a limit (below).
+  no other rules about values but two: a value has to be written as its field
+  says (one whose `format` is `email`, `uri` or `uuid`, a whole phone number
+  where `display` is `phone`, and a profile's address on one of `profiles`,
+  each as section 2 has it), and every question has a limit (below).
+- A secret key in an answer that's to be a profile (section 2) isn't sent,
+  and whoever receives one keeps none of it: the entry is held without that
+  value, saying why.
 - A value that's empty (absent, `null`, `""`, or a list with nothing in it)
   is no answer: an entry leaves it out, and a field that has to be filled in
   isn't. `false` is an answer. A control with two states gives `false` while

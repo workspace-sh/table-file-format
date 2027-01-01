@@ -465,6 +465,11 @@
                 "description": "One of HTML's autofill field names.",
                 "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
               },
+              "country": {
+                "type": "string",
+                "description": "The country a phone number typed without its own is of (ISO 3166-1).",
+                "pattern": "^[A-Z]{2}$"
+              },
               "when": {
                 "description": "Asked only when the answers to earlier questions meet every condition.",
                 "type": "array",

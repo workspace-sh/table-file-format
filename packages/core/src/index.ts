@@ -50,6 +50,7 @@ export {
   type FormAbout,
   type PersonalDetail,
 } from "./forms.js";
+export { PROFILE_SERVICES, isPhoneCountry, profilesOf, readPhone, readProfile, type ContactDetails, type ContactRead } from "./contacts.js";
 export { addressOf, missingForPublic, oneLine, type PublicPart } from "./formAbout.js";
 export { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry, type FormLinkProblem, type TakenEntry } from "./formLink.js";
 export { AGREED_FILE, agreedChange, agreedText, agreedWording, agreedWordingOf, agreedWordings, parseAgreedText } from "./agreed.js";

@@ -80,6 +80,10 @@ export interface FieldConstraints {
  */
 export type FieldAlignment = "start" | "center" | "end";
 
+/** A service a profile can be on (SPEC "Profiles"); `other` is any other `https` address. */
+export type ProfileService =
+  | "x" | "bluesky" | "nostr" | "mastodon" | "instagram" | "linkedin" | "threads" | "tiktok" | "youtube" | "github" | "signal" | "telegram" | "whatsapp" | "other";
+
 export interface Field {
   /**
    * Its permanent identity (D62): minted by a writer, never shown, never
@@ -100,6 +104,8 @@ export interface Field {
    * field's display with `displayOf()`, never this.
    */
   format?: string;
+  /** The services a `uri` takes a profile on, in order (SPEC "Profiles", D74). */
+  profiles?: ProfileService[];
   /**
    * How the value is shown, from a closed vocabulary (SPEC "Field
    * display", D68): number (`decimal:2`, `percent`, `currency:USD`, …),

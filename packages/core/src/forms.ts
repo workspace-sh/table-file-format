@@ -8,7 +8,8 @@ import { call, formulaEngineSet } from "./engine.js";
 import { withFieldIds } from "./fieldIds.js";
 import { newId } from "./id.js";
 import { heldEntries } from "./held.js";
-import type { AgreedWording, FormPages, ViewFilter, Field, ParsedTable, Row, TableSchema, View } from "./types.js";
+import type { ContactDetails } from "./contacts.js";
+import type { AgreedWording, FormPages, ViewFilter, Field, ParsedTable, ProfileService, Row, TableSchema, View } from "./types.js";
 import { valueMessage, type ValueProblem } from "./validator.js";
 
 /** One field as a form asks for it: what a person filling it in is given, and nothing else of the table. */
@@ -17,8 +18,12 @@ export interface FormField {
   id: string;
   name: string;
   type: Field["type"];
-  /** How a value has to be written: `email`, `uri` or `uuid`. */
+  /** How a value has to be written: `email`, `uri`, `uuid` or `phone` (a whole number: `readPhone`). */
   format?: string;
+  /** With `uri`: it has to be a profile's address on one of these, in the order they're offered (`readProfile`). */
+  profiles?: ProfileService[];
+  /** The country a phone number typed without its own is of (`GB`). Absent: the device's region. */
+  country?: string;
   /** What it's called here: the form's label, else the field's title, else its name. */
   label: string;
   help?: string;
@@ -52,7 +57,7 @@ export interface FormField {
 }
 
 /** What a question can be known to ask of a person. */
-export type PersonalDetail = "name" | "email" | "phone" | "address" | "birthday";
+export type PersonalDetail = "name" | "email" | "phone" | "profile" | "address" | "birthday";
 
 /** What a form says of whoever is asking (SPEC section 4, "Who's asking"), as it's given to the person filling it in: each one line of plain text. */
 export interface FormAbout {
@@ -192,6 +197,8 @@ export interface FormProblem {
     | "form.send-label"
     /** A `hold` rule that can't be worked out, so every entry is held. */
     | "form.hold-rule"
+    /** A question's `country` isn't a country's two letters, so the device's region is used. */
+    | "form.country"
     /** A question's `when` that can't be worked out, so it is asked of everyone and required from no one. */
     | "form.when"
     /** A `when` on a field every row needs, which is always asked. */
@@ -462,6 +469,8 @@ function entryMessage(code: EntryProblem["code"], details: Details, value: unkno
   if (VALUE_CODES.has(code)) return valueMessage(code as ValueProblem["code"], details, field ?? { type: String(details["expected"]) as Field["type"] }, value);
   switch (code) {
     case "value.format":
+      if (details["format"] === "phone") return details["reason"] === "country" ? "is a phone number with no country: it starts with + and the country's code" : "isn't a whole phone number";
+      if (details["format"] === "profile") return profileMessage(details as unknown as ContactDetails);
       return `isn't written as ${details["format"] === "uuid" ? "a UUID" : details["format"] === "uri" ? "a URI, with its scheme" : "an email address"}`;
     case "value.unique":
       return `must be unique: row ${details["other"]} has the same value`;
@@ -491,6 +500,20 @@ function entryMessage(code: EntryProblem["code"], details: Details, value: unkno
   }
 }
 
+/** For logs, so never with what was written: it may be a secret key. */
+function profileMessage(d: ContactDetails): string {
+  switch (d.reason) {
+    case "secret":
+      return "holds a secret key, or what may be one, which is never kept";
+    case "service":
+      return `is a profile on ${d.service}, which the field doesn't take`;
+    case "pick":
+      return "could be a profile on more than one of the field's services";
+    default:
+      return d.service ? `isn't written as a profile on ${d.service} is kept` : "isn't a profile's address on one of the field's services";
+  }
+}
+
 function formMessage(p: Omit<FormProblem, "message">): string {
   switch (p.code) {
     case "form.no-fields":
@@ -517,6 +540,8 @@ function formMessage(p: Omit<FormProblem, "message">): string {
       return "one of the form's hold rules can't be worked out, so it holds every entry";
     case "form.when":
       return `the condition on ${p.field} can't be worked out (it may name only questions above it, and needs a value to compare with), so it's asked of everyone and required from no one`;
+    case "form.country":
+      return `the question about ${p.field} has a country that isn't two letters of ISO 3166-1, like GB`;
     case "form.section":
       return `a section of the form${p.section === undefined ? "" : ` (${p.section})`} can't be shown: it needs an id of its own, and a title or text`;
     case "form.section-before":
