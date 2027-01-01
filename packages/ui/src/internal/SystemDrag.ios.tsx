@@ -10,7 +10,7 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { useContext, useRef, type ComponentType, type ReactNode } from "react";
 import { PageScrollContext } from "../pageScroll";
-import type { SystemDragProps } from "./SystemDrag";
+import type { SystemDragProps } from "./systemDragProps";
 
 interface Place {
   nativeEvent: { x: number; y: number };
