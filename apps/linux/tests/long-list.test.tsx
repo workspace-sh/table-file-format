@@ -130,6 +130,8 @@ it("leaves room for its groups' headings", async () => {
     down.setValue(at);
     await waitFor(() => {
       const rows = onScreen(scroller);
+      // Every row the same height, one under a heading too.
+      expect(new Set(rows.map((row) => row.height)).size).toBe(1);
       // Nothing but rows, and headings between them.
       const gaps = rows.slice(1).map((row, i) => row.top - rows[i]!.top - rows[i]!.height);
       expect(rows[0]!.top).toBeLessThan(60);

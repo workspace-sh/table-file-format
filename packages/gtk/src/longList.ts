@@ -50,8 +50,10 @@ export function useLongList({
   focused: () => number | null;
 }): LongList {
   const long = count > WHOLE;
-  const [measured, setMeasured] = useState({ drawnAs, row: ROW, heading: HEADING });
-  const sizes = measured.drawnAs === drawnAs ? measured : { drawnAs, row: ROW, heading: HEADING };
+  // The tallest row and heading seen; 0 while none has been.
+  const [seen, setSeen] = useState({ drawnAs, row: 0, heading: 0 });
+  const tallest = seen.drawnAs === drawnAs ? seen : { drawnAs, row: 0, heading: 0 };
+  const sizes = { row: tallest.row || ROW, heading: tallest.heading || HEADING };
   const [made, setMade] = useState({ from: 0, to: 2 * MADE });
   const held = useRef<number | null>(null);
   const rows = useRef(new Map<number, Gtk.Box>());
@@ -74,14 +76,14 @@ export function useLongList({
   };
   const measure = () => {
     if (!long) return;
-    let { row, heading } = sizes;
+    let { row, heading } = tallest;
+    // What each needs by itself, whatever room it has been given.
+    const needs = (widget: Gtk.Widget | null) => (widget && widget.getHeight() > 0 ? widget.measure(Gtk.Orientation.VERTICAL, -1)[1] : 0);
     for (const [place, box] of rows.current) {
-      const tall = box.getLastChild()?.getHeight() ?? 0;
-      if (tall > row) row = tall;
-      // All but the row is its heading, with the room around that.
-      if (headed.has(place) && tall > 0 && box.getHeight() - tall > heading) heading = box.getHeight() - tall;
+      row = Math.max(row, needs(box.getLastChild()));
+      if (headed.has(place)) heading = Math.max(heading, needs(box.getFirstChild()));
     }
-    if (row !== sizes.row || heading !== sizes.heading || measured !== sizes) setMeasured({ drawnAs, row, heading });
+    if (row !== tallest.row || heading !== tallest.heading) setSeen({ drawnAs, row, heading });
   };
   const latest = useRef({ follow, measure });
   latest.current = { follow, measure };
