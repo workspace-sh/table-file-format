@@ -19,7 +19,7 @@ both, and `RowActions`, `Select`, `DateInput`, `Toggle` and `Sheet` have
 | `Portal` (with `PortalHost`) | Overlay hosting. RN's `Modal` crashes on macOS, so native uses a context-based host instead of the DOM's `createPortal`. |
 | `BottomSheet` | Presentation differs by convention, not just API. |
 | `HScroll`, `SnapHScroll`, `Bleed` | Horizontal scrolling, snap points, and running a sideways scroller out to the page's edges. |
-| `DragHandle`, `useDropTargets` | Pointer events vs. gesture handlers. |
+| `DragHandle`, `useDropTargets` | Pointer events vs. gesture handlers. On an iPhone a card that's held is dragged by the system instead (`SystemDrag`: UIKit's `UIDragInteraction`, from `@workspace.sh/table-files`), which shares the hold with the card's menu: held still the menu opens, moved after that the card is dragged. |
 | `useHoverHint` | A hint when the pointer rests on something. Native adds nothing, since touch screens don't hover. |
 | `Tooltip` | The system tooltip for a plain-text hint, on macOS: AppKit's own, through react-native-macos's `tooltip` View prop. Everywhere else it adds nothing, not even an element; the web has its own hover hint. |
 | `useEscape` | Escape as a way out (closing an editor with nothing unsaved). The web hears it on the document; macOS from the text input being typed in, which reports it as the escape character; touch screens have no Escape key, so there it adds nothing. |

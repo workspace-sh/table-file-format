@@ -30,6 +30,14 @@ public class TableFilesModule: Module {
       WholeFile.putBackCutShort()
     }
 
+    // A card held for its menu, or moved to drag it (TableCardDrag.swift).
+    View(TableCardDragView.self) {
+      Events("onCardDragStart", "onCardDragMove", "onCardDragEnd")
+      Prop("draggable") { (view: TableCardDragView, draggable: Bool) in
+        view.draggable = draggable
+      }
+    }
+
     /// The phone was shaken, and nothing that edits text (which has its own Undo) took the shake.
     Events("onShake")
 
