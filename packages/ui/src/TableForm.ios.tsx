@@ -152,7 +152,7 @@ const MIN_ROOM = 320;
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   sheet: { position: "absolute", width: 0, height: 0 },
-  track: { height: 3, backgroundColor: PlatformColor("tertiarySystemFill") },
+  track: { height: 3 },
   done: { height: 3, backgroundColor: PlatformColor("link") },
 });
 
@@ -407,7 +407,7 @@ function InformationSheet({ information, act }: { information: NonNullable<FormP
   );
 }
 
-/** How far along the form is: a thin line across its top, under the screen's bar. */
+/** How far along the form is: a thin line across its top, under the screen's bar. Only what's done is drawn: an empty track would be a border that no other page has. */
 function ProgressLine({ done, under }: { done: number; under: number }) {
   const width = useRef(new Animated.Value(done)).current;
   useEffect(() => {

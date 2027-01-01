@@ -1,4 +1,4 @@
-/** How far along a form is: a thin line across its top, under whatever bar the page has, that stays as the page scrolls. */
+/** How far along a form is: a thin line across its top, under whatever bar the page has, that stays as the page scrolls. Only what's done is drawn: an empty track would be a border that no other page has. */
 import { css, html } from "react-strict-dom";
 
 /** `done` is from 0 to 1. `words` say the same to someone who can't see it. */
@@ -18,7 +18,6 @@ const styles = css.create({
     zIndex: 2,
     height: 3,
     marginBottom: -3,
-    backgroundColor: { default: "#e5e5ea", "@media (prefers-color-scheme: dark)": "#2c2c31" },
   },
   done: {
     height: 3,
