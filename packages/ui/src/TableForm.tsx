@@ -1710,10 +1710,10 @@ const styles = css.create({
     flexBasis: "7.5rem",
     width: "auto",
   },
-  /** Beside a list: what's typed has more of the width. */
+  /** Beside a list: what's typed has more of the width, and a line of its own on a phone. */
   wide: {
     flexGrow: 2,
-    flexBasis: "12rem",
+    flexBasis: "14rem",
   },
   sentAs: {
     overflowWrap: "anywhere",

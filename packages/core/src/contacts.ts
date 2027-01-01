@@ -46,9 +46,9 @@ export function phoneCountries(): string[] {
   return call("phones.countries", {});
 }
 
-/** The service a profile's address is on; undefined for what isn't one. */
+/** The service a profile's address, as it's stored, is on; undefined for what isn't one. */
 export function serviceOf(address: string, services: readonly ProfileService[] = PROFILE_SERVICES): ProfileService | undefined {
-  return services.find((s) => readProfile(address, [s]).value !== undefined);
+  return services.find((s) => readProfile(address, [s]).value === address);
 }
 
 /** The services a field takes a profile on, those known here; empty when it isn't a field of profiles. */
