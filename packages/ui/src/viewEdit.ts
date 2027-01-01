@@ -781,7 +781,7 @@ export function formTextPatch(view: View, key: FormTextKey, value: string): Part
 }
 
 /** Said with the country of a question's phone number. */
-export const COUNTRY_NOTE = "For a number typed without its country's code.";
+export const COUNTRY_NOTE = "For a number typed without its country’s code.";
 
 /** How the form asks `question`: its wording, help, that it must be answered, or the country of a phone number. */
 export function questionWordsPatch(view: View, question: string, words: { label?: string; help?: string; required?: boolean; country?: string }): Partial<View> {

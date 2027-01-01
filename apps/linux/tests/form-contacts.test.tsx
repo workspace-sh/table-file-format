@@ -96,7 +96,7 @@ it("a new question says which services it takes, and a phone number's country", 
       return Array.from({ length: model.getNItems() }, (_, i) => model.getString(i)).includes(label);
     })!;
 
-  pick(withChoice("The person's own"), "France");
+  pick(withChoice("The person’s own"), "France");
   await waitFor(() => expect(seen.at(-1)!.form?.questions?.phone?.country).toBe("FR"));
 
   await userEvent.type((await screen.findAllByName("new-question"))[0]!, "Where are you?");

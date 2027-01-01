@@ -388,7 +388,7 @@ const countriesIn = new Map<string | undefined, { value: string; label: string }
 
 /** Every country a phone number can be of, by its name in the reader's language; first, the person's own. */
 export function phoneCountryChoices(locale?: string): { value: string; label: string }[] {
-  const own = { value: "", label: "The person's own" };
+  const own = { value: "", label: "The person’s own" };
   if (!formulaEngineSet()) return [own];
   const made = countriesIn.get(locale);
   if (made) return made;
