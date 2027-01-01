@@ -4,6 +4,7 @@
 
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
+import { AdwClamp } from "@gtkx/jsx/adw";
 import { GtkAdjustment, GtkBox, GtkButton, GtkEventControllerKey, GtkGestureClick, GtkImage, GtkLabel, GtkScrolledWindow } from "@gtkx/jsx/gtk";
 import type { Field, ParsedTable, Row } from "@workspace.sh/table-core";
 import {
@@ -505,6 +506,13 @@ export function GalleryView(props: CardViewProps) {
   );
 }
 
+/** Each field after a list's title has a place this wide, LIST_GAP from the one before, and the title is left at least LIST_TITLE. */
+const LIST_FIELD = 140;
+const LIST_GAP = 16;
+const LIST_TITLE = 200;
+/** A row's own, at its two sides (theme's listRow). */
+const LIST_PADDING = 16;
+
 export function ListView(props: CardViewProps) {
   const { view, rows, allRows, schema, bodies, onOpenBody, onUpdateView, onAddRow, relatedTables, onOpenRelation } = props;
   const menus = useCardMenus(props);
@@ -514,7 +522,14 @@ export function ListView(props: CardViewProps) {
   // A row dropped on another takes its place in the view's order (orderMovedTo).
   const reorderable = !!onUpdateView;
   const fields = visibleFields(view, schema);
-  const [titleField, ...secondary] = fields;
+  const [titleField, ...rest] = fields;
+  // As many as fit beside the title, from the first: the rest are on the row's page. None until the width is known.
+  const [fitting, setFitting] = useState(0);
+  const secondary = rest.slice(0, fitting);
+  const fitInto = (width: number) => {
+    const inside = width - (embedded ? 2 * (embedded.gutter ?? 0) : 24) - LIST_PADDING;
+    setFitting(Math.max(0, Math.floor((inside - LIST_TITLE) / (LIST_FIELD + LIST_GAP))));
+  };
   const fieldMap = fieldsByName(schema);
   const titled = useRowTitles(fieldMap, relatedTables);
   const everyRow = groupedRows(view, rows, schema);
@@ -549,7 +564,13 @@ export function ListView(props: CardViewProps) {
   );
 
   return (
-    <GtkScrolledWindow hexpand {...scroller} hscrollbarPolicy={Gtk.PolicyType.NEVER}>
+    // EXTERNAL, not NEVER: the rows' least width isn't the window's, so it can be made narrower, and then they show fewer fields.
+    <GtkScrolledWindow
+      hexpand
+      {...scroller}
+      hscrollbarPolicy={Gtk.PolicyType.EXTERNAL}
+      hadjustment={<GtkAdjustment onNotifyPageSize={(size) => fitInto(Math.floor(size ?? 0))} />}
+    >
       <GtkBox ref={rowsBox} orientation={Gtk.Orientation.VERTICAL} {...viewMargins(embedded)}>
         {listed.map(({ row, starts }) => (
           <GtkBox key={row.id} orientation={Gtk.Orientation.VERTICAL}>
@@ -573,15 +594,18 @@ export function ListView(props: CardViewProps) {
                 }
               >
                 {/* The title at the start, with its page's badge; what else the list shows at the end, quieter. */}
-                <GtkBox spacing={16}>
+                <GtkBox spacing={LIST_GAP}>
                   <GtkBox spacing={6} hexpand>
                     <GtkLabel label={titled(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.listTitle]} tooltipText={titled(row, titleField)} />
                     {bodies?.[row.id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
                   </GtkBox>
                   {secondary.map((name) => (
-                    <GtkBox key={name} halign={Gtk.Align.END} widthRequest={140} cssClasses={[styles.listSecondary]}>
-                      <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={1} xalign={1} />
-                    </GtkBox>
+                    // That wide whatever it holds: a long value would take the next one's place, and the title's.
+                    <AdwClamp key={name} maximumSize={LIST_FIELD} tighteningThreshold={LIST_FIELD} widthRequest={LIST_FIELD} cssClasses={[styles.listSecondary]}>
+                      <GtkBox halign={Gtk.Align.END}>
+                        <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={1} xalign={1} />
+                      </GtkBox>
+                    </AdwClamp>
                   ))}
                 </GtkBox>
               </CardButton>
