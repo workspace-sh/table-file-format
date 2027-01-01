@@ -10,7 +10,7 @@ import { readTableArchive, serializeEditEvents, stampEdits } from "@workspace.sh
 import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 
-import { appendHistory, discardSingleFileEdits, finishLastSaves, keepSingleFileEdits, onTableSaved, onTableArrived, onTableSaving, openSingleFile, packSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
+import { appendHistory, discardSingleFileEdits, findMovedTablesWith, finishLastSaves, loadLibrary, keepSingleFileEdits, onTableSaved, onTableArrived, onTableSaving, openSingleFile, packSingleFile, readTableFile, saveBundle, showsSingleFile, syncedSingleFiles } from "./node.ts";
 import { ChangedElsewhere, markEdits, saveLeft, savesLeft, singleFilePacker, unpackTableFile, unpackedFrom } from "./singleFile.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { withCell } from "./edits.ts";
@@ -127,7 +127,7 @@ test("a single file changed elsewhere isn't saved over; its edits are kept as a 
 const ROW = "ytjc8tj8w8ftnbf9h86s5k9jfk";
 
 /** A single file of its own, with working folders in a cache of its own, and what a sync and a view do to it. */
-async function withFile(run: (at: { dir: string; file: string; titleIn: (path: string) => Promise<unknown>; view: () => Promise<{ save: (title: string) => Promise<void> }>; sync: (title: string) => Promise<void>; original: Uint8Array }) => Promise<void>) {
+async function withFile(run: (at: { dir: string; file: string; titleIn: (path: string) => Promise<unknown>; view: () => Promise<{ save: (title: string) => Promise<void>; history: () => Promise<void> }>; sync: (title: string) => Promise<void>; original: Uint8Array }) => Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), "table-synced-"));
   const cache = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = join(dir, "xdg-cache");
@@ -144,7 +144,8 @@ async function withFile(run: (at: { dir: string; file: string; titleIn: (path: s
         const library = await openSingleFile(file);
         const key = Object.keys(library.bundles)[0]!;
         const tasks = `${key}/tasks`;
-        return { save: (title) => saveBundle(library, { ...library.tables, [tasks]: withCell(library.tables[tasks]!, ROW, "title", title) }, library.bundles, key) };
+        return { save: (title) => saveBundle(library, { ...library.tables, [tasks]: withCell(library.tables[tasks]!, ROW, "title", title) }, library.bundles, key),
+          history: () => appendHistory(join(library.paths[key]!, "tables", "tasks"), [{ op: "set", at: "2026-10-15T00:00:00Z", table: "tasks", row: ROW, field: "title", from: "x", to: "Its history" } as never]) };
       },
       sync: (title) =>
         syncedSingleFiles.edit(file, async (workDir) => {
@@ -498,5 +499,73 @@ test("an app on Linux finishes them all as it starts again, says what it kept in
     assert.deepEqual(JSON.parse(said), [file, null, copy]);
     assert.equal(await titleIn(copy), "Mine");
     assert.notEqual(await titleIn(file), "Mine");
+  });
+});
+
+test("an edit made in a table renamed meanwhile is saved where it is now, and makes no second one", async () => {
+  await withFile(async ({ dir, file, titleIn, view }) => {
+    const moved = new Map<string, string>();
+    const wrote: string[] = [];
+    const stop = findMovedTablesWith({
+      whereIs: async (path) => {
+        const to = moved.get(path) ?? path;
+        // As the app's sync does, which has found it too: twice at once.
+        if (to !== path) void syncedSingleFiles.moved(path, to);
+        return to;
+      },
+      wrote: (path) => void wrote.push(path),
+    });
+    try {
+      // A single file.
+      const shown = await view();
+      const to = join(dir, "plans.table");
+      renameSync(file, to);
+      moved.set(file, to);
+      // Opened where it is now before that edit came: told to read it again, and saves nothing it read before.
+      const early = await openSingleFile(to);
+      const key0 = Object.keys(early.bundles)[0]!;
+      const told: string[] = [];
+      const stopHearing = onTableArrived((path) => void told.push(path));
+      await shown.save("Renamed meanwhile");
+      stopHearing();
+      assert.deepEqual(told, [to]);
+      await saveBundle(early, { ...early.tables, [`${key0}/tasks`]: withCell(early.tables[`${key0}/tasks`]!, ROW, "title", "Read before") }, early.bundles, key0);
+      assert.equal(await titleIn(to), "Renamed meanwhile");
+      // And the rest of it, its history, in the same file.
+      await shown.history();
+      assert.match((await readTableArchive(new Uint8Array(readFileSync(to)))).tables.tasks!.history ?? "", /Its history/);
+      assert.equal(existsSync(file), false);
+
+      // A folder, and its history with it.
+      const folder = join(dir, "work.table");
+      await writeBundleTo(nodeFs, folder, await readBundle(nodeFs, join(fixtures, "projects.table")));
+      const library = await loadLibrary([folder]);
+      const key = Object.keys(library.bundles)[0]!;
+      const elsewhere = join(dir, "elsewhere.table");
+      renameSync(folder, elsewhere);
+      moved.set(folder, elsewhere);
+      await saveBundle(library, { ...library.tables, [`${key}/tasks`]: withCell(library.tables[`${key}/tasks`]!, ROW, "title", "In a folder") }, library.bundles, key);
+      await appendHistory(join(folder, "tables", "tasks"), [{ op: "set", at: "2026-10-15T00:00:00Z", table: "tasks", row: ROW, field: "title", from: "x", to: "In a folder" } as never]);
+      const now = await readBundle(nodeFs, elsewhere);
+      assert.equal(now.tables.tasks!.rows.find((r) => r.id === ROW)!.title, "In a folder");
+      assert.match(readFileSync(join(elsewhere, "tables", "tasks", "history.ndjson"), "utf8"), /In a folder/);
+      assert.equal(existsSync(folder), false);
+      assert.deepEqual(wrote, [to, elsewhere, elsewhere]);
+
+      // Moved by the sync as it's being saved: one table, with the edit in it.
+      const again = join(dir, "again.table");
+      const open = await loadLibrary([elsewhere]);
+      const at = Object.keys(open.bundles)[0]!;
+      const saving = saveBundle(open, { ...open.tables, [`${at}/tasks`]: withCell(open.tables[`${at}/tasks`]!, ROW, "title", "As it moved") }, open.bundles, at);
+      const moving = syncedSingleFiles.move(elsewhere, again, async () => {
+        renameSync(elsewhere, again);
+        moved.set(elsewhere, again);
+      });
+      await Promise.all([saving, moving]);
+      assert.equal((await readBundle(nodeFs, again)).tables.tasks!.rows.find((r) => r.id === ROW)!.title, "As it moved");
+      assert.equal(existsSync(elsewhere), false);
+    } finally {
+      stop();
+    }
   });
 });
