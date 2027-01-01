@@ -14,28 +14,42 @@ interface Shown {
   color?: string | undefined;
 }
 
-/** The `factory` prop for `options`, or none when no choice has a colour: GTK's own then draws them. */
-export function choiceFactory(options: readonly Shown[], dark: boolean): { factory?: ReactElement } {
+/** What draws each of `options`. `ticked`: with a tick after the one chosen, as GTK's own list has; the button shows only that one. */
+function Rows({ options, dark, ticked }: { options: readonly Shown[]; dark: boolean; ticked: boolean }) {
+  return (
+    <GtkSignalListItemFactory
+      onSetup={(object) => {
+        const item = object as Gtk.ListItem;
+        const box = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        box.append(new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, valign: Gtk.Align.CENTER }));
+        box.append(new Gtk.Label({ xalign: 0 }));
+        if (ticked) {
+          const tick = new Gtk.Image({ iconName: "object-select-symbolic", accessibleRole: Gtk.AccessibleRole.PRESENTATION });
+          const mark = () => tick.setOpacity(item.getSelected() ? 1 : 0);
+          mark();
+          item.on("notify::selected", mark);
+          box.append(tick);
+        }
+        item.setChild(box);
+      }}
+      onBind={(object) => {
+        const item = object as Gtk.ListItem;
+        // By its name, never its place: a list being searched holds only the ones that match.
+        const label = (item.getItem() as Gtk.StringObject).getString();
+        const color = options.find((o) => o.label === label)?.color;
+        const dot = item.getChild()!.getFirstChild()!;
+        dot.setCssClasses([styles.choiceDot, ...(color !== undefined ? [dotClass(color, dark)] : [])]);
+        (dot.getNextSibling() as Gtk.Label).setLabel(label);
+      }}
+    />
+  );
+}
+
+/** The `factory` and `listFactory` props for `options`, or none when no choice has a colour: GTK's own then draws them. */
+export function choiceFactory(options: readonly Shown[], dark: boolean): { factory?: ReactElement; listFactory?: ReactElement } {
   if (!hasDots(options)) return {};
   return {
-    factory: (
-      <GtkSignalListItemFactory
-        onSetup={(object) => {
-          const box = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
-          const dot = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, valign: Gtk.Align.CENTER });
-          const label = new Gtk.Label({ xalign: 0 });
-          box.append(dot);
-          box.append(label);
-          (object as Gtk.ListItem).setChild(box);
-        }}
-        onBind={(object) => {
-          const item = object as Gtk.ListItem;
-          const shown = options[item.getPosition()];
-          const dot = item.getChild()!.getFirstChild()!;
-          dot.setCssClasses([styles.choiceDot, ...(shown?.color !== undefined ? [dotClass(shown.color, dark)] : [])]);
-          (dot.getNextSibling() as Gtk.Label).setLabel(shown?.label ?? "");
-        }}
-      />
-    ),
+    factory: <Rows options={options} dark={dark} ticked={false} />,
+    listFactory: <Rows options={options} dark={dark} ticked />,
   };
 }
