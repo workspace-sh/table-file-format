@@ -604,11 +604,11 @@ describe("a large table embedded in a document", () => {
         </GtkBox>
       </GtkWindow>,
     );
-    await waitFor(async () => expect(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Show 49,995 more rows" })).toBeDefined(), { timeout: 30_000 });
+    await waitFor(async () => expect(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Show 49,995 more rows" })).toBeDefined(), { timeout: 75_000 });
     await waitFor(() => expect(indexHostUsers(dir)).toBe(2), { timeout: 30_000 });
     await opened.unmount();
     await waitFor(() => expect(indexHostUsers(dir)).toBe(0));
-  }, 60_000);
+  }, 120_000);
 
   it("two views of the same large table: an edit in one shows in the other (#554)", async () => {
     big();

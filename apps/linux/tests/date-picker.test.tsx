@@ -210,12 +210,13 @@ describe("a time on Linux", () => {
     const { button, calendar } = await picker("Choose a Date and Time");
     button.popup();
     await new Promise((resolve) => setTimeout(resolve, 400));
-    // The calendar opens on today. The same day number, in a January (which has every one of them).
+    // The calendar opens on today. The same day number, in next year's January (which has every one of them).
     const today = new Date().getDate();
-    calendar!.selectDay(GLib.DateTime.newLocal(2027, 1, today, 0, 0, 0)!);
+    const year = new Date().getFullYear() + 1;
+    calendar!.selectDay(GLib.DateTime.newLocal(year, 1, today, 0, 0, 0)!);
     await waitFor(() => expect(entry.getText()).not.toBe(""));
     const picked = new Date(entry.getText());
-    expect([picked.getFullYear(), picked.getMonth() + 1, picked.getDate()]).toEqual([2027, 1, today]);
+    expect([picked.getFullYear(), picked.getMonth() + 1, picked.getDate()]).toEqual([year, 1, today]);
   });
 
   it("picks today when today's own day is pressed in an empty field", async () => {
