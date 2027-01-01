@@ -414,7 +414,11 @@ describe("an embed cut to its count", () => {
       const cardsIn: number[] = [];
       for (let column = columns.getFirstChild(); column; column = column.getNextSibling()) {
         let n = 0;
-        for (let child = column.getFirstChild(); child; child = child.getNextSibling()) if (child instanceof Gtk.Overlay && child.getChild() instanceof Gtk.Button) n++; // A card, under its menu.
+        for (let child = column.getFirstChild(); child; child = child.getNextSibling()) {
+          // A card, under its menu, in its place.
+          const held = child.getFirstChild();
+          if (held instanceof Gtk.Overlay && held.getChild() instanceof Gtk.Button) n++;
+        }
         cardsIn.push(n);
       }
       expect(cardsIn).toEqual([1, 1, 1]);

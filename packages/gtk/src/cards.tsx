@@ -39,7 +39,7 @@ import { dragRow, dropRow } from "./drag.js";
 import { styles, tintClass, useDark } from "./theme.js";
 import { useRowColors } from "./rowColors.js";
 import { useRowTitles } from "./rowTitles.js";
-import { useLongList } from "./longList.js";
+import { useLongStack } from "./longStack.js";
 import { CardMenu, useCardMenus, type CardViewProps } from "./RowMenu.js";
 import { bottomIn, childAt, drawnOf, useEmbedded, useEmbeddedScroller, viewMargins } from "./embedded.js";
 
@@ -131,7 +131,7 @@ function CardButton({
   onKey?: (key: string, alt: boolean) => boolean;
   /** A list's row: a line of the list with a rule under it, not a card with a frame of its own. */
   plain?: boolean;
-  /** As tall as its place, in a list that gives every row the same. */
+  /** As tall as its place, in a long view, which gives every one the same. */
   fills?: boolean;
   /** The row's colour from the view's colour rules (D53), as a class. */
   tint?: string[];
@@ -180,18 +180,21 @@ function useCardKeys({
   reveal?: (id: string) => boolean;
 }) {
   const cards = useRef(new Map<string, Gtk.Button>());
-  const focusNext = useRef<string | null>(null);
-  // The card whose key asked for one that isn't made yet.
-  const askedFrom = useRef<string | null>(null);
+  // The card the keyboard goes to next: `from`, whose key asked for one that isn't made yet (none for a card that has
+  // moved), and how many times it was looked for and not there.
+  const focusNext = useRef<{ id: string; from?: string; misses: number } | null>(null);
   // A moved card is drawn again in its new place: the keyboard follows it there.
   useEffect(() => {
-    if (!focusNext.current) return;
-    const card = cards.current.get(focusNext.current);
-    // Not made yet: waited for while the keyboard is still where it was asked from.
-    if (!card && askedFrom.current && cards.current.get(askedFrom.current)?.isFocus()) return;
+    const next = focusNext.current;
+    if (!next) return;
+    const card = cards.current.get(next.id);
+    if (!card) {
+      // Not made: brought into view, and waited for, unless the keyboard has gone elsewhere meanwhile.
+      const left = next.from !== undefined && !cards.current.get(next.from)?.isFocus();
+      if (left || ++next.misses > 3 || !reveal || (next.misses === 1 && next.from === undefined && !reveal(next.id))) focusNext.current = null;
+      return;
+    }
     focusNext.current = null;
-    askedFrom.current = null;
-    if (!card) return;
     // One just made has no place yet, and the scroller would go to where it isn't: whoever made it has scrolled.
     const viewport = card.getHeight() > 0 ? null : card.getAncestor(Gtk.Viewport);
     if (viewport instanceof Gtk.Viewport) viewport.setScrollToFocus(false);
@@ -209,7 +212,7 @@ function useCardKeys({
       if (!/^(Arrow|Home$|End$)/.test(key)) return false;
       if (alt) {
         if (!onAltKey?.(id, key)) return false;
-        focusNext.current = id;
+        focusNext.current = { id, misses: 0 };
         return true;
       }
       focusNext.current = null;
@@ -218,8 +221,7 @@ function useCardKeys({
       const card = cards.current.get(next);
       if (card) card.grabFocus();
       else if (reveal) {
-        focusNext.current = next;
-        askedFrom.current = id;
+        focusNext.current = { id: next, from: id, misses: 0 };
         if (!reveal(next)) focusNext.current = null;
       }
       return true;
@@ -259,7 +261,9 @@ export function BoardView(props: CardViewProps) {
     const value = key === undefined ? undefined : columnValue(key);
     setAdding({ title: "New Card", initial: value === null || value === undefined ? {} : { [board.field]: value } });
   };
+  const placeOf = (id: string) => columns.reduce((at, column) => (at >= 0 ? at : column.indexOf(id)), -1);
   const keys = useCardKeys({
+    reveal: (id) => long.reveal(placeOf(id)),
     move: (id, key) => moveInColumns(columns, id, key),
     // Option/Alt+← → to the next column, ↑ ↓ within it: what dragging does.
     onAltKey: (id, key) => {
@@ -282,6 +286,12 @@ export function BoardView(props: CardViewProps) {
       : () => {
           const box = columnsBox.current;
           if (!box) return undefined;
+          // Not every card of a long board is made: it knows where each ends.
+          if (long.endOf) {
+            const longest = Math.max(...board.keys.map((key) => board.groups[key]?.length ?? 0));
+            const last = longest > cards ? long.endOf(cards - 1) : null;
+            return typeof last === "number" ? last + BOARD_CARD_GAP / 2 : last;
+          }
           let more = false;
           let end = 0;
           for (let column = box.getFirstChild(); column; column = column.getNextSibling()) {
@@ -296,11 +306,25 @@ export function BoardView(props: CardViewProps) {
         },
   );
 
+  const long = useLongStack({
+    rows: columns.reduce((n, column) => n + column.length, 0),
+    count: Math.max(0, ...columns.map((column) => column.length)),
+    gap: BOARD_CARD_GAP,
+    guess: 40 + 24 * Math.max(0, fields.length - 1),
+    drawnAs: fields.join("\n"),
+    scroller: scroller.ref,
+    focused: () => {
+      const id = keys.focused();
+      return id === undefined ? null : placeOf(id);
+    },
+  });
+
   return (
     <GtkScrolledWindow hexpand {...scroller} vscrollbarPolicy={Gtk.PolicyType.AUTOMATIC}>
       <GtkBox ref={columnsBox} spacing={BOARD_GAP} {...viewMargins(embedded)} valign={Gtk.Align.START}>
         {board.keys.map((key) => {
           const members = board.groups[key] ?? [];
+          const shown = drawn(key);
           const pill = key === "(empty)" ? { label: columnLabel(groupField, key), color: undefined } : pillFor(groupField, key);
           return (
             <GtkBox
@@ -318,34 +342,41 @@ export function BoardView(props: CardViewProps) {
                 <GtkLabel label={pill.label} cssClasses={[styles.groupLabel]} />
                 <GtkLabel label={String(members.length)} cssClasses={[styles.groupCount]} />
               </GtkBox>
-              {drawn(key).map((row) => (
-                <CardMenu key={row.id} {...menus.of(row.id)}>
-                  <CardButton
-                    tint={tintClass(colorsOf(row).row, dark)}
-                    onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined}
-                    cardRef={keys.cardRef(row.id)}
-                    onKey={keys.onKey(row.id)}
-                    controllers={
-                      draggable ? (
-                        <>
-                          {dragRow(row.id)}
-                          {/* Dropped on a card: before it, or after it in its lower half. */}
-                          {dropRow((id, lower) => drop(key, id, { id: row.id, after: lower }))}
-                        </>
-                      ) : undefined
-                    }
-                  >
-                    <Card
-                      row={row}
-                      fields={fields}
-                      fieldMap={fieldMap}
-                      relatedTables={relatedTables}
-                      onOpenRelation={onOpenRelation}
-                      hasBody={bodies?.[row.id] !== undefined}
-                    />
-                  </CardButton>
-                </CardMenu>
-              ))}
+              {long.stack(shown.length).map(({ place, room }, at) => {
+                if (place === undefined) return <GtkBox key={at === 0 ? "above" : `room ${at}`} heightRequest={room} />;
+                const row = shown[place]!;
+                return (
+                  <GtkBox key={row.id} ref={long.boxRef(place, row.id)} orientation={Gtk.Orientation.VERTICAL} heightRequest={long.height(place) ?? -1}>
+                    <CardMenu {...menus.of(row.id)}>
+                      <CardButton
+                        fills={long.height(place) !== undefined}
+                        tint={tintClass(colorsOf(row).row, dark)}
+                        onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined}
+                        cardRef={keys.cardRef(row.id)}
+                        onKey={keys.onKey(row.id)}
+                        controllers={
+                          draggable ? (
+                            <>
+                              {dragRow(row.id)}
+                              {/* Dropped on a card: before it, or after it in its lower half. */}
+                              {dropRow((id, lower) => drop(key, id, { id: row.id, after: lower }))}
+                            </>
+                          ) : undefined
+                        }
+                      >
+                        <Card
+                          row={row}
+                          fields={fields}
+                          fieldMap={fieldMap}
+                          relatedTables={relatedTables}
+                          onOpenRelation={onOpenRelation}
+                          hasBody={bodies?.[row.id] !== undefined}
+                        />
+                      </CardButton>
+                    </CardMenu>
+                  </GtkBox>
+                );
+              })}
               {members.length > drawn(key).length ? (
                 <GtkLabel name="board-column-more" label={`+${members.length - drawn(key).length} more`} xalign={0} marginStart={4} cssClasses={["caption", "dim-label"]} />
               ) : null}
@@ -466,7 +497,8 @@ export function GalleryView(props: CardViewProps) {
   if (canAdd && drawn.length % perRow === 0) lines.push([]);
   const nextCard = <AddEntry key="add" card label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} />;
   const ids = drawn.map((r) => r.id);
-  const keys = useCardKeys({ move: (id, key) => moveInGrid(ids, perRow, id, key) });
+  const lineOf = (id: string) => Math.floor(ids.indexOf(id) / perRow);
+  const keys = useCardKeys({ reveal: (id) => long.reveal(lineOf(id)), move: (id, key) => moveInGrid(ids, perRow, id, key) });
 
   // Embedded and asked for so many cards: as tall as the lines that hold them, when there are more.
   const linesBox = useRef<Gtk.Box | null>(null);
@@ -476,6 +508,12 @@ export function GalleryView(props: CardViewProps) {
     cards === undefined
       ? null
       : () => {
+          // Not every line of a long gallery is made: it knows where each ends.
+          if (long.endOf) {
+            const line = Math.ceil(cards / perRow) - 1;
+            const end = line < lines.length - 1 ? long.endOf(line) : null;
+            return typeof end === "number" ? end + GALLERY_GAP / 2 : end;
+          }
           const box = linesBox.current;
           const last = box ? childAt(box, Math.ceil(cards / perRow) - 1) : null;
           if (!box || !last) return box && box.getFirstChild() ? null : undefined;
@@ -485,6 +523,19 @@ export function GalleryView(props: CardViewProps) {
         },
   );
 
+  const long = useLongStack({
+    rows: drawn.length,
+    count: lines.length,
+    gap: GALLERY_GAP,
+    guess: (heroField ? 150 : 40) + 24 * Math.max(0, fields.length - 1),
+    drawnAs: [perRow, heroField, ...fields].join("\n"),
+    scroller: scroller.ref,
+    focused: () => {
+      const id = keys.focused();
+      return id === undefined ? null : lineOf(id);
+    },
+  });
+
   return (
     <GtkScrolledWindow
       hexpand
@@ -493,48 +544,55 @@ export function GalleryView(props: CardViewProps) {
       hadjustment={<GtkAdjustment onNotifyPageSize={(size) => setWidth(Math.floor(size ?? 0))} />}
     >
       <GtkBox ref={linesBox} orientation={Gtk.Orientation.VERTICAL} spacing={GALLERY_GAP} {...viewMargins(embedded)}>
-        {lines.map((line, at) => (
-          // Homogeneous, and a short last line padded with empty slots, so
-          // every card is the same width and lines up with the one above.
-          <GtkBox key={line[0]?.id ?? "add"} spacing={GALLERY_GAP} homogeneous>
-            {line.map((row) => {
-              const excerpt = bodyExcerpt(bodies?.[row.id], fields[0] ? titled(row, fields[0]) : undefined);
-              return (
-                <CardMenu key={row.id} {...menus.of(row.id)}>
-                  <CardButton tint={tintClass(colorsOf(row).row, dark)} onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined} cardRef={keys.cardRef(row.id)} onKey={keys.onKey(row.id)}>
-                    <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-                      {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={titled(row, heroField)} name={fields[0] ? titled(row, fields[0]) : ""} remoteImages={remoteImages} all={webPictures} /> : null}
-                      <Card
-                        row={row}
-                        fields={fields}
-                        fieldMap={fieldMap}
-                        relatedTables={relatedTables}
-                        onOpenRelation={onOpenRelation}
-                        titled={!heroField}
-                      />
-                      {excerpt ? (
-                        <GtkLabel
-                          label={excerpt}
-                          xalign={0}
-                          wrap
-                          lines={3}
-                          ellipsize={Pango.EllipsizeMode.END}
-                          maxWidthChars={1}
-                          hexpand
-                          cssClasses={[styles.excerpt]}
-                        />
-                      ) : null}
-                    </GtkBox>
-                  </CardButton>
-                </CardMenu>
-              );
-            })}
-            {canAdd && at === lines.length - 1 ? nextCard : null}
-            {Array.from({ length: perRow - line.length - (canAdd && at === lines.length - 1 ? 1 : 0) }, (_, i) => (
-              <GtkBox key={`pad${i}`} />
-            ))}
-          </GtkBox>
-        ))}
+        {long.stack(lines.length).map(({ place: at, room }, i) => {
+          if (at === undefined) return <GtkBox key={i === 0 ? "above" : `room ${i}`} heightRequest={room} />;
+          const line = lines[at]!;
+          const id = line[0]?.id ?? "add";
+          return (
+            <GtkBox key={id} ref={long.boxRef(at, id)} orientation={Gtk.Orientation.VERTICAL} heightRequest={long.height(at) ?? -1}>
+              {/* Homogeneous, and a short last line padded with empty slots, so
+                 every card is the same width and lines up with the one above. */}
+              <GtkBox spacing={GALLERY_GAP} homogeneous vexpand={long.height(at) !== undefined}>
+                {line.map((row) => {
+                  const excerpt = bodyExcerpt(bodies?.[row.id], fields[0] ? titled(row, fields[0]) : undefined);
+                  return (
+                    <CardMenu key={row.id} {...menus.of(row.id)}>
+                      <CardButton tint={tintClass(colorsOf(row).row, dark)} onActivate={onOpenBody ? () => onOpenBody(row.id) : undefined} cardRef={keys.cardRef(row.id)} onKey={keys.onKey(row.id)}>
+                        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+                          {heroField ? <GalleryHero field={fieldMap.get(heroField)} value={row[heroField]} text={titled(row, heroField)} name={fields[0] ? titled(row, fields[0]) : ""} remoteImages={remoteImages} all={webPictures} /> : null}
+                          <Card
+                            row={row}
+                            fields={fields}
+                            fieldMap={fieldMap}
+                            relatedTables={relatedTables}
+                            onOpenRelation={onOpenRelation}
+                            titled={!heroField}
+                          />
+                          {excerpt ? (
+                            <GtkLabel
+                              label={excerpt}
+                              xalign={0}
+                              wrap
+                              lines={3}
+                              ellipsize={Pango.EllipsizeMode.END}
+                              maxWidthChars={1}
+                              hexpand
+                              cssClasses={[styles.excerpt]}
+                            />
+                          ) : null}
+                        </GtkBox>
+                      </CardButton>
+                    </CardMenu>
+                  );
+                })}
+                {canAdd && at === lines.length - 1 ? nextCard : null}
+                {Array.from({ length: perRow - line.length - (canAdd && at === lines.length - 1 ? 1 : 0) }, (_, i) => (
+                  <GtkBox key={`pad${i}`} />
+                ))}
+              </GtkBox>
+            </GtkBox>
+          );
+        })}
       </GtkBox>
       {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
     </GtkScrolledWindow>
@@ -573,7 +631,7 @@ export function ListView(props: CardViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
   const keys = useCardKeys({
-    reveal: (id) => list.reveal(listed.findIndex((d) => d.row.id === id)),
+    reveal: (id) => long.reveal(listed.findIndex((d) => d.row.id === id)),
     move: (id, key) => moveInColumns([listed.map((d) => d.row.id)], id, key),
     // Option/Alt+↑ ↓ moves the row, as dragging it does.
     onAltKey: (id, key) => {
@@ -592,7 +650,7 @@ export function ListView(props: CardViewProps) {
       ? null
       : () => {
           // Not every row of a long list is made: it knows where each is.
-          if (list.endOf) return shownRows <= listed.length ? list.endOf(shownRows - 1) : null;
+          if (long.endOf) return shownRows <= listed.length ? long.endOf(shownRows - 1) : null;
           const box = rowsBox.current;
           const last = box ? childAt(box, shownRows - 1) : null;
           if (!box || !last) return box && box.getFirstChild() ? null : undefined;
@@ -601,8 +659,10 @@ export function ListView(props: CardViewProps) {
         },
   );
 
-  const list = useLongList({
+  const long = useLongStack({
+    rows: listed.length,
     count: listed.length,
+    guess: 37,
     starts: listed.flatMap((d, i) => (d.starts ? [i] : [])),
     drawnAs: [titleField, ...secondary].join("\n"),
     scroller: scroller.ref,
@@ -622,51 +682,53 @@ export function ListView(props: CardViewProps) {
       hadjustment={<GtkAdjustment onNotifyPageSize={(size) => fitInto(Math.floor(size ?? 0))} />}
     >
       <GtkBox ref={rowsBox} orientation={Gtk.Orientation.VERTICAL} {...viewMargins(embedded)}>
-        {list.places.map((place) => ({ place, ...listed[place]! })).flatMap(({ place, row, starts }) => [
-          // Boxes, as a margin can't be more than 32,767.
-          list.above(place) > 0 ? <GtkBox key={`above ${row.id}`} heightRequest={list.above(place)} /> : null,
-          <GtkBox key={row.id} ref={list.rowRef(place)} orientation={Gtk.Orientation.VERTICAL} heightRequest={list.height(place) ?? -1}>
-            {starts ? (
-              <GtkLabel label={`${groupTitle} · ${starts.label}`} xalign={0} marginTop={14} marginBottom={6} marginStart={4} cssClasses={[styles.groupLabel]} />
-            ) : null}
-            <CardMenu {...menus.of(row.id)}>
-              <CardButton
-                plain
-                fills={list.height(place) !== undefined}
-                tint={tintClass(colorsOf(row).row, dark)}
-                onActivate={() => onOpenBody?.(row.id)}
-                cardRef={keys.cardRef(row.id)}
-                onKey={keys.onKey(row.id)}
-                controllers={
-                  reorderable ? (
-                    <>
-                      {dragRow(row.id)}
-                      {dropRow((id) => id !== row.id && onUpdateView?.({ order: orderMovedTo(rows, id, row.id) }))}
-                    </>
-                  ) : undefined
-                }
-              >
-                {/* The title at the start, with its page's badge; what else the list shows at the end, quieter. */}
-                <GtkBox spacing={LIST_GAP}>
-                  <GtkBox spacing={6} hexpand>
-                    <GtkLabel label={titled(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.listTitle]} tooltipText={titled(row, titleField)} />
-                    {bodies?.[row.id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
+        {long.stack(listed.length).map(({ place, room }, at) => {
+          // A box, as a margin can't be more than 32,767.
+          if (place === undefined) return <GtkBox key={at === 0 ? "above" : `room ${at}`} heightRequest={room} />;
+          const { row, starts } = listed[place]!;
+          return (
+            <GtkBox key={row.id} ref={long.boxRef(place, row.id)} orientation={Gtk.Orientation.VERTICAL} heightRequest={long.height(place) ?? -1}>
+              {starts ? (
+                <GtkLabel label={`${groupTitle} · ${starts.label}`} xalign={0} marginTop={14} marginBottom={6} marginStart={4} cssClasses={[styles.groupLabel]} />
+              ) : null}
+              <CardMenu {...menus.of(row.id)}>
+                <CardButton
+                  plain
+                  fills={long.height(place) !== undefined}
+                  tint={tintClass(colorsOf(row).row, dark)}
+                  onActivate={() => onOpenBody?.(row.id)}
+                  cardRef={keys.cardRef(row.id)}
+                  onKey={keys.onKey(row.id)}
+                  controllers={
+                    reorderable ? (
+                      <>
+                        {dragRow(row.id)}
+                        {dropRow((id) => id !== row.id && onUpdateView?.({ order: orderMovedTo(rows, id, row.id) }))}
+                      </>
+                    ) : undefined
+                  }
+                >
+                  {/* The title at the start, with its page's badge; what else the list shows at the end, quieter. */}
+                  <GtkBox spacing={LIST_GAP}>
+                    <GtkBox spacing={6} hexpand>
+                      <GtkLabel label={titled(row, titleField)} xalign={0} ellipsize={Pango.EllipsizeMode.END} cssClasses={[styles.listTitle]} tooltipText={titled(row, titleField)} />
+                      {bodies?.[row.id] !== undefined ? <GtkLabel label="Page" cssClasses={[styles.bodyBadge]} valign={Gtk.Align.CENTER} /> : null}
+                    </GtkBox>
+                    {secondary.map((name) => (
+                      // That wide whatever it holds: a long value would take the next one's place, and the title's. The value fills it, and
+                      // what's left of the row is the title's, though a text asks to grow.
+                      <AdwClamp key={name} hexpand={false} maximumSize={LIST_FIELD} tighteningThreshold={LIST_FIELD} widthRequest={LIST_FIELD} cssClasses={[styles.listSecondary]}>
+                        <GtkBox>
+                          <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={1} xalign={1} />
+                        </GtkBox>
+                      </AdwClamp>
+                    ))}
                   </GtkBox>
-                  {secondary.map((name) => (
-                    // That wide whatever it holds: a long value would take the next one's place, and the title's. The value fills it, and
-                    // what's left of the row is the title's, though a text asks to grow.
-                    <AdwClamp key={name} hexpand={false} maximumSize={LIST_FIELD} tighteningThreshold={LIST_FIELD} widthRequest={LIST_FIELD} cssClasses={[styles.listSecondary]}>
-                      <GtkBox>
-                        <CellValue field={fieldMap.get(name)} value={row[name]} relatedTables={relatedTables} onOpenRelation={onOpenRelation} lines={1} xalign={1} />
-                      </GtkBox>
-                    </AdwClamp>
-                  ))}
-                </GtkBox>
-              </CardButton>
-            </CardMenu>
-          </GtkBox>,
-          list.below(place) > 0 ? <GtkBox key={`below ${row.id}`} heightRequest={list.below(place)} /> : null,
-        ])}
+                </CardButton>
+              </CardMenu>
+            </GtkBox>
+          );
+        })}
         {onAddRow ? <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} /> : null}
       </GtkBox>
       {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
