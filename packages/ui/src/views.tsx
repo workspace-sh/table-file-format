@@ -50,6 +50,7 @@ import {
   EMPTY_TEXT,
 } from "./display";
 import type { ViewProps } from "./viewProps";
+import { choiceOptions } from "./choiceDots";
 import { cellFormulaText, commitDraft, storedAsTyped, currencySymbolOf, FORMULA_PREFIX, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled, type Commit } from "./cellEdit";
 import { useTyped } from "./typing";
 import { isBlankValue } from "./fieldEdit";
@@ -2985,7 +2986,7 @@ function EditableCell({
   const singleRelation = kind === "relation" && !relatesMany(field);
   const choiceOpts = singleRelation
     ? relationOptions(field, relatedTables)
-    : enumOpts.map((opt) => ({ value: opt.value, label: opt.label ?? opt.value, ...((opt as { color?: string }).color ? { color: (opt as { color?: string }).color } : {}) }));
+    : choiceOptions(field);
   if (kind === "choice" || singleRelation) {
     if (!editing) {
       const shown = (

@@ -51,6 +51,7 @@ import {
 } from "@workspace.sh/table-ui/shared";
 import { useRef, useState } from "react";
 import { columnsFor, FormulaEntry } from "./FormulaEntry.js";
+import { choiceFactory } from "./choiceFactory.js";
 import { StringList } from "./StringList.js";
 import { TypedRow } from "./TypedRow.js";
 import { useSelected } from "./useSelected.js";
@@ -65,19 +66,21 @@ function Combo({
   search,
 }: {
   title: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; color?: string }[];
   value: string;
   onChange: (value: string) => void;
   search?: boolean;
 }) {
   const at = Math.max(0, options.findIndex((o) => o.value === value));
   const labels = options.map((o) => o.label);
+  const dark = useDark();
   const ref = useSelected<Adw.ComboRow>(at, labels.join("\u0000"));
   return (
     <AdwComboRow
       ref={ref}
       title={title}
       enableSearch={search}
+      {...choiceFactory(options, dark)}
       model={<StringList strings={labels} />}
       selected={at}
       onNotifySelected={(index) => {

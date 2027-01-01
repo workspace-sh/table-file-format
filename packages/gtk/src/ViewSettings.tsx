@@ -20,7 +20,7 @@ import {
   AdwToolbarView,
 } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEntry, GtkImage, GtkListBoxRow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
-import { chartPatch, chartSettings, enumOptions, type ChartBucket, type ChartType, type Field, type FilterOperator, type View, type ViewFilter, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
+import { chartPatch, chartSettings, type ChartBucket, type ChartType, type Field, type FilterOperator, type View, type ViewFilter, type ViewFormSection, type ViewLayout, type ViewSort, type ViewTotal } from "@workspace.sh/table-core";
 import {
   aboutSections,
   aboutSummary,
@@ -34,7 +34,8 @@ import {
   type TextFiles,
   OPERATOR_LABELS,
   RULE_COLORS,
-  colorLabel,
+  choiceOptions,
+  RULE_COLOR_CHOICES,
   hiddenRowsText,
   frozenColumnsOf,
   frozenOptions,
@@ -104,9 +105,11 @@ import {
   chartType,
   chartYPatch,
 } from "@workspace.sh/table-ui/shared";
+import { choiceFactory } from "./choiceFactory.js";
 import { StringList } from "./StringList.js";
 import { startAt } from "./startAt.js";
 import { growWithText } from "./textHeight.js";
+import { useDark } from "./theme.js";
 import { useSelected } from "./useSelected.js";
 import { useEffect, useRef, useState } from "react";
 import { useDisplaySettings, useTyped } from "@workspace.sh/table-ui/shared";
@@ -128,19 +131,21 @@ function Choice({
 }: {
   title: string;
   subtitle?: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; color?: string }[];
   value: string | undefined;
   none?: string;
   onChange: (value: string | undefined) => void;
 }) {
   const all = none !== undefined ? [{ value: "", label: none }, ...options] : options;
   const at = Math.max(0, all.findIndex((o) => o.value === (value ?? "")));
+  const dark = useDark();
   const ref = useSelected<Adw.ComboRow>(at, all.map((o) => o.label).join("\u0000"));
   return (
     <AdwComboRow
       ref={ref}
       title={title}
       subtitle={subtitle}
+      {...choiceFactory(all, dark)}
       model={<StringList strings={all.map((o) => o.label)} />}
       selected={at}
       onNotifySelected={(index) => {
@@ -152,13 +157,15 @@ function Choice({
 }
 
 /** A small drop-down, for a filter's or sort's parts in one row. */
-function Pick({ options, value, onChange, tooltip }: { options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; tooltip: string }) {
+function Pick({ options, value, onChange, tooltip }: { options: { value: string; label: string; color?: string }[]; value: string; onChange: (value: string) => void; tooltip: string }) {
   const at = Math.max(0, options.findIndex((o) => o.value === value));
+  const dark = useDark();
   const ref = useSelected<Gtk.DropDown>(at, options.map((o) => o.label).join("\u0000"));
   return (
     <GtkDropDown
       ref={ref}
       tooltipText={tooltip}
+      {...choiceFactory(options, dark)}
       valign={Gtk.Align.CENTER}
       selected={at}
       model={<StringList strings={options.map((o) => o.label)} />}
@@ -175,7 +182,6 @@ function FilterRow({ filter, fields, onChange, onRemove }: { filter: ViewFilter;
   // What's typed, kept as typed, so "1," on the way to "1, 2" isn't
   // tidied away under the cursor. The stored value follows it.
   const [draft, setDraft] = useState(() => filterValueText(filter.value));
-  const choices = enumOptions(field);
   return (
     <AdwActionRow title="Where" activatable={false}
       suffix={
@@ -201,7 +207,7 @@ function FilterRow({ filter, fields, onChange, onRemove }: { filter: ViewFilter;
             picksChoice(field, filter.operator) ? (
               <Pick
                 tooltip="Value"
-                options={[{ value: "", label: "Choose…" }, ...choices.map((c) => ({ value: c.value, label: c.label ?? c.value }))]}
+                options={[{ value: "", label: "Choose…" }, ...choiceOptions(field)]}
                 value={String(filter.value ?? "")}
                 onChange={(v) => onChange({ ...filter, value: v })}
               />
@@ -743,7 +749,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
                     <GtkBox spacing={6} valign={Gtk.Align.CENTER}>
                       <Pick
                         tooltip="Colour"
-                        options={RULE_COLORS.map((c) => ({ value: c, label: colorLabel(c) }))}
+                        options={RULE_COLOR_CHOICES}
                         value={RULE_COLORS.includes(rule.color as never) ? rule.color : "gray"}
                         onChange={(c) => set({ ...rule, color: c })}
                       />

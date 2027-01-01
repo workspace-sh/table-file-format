@@ -300,6 +300,9 @@ export function colorLabel(color: string): string {
   return color.charAt(0).toUpperCase() + color.slice(1);
 }
 
+/** The colours a rule can take, as a menu offers them. */
+export const RULE_COLOR_CHOICES: { value: EnumColor; label: string; color: EnumColor }[] = RULE_COLORS.map((c) => ({ value: c, label: colorLabel(c), color: c }));
+
 /** The view's colour rules, as it holds them (none is an empty list). */
 export function colorRulesOf(view: Pick<View, "colors">): ViewColorRule[] {
   return Array.isArray(view.colors) ? view.colors : [];

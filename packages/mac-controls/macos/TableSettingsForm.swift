@@ -13,6 +13,8 @@ public struct SettingsOptionData: Decodable, Equatable {
   var value: String
   var label: String
   var disabled: Bool?
+  /// A choice's colour (EnumColor): a dot before its name.
+  var color: String?
 }
 
 /// One row, of any kind: "text", "info", "choice", "toggle", "compound", "action", "link" or "qr".
@@ -162,7 +164,7 @@ private struct ChoiceRow: View {
     )
     let picker = Picker(row.label ?? "", selection: selection) {
       ForEach(row.options ?? [], id: \.value) { option in
-        Text(option.label).tag(option.value).selectionDisabled(option.disabled == true)
+        ChoiceName(option.label, color: option.color).tag(option.value).selectionDisabled(option.disabled == true)
       }
     }
     switch row.style {

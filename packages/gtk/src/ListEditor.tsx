@@ -5,11 +5,12 @@
 
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkCheckButton, GtkEntry, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkMenuButton, GtkPopover } from "@gtkx/jsx/gtk";
-import { enumOptions, type Field, type ParsedTable } from "@workspace.sh/table-core";
+import { GtkBox, GtkCheckButton, GtkEntry, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkLabel, GtkMenuButton, GtkPopover } from "@gtkx/jsx/gtk";
+import { enumOptions, type EnumOption, type Field, type ParsedTable } from "@workspace.sh/table-core";
 import { listFromText, listItems, listText, listToggled, useTyped } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
+import { pillClass, styles, useDark } from "./theme.js";
 
 interface ListEditorProps {
   field: Field | undefined;
@@ -30,6 +31,7 @@ interface ListEditorProps {
 function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, lines, xalign, choices, toggled }: ListEditorProps) {
   const items = listItems(value);
   const options = choices ?? enumOptions(field);
+  const dark = useDark();
   return (
     <GtkMenuButton
       hexpand
@@ -43,12 +45,15 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
             {options.map((o) => (
               <GtkCheckButton
                 key={o.value}
-                label={o.label ?? o.value}
+                // A field's own choices are drawn as its cells draw them, each a pill in its colour; a relation's rows are plain names.
+                {...(choices ? { label: o.label ?? o.value } : { accessibleLabel: o.label ?? o.value })}
                 active={items.includes(o.value)}
                 onToggled={(b) => {
                   if (b.getActive() !== items.includes(o.value)) onCommit(toggled ? toggled(o.value) : listToggled(field, value, o.value));
                 }}
-              />
+              >
+                {choices ? null : <GtkLabel label={o.label ?? o.value} halign={Gtk.Align.START} cssClasses={[styles.pill, pillClass((o as EnumOption).color, dark)]} />}
+              </GtkCheckButton>
             ))}
           </GtkBox>
         </GtkPopover>

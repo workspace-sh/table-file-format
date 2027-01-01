@@ -8,9 +8,9 @@
 // once, and link the TableMacControls pod.
 
 import { cloneElement, forwardRef, useEffect, useId, useImperativeHandle, useRef, type ReactElement } from "react";
-import { Pressable, requireNativeComponent, View as ReactNativeView, type View, type ViewProps } from "react-native";
+import { Pressable, requireNativeComponent, useColorScheme, View as ReactNativeView, type View, type ViewProps } from "react-native";
 import { html, css } from "react-strict-dom";
-import { dateOfStored, storedOfDate } from "@workspace.sh/table-ui/shared";
+import { dateOfStored, dotColor, storedOfDate } from "@workspace.sh/table-ui/shared";
 import type { CalendarControlsProps, CellProblemProps, CellProblemSlot, ChooseManyProps, ChooseManySlot, ChooseOneProps, ChooseOneSlot, DateInputProps, DateInputSlot, MenuAction, PlatformControls, RowActionsProps, RowActionsSlot, SelectHandle, SelectProps, SelectSlot, ToggleProps, ToggleSlot } from "@workspace.sh/table-ui/shared";
 import { MacForm } from "./form";
 import { chooseMany, chooseManyClose, chooseOne, onContextMenu, pickDate, popUpMenu, showProblem, type PopUpItem } from "./native";
@@ -34,6 +34,7 @@ const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
   // The popover points at this view itself, wherever it has scrolled (an
   // embed's native scroll view is out of React's measurements).
   const anchorId = `select-${useId()}`;
+  const dark = useColorScheme() === "dark";
   // The same popover as several choices (TableChoicePicker): the choices as
   // their tags, the chosen one ticked; a click picks and closes.
   const choose = async (at: { x: number; y: number } | null) => {
@@ -58,7 +59,9 @@ const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
   }
   const chosen = options.find((o) => o.value === value);
   return (
-    <ReactNativeView nativeID={anchorId} style={{ alignSelf: "stretch", flexDirection: "row" }}>
+    <ReactNativeView nativeID={anchorId} style={{ alignSelf: "stretch", flexDirection: "row", ...(chosen?.color !== undefined ? { alignItems: "center", gap: 6 } : {}) }}>
+    {/* The choice's colour, as a dot before its button. */}
+    {chosen?.color !== undefined ? <ReactNativeView style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: dotColor(chosen.color, dark) }} /> : null}
     <html.button
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ref={(el: any) => {
