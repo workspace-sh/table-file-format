@@ -487,10 +487,11 @@ function Wrong({ text }: { text: string }) {
 
 function Question({ section, act, hold, count }: { section: PictureSection; act: Act; hold: Hold; /** The only one on its step, and which that is. */ count?: string }) {
   const footer =
-    section.help || section.room || section.wrong ? (
+    section.help || section.room || section.sentAs || section.wrong ? (
       <VStack alignment="leading" spacing={4}>
         {section.help ? <Text>{section.help}</Text> : null}
         {section.room ? <Text modifiers={[accessibilityLabel(section.room.spoken), monospacedDigit(), ...(section.room.over ? [RED] : [])]}>{section.room.text}</Text> : null}
+        {section.sentAs ? <Text>{section.sentAs}</Text> : null}
         {section.wrong ? <Wrong text={section.wrong} /> : null}
       </VStack>
     ) : undefined;

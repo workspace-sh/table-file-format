@@ -305,7 +305,7 @@ export const FORM_WORDS: FormWords = {
       case "country":
         return "Start with + and the country’s code, like +44 20 7946 0000";
       case "number":
-        return "Check this phone number. If it’s from another country, start with + and that country’s code";
+        return "Check this phone number. If it’s from another country, start with + and that country’s code.";
       case "written": {
         const service = why.service ?? ((field.profiles?.length ?? 0) === 1 ? field.profiles![0] : undefined);
         if (service === "signal") return "Signal usernames can’t be opened from here. In Signal, share your username link and paste that";
