@@ -39,6 +39,7 @@ import { dragRow, dropRow } from "./drag.js";
 import { styles, tintClass, useDark } from "./theme.js";
 import { useRowColors } from "./rowColors.js";
 import { useRowTitles } from "./rowTitles.js";
+import { useLongList } from "./longList.js";
 import { CardMenu, useCardMenus, type CardViewProps } from "./RowMenu.js";
 import { bottomIn, childAt, drawnOf, useEmbedded, useEmbeddedScroller, viewMargins } from "./embedded.js";
 
@@ -116,6 +117,7 @@ function CardButton({
   cardRef,
   onKey,
   plain,
+  fills,
   tint = [],
 }: {
   onActivate?: () => void;
@@ -129,6 +131,8 @@ function CardButton({
   onKey?: (key: string, alt: boolean) => boolean;
   /** A list's row: a line of the list with a rule under it, not a card with a frame of its own. */
   plain?: boolean;
+  /** As tall as its place, in a list that gives every row the same. */
+  fills?: boolean;
   /** The row's colour from the view's colour rules (D53), as a class. */
   tint?: string[];
 }) {
@@ -138,6 +142,7 @@ function CardButton({
       cssClasses={[...(plain ? ["flat", styles.listRow] : ["card", styles.card]), ...tint]}
       widthRequest={width}
       hexpand={width === undefined}
+      vexpand={fills}
       onClicked={() => onActivate?.()}
       controllers={
         <>
@@ -164,16 +169,38 @@ function CardButton({
  * GTK's own nearest-widget order), and Option/Alt+arrows go to `onAltKey`,
  * which moves the card itself. The card keeps the keyboard as it moves.
  */
-function useCardKeys({ move, onAltKey }: { move: (id: string, key: string) => string; onAltKey?: (id: string, key: string) => boolean }) {
+function useCardKeys({
+  move,
+  onAltKey,
+  reveal,
+}: {
+  move: (id: string, key: string) => string;
+  onAltKey?: (id: string, key: string) => boolean;
+  /** Bring a card that isn't made (a long list's, far from the screen) into view: the keyboard goes to it once it's there. */
+  reveal?: (id: string) => boolean;
+}) {
   const cards = useRef(new Map<string, Gtk.Button>());
   const focusNext = useRef<string | null>(null);
+  // The card whose key asked for one that isn't made yet.
+  const askedFrom = useRef<string | null>(null);
   // A moved card is drawn again in its new place: the keyboard follows it there.
   useEffect(() => {
     if (!focusNext.current) return;
-    cards.current.get(focusNext.current)?.grabFocus();
+    const card = cards.current.get(focusNext.current);
+    // Not made yet: waited for while the keyboard is still where it was asked from.
+    if (!card && askedFrom.current && cards.current.get(askedFrom.current)?.isFocus()) return;
     focusNext.current = null;
+    askedFrom.current = null;
+    if (!card) return;
+    // One just made has no place yet, and the scroller would go to where it isn't: whoever made it has scrolled.
+    const viewport = card.getHeight() > 0 ? null : card.getAncestor(Gtk.Viewport);
+    if (viewport instanceof Gtk.Viewport) viewport.setScrollToFocus(false);
+    card.grabFocus();
+    if (viewport instanceof Gtk.Viewport) viewport.setScrollToFocus(true);
   });
   return {
+    /** The card that has the keyboard. */
+    focused: () => [...cards.current].find(([, card]) => card.isFocus())?.[0],
     cardRef: (id: string) => (widget: Gtk.Button | null) => {
       if (widget) cards.current.set(id, widget);
       else cards.current.delete(id);
@@ -185,8 +212,16 @@ function useCardKeys({ move, onAltKey }: { move: (id: string, key: string) => st
         focusNext.current = id;
         return true;
       }
+      focusNext.current = null;
       const next = move(id, key);
-      if (next !== id) cards.current.get(next)?.grabFocus();
+      if (next === id) return true;
+      const card = cards.current.get(next);
+      if (card) card.grabFocus();
+      else if (reveal) {
+        focusNext.current = next;
+        askedFrom.current = id;
+        if (!reveal(next)) focusNext.current = null;
+      }
       return true;
     },
   };
@@ -538,6 +573,7 @@ export function ListView(props: CardViewProps) {
   const [adding, setAdding] = useState<Adding | null>(null);
   const groupTitle = view.group ? (fieldMap.get(view.group.field)?.title ?? view.group.field) : "";
   const keys = useCardKeys({
+    reveal: (id) => list.reveal(listed.findIndex((d) => d.row.id === id)),
     move: (id, key) => moveInColumns([listed.map((d) => d.row.id)], id, key),
     // Option/Alt+↑ ↓ moves the row, as dragging it does.
     onAltKey: (id, key) => {
@@ -555,6 +591,8 @@ export function ListView(props: CardViewProps) {
     shownRows === undefined
       ? null
       : () => {
+          // Not every row of a long list is made: it knows where each is.
+          if (list.endOf) return shownRows <= listed.length ? list.endOf(shownRows - 1) : null;
           const box = rowsBox.current;
           const last = box ? childAt(box, shownRows - 1) : null;
           if (!box || !last) return box && box.getFirstChild() ? null : undefined;
@@ -562,6 +600,18 @@ export function ListView(props: CardViewProps) {
           return bottomIn(last, box);
         },
   );
+
+  const list = useLongList({
+    count: listed.length,
+    starts: listed.flatMap((d, i) => (d.starts ? [i] : [])),
+    drawnAs: [titleField, ...secondary].join("\n"),
+    scroller: scroller.ref,
+    focused: () => {
+      const id = keys.focused();
+      const at = id === undefined ? -1 : listed.findIndex((d) => d.row.id === id);
+      return at < 0 ? null : at;
+    },
+  });
 
   return (
     // EXTERNAL, not NEVER: the rows' least width isn't the window's, so it can be made narrower, and then they show fewer fields.
@@ -572,14 +622,17 @@ export function ListView(props: CardViewProps) {
       hadjustment={<GtkAdjustment onNotifyPageSize={(size) => fitInto(Math.floor(size ?? 0))} />}
     >
       <GtkBox ref={rowsBox} orientation={Gtk.Orientation.VERTICAL} {...viewMargins(embedded)}>
-        {listed.map(({ row, starts }) => (
-          <GtkBox key={row.id} orientation={Gtk.Orientation.VERTICAL}>
+        {list.places.map((place) => ({ place, ...listed[place]! })).flatMap(({ place, row, starts }) => [
+          // Boxes, as a margin can't be more than 32,767.
+          list.above(place) > 0 ? <GtkBox key={`above ${row.id}`} heightRequest={list.above(place)} /> : null,
+          <GtkBox key={row.id} ref={list.rowRef(place)} orientation={Gtk.Orientation.VERTICAL} heightRequest={list.height(place) ?? -1}>
             {starts ? (
               <GtkLabel label={`${groupTitle} · ${starts.label}`} xalign={0} marginTop={14} marginBottom={6} marginStart={4} cssClasses={[styles.groupLabel]} />
             ) : null}
             <CardMenu {...menus.of(row.id)}>
               <CardButton
                 plain
+                fills={list.height(place) !== undefined}
                 tint={tintClass(colorsOf(row).row, dark)}
                 onActivate={() => onOpenBody?.(row.id)}
                 cardRef={keys.cardRef(row.id)}
@@ -611,8 +664,9 @@ export function ListView(props: CardViewProps) {
                 </GtkBox>
               </CardButton>
             </CardMenu>
-          </GtkBox>
-        ))}
+          </GtkBox>,
+          list.below(place) > 0 ? <GtkBox key={`below ${row.id}`} heightRequest={list.below(place)} /> : null,
+        ])}
         {onAddRow ? <AddEntry label="+ New" onPress={() => setAdding({ title: "New", initial: {} })} /> : null}
       </GtkBox>
       {adding && onAddRow ? <AddRow adding={adding} view={view} schema={schema} rows={allRows ?? rows} onAddRow={onAddRow} onClose={() => setAdding(null)} /> : null}
