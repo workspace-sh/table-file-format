@@ -86,6 +86,18 @@ describe("linked rows on Linux", () => {
     await waitFor(() => expect(boxes.map((b) => markOf(labelsIn(b)[0]!))).toEqual(["picture", "dot", null]));
   });
 
+  it("a long list scrolls, rather than being as tall as all of it", async () => {
+    await draw(several, [], places(Array.from({ length: 60 }, () => ({}))));
+    await openSeveral();
+    const [box] = await screen.findAllByRole(Gtk.AccessibleRole.CHECKBOX);
+    let list: Gtk.Widget | null = box!;
+    while (list && !(list instanceof Gtk.ScrolledWindow)) list = list.getParent();
+    const [, natural] = list!.measure(Gtk.Orientation.VERTICAL, -1);
+    const [, all] = box!.getParent()!.measure(Gtk.Orientation.VERTICAL, -1);
+    expect(natural).toBeLessThanOrEqual(360);
+    expect(all).toBeGreaterThan(1000);
+  });
+
   it("one is picked from a list of them, and the button has the chosen one's", async () => {
     await draw(one, "p0", places(MIXED));
     await userEvent.click((await screen.findByText("Place 0")).getParent()!.getParent()!);

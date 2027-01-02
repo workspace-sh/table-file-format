@@ -5,7 +5,7 @@
 
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkCheckButton, GtkEntry, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkLabel, GtkMenuButton, GtkPopover } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkCheckButton, GtkEntry, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkLabel, GtkMenuButton, GtkPopover, GtkScrolledWindow } from "@gtkx/jsx/gtk";
 import { enumOptions, type EnumOption, type Field, type ParsedTable } from "@workspace.sh/table-core";
 import { hasDots, hasPictures, listFromText, listItems, listText, listToggled, useTyped, type LinkedRow } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
@@ -28,6 +28,9 @@ interface ListEditorProps {
   xalign?: number;
 }
 
+/** How tall a list of choices gets before it scrolls. */
+const LIST_HEIGHT = 360;
+
 /** A multi-select: its pills in a flat button; the popover ticks each choice on or off, saving as it goes. */
 function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, lines, xalign, choices, toggled }: ListEditorProps) {
   const items = listItems(value);
@@ -44,29 +47,32 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
       tooltipText="Choose"
       popover={
         <GtkPopover>
-          <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={2} marginTop={4} marginBottom={4} marginStart={4} marginEnd={4}>
-            {options.map((o, i) => (
-              <GtkCheckButton
-                key={o.value}
-                // A field's own choices are drawn as its cells draw them, each a pill in its colour; a relation's rows are names,
-                // each with its picture or its colour's dot before it where any has one.
-                {...(choices && !marked ? { label: o.label ?? o.value } : { accessibleLabel: o.label ?? o.value })}
-                active={items.includes(o.value)}
-                onToggled={(b) => {
-                  if (b.getActive() !== items.includes(o.value)) onCommit(toggled ? toggled(o.value) : listToggled(field, value, o.value));
-                }}
-              >
-                {choices ? (
-                  marked ? (
-                    <GtkBox spacing={8}>
-                      <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} pictured={pictured} dark={dark} />
-                      <GtkLabel label={choices[i]!.label} xalign={0} />
-                    </GtkBox>
-                  ) : null
-                ) : <GtkLabel label={o.label ?? o.value} halign={Gtk.Align.START} cssClasses={[styles.pill, pillClass((o as EnumOption).color, dark)]} />}
-              </GtkCheckButton>
-            ))}
-          </GtkBox>
+          {/* As tall as its choices, up to this: a longer list scrolls, where its popover would run off the screen. */}
+          <GtkScrolledWindow hscrollbarPolicy={Gtk.PolicyType.NEVER} propagateNaturalHeight propagateNaturalWidth maxContentHeight={LIST_HEIGHT}>
+            <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={2} marginTop={4} marginBottom={4} marginStart={4} marginEnd={4}>
+              {options.map((o, i) => (
+                <GtkCheckButton
+                  key={o.value}
+                  // A field's own choices are drawn as its cells draw them, each a pill in its colour; a relation's rows are names,
+                  // each with its picture or its colour's dot before it where any has one.
+                  {...(choices && !marked ? { label: o.label ?? o.value } : { accessibleLabel: o.label ?? o.value })}
+                  active={items.includes(o.value)}
+                  onToggled={(b) => {
+                    if (b.getActive() !== items.includes(o.value)) onCommit(toggled ? toggled(o.value) : listToggled(field, value, o.value));
+                  }}
+                >
+                  {choices ? (
+                    marked ? (
+                      <GtkBox spacing={8}>
+                        <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} pictured={pictured} dark={dark} />
+                        <GtkLabel label={choices[i]!.label} xalign={0} />
+                      </GtkBox>
+                    ) : null
+                  ) : <GtkLabel label={o.label ?? o.value} halign={Gtk.Align.START} cssClasses={[styles.pill, pillClass((o as EnumOption).color, dark)]} />}
+                </GtkCheckButton>
+              ))}
+            </GtkBox>
+          </GtkScrolledWindow>
         </GtkPopover>
       }
     >
