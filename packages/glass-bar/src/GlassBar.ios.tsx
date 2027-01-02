@@ -35,6 +35,7 @@ import {
   HStack,
   Host,
   Image,
+  LazyHStack,
   Menu,
   Namespace,
   Popover,
@@ -596,8 +597,10 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
   // As many as there are, on one line each, scrolling sideways when they don't fit.
   const canAdd = state.kind === "choosing" && state.canAdd;
   const pictured = choices?.some((c) => c.picture) ?? false;
+  // Lazy, or SwiftUI doesn't find the chip its scroll position names, and the row stays at its start.
+  const Line = choices ? LazyHStack : HStack;
   const line = (
-    <HStack spacing={6} modifiers={[padding({ vertical: 2 }), ...(choices ? [scrollTargetLayout()] : [])]}>
+    <Line spacing={6} modifiers={[padding({ vertical: 2 }), ...(choices ? [scrollTargetLayout()] : [])]}>
       {chips.map((c) => (
         <VStack
           key={c.id}
@@ -653,7 +656,7 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
           ]}
         />
       ) : null}
-    </HStack>
+    </Line>
   );
   if (!choices) return <ScrollView axes="horizontal" showsIndicators={false}>{line}</ScrollView>;
   return (
@@ -664,11 +667,18 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
 }
 
 /**
- * A row that scrolls sideways and opens with the chip `at` in view: SwiftUI keeps what its scroll position names in
- * view as the row is first laid out. It's named once, as the row is made: a tick doesn't move the row.
+ * A row that scrolls sideways and opens with the chip `at` in view. Named once the row has been laid out: named as it's
+ * made, a lazy row goes by widths it has only guessed, and the chip was cut off at the edge. A tick doesn't move it.
  */
 function OpenedAt({ at, modifiers, children }: { at: string | null; modifiers: NonNullable<ComponentProps<typeof ScrollView>["modifiers"]>; children: ReactElement }) {
-  const position = useNativeState<string | null>(at);
+  const position = useNativeState<string | null>(null);
+  useEffect(() => {
+    if (at === null) return;
+    const frames = [requestAnimationFrame(() => frames.push(requestAnimationFrame(() => void (position.value = at))))];
+    return () => frames.forEach(cancelAnimationFrame);
+    // Only as the row is made.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <ScrollView axes="horizontal" showsIndicators={false} modifiers={[scrollPosition(position), ...modifiers]}>
       {children}
