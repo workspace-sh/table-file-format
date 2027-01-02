@@ -68,6 +68,7 @@ What a cell shows, and whether it can be typed in.
 | Number, currency and date formats | Yes | Yes | Yes | Yes | |
 | `scientific:N`, `fraction`, `:parens` (D53) | Yes | Yes | Yes | Yes | Shown and chosen in a field's format. iOS and the Mac share the web's code, not yet seen on either. |
 | Choices, with colours and labels | Yes | Yes | Yes | Yes | |
+| Choices, with an icon or a picture (D77) | Yes | Yes | Yes | Yes | Drawn, and kept as a field's choices are edited; not yet chosen in its settings (#1189). Not yet seen in the iOS, Mac or Linux app. In a system menu on iOS a picture shows as its icon or its colour. |
 | Required | Yes | Yes | Yes | Yes | |
 | Minimum, maximum, length, pattern | Partly | Partly | Partly | Partly | Enforced on entry; can't be set (#572). |
 | Unique | No | No | No | No | Not checked (#568). |

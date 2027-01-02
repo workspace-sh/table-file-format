@@ -13,6 +13,7 @@ import type { FormHandle } from "./formPicture";
 import { PageGutter } from "./pageGutter";
 import { PageScrollContext } from "./pageScroll";
 import { usePlatformControls } from "./PlatformControls";
+import { formWithPictures } from "./choiceLook";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { TableForm } from "./TableForm";
 import { addingView } from "./viewEdit";
@@ -39,7 +40,7 @@ export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRow
   const { Sheet, Form } = usePlatformControls();
   const Drawn = Form ?? TableForm;
   const asked = useMemo(() => addingView(view, schema), [view, schema]);
-  const form = useMemo(() => formDefinition(schema, asked), [schema, asked]);
+  const form = useMemo(() => formWithPictures(formDefinition(schema, asked), schema), [schema, asked]);
   const handle = useRef<FormHandle | null>(null);
   const [typed, setTyped] = useState(false);
   // Leaving drops what was typed, so that is asked about first.

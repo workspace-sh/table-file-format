@@ -36,6 +36,7 @@ import { gridKeyOf } from "./gridKeys.js";
 import { AttachmentPicture, isWebPicture, useAttachmentPaintable, useWebPicture } from "./AttachmentImage.js";
 import { CellValue } from "./CellValue.js";
 import { dragRow, dropRow } from "./drag.js";
+import { HeadMark } from "./ChoiceMark.js";
 import { styles, tintClass, useDark } from "./theme.js";
 import { useRowColors } from "./rowColors.js";
 import { useRowTitles } from "./rowTitles.js";
@@ -325,7 +326,7 @@ export function BoardView(props: CardViewProps) {
         {board.keys.map((key) => {
           const members = board.groups[key] ?? [];
           const shown = drawn(key);
-          const pill = key === "(empty)" ? { label: columnLabel(groupField, key), color: undefined } : pillFor(groupField, key);
+          const pill = key === "(empty)" ? { value: key, label: columnLabel(groupField, key) } : pillFor(groupField, key);
           return (
             <GtkBox
               key={key}
@@ -339,6 +340,7 @@ export function BoardView(props: CardViewProps) {
             >
               <GtkBox spacing={8} marginStart={4}>
                 {/* The column's name in small capitals and how many cards it has, as every platform's board says it. */}
+                <HeadMark pill={pill} dark={dark} />
                 <GtkLabel label={pill.label} cssClasses={[styles.groupLabel]} />
                 <GtkLabel label={String(members.length)} cssClasses={[styles.groupCount]} />
               </GtkBox>

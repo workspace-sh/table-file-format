@@ -110,10 +110,12 @@ import {
 import { aboutSections, aboutSummary, copyPatch, copyRows, fileChanged, personalNote, type TextFiles } from "./aboutEdit";
 import { CHART_BUCKETS, CHART_TYPES, chartBucket, chartType } from "./chart";
 
-import { choiceOptions } from "./choiceDots";
+import { choiceOptions, type ChoicePictures } from "./choiceLook";
+import { useChoicePictures } from "./useChoicePictures";
 export type { ViewSettingsProps } from "./viewEdit";
 import type { ViewSettingsProps } from "./viewEdit";
 import { Icon } from "./internal/Icon";
+import { PLATFORM_OS } from "./internal/platformOS";
 
 
 /** A form's questions and its text, as they're listed, and changing them. */
@@ -228,6 +230,7 @@ export function ViewSettings({
   const unfinished = !!draft && draft.words.trim() !== "" && !madeField;
   const adding: AddingQuestion | undefined = onAddField ? { draft, ready: !!madeField, set: setDraft, add: addQuestion } : undefined;
   const { Sheet: SheetControl, SettingsForm } = usePlatformControls();
+  const pictures = useChoicePictures(PLATFORM_OS);
   const arrange = onArrange ?? onChange;
   const choices = viewFieldChoices(schema);
   const live = choices.live;
@@ -856,7 +859,7 @@ export function ViewSettings({
         fill
       >
         <SettingsForm
-          sections={viewSettingsSections({ locale, view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking, about: openedAbout, onAbout: setAboutOpen, copyRows: copying.rows })}
+          sections={viewSettingsSections({ locale, view, schema, onChange, onDelete, arrange, onArrange, personal, onSaveForEveryone, onReset, sheetReaders, answersIn, reorderHint: SettingsForm.reorderHint, lines, adding, editing: opened?.name, onEdit: setEditing, addingText, editingText: openedText?.id, onEditText: setEditingText, linking, onLinking: setLinking, about: openedAbout, onAbout: setAboutOpen, copyRows: copying.rows, pictures })}
         />
       </SheetControl>
     );
@@ -1098,6 +1101,7 @@ function viewSettingsSections({
   about,
   onAbout,
   copyRows: copied = [],
+  pictures,
   locale,
   reorderHint = "Touch and hold to reorder.",
 }: Pick<ViewSettingsProps, "view" | "schema" | "onChange" | "onDelete" | "onArrange" | "personal" | "onSaveForEveryone" | "onReset" | "sheetReaders" | "answersIn"> & {
@@ -1124,6 +1128,8 @@ function viewSettingsSections({
   onAbout?: (open: boolean) => void;
   /** For the open piece of text: copying it from a file. */
   copyRows?: SettingsRow[];
+  /** What a filter's choices' pictures are shown from. */
+  pictures?: ChoicePictures | undefined;
 }): SettingsSection[] {
   const choices = viewFieldChoices(schema);
   const live = choices.live;
@@ -1164,7 +1170,7 @@ function viewSettingsSections({
             `${key}-value`,
             "Value",
             String(flt.value ?? ""),
-            [{ value: "", label: "Choose…" }, ...choiceOptions(field)],
+            [{ value: "", label: "Choose…" }, ...choiceOptions(field, pictures)],
             (value) => set({ ...flt, value }),
           ),
         );
@@ -1694,6 +1700,7 @@ function FilterRow({
   const [draft, setDraft] = useState(() => filterValueText(filter.value));
   // One choice from the list: equal to it, or (for a multi-select) having it.
   const pickChoice = picksChoice(field, filter.operator);
+  const pictures = useChoicePictures(PLATFORM_OS);
   return (
     <html.div style={styles.row}>
       <FieldSelect
@@ -1721,7 +1728,7 @@ function FilterRow({
             value={String(filter.value ?? "")}
             options={[
               { value: "", label: "Choose…" },
-              ...choiceOptions(field),
+              ...choiceOptions(field, pictures),
             ]}
             onChange={(next) => onChange({ ...filter, value: next })}
             style={styles.input}

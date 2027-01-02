@@ -20,6 +20,8 @@ import {
   groupedRows,
   shownTotal,
   pillFor,
+  pillMarked,
+  MARK_EXTRA_WIDTH,
   type Pill,
   type RelationLink,
   linesFor,
@@ -50,7 +52,9 @@ import {
   EMPTY_TEXT,
 } from "./display";
 import type { ViewProps } from "./viewProps";
-import { choiceDot, choiceOptions } from "./choiceDots";
+import { choiceDot } from "./choiceDots";
+import { choiceLook, choiceOptions } from "./choiceLook";
+import { useChoicePictures } from "./useChoicePictures";
 import type { LinkedRow } from "./linkedRows";
 import { useLinkedRows } from "./useLinkedRows";
 import { ChoiceMark, MARK_WIDTH, markSize } from "./internal/ChoiceMark";
@@ -1134,6 +1138,7 @@ const styles = css.create({
     paddingInline: 4,
     marginBottom: 4,
   },
+  boardColumnMark: { marginInlineEnd: 6 },
   boardCount: {
     marginInlineStart: 6,
     fontSize: 11,
@@ -1659,6 +1664,12 @@ const styles = css.create({
     fontWeight: "500",
     maxWidth: "100%",
   },
+  // With a picture or an icon before its label, which starts where the other tags' rounding ends.
+  pillWithMark: { display: "flex", flexDirection: "row", alignItems: "center", gap: 4, paddingInlineStart: 7, boxSizing: "border-box" },
+  pillName: { flexShrink: 1, minWidth: 0, fontSize: 11, lineHeight: "15px", fontWeight: "500" },
+  pillNameLines: (n: number) => ({ lineClamp: n, overflow: "hidden" }),
+  // Its words on its own ground, not on a second one.
+  onPill: { backgroundColor: "transparent" },
   // lineClamp is what native reads, and the rest what the web does.
   pillOneLine: { lineClamp: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" },
   /** In a row with room for more than one line, and corners for them. */
@@ -2245,7 +2256,7 @@ const CELL_PADDING_INLINE = 16;
 const CellWidth = createContext<number | undefined>(undefined);
 
 /** A pill's width, roughly: its label at 11 pt medium (about 6.2 pt a character), its padding and the gap after it. */
-const pillWidth = (p: Pill) => String(p.label).length * 6.2 + 24;
+const pillWidth = (p: Pill) => String(p.label).length * 6.2 + 24 + (pillMarked(p) ? MARK_EXTRA_WIDTH : 0);
 /** A "+N" pill's width, with the gap before it. */
 const moreWidth = (n: number) => (String(n).length + 1) * 6.2 + 24;
 /** The pills that fit in `width`, leaving room for a "+N" when some don't. */
@@ -2523,17 +2534,38 @@ function useRowTitles(fieldMap: Map<string, Field>, relatedTables: Record<string
   return (row, name) => rowTitle(row, name, { field: name === undefined ? undefined : fieldMap.get(name), display, relatedTables });
 }
 
-/** A choice as the schema describes it: its label, in its colour. */
-function EnumPill({ pill, shrinks, lines = 1 }: { pill: Pill; shrinks?: boolean; lines?: number | undefined }) {
+/** A choice as the schema describes it: its label, in its colour, after its picture or its icon. `near`: in a list, as ChoiceMark's. */
+function EnumPill({ pill, shrinks, lines = 1, near }: { pill: Pill; shrinks?: boolean; lines?: number | undefined; near?: boolean | undefined }) {
+  const pictures = useChoicePictures(PLATFORM_OS);
   // No colour, or a name this reader doesn't know, is gray (SPEC section 4).
   const color = pill.color && Object.hasOwn(PILL_COLORS, pill.color) ? PILL_COLORS[pill.color as keyof typeof PILL_COLORS] : styles.pillGray;
+  const look = choiceLook(pill, pictures);
+  if (look.icon !== undefined || look.picture) {
+    return (
+      <html.div style={[styles.pill, styles.pillWithMark, lines > 1 && styles.pillLines(lines), color, shrinks && styles.pillShrinks]}>
+        <ChoiceMark {...look} size="tag" inTag {...(near === undefined ? {} : { near })} />
+        <html.span style={[styles.pillName, lines > 1 ? styles.pillNameLines(lines) : styles.pillOneLine, color, styles.onPill]}>{pill.label}</html.span>
+      </html.div>
+    );
+  }
   // Longer than there's room for, it's cut short with an ellipsis: on one line, or as many as the row has.
   return <html.span style={[styles.pill, lines > 1 ? styles.pillLines(lines) : styles.pillOneLine, color, shrinks && styles.pillShrinks]}>{pill.label}</html.span>;
 }
 
-/** A board column's heading: the choice's label when it has one. */
+/** A board column's heading: the choice's label when it has one, after its picture or its icon. */
 function BoardColumnTitle({ field, value }: { field: Field | undefined; value: string }) {
-  return <html.span>{columnLabel(field, value)}</html.span>;
+  const pictures = useChoicePictures(PLATFORM_OS);
+  const look = choiceLook(pillFor(field, value), pictures);
+  return (
+    <>
+      {look.icon !== undefined || look.picture ? (
+        <html.div style={styles.boardColumnMark}>
+          <ChoiceMark {...look} size="tag" />
+        </html.div>
+      ) : null}
+      <html.span>{columnLabel(field, value)}</html.span>
+    </>
+  );
 }
 
 function AttachmentValue({ fileName }: { fileName: string }) {
@@ -2691,6 +2723,7 @@ function EditableCell({
   outsideDraft,
   formula,
 }: EditableCellProps) {
+  const pictures = useChoicePictures(PLATFORM_OS);
   // A computed field is derived on read and never stored, so there is
   // nothing to edit. (Hooks below stay unconditional; this only picks
   // what renders.)
@@ -3001,7 +3034,7 @@ function EditableCell({
   const singleRelation = kind === "relation" && !relatesMany(field);
   const choiceOpts: SelectOption[] = singleRelation
     ? linkedRows(field, relatedTables)
-    : choiceOptions(field);
+    : choiceOptions(field, pictures);
   if (kind === "choice" || singleRelation) {
     if (!editing) {
       const shown = (
@@ -3321,6 +3354,7 @@ function ListCell({
   const items = listItems(value);
   const options = choices ?? enumOptions(field);
   const [open, setOpen] = useState(false);
+  const pictures = useChoicePictures(PLATFORM_OS);
   // The platform's own list of several choices, where it has one (a popover on a Mac).
   const { ChooseMany } = usePlatformControls();
   const anchorId = `choices-${useId()}`;
@@ -3440,6 +3474,7 @@ function ListCell({
       />
     );
   }
+  const marked = !choices && choiceOptions(field, pictures).some((o) => o.icon !== undefined || o.picture);
   const toggle = (choice: string) => onCommit(toggled ? toggled(choice) : listToggled(field, value, choice));
   const marks = markSize(choices ?? []);
   if (ChooseMany) {
@@ -3447,7 +3482,7 @@ function ListCell({
       <>
         {shown}
         <ChooseMany
-          options={choices ?? choiceOptions(field)}
+          options={choices ?? choiceOptions(field, pictures)}
           selected={items}
           onToggle={(choice) => {
             const next = toggled ? toggled(choice) : listToggled(field, latest.current, choice);
@@ -3469,7 +3504,7 @@ function ListCell({
           anchor={rect}
           labels={options.map((o) => o.label ?? o.value)}
           itemHeight={choices ? NAME_LINE_HEIGHT : TAG_LINE_HEIGHT}
-          mark={choices ? MARK_WIDTH[marks] : TAG_PADDING}
+          mark={choices ? MARK_WIDTH[marks] : TAG_PADDING + (marked ? MARK_EXTRA_WIDTH : 0)}
           // The cell stays in sight: it changes with each one ticked.
           beside
           // The first one ticked, else the first, so arrows and Space work at once.
@@ -3497,7 +3532,7 @@ function ListCell({
                     <html.span style={styles.choiceName}>{choices[i]!.label}</html.span>
                   </>
                 ) : (
-                  <EnumPill pill={pillFor(field, o.value)} shrinks />
+                  <EnumPill pill={pillFor(field, o.value)} shrinks near={line.near} />
                 )}
               </html.button>
             );
@@ -3817,6 +3852,7 @@ export function TableView({
   const fieldMap = fieldsByName(schema);
   const titled = useRowTitles(fieldMap, relatedTables);
   const linkedRows = useLinkedRows(remoteImages, PLATFORM_OS);
+  const choicePictures = useChoicePictures(PLATFORM_OS);
   const titleField = fields[0];
 
   // Resizing: live values while a handle is dragged, committed to the
@@ -5794,7 +5830,7 @@ export function TableView({
             : {}),
         ...(kind === "choice" || many
           ? {
-              choices: enumOptions(field).map((o) => ({ id: o.value, label: o.label ?? o.value, colors: pillColors(o.color) })),
+              choices: choiceOptions(field, choicePictures).map(({ value, label, color, ...look }) => ({ id: value, label, colors: pillColors(color), ...look })),
               ...(onAddEnumValue
                 ? {
                     addChoice: (label: string) => {

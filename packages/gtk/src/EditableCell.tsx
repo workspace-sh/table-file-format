@@ -23,11 +23,12 @@ import {
 } from "@gtkx/jsx/gtk";
 import { enumOptions, FormulaError, type Field, type ParsedTable } from "@workspace.sh/table-core";
 import { pillClass, styles, useDark } from "./theme.js";
-import { type GridEditEnd, inputHints, cellFormulaText, FORMULA_PREFIX, commitDraft, type CellFormulaEntry, currencySymbolOf, dateOfStored, draftOf, editorKind, localDate, storedOfDate, type DateKind, relatesMany, relationToggled, useDisplaySettings, EMPTY_TEXT, useLinkedRows, useTyped, type LinkedRow, type ViewProps } from "@workspace.sh/table-ui/shared";
+import { choiceOptions, useChoicePictures, type GridEditEnd, inputHints, cellFormulaText, FORMULA_PREFIX, commitDraft, type CellFormulaEntry, currencySymbolOf, dateOfStored, draftOf, editorKind, localDate, storedOfDate, type DateKind, relatesMany, relationToggled, useDisplaySettings, EMPTY_TEXT, useLinkedRows, useTyped, type LinkedRow, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
 import { DayCalendar } from "./DayCalendar.js";
 import { choiceFactory } from "./choiceFactory.js";
+import { fillTagMark } from "./ChoiceMark.js";
 import { ListEditor } from "./ListEditor.js";
 import { StringList } from "./StringList.js";
 import { useSelected } from "./useSelected.js";
@@ -102,7 +103,8 @@ function ChoiceEditor({
   const [naming, setNaming] = useState(false);
   const ref = useSelected<Gtk.DropDown>(at, labels.join("\u0000"));
   const dark = useDark();
-  const colors = choices ? null : [undefined, ...enumOptions(field).map((o) => o.color)];
+  const pictures = useChoicePictures();
+  const looks = choices ? null : [undefined, ...choiceOptions(field, pictures)];
   // A new choice's name: added as the entry is left, by Enter or any other way but Escape.
   const typed = useRef("");
   const ended = useRef(false);
@@ -148,22 +150,31 @@ function ChoiceEditor({
       hexpand
       selected={at}
       model={<StringList strings={labels} />}
-      {...(colors
+      {...(looks
         ? {
             factory: (
               <GtkSignalListItemFactory
                 onSetup={(object) => {
-                  const label = new Gtk.Label();
-                  label.setHalign(Gtk.Align.START);
-                  (object as Gtk.ListItem).setChild(label);
+                  const box = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 4, halign: Gtk.Align.START });
+                  box.append(new Gtk.Box({ valign: Gtk.Align.CENTER, visible: false }));
+                  box.append(new Gtk.Label());
+                  (object as Gtk.ListItem).setChild(box);
                 }}
                 onBind={(object) => {
                   const item = object as Gtk.ListItem;
                   const i = item.getPosition();
-                  const label = item.getChild() as Gtk.Label;
+                  const box = item.getChild() as Gtk.Box;
+                  const place = box.getFirstChild() as Gtk.Box;
+                  const label = place.getNextSibling() as Gtk.Label;
                   label.setLabel(labels[i] ?? "");
                   // "—", for none, is no choice, nor is "New Choice…": no pill.
-                  label.setCssClasses(i === 0 || i > options.length ? [] : [styles.pill, pillClass(colors[i], dark)]);
+                  const look = i > options.length ? undefined : looks[i];
+                  const pill = look ? [styles.pill, pillClass(look.color, dark)] : [];
+                  const marked = look?.icon !== undefined || look?.picture !== undefined;
+                  fillTagMark(place, marked ? look! : {}, dark);
+                  // The tag is the label, or with something before it the two together.
+                  box.setCssClasses(marked ? [...pill, styles.pillWithMark] : []);
+                  label.setCssClasses(marked ? [] : pill);
                 }}
               />
             ),

@@ -112,7 +112,7 @@ import { growWithText } from "./textHeight.js";
 import { useDark } from "./theme.js";
 import { useSelected } from "./useSelected.js";
 import { useEffect, useRef, useState } from "react";
-import { useDisplaySettings, useTyped } from "@workspace.sh/table-ui/shared";
+import { useChoicePictures, useDisplaySettings, useTyped, type ChoiceLook } from "@workspace.sh/table-ui/shared";
 import { TypedRow } from "./TypedRow.js";
 
 const label = (f: Field) => f.title ?? f.name;
@@ -131,7 +131,7 @@ function Choice({
 }: {
   title: string;
   subtitle?: string;
-  options: { value: string; label: string; color?: string }[];
+  options: ({ value: string; label: string } & ChoiceLook)[];
   value: string | undefined;
   none?: string;
   onChange: (value: string | undefined) => void;
@@ -157,7 +157,7 @@ function Choice({
 }
 
 /** A small drop-down, for a filter's or sort's parts in one row. */
-function Pick({ options, value, onChange, tooltip }: { options: { value: string; label: string; color?: string }[]; value: string; onChange: (value: string) => void; tooltip: string }) {
+function Pick({ options, value, onChange, tooltip }: { options: ({ value: string; label: string } & ChoiceLook)[]; value: string; onChange: (value: string) => void; tooltip: string }) {
   const at = Math.max(0, options.findIndex((o) => o.value === value));
   const dark = useDark();
   const ref = useSelected<Gtk.DropDown>(at, options.map((o) => o.label).join("\u0000"));
@@ -182,6 +182,7 @@ function FilterRow({ filter, fields, onChange, onRemove }: { filter: ViewFilter;
   // What's typed, kept as typed, so "1," on the way to "1, 2" isn't
   // tidied away under the cursor. The stored value follows it.
   const [draft, setDraft] = useState(() => filterValueText(filter.value));
+  const pictures = useChoicePictures();
   return (
     <AdwActionRow title="Where" activatable={false}
       suffix={
@@ -207,7 +208,7 @@ function FilterRow({ filter, fields, onChange, onRemove }: { filter: ViewFilter;
             picksChoice(field, filter.operator) ? (
               <Pick
                 tooltip="Value"
-                options={[{ value: "", label: "Choose…" }, ...choiceOptions(field)]}
+                options={[{ value: "", label: "Choose…" }, ...choiceOptions(field, pictures)]}
                 value={String(filter.value ?? "")}
                 onChange={(v) => onChange({ ...filter, value: v })}
               />

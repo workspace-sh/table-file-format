@@ -109,8 +109,8 @@ export type GlassBarChip = { id: string; label: string; detail?: string; insert?
 /** Imperative access for the host app: tapping a column while writing a formula inserts its name. */
 export type GlassBarHandle = { insert: (text: string, cursorBack?: number) => void };
 /**
- * A choice, optionally in its own colours (a light wash of `bg`, the label in `fg`); or a linked row, its picture
- * or the dot of its colour before its name.
+ * A choice, optionally in its own colours (a light wash of `bg`, the label in `fg`) and with its picture or its
+ * icon before its name; or a linked row, its picture or the dot of its colour before its name.
  */
 export type GlassBarChoice = NonNullable<CellEditSession["choices"]>[number];
 

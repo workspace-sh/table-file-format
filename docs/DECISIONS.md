@@ -1972,6 +1972,22 @@ it's found from the folder the `.table` is in, as a document finds its own.
 A table sent by itself leaves it behind, and then shows the choice's icon or
 its colour: so an author who sends tables should give both.
 
+**A form sent by its link has the icons, not the pictures.** An icon says
+nothing its label doesn't. A picture is a file of whoever asks, and where it
+is isn't for someone with only the link. Within the app, a form of a table
+that's open shows both.
+
+**In a tag the colour stays the ground,** with the picture or the icon before
+the name in the tag's own text colour. In a list an icon with a colour is
+drawn in it, in the tone its words are written in (D43): a thin line in a
+dot's yellow can't be seen on white. On Apple's platforms it's the system's
+own colour.
+
+**The outlines are this library's own,** drawn for it in one file
+(`packages/ui/src/choiceIcons.ts`), for the web and Linux. Apple's platforms
+draw the SF Symbol of the same meaning. A name with no drawing shows nothing,
+never one that means something else.
+
 **The check says so and a reader carries on.** `schema.schema.json` refuses a
 name that isn't on the list and a path that isn't relative, as it refuses an
 unknown colour. A reader shows nothing for either, so a file written with a

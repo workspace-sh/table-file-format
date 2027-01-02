@@ -10,14 +10,15 @@ import * as Pango from "@gtkx/gi/pango";
 import type * as Adw from "@gtkx/gi/adw";
 import { AdwActionRow, AdwButtonRow, AdwClamp, AdwComboRow, AdwDialog, AdwEntryRow, AdwHeaderBar, AdwPreferencesGroup, AdwSwitchRow, AdwToolbarView } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkEventControllerFocus, GtkImage, GtkLabel, GtkListBoxRow, GtkProgressBar, GtkScrolledWindow, GtkTextBuffer, GtkTextView } from "@gtkx/jsx/gtk";
-import { FORM_WORDS, hasDots, INFORMATION, rowWords, TOP, useFormPicture, type FormPicture, type PictureAction, type PictureRow, type PictureSection, type TableFormProps } from "@workspace.sh/table-ui/shared";
+import { choiceLook, FORM_WORDS, hasIcons, hasMarks, hasPictures, useChoicePictures, INFORMATION, rowWords, TOP, useFormPicture, type FormPicture, type PictureAction, type PictureRow, type PictureSection, type TableFormProps } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { choiceFactory } from "./choiceFactory.js";
+import { ChoiceMark } from "./ChoiceMark.js";
 import { startAt } from "./startAt.js";
 import { StringList } from "./StringList.js";
 import { growWithText } from "./textHeight.js";
-import { dotClass, styles, useDark } from "./theme.js";
+import { useDark } from "./theme.js";
 import { useSelected } from "./useSelected.js";
 
 type Act = (action: PictureAction) => void;
@@ -327,6 +328,7 @@ function focusOf(at: string, act: Act) {
 }
 
 function Row({ row, wrong, act, hold }: { row: PictureRow; wrong: boolean; act: Act; hold: Hold }) {
+  const pictures = useChoicePictures();
   const dark = useDark();
   switch (row.kind) {
     case "note":
@@ -342,7 +344,8 @@ function Row({ row, wrong, act, hold }: { row: PictureRow; wrong: boolean; act: 
           onNotifyActive={(on) => !!on !== row.on && act({ type: "toggle", at: row.at, on: !!on })}
         />
       );
-    case "options":
+    case "options": {
+      const looks = row.options.map((o) => choiceLook(o, pictures));
       return (
         <>
           {row.options.map((o, i) => (
@@ -352,7 +355,7 @@ function Row({ row, wrong, act, hold }: { row: PictureRow; wrong: boolean; act: 
               useMarkup={false}
               title={o.label}
               titleLines={0}
-              {...(hasDots(row.options) ? { prefix: <GtkBox valign={Gtk.Align.CENTER} cssClasses={[styles.choiceDot, ...(o.color !== undefined ? [dotClass(o.color, dark)] : [])]} /> } : {})}
+              {...(hasMarks(looks) ? { prefix: <ChoiceMark {...looks[i]!} marked={hasIcons(looks) || hasPictures(looks)} dark={dark} /> } : {})}
               activatable
               onActivated={() => act({ type: "choose", at: row.at, value: o.value })}
               suffix={<GtkImage iconName="object-select-symbolic" opacity={o.on ? 1 : 0} />}
@@ -361,6 +364,7 @@ function Row({ row, wrong, act, hold }: { row: PictureRow; wrong: boolean; act: 
           {row.clear ? <AdwButtonRow useMarkup={false} title={row.clear} onActivated={() => act({ type: "clear", at: row.at })} /> : null}
         </>
       );
+    }
     case "menu":
       return <Menu row={row} act={act} hold={hold} />;
     case "date":
@@ -382,6 +386,7 @@ function Menu({ row, act, hold }: { row: Extract<PictureRow, { kind: "menu" }>; 
   const at = Math.max(0, row.options.findIndex((o) => o.value === row.value));
   const labels = row.options.map((o) => o.label);
   const dark = useDark();
+  const pictures = useChoicePictures();
   const ref = useSelected<Adw.ComboRow>(at, labels.join("\u0000"));
   return (
     <AdwComboRow
@@ -391,7 +396,7 @@ function Menu({ row, act, hold }: { row: Extract<PictureRow, { kind: "menu" }>; 
       }}
       useMarkup={false}
       title={row.label}
-      {...choiceFactory(row.options, dark)}
+      {...choiceFactory(row.options.map(({ value, label, ...o }) => ({ value, label, ...choiceLook(o, pictures) })), dark)}
       model={<StringList strings={labels} />}
       selected={at}
       onNotifySelected={(index) => {

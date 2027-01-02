@@ -11,13 +11,13 @@ import type { ReactElement } from "react";
 import { Button, Form, HStack, Host, LabeledContent, ListForEach, Picker, RNHostView, Section, Text, TextField, Toggle, useNativeState, VStack, Image, Spacer } from "@expo/ui/swift-ui";
 import { disabled, foregroundStyle, labelsHidden, multilineTextAlignment, onSubmit, pickerStyle, tag, font, lineLimit, accessibilityLabel, buttonStyle, contentShape, frame, shapes, listRowInsets } from "@expo/ui/swift-ui/modifiers";
 import type { SettingsFormProps, SettingsRow, SettingsSection } from "../controlSlots";
-import { hasDots } from "../choiceDots";
+import { hasMarks } from "../choiceLook";
 import { ChoiceMenuButton } from "./ChoiceMenu.ios";
 import { useFollowedText } from "./followText";
 
 function Choice({ row, compact }: { row: Extract<SettingsRow, { kind: "choice" }>; compact?: boolean }) {
-  // Choices with colours are in UIKit's menu, with a dot of each (menuDots.ts).
-  if (hasDots(row.options) && (row.style ?? "menu") === "menu") {
+  // Choices with colours or icons are in UIKit's menu, with the dot or the symbol of each (menuDots.ts).
+  if (hasMarks(row.options) && (row.style ?? "menu") === "menu") {
     const menu = (
       <RNHostView matchContents>
         <ChoiceMenuButton value={row.value} options={row.options} onChange={row.onChange} label={row.label} />

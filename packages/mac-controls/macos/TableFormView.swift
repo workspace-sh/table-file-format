@@ -78,8 +78,13 @@ struct FormPicture: Decodable {
     let value: String
     let label: String
     let on: Bool?
-    /// A choice's colour (EnumColor): a dot before its name.
+    /// What it looks like (src/marks.ts): before its name.
     let color: String?
+    let symbol: String?
+    let emoji: String?
+    let picture: String?
+
+    var look: ChoiceLook { ChoiceLook(color: color, symbol: symbol, emoji: emoji, picture: picture.flatMap(URL.init(string:))) }
   }
 
   indirect enum Row: Decodable {
@@ -412,32 +417,38 @@ private struct RowView: View {
       Toggle(label, isOn: Binding(get: { on }, set: { act(["type": "toggle", "at": at, "on": $0]) }))
     case .options(let at, let many, let options, let clear):
       if many {
-        ForEach(options, id: \.value) { o in
-          Toggle(isOn: Binding(get: { o.on ?? false }, set: { _ in act(["type": "choose", "at": at, "value": o.value]) })) {
-            ChoiceName(o.label, color: o.color, dotted: dotted(options))
+        WithPictures(urls: options.compactMap(\.look.picture)) { pictures in
+          ForEach(options, id: \.value) { o in
+            Toggle(isOn: Binding(get: { o.on ?? false }, set: { _ in act(["type": "choose", "at": at, "value": o.value]) })) {
+              ChoiceName(o.label, look: o.look, room: room(options), pictures: pictures)
+            }
+            .toggleStyle(.checkbox)
           }
-          .toggleStyle(.checkbox)
         }
       } else {
-        Picker(selection: Binding(get: { options.first { $0.on == true }?.value ?? "" }, set: { act(["type": "choose", "at": at, "value": $0]) })) {
-          ForEach(options, id: \.value) { o in ChoiceName(o.label, color: o.color, dotted: dotted(options)).tag(o.value) }
-        } label: {
-          EmptyView()
+        WithPictures(urls: options.compactMap(\.look.picture)) { pictures in
+          Picker(selection: Binding(get: { options.first { $0.on == true }?.value ?? "" }, set: { act(["type": "choose", "at": at, "value": $0]) })) {
+            ForEach(options, id: \.value) { o in ChoiceName(o.label, look: o.look, room: room(options), pictures: pictures).tag(o.value) }
+          } label: {
+            EmptyView()
+          }
+          .pickerStyle(.radioGroup)
+          .labelsHidden()
         }
-        .pickerStyle(.radioGroup)
-        .labelsHidden()
         if let clear { Button(clear) { act(["type": "clear", "at": at]) }.buttonStyle(.link) }
       }
     case .menu(let at, let label, let value, let options, let part):
-      Picker(label, selection: Binding(get: { value }, set: { v in
-        var a: [String: Any] = ["type": "menu", "at": at, "value": v]
-        if let part { a["part"] = part }
-        act(a)
-      })) {
-        ForEach(options, id: \.value) { o in ChoiceName(o.label, color: o.color, dotted: dotted(options)).tag(o.value) }
+      WithPictures(urls: options.compactMap(\.look.picture)) { pictures in
+        Picker(label, selection: Binding(get: { value }, set: { v in
+          var a: [String: Any] = ["type": "menu", "at": at, "value": v]
+          if let part { a["part"] = part }
+          act(a)
+        })) {
+          ForEach(options, id: \.value) { o in ChoiceName(o.label, look: o.look, room: room(options), pictures: pictures).tag(o.value) }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden(part != nil)
       }
-      .pickerStyle(.menu)
-      .labelsHidden(part != nil)
     case .date(let at, let label, let mode, let draft, let clear):
       if let when = dateOf(mode: mode, draft: draft) {
         HStack(spacing: 8) {
@@ -516,10 +527,8 @@ private func contentType(_ content: String?) -> NSTextContentType? {
   }
 }
 
-/// Whether any of a question's choices has a colour.
-private func dotted(_ options: [FormPicture.Option]) -> Bool {
-  options.contains { $0.color != nil }
-}
+/// The place each of a question's choices keeps before its name.
+private func room(_ options: [FormPicture.Option]) -> CGFloat? { ChoiceLook.room(options.map(\.look)) }
 
 private func components(_ mode: String) -> DatePickerComponents {
   switch mode {

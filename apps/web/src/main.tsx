@@ -6,6 +6,7 @@ import "./strict.css";
 import { setFormulaEngine } from "@workspace.sh/table-core";
 import { loadEdn } from "@workspace.sh/edn";
 import { App } from "./App";
+import { ChoiceTest } from "./ChoiceTest";
 import { EmbedTest } from "./EmbedTest";
 import { FormTest } from "./FormTest";
 
@@ -17,8 +18,8 @@ if (!container) throw new Error("missing #root");
 const draw = () =>
   createRoot(container).render(
     <StrictMode>
-      {/* Development only: table embeds, each case a document can hold (EmbedTest.tsx), and forms (FormTest.tsx). */}
-      {import.meta.env.DEV && location.hash === "#embed-test" ? <EmbedTest /> : import.meta.env.DEV && location.hash.startsWith("#form-test") ? <FormTest /> : <App />}
+      {/* Development only: table embeds, each case a document can hold (EmbedTest.tsx), forms (FormTest.tsx), and what choices look like (ChoiceTest.tsx). */}
+      {import.meta.env.DEV && location.hash === "#embed-test" ? <EmbedTest /> : import.meta.env.DEV && location.hash.startsWith("#form-test") ? <FormTest /> : import.meta.env.DEV && location.hash.startsWith("#choices-test") ? <ChoiceTest /> : <App />}
     </StrictMode>,
   );
 

@@ -138,7 +138,7 @@ import { desktopFs } from "./desktopFs";
 import { FileSystem } from "react-native-file-access";
 import { joinPath, writeBundleTo } from "@workspace.sh/table-core/io";
 import { chooseMenuItem, copyText, firstResponder, focusSearch, menuTitles, onMenu, onQuit, onSearch, postClick, postCommand, postKey, postSearch, pressAlertButton, setSearchEnabled, postRightClick, postScroll, adoptToolbarInsets, setSearchText, setToolbarFilesMode, setToolbarLabel, toolbarInset, setUnsaved, setMenuItem, setUndo, setWindowTitle, setWindowWidth as resizeWindow } from "./menu";
-import { attachmentUrl } from "./attachments";
+import { attachmentUrl, choicePictureUrl } from "./attachments";
 import { fixtureAttachments } from "@workspace.sh/table-fixtures/native-attachments";
 import { FileView } from "./FileView";
 import { Tip } from "./Tip";
@@ -1496,7 +1496,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
         notifyLayoutChanged();
       }}
     >
-      <AttachmentsProvider value={(file) => attachmentUrl(activeTablePath, file, folderPaths)} linked={linkedFiles(tables, activeTablePath, (key, file) => attachmentUrl(key, file, folderPaths))}>
+      <AttachmentsProvider value={(file) => attachmentUrl(activeTablePath, file, folderPaths)} linked={linkedFiles(tables, activeTablePath, (key, file) => attachmentUrl(key, file, folderPaths))} choices={(image) => choicePictureUrl(activeTablePath, image, folderPaths)}>
       <PortalHost>
         <PlatformControlsProvider value={windowControls}>
         <DisplaySettingsProvider value={shownDisplay}>

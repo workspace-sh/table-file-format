@@ -18,22 +18,38 @@ export type LinkedAttachmentUrl = (table: string, fileName: string) => string | 
 
 const AttachmentsContext = createContext<AttachmentUrl>(() => undefined);
 export const LinkedAttachmentsContext = createContext<LinkedAttachmentUrl | undefined>(undefined);
+/** The same for a choice's picture (D77), by its path from the folder the `.table` is in. */
+export type ChoicePictureUrl = (path: string) => string | null | undefined;
+export const ChoicePicturesContext = createContext<ChoicePictureUrl | undefined>(undefined);
 
 /**
  * `value` finds the files of the table drawn, and `linked` those of the
  * tables it links to, for a linked row to be picked by its picture. Without
- * `linked`, a row is shown by its colour or its name alone.
+ * `linked`, a row is shown by its colour or its name alone. `choices` finds
+ * the pictures of choices, which are files beside the `.table` rather than in
+ * it: the host makes sure a path doesn't lead out of the workspace. Without
+ * it, a choice is shown by its icon or its colour.
  */
-export function AttachmentsProvider({ value, linked, children }: { value: AttachmentUrl; linked?: LinkedAttachmentUrl | undefined; children: ReactNode }) {
+export function AttachmentsProvider({ value, linked, choices, children }: { value: AttachmentUrl; linked?: LinkedAttachmentUrl | undefined; choices?: ChoicePictureUrl | undefined; children: ReactNode }) {
   // One function for good, which asks the latest given: a whole table reads it, and would be drawn again at each new one.
   const latest = useRef(linked);
   latest.current = linked;
   const ask = useCallback<LinkedAttachmentUrl>((table, fileName) => latest.current?.(table, fileName), []);
   return (
     <AttachmentsContext.Provider value={value}>
-      <LinkedAttachmentsContext.Provider value={linked ? ask : undefined}>{children}</LinkedAttachmentsContext.Provider>
+      <LinkedAttachmentsContext.Provider value={linked ? ask : undefined}>
+        {choices ? <ChoicePicturesProvider value={choices}>{children}</ChoicePicturesProvider> : children}
+      </LinkedAttachmentsContext.Provider>
     </AttachmentsContext.Provider>
   );
+}
+
+/** AttachmentsProvider's `choices` alone, where its attachments are found by something around it. */
+export function ChoicePicturesProvider({ value, children }: { value: ChoicePictureUrl; children: ReactNode }) {
+  const latest = useRef(value);
+  latest.current = value;
+  const ask = useCallback<ChoicePictureUrl>((path) => latest.current(path), []);
+  return <ChoicePicturesContext.Provider value={ask}>{children}</ChoicePicturesContext.Provider>;
 }
 
 export function useAttachmentUrl(): AttachmentUrl {

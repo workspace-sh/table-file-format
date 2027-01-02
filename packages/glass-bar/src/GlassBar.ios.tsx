@@ -85,6 +85,7 @@ import {
   useScrollGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { ChoiceMark } from "@workspace.sh/table-ui";
+import { choiceDrawing } from "@workspace.sh/table-ui/shared";
 import { FormulaField } from "./FormulaField.ios";
 import type { GlassBarAction, GlassBarDetails, GlassBarEditing, GlassBarHandle, GlassBarProps, GlassBarState, GlassBarWorking } from "./types";
 
@@ -628,10 +629,12 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
                 <RNHostView matchContents>
                   {/* The chip takes the tap. */}
                   <View pointerEvents="none">
-                    <ChoiceMark picture={c.picture} size="large" near={c.near} />
+                    <ChoiceMark picture={c.picture} {...(c.icon !== undefined ? { icon: c.icon } : {})} size="large" near={c.near} inTag />
                   </View>
                 </RNHostView>
               </HStack>
+            ) : "icon" in c && c.icon !== undefined ? (
+              <ChipIcon icon={c.icon} tone={c.tone?.fg} />
             ) : "dot" in c && c.dot ? (
               <Image systemName="circle.fill" size={12} color={dark ? c.dot.dark : c.dot.light} />
             ) : null}
@@ -664,6 +667,12 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
       {line}
     </OpenedAt>
   );
+}
+
+/** A choice's icon before its name, in the chip's own text colour: its SF Symbol, or the emoji it is. Not read out: the name is. */
+function ChipIcon({ icon, tone }: { icon: string; tone: string | undefined }) {
+  const drawing = choiceDrawing(icon);
+  return drawing ? <Image systemName={drawing.sf as never} size={15} {...(tone !== undefined ? { color: tone } : {})} /> : <Text modifiers={[font({ size: 15 })]}>{icon}</Text>;
 }
 
 /**

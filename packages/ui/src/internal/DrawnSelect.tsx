@@ -2,11 +2,11 @@
  * A select drawn by the views themselves: a button showing the chosen label,
  * which opens a menu of the options in the app's `Portal`. The chosen option
  * is ticked, a disabled one can't be picked, and a click outside or Escape
- * closes it. Each option with a colour has its dot before its name, and a
- * linked row its picture.
+ * closes it. Each option has what it looks like before its name: a picture,
+ * an icon, or the dot of its colour (ChoiceMark).
  *
  * It's the select where the platform has none (`Select.tsx`), and where its
- * own can't show a colour or a picture (`Select.web.tsx`, `Select.ios.tsx`).
+ * own can't show a colour, an icon or a picture (`Select.web.tsx`, `Select.ios.tsx`).
  */
 import type { SelectHandle, SelectOption, SelectProps } from "../controlSlots";
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
@@ -16,9 +16,12 @@ import { MenuList, type MenuKeyEvent } from "./MenuList";
 import { ITEM_HEIGHT, ROOMY_ITEM_HEIGHT } from "./selectMenu";
 import { Icon } from "./Icon";
 import { PLATFORM_OS } from "./platformOS";
+import type { ChoiceLook } from "../choiceLook";
 import { ChoiceMark, MARK_WIDTH, markSize } from "./ChoiceMark";
 
-const marked = (o: SelectOption) => o.color !== undefined || o.picture !== undefined;
+const marked = (o: SelectOption) => o.color !== undefined || o.icon !== undefined || o.picture !== undefined;
+
+const lookOf = ({ color, icon, picture }: SelectOption): ChoiceLook => ({ ...(color !== undefined ? { color } : {}), ...(icon !== undefined ? { icon } : {}), ...(picture ? { picture } : {}) });
 
 export interface DrawnSelectProps extends SelectProps {
   id?: string;
@@ -42,7 +45,7 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const anchor = useRef<any>(null);
   const itemHeight = roomy ? ROOMY_ITEM_HEIGHT : ITEM_HEIGHT;
-  // The ones with no colour or picture keep the room of one, so every name starts in line.
+  // The ones with nothing before their names keep the room of one, so every name starts in line.
   const marks = markSize(options, roomy);
 
   const open = async () => {
@@ -103,7 +106,7 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
         {...said}
         style={[styles.button, style as never, chosen !== undefined && marked(chosen) && styles.dotted]}
       >
-        {chosen !== undefined && marked(chosen) ? <ChoiceMark color={chosen.color} picture={chosen.picture} size={markSize([chosen], roomy)} /> : null}
+        {chosen !== undefined && marked(chosen) ? <ChoiceMark {...lookOf(chosen)} size={markSize([chosen], roomy)} /> : null}
         {PLATFORM_OS === "web" && mark && chosen !== undefined && marked(chosen) ? (
           // On one line beside its dot or picture: wrapped in a narrow cell, the mark of a menu fell under the name.
           <>
@@ -140,7 +143,7 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
                 style={[styles.item, roomy && styles.itemRoomy, o.disabled && styles.itemDisabled]}
               >
                 <html.div style={styles.tick}>{o.value === value ? <Icon name="check" size={13} /> : null}</html.div>
-                <ChoiceMark color={o.color} picture={o.picture} size={marks} near={line.near} />
+                <ChoiceMark {...lookOf(o)} size={marks} near={line.near} />
                 <html.span style={[styles.itemLabel, roomy && styles.itemLabelRoomy, o.disabled && styles.itemLabelDisabled]}>{o.label}</html.span>
               </html.button>
             );

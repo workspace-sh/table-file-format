@@ -11,6 +11,7 @@
 
 import { createContext, useContext, useEffect, useId, useRef, type ReactElement } from "react";
 import type { SettingsFormProps, SettingsRow, SettingsSection, SheetProps, SheetSlot } from "@workspace.sh/table-ui/shared";
+import { nativeMark } from "./marks";
 import { onSettingsForm, setInspectorShown as nativeShown, setSettingsForm as nativeForm } from "./native";
 
 /** What the inspector's settings form reports: a row changed, submitted, toggled or pressed; a compound row removed or moved; Cancel or the confirming button; the inspector closed. */
@@ -67,7 +68,7 @@ function plain(row: SettingsRow): object {
     case "info":
       return { kind: row.kind, id: row.id, label: row.label, value: row.warning ?? row.value, ...(row.remove ? { actions: [{ kind: "action", id: `${row.id}${REMOVE}`, label: row.remove.label, role: "destructive" }] } : opening(row)) };
     case "choice":
-      return { kind: row.kind, id: row.id, label: row.label, value: row.value, options: row.options, style: row.style };
+      return { kind: row.kind, id: row.id, label: row.label, value: row.value, options: row.options.map(({ value, label, disabled, ...look }) => ({ value, label, disabled, ...nativeMark(look) })), style: row.style };
     case "toggle":
       // The Mac's form says a row's value under its label: what's unfinished goes there.
       return { kind: row.kind, id: row.id, label: row.label, on: row.value, ...(row.warning ? { value: row.warning } : {}), ...opening(row) };

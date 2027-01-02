@@ -82,7 +82,7 @@ import {
 import { useTableApp, type SaveState } from "@workspace.sh/table-app/react";
 import { loadClosed, saveClosed } from "./closedFiles.js";
 import { measureWith, measuring } from "./measure.js";
-import { appendHistory, attachFile, attachmentsIn, bundlesIn, discardSingleFileEdits, keepSingleFileEdits, loadLibrary, openIndexHost, openSingleFile, readRows, saveBundle, type IndexHost, type Library } from "@workspace.sh/table-app/node";
+import { appendHistory, attachFile, attachmentsIn, bundlesIn, choicePictureFiles, discardSingleFileEdits, keepSingleFileEdits, loadLibrary, openIndexHost, openSingleFile, readRows, saveBundle, type IndexHost, type Library } from "@workspace.sh/table-app/node";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { FilePane, FilesSidebar } from "./Files.js";
@@ -689,6 +689,9 @@ export function App({
   // Where a bundle is on disk: the folder it was opened from, else the new-files folder.
   const pathOf = (bundle: string): string | undefined => state.opened[bundle] ?? (filesIn ? `${filesIn}/${bundle}.table` : undefined);
   // A table's own folder, where its attachments/ is.
+  // A choice's picture is a file beside the .table, wherever it was opened from: a single file's own place, not its working folder's.
+  const pictured = state.singleFiles?.[bundleOf(state.active)] ?? pathOf(bundleOf(state.active));
+  const choicePictures = useMemo(() => (pictured ? choicePictureFiles(pictured) : undefined), [pictured]);
   const tableDir = (key: string) => `${pathOf(bundleOf(key))}/tables/${tableNameOf(key)}`;
   for (const bundle of Object.keys(bundles)) {
     const path = pathOf(bundle);
@@ -1062,6 +1065,7 @@ export function App({
           <AttachmentsProvider
             value={(file) => (held ? attachmentPath({ ...tables[state.active]!, path: tableDir(state.active) }, file) : undefined)}
             linked={linkedFiles(tables, state.active, (key, file) => attachmentPath({ ...tables[key]!, path: tableDir(key) }, file))}
+            {...(choicePictures ? { choices: choicePictures } : {})}
           >
           <AdwToastOverlay ref={toastOverlay}>
           <AdwOverlaySplitView

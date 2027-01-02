@@ -13,9 +13,10 @@ import type { AppAction } from "./appState.ts";
 import { HISTORY_FILE, parseAddress, serializeEditEvents, type BundleMeta, type EditEvent, type ParsedTable } from "@workspace.sh/table-core";
 
 import { bundleOf, tableNameOf } from "./bundles.ts";
+import { choicePicturePath } from "./choicePictures.ts";
 import { firstTableOfFile } from "./tableFile.ts";
 import { settled, turnsAt } from "./heldFiles.ts";
-import { embedProblem, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, type EmbedRead, type EmbedTarget } from "./embed.ts";
+import { embedProblem, insidePath, readEmbedWith, withOtherFiles, type EmbeddedTableFiles, type EmbedRead, type EmbedTarget } from "./embed.ts";
 import type { PreviewStore } from "./embedPreview.ts";
 import { readEmbedPreview, type EmbedPreviewed } from "./embedPreviewRead.ts";
 import { notIn } from "./editHistory.ts";
@@ -731,4 +732,17 @@ export async function readTableFile(path: string): Promise<EmbedRead> {
     return embedProblem(why ? `“${file}” couldn’t be read: ${why}` : `“${file}” isn’t a .table, or it holds no tables.`);
   }
   return { kind: "shown", library, key, viewId: library.tables[key]!.views[0]?.id ?? "", size: {} };
+}
+
+/** choicePicturePath over the disk, for AttachmentsProvider's `choices`: links followed, and nothing that isn't a file there. Each path is looked for once. */
+export function choicePictureFiles(file: string, within: string = dirname(resolve(file))): (image: string) => string | undefined {
+  const found = new Map<string, string | undefined>();
+  return (image) => {
+    if (!found.has(image)) {
+      const path = choicePicturePath(resolve(file), image, resolve(within));
+      const there = path !== undefined && existsSync(path) && insidePath(realpathSync(path), realPath(resolve(within))) && statSync(path).isFile();
+      found.set(image, there ? path : undefined);
+    }
+    return found.get(image);
+  };
 }

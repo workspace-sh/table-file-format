@@ -4,8 +4,6 @@
 // colour, as Apple's systems draw each name for light and for dark. Where a
 // platform has that colour itself, it's drawn by its name there.
 
-import { enumOptions, type Field } from "@workspace.sh/table-core";
-
 interface Dot {
   light: string;
   dark: string;
@@ -44,9 +42,4 @@ export function dotColor(color: string, dark: boolean): string {
 /** Whether any of a list's choices has a dot, so the rest keep its place and their names line up. */
 export function hasDots(options: readonly { color?: string | undefined }[]): boolean {
   return options.some((o) => o.color !== undefined);
-}
-
-/** A field's choices as a menu offers them: each one's name, and its colour where it has one. */
-export function choiceOptions(field: Field | undefined): { value: string; label: string; color?: string }[] {
-  return enumOptions(field).map((o) => ({ value: o.value, label: o.label ?? o.value, ...(o.color ? { color: o.color } : {}) }));
 }

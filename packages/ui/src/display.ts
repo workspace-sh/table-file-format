@@ -1,7 +1,7 @@
 // What every renderer of a view shows, whatever draws it: the web and
 // native views here, and table-gtk on Linux. No platform code.
 
-import { displayOf, hasChoices } from "@workspace.sh/table-core";
+import { choiceIcon, choicePicture, displayOf, hasChoices } from "@workspace.sh/table-core";
 import {
   applyGroup,
   effectiveFormat,
@@ -216,7 +216,13 @@ export interface Pill {
   value: unknown;
   label: string;
   color?: string;
+  /** Before its name (D77), as the schema has them: choiceLook reads them. */
+  icon?: string;
+  image?: string;
 }
+
+/** Whether a tag has an icon or a picture before its name, if the host can show it: for its room. */
+export const pillMarked = (pill: Pill): boolean => choiceIcon(pill.icon) !== undefined || choicePicture(pill.image) !== undefined;
 
 /**
  * What a cell shows, decided once for every renderer. Each draws these
@@ -236,10 +242,10 @@ export type CellShow =
    */
   | { kind: "text"; text: string; oneToken: boolean };
 
-/** A choice's pill: its label and colour when the schema gives them. */
+/** A choice's pill: its label, colour, icon and picture when the schema gives them. */
 export function pillFor(field: Field | undefined, value: unknown): Pill {
   const option = enumOptions(field).find((o) => o.value === value);
-  return { value, label: option?.label ?? String(value), ...(option?.color ? { color: option.color } : {}) };
+  return { value, label: option?.label ?? String(value), ...(option?.color ? { color: option.color } : {}), ...(option?.icon ? { icon: option.icon } : {}), ...(option?.image ? { image: option.image } : {}) };
 }
 
 function linkFor(relation: { table: string; field: string }, id: string, relatedTables: Record<string, ParsedTable> | undefined): RelationLink {
@@ -823,7 +829,7 @@ export function shownLength(show: CellShow): number {
     case "attachment":
       return show.fileName.length;
     case "pills":
-      return show.pills.reduce((sum, p) => sum + (p.label ?? "").length + 3, 0);
+      return show.pills.reduce((sum, p) => sum + (p.label ?? "").length + (pillMarked(p) ? 6 : 3), 0);
     case "relations":
       return show.links.reduce((sum, l) => sum + String(l.label ?? l.id).length + 2, 0);
   }
@@ -877,6 +883,8 @@ const AVERAGE_CHAR_WIDTH = 6.5;
 const CELL_PADDING_INLINE = 16;
 // What a pill or link adds around its label: its own padding and the gap.
 const ITEM_EXTRA_WIDTH = 24;
+/** And its icon or picture, with the gap after it. */
+export const MARK_EXTRA_WIDTH = 16;
 
 /** Lines `show` needs in a column `width` wide, estimated. */
 export function linesNeeded(show: CellShow, width: number): number {
@@ -891,8 +899,8 @@ export function linesNeeded(show: CellShow, width: number): number {
     case "pills":
     case "relations": {
       // Items flow left to right and wrap to a new line when full.
-      const widths = (show.kind === "pills" ? show.pills.map((p) => p.label) : show.links.map((l) => l.label)).map(
-        (label) => Math.min(room, (label ?? "").length * AVERAGE_CHAR_WIDTH + ITEM_EXTRA_WIDTH),
+      const widths = (show.kind === "pills" ? show.pills.map((p) => [p.label, pillMarked(p)] as const) : show.links.map((l) => [l.label, false] as const)).map(
+        ([label, marked]) => Math.min(room, (label ?? "").length * AVERAGE_CHAR_WIDTH + ITEM_EXTRA_WIDTH + (marked ? MARK_EXTRA_WIDTH : 0)),
       );
       let lines = 1;
       let used = 0;

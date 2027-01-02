@@ -26,9 +26,13 @@
 - (void)setPointSize:(CGFloat)pointSize { _pointSize = pointSize; [self redraw]; }
 - (void)setTint:(NSString *)tint { _tint = [tint copy]; [self redraw]; }
 
-/// A system colour by its name ("systemRed"), else the label's.
+/// A system colour by its name ("systemRed"), one written as "#rrggbb" (a tag's words'), else the label's.
 static NSColor *ColorNamed(NSString *name)
 {
+  unsigned int rgb = 0;
+  if ([name hasPrefix:@"#"] && name.length == 7 && [[NSScanner scannerWithString:[name substringFromIndex:1]] scanHexInt:&rgb]) {
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 0xff) / 255.0 green:((rgb >> 8) & 0xff) / 255.0 blue:(rgb & 0xff) / 255.0 alpha:1];
+  }
   SEL sel = NSSelectorFromString([name stringByAppendingString:@"Color"]);
   if (name.length > 0 && [NSColor respondsToSelector:sel]) {
     return ((NSColor * (*)(id, SEL))[NSColor methodForSelector:sel])(NSColor.class, sel);

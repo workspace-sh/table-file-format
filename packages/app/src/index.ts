@@ -34,6 +34,7 @@ export * from "./history.ts";
 export * from "./starting.ts";
 export * from "./leaving.ts";
 export * from "./appState.ts";
+export { choicePicturePath } from "./choicePictures.ts";
 export { departedCount, departedText, isDiscreteField, type Departed, type DepartedText } from "./departed.ts";
 export type { Deleted } from "./deleted.ts";
 export { undoToast, type UndoToast } from "./undoToast.ts";

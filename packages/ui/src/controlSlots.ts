@@ -65,7 +65,9 @@ export interface SelectOption {
   disabled?: boolean;
   /** A choice's colour (EnumColor), for a control that draws choices as tags. */
   color?: string;
-  /** A linked row's picture, before its name. */
+  /** A choice's icon before its name: an emoji, or one of CHOICE_ICONS. */
+  icon?: string;
+  /** A linked row's picture, or a choice's, before its name. */
   picture?: RowPicture;
   /** A linked table's row: its `color` is a dot before its name, never a tag (linkedRows). */
   linked?: true;

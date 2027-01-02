@@ -11,6 +11,7 @@ import type { FormAction, FormHandle } from "./formPicture";
 import { PageGutter } from "./pageGutter";
 import { PageScrollContext } from "./pageScroll";
 import { usePlatformControls } from "./PlatformControls";
+import { formWithPictures } from "./choiceLook";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { changedProblems, rowChanges } from "./rowEdit";
 import { TableForm } from "./TableForm";
@@ -37,7 +38,7 @@ export function EditRow({ title, row, view, schema, onSave, page, onDelete, adds
   const { Sheet, Form } = usePlatformControls();
   const Drawn = Form ?? TableForm;
   const asked = useMemo(() => addingView(view, schema), [view, schema]);
-  const form = useMemo(() => formDefinition(schema, asked), [schema, asked]);
+  const form = useMemo(() => formWithPictures(formDefinition(schema, asked), schema), [schema, asked]);
   // The row as it was opened: what's typed is an edit of that, whatever arrives meanwhile.
   const [was] = useState(row);
   const initial = useMemo(() => Object.fromEntries((asked.fields ?? []).flatMap((n) => (was[n] === undefined || was[n] === null ? [] : [[n, was[n]]]))), [asked, was]);

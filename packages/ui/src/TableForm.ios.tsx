@@ -49,8 +49,11 @@ import { PageScrollContext } from "./pageScroll";
 import { CONSENT, TOP } from "./formFill";
 import { INFORMATION, rowWords, type InformationRow } from "./formInformation";
 import { FORM_WORDS } from "./formWords";
-import { hasDots } from "./choiceDots";
-import { ChoiceMenuButton, systemDot } from "./internal/ChoiceMenu.ios";
+import { choiceLook, hasMarks, type ChoiceLook } from "./choiceLook";
+import { useChoicePictures } from "./useChoicePictures";
+import { ChoiceMark, markSize, type MarkSize } from "./internal/ChoiceMark";
+import { ChoiceMenuButton } from "./internal/ChoiceMenu.ios";
+import { systemDot } from "./internal/systemDot.ios";
 import { ICONS } from "./internal/icons";
 import { useDark } from "./internal/useDark";
 import { draftNow, useFormPicture, type FormPicture, type PictureAction, type PictureKeyboard, type PictureLink, type PictureRow, type PictureSection, type TableFormProps } from "./formPicture";
@@ -515,6 +518,7 @@ function Question({ section, act, hold, count }: { section: PictureSection; act:
 }
 
 function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: Act; hold: Hold }) {
+  const pictures = useChoicePictures("ios");
   switch (row.kind) {
     case "note":
       return row.own ? (
@@ -529,13 +533,15 @@ function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: A
       );
     case "toggle":
       return <Toggle label={row.label} isOn={row.on} onIsOnChange={(on) => act({ type: "toggle", at: row.at, on })} />;
-    case "options":
+    case "options": {
+      const looks = row.options.map((o) => choiceLook(o, pictures));
+      const marks = markSize(looks, true);
       return (
         <>
-          {row.options.map((o) => (
+          {row.options.map((o, i) => (
             <Button key={o.value} onPress={() => act({ type: "choose", at: row.at, value: o.value })} modifiers={[accessibilityLabel(o.label), ...(o.on ? [accessibilityAddTraits(["isSelected"])] : [])]}>
               <HStack>
-                {hasDots(row.options) ? <Dot color={o.color} /> : null}
+                <Mark look={looks[i]!} marks={marks} />
                 <Text modifiers={[foregroundStyle("primary")]}>{o.label}</Text>
                 <Spacer />
                 {o.on ? <Image systemName="checkmark" modifiers={[accessibilityHidden(), font({ weight: "semibold" })]} /> : null}
@@ -545,13 +551,15 @@ function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: A
           {row.clear ? <Button label={row.clear} onPress={() => act({ type: "clear", at: row.at })} /> : null}
         </>
       );
-    case "menu":
-      if (hasDots(row.options)) {
-        // In UIKit's menu, with a dot of each (menuDots.ts).
+    }
+    case "menu": {
+      const options = row.options.map(({ value, label, ...o }) => ({ value, label, ...choiceLook(o, pictures) }));
+      if (hasMarks(options)) {
+        // In UIKit's menu, with the dot or the symbol of each (menuDots.ts).
         return (
           <LabeledContent label={row.label}>
             <RNHostView matchContents>
-              <ChoiceMenuButton value={row.value} options={row.options} onChange={(v) => act({ type: "menu", at: row.at, value: v, ...(row.part ? { part: row.part } : {}) })} label={row.label} />
+              <ChoiceMenuButton value={row.value} options={options} onChange={(v) => act({ type: "menu", at: row.at, value: v, ...(row.part ? { part: row.part } : {}) })} label={row.label} />
             </RNHostView>
           </LabeledContent>
         );
@@ -570,6 +578,7 @@ function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: A
           ))}
         </Picker>
       );
+    }
     case "date": {
       const when = dateOf(row.mode, row.draft);
       if (!when) return null;
@@ -595,6 +604,22 @@ function Row({ row, at = "", act, hold }: { row: PictureRow; at?: string; act: A
     case "text":
       return <Typed key={row.key} row={row} act={act} hold={hold} />;
   }
+}
+
+/** A choice's picture, icon or colour, before its name; with none, its room, so the names start in line. Not read out: the name is. */
+function Mark({ look, marks }: { look: ChoiceLook; marks: MarkSize }) {
+  if (marks === "none") return null;
+  if (marks === "dot") return <Dot color={look.color} />;
+  return (
+    <HStack modifiers={[frame({ width: 22, height: 22 }), accessibilityHidden()]}>
+      <RNHostView matchContents>
+        {/* The row takes the tap. */}
+        <View pointerEvents="none">
+          <ChoiceMark {...look} size={marks} />
+        </View>
+      </RNHostView>
+    </HStack>
+  );
 }
 
 /** A choice's colour, before its name; with none, a dot's room, so the names start in line. Not read out: the name is. */

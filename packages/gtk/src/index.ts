@@ -17,7 +17,7 @@ export { ViewSettings } from "./ViewSettings.js";
 export { AddField, FieldEditor, type AddFieldProps, type FieldEditorProps } from "./FieldEditor.js";
 export { RowPage, type RowPageProps } from "./RowPage.js";
 export { AttachmentImage } from "./AttachmentImage.js";
-export { AttachmentsProvider, type AttachmentUrl, type LinkedAttachmentUrl } from "@workspace.sh/table-ui/shared";
+export { AttachmentsProvider, ChoicePicturesProvider, type AttachmentUrl, type ChoicePictureUrl, type LinkedAttachmentUrl } from "@workspace.sh/table-ui/shared";
 export { DisplayControls, type DisplayControlsProps } from "./DisplayControls.js";
 export { LayoutView } from "./LayoutView.js";
 export { EmbeddedContext, useEmbedded, type Embedded } from "./embedded.js";
