@@ -50,7 +50,10 @@ import {
   EMPTY_TEXT,
 } from "./display";
 import type { ViewProps } from "./viewProps";
-import { choiceOptions } from "./choiceDots";
+import { choiceDot, choiceOptions } from "./choiceDots";
+import type { LinkedRow } from "./linkedRows";
+import { useLinkedRows } from "./useLinkedRows";
+import { ChoiceMark, markSize } from "./internal/ChoiceMark";
 import { cellFormulaText, commitDraft, storedAsTyped, currencySymbolOf, FORMULA_PREFIX, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled, type Commit } from "./cellEdit";
 import { useTyped } from "./typing";
 import { isBlankValue } from "./fieldEdit";
@@ -206,7 +209,7 @@ import { CellLink } from "./internal/CellLink";
 import { inputHints, type InputHintKind, type InputHints } from "./inputHints";
 import { applyKeyboard, cellInputFit, inputAttributes } from "./internal/inputAttributes";
 import { usePlatformControls } from "./PlatformControls";
-import { cardActions, cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions } from "./controlSlots";
+import { cardActions, cellActions, columnActions, columnsActions, groupActions, rangeActions, rowActions, rowsActions, type SelectOption } from "./controlSlots";
 import { AddRow, type Adding } from "./AddRow";
 import { frozenColumnsOf, hiddenPatch } from "./viewEdit";
 import { SPAN_GAP } from "./internal/spanGap";
@@ -2589,6 +2592,8 @@ interface EditableCellProps {
   onCommit: (next: unknown) => void;
   /** Forwarded to CellValue for relation-cell rendering in idle state. */
   relatedTables?: Record<string, ParsedTable>;
+  /** The rows a linked field is picked from, each with what it is (useLinkedRows). */
+  linkedRows: ReturnType<typeof useLinkedRows>;
   onOpenRelation?: (address: string) => void;
   /** Forwarded to CellValue: the lines of text the row has room for. */
   lines?: number;
@@ -2661,6 +2666,7 @@ function EditableCell({
   value,
   onCommit,
   relatedTables,
+  linkedRows,
   onOpenRelation,
   lines,
   align,
@@ -2956,7 +2962,7 @@ function EditableCell({
         onSelect={onSelect}
         editRequest={editRequest}
         onEditEnd={onEditEnd}
-        choices={relationOptions(field, relatedTables)}
+        choices={linkedRows(field, relatedTables)}
         toggled={(id) => relationToggled(field, value, id, relatedTables)}
         onOpenRelation={onOpenRelation}
       />
@@ -2984,8 +2990,8 @@ function EditableCell({
   const enumOpts = enumOptions(field);
   // A relation to one row is picked the same way, from the related table's rows.
   const singleRelation = kind === "relation" && !relatesMany(field);
-  const choiceOpts = singleRelation
-    ? relationOptions(field, relatedTables)
+  const choiceOpts: SelectOption[] = singleRelation
+    ? linkedRows(field, relatedTables)
     : choiceOptions(field);
   if (kind === "choice" || singleRelation) {
     if (!editing) {
@@ -3262,6 +3268,9 @@ function EditableCell({
   );
 }
 
+/** More lines of the list below than a screen holds: a picture past them isn't read, as the list doesn't scroll. */
+const LIST_SCREENFUL = 60;
+
 /**
  * A list cell (D35). With a choice list it opens a picker of the choices,
  * each toggled on click and saved straight away, as Notion's multi-select
@@ -3286,7 +3295,7 @@ function ListCell({
   /** A related row's link, opened: shown as links, as a relation cell is. */
   onOpenRelation?: (address: string) => void;
   /** The choices, when they aren't the field's own (a relation's rows). */
-  choices?: { value: string; label?: string }[];
+  choices?: LinkedRow[];
   /** The value with a choice toggled, when that isn't listToggled's (a relation keeps its table's order). */
   toggled?: (choice: string) => unknown;
   onCommit: (next: unknown) => void;
@@ -3433,16 +3442,13 @@ function ListCell({
     );
   }
   const toggle = (choice: string) => onCommit(toggled ? toggled(choice) : listToggled(field, value, choice));
+  const marks = markSize(choices ?? []);
   if (ChooseMany) {
     return (
       <>
         {shown}
         <ChooseMany
-          options={options.map((o) => {
-            // A relation's rows are named, not coloured choices.
-            const color = choices ? undefined : (o as { color?: string }).color;
-            return { value: o.value, label: o.label ?? o.value, ...(color ? { color } : {}) };
-          })}
+          options={choices ?? choiceOptions(field)}
           selected={items}
           onToggle={(choice) => {
             const next = toggled ? toggled(choice) : listToggled(field, latest.current, choice);
@@ -3486,8 +3492,15 @@ function ListCell({
               onClick={() => toggle(o.value)}
             >
               <html.div style={styles.choiceCheck}>{items.includes(o.value) ? <Icon name="check" size={12} /> : null}</html.div>
-              {/* A relation's rows are named, not coloured choices. */}
-              {choices ? <html.span>{o.label ?? o.value}</html.span> : <EnumPill pill={pillFor(field, o.value)} />}
+              {/* A relation's rows are named, each with its picture or its colour's dot, not tagged as choices are. */}
+              {choices ? (
+                <>
+                  <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} size={marks} near={i < LIST_SCREENFUL} />
+                  <html.span>{choices[i]!.label}</html.span>
+                </>
+              ) : (
+                <EnumPill pill={pillFor(field, o.value)} />
+              )}
             </html.button>
           ))}
         </html.div>
@@ -3790,6 +3803,7 @@ export function TableView({
   onMergeCells,
   onUnmerge,
   grid: mergeGrid,
+  remoteImages,
 }: ViewProps) {
   // Columns a form fills hold values only: `=` typed there is text (SPEC section 9, "Forms").
   const askedHere = useMemo(() => new Set(formQuestions ?? []), [formQuestions]);
@@ -3803,6 +3817,7 @@ export function TableView({
   const fields = visibleFields(view, schema);
   const fieldMap = fieldsByName(schema);
   const titled = useRowTitles(fieldMap, relatedTables);
+  const linkedRows = useLinkedRows(remoteImages, PLATFORM_OS);
   const titleField = fields[0];
 
   // Resizing: live values while a handle is dragged, committed to the
@@ -5398,6 +5413,7 @@ export function TableView({
             value={shownValue}
             onCommit={(next) => onUpdateRow(row.id, name, next)}
             relatedTables={relatedTables}
+            linkedRows={linkedRows}
             onOpenRelation={onOpenRelation}
             lines={linesFor(asBlock?.height ?? heightOf(row.id))}
             align={align}
@@ -5717,7 +5733,7 @@ export function TableView({
       const hints = inputHints(field);
       const many = kind === "list" && enumOptions(field).length > 0;
       // A link to rows: its choices are the linked table's rows.
-      const linked = kind === "relation" ? relationOptions(field, relatedTables) : [];
+      const linked = kind === "relation" ? linkedRows(field, relatedTables) : [];
       const linksMany = linked.length > 0 && relatesMany(field);
       const linksOne = linked.length > 0 && !linksMany;
       const dated = hints.kind === "date" || hints.kind === "time" || hints.kind === "datetime";
@@ -5784,7 +5800,7 @@ export function TableView({
             }
           : {}),
         ...(kind === "choice" || linksOne ? { selected: typeof row[name] === "string" ? (row[name] as string) : undefined } : {}),
-        ...(linksOne || linksMany ? { choices: linked.map((o) => ({ id: o.value, label: o.label })) } : {}),
+        ...(linksOne || linksMany ? { choices: linked.map(({ value, ...o }) => ({ id: value, label: o.label, ...(o.picture ? { picture: o.picture } : {}), ...(o.color ? { dot: choiceDot(o.color) } : {}) })) } : {}),
         ...(linksMany
           ? {
               multiple: true,

@@ -1,3 +1,5 @@
+import type { CellEditSession } from "@workspace.sh/table-ui";
+
 /**
  * What the bar shows. The host app owns this and changes it in response to
  * the callbacks; the bar animates between whatever it is given.
@@ -103,8 +105,11 @@ export type GlassBarChip = { id: string; label: string; detail?: string; insert?
 
 /** Imperative access for the host app: tapping a column while writing a formula inserts its name. */
 export type GlassBarHandle = { insert: (text: string, cursorBack?: number) => void };
-/** A choice, optionally in its own colours (a light wash of `bg`, the label in `fg`). */
-export type GlassBarChoice = { id: string; label: string; colors?: { light: { bg: string; fg: string }; dark: { bg: string; fg: string } } };
+/**
+ * A choice, optionally in its own colours (a light wash of `bg`, the label in `fg`); or a linked row, its picture
+ * or the dot of its colour before its name.
+ */
+export type GlassBarChoice = NonNullable<CellEditSession["choices"]>[number];
 
 /** A formula's working, a section at a time: rows of a label and the value it stands for. */
 export type GlassBarWorking = {

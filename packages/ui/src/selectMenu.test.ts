@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ITEM_HEIGHT, MENU_MAX, MENU_PADDING, ROOMY_ITEM_HEIGHT, placeMenu } from "./internal/selectMenu.ts";
+import { ITEM_HEIGHT, MENU_MAX, MENU_PADDING, ROOMY_ITEM_HEIGHT, nearMenu, openedAt, placeMenu } from "./internal/selectMenu.ts";
 
 const screen = { width: 1200, height: 800 };
 const button = { top: 100, left: 200, width: 90, height: 28 };
@@ -46,6 +46,16 @@ test("never wider than the screen", () => {
 
 test("a list with dots has their room, and one pressed with a finger has taller rows", () => {
   const long = ["A choice with a long enough name"];
-  assert.equal(placeMenu(button, long, screen, { dotted: true }).width, placeMenu(button, long, screen).width + 18);
+  assert.equal(placeMenu(button, long, screen, { mark: 12 }).width, placeMenu(button, long, screen).width + 18);
   assert.equal(placeMenu(button, ["A", "B"], screen, { itemHeight: ROOMY_ITEM_HEIGHT }).height, 2 * ROOMY_ITEM_HEIGHT + 2 * MENU_PADDING);
+});
+
+test("a list opened far down has only the lines there near it, and the first when it's opened at the top", () => {
+  const near = (top: number) => Array.from({ length: 1000 }, (_, i) => i).filter((i) => nearMenu(i, ITEM_HEIGHT, top, MENU_MAX));
+  const shown = MENU_MAX / ITEM_HEIGHT;
+  const down = near(openedAt(500, ITEM_HEIGHT, MENU_MAX));
+  assert.ok(down.includes(500) && down[0]! > 500 - 2 * shown && down.at(-1)! < 500 + 2 * shown, `${down[0]} to ${down.at(-1)}`);
+  assert.equal(openedAt(0, ITEM_HEIGHT, MENU_MAX), 0);
+  assert.equal(near(0)[0], 0);
+  assert.ok(near(0).length < 3 * shown);
 });

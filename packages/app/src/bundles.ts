@@ -40,6 +40,12 @@ export function otherFileTable(tables: Record<string, ParsedTable>, name: string
   return keys.length === 1 ? keys[0] : undefined;
 }
 
+/** The key of the table a bundle's relation names: the bundle's own, or the one in the `.table` beside it (otherFileTable). */
+export function linkedTableKey(tables: Record<string, ParsedTable>, bundle: string, name: string): string | undefined {
+  const own = `${bundle}/${name}`;
+  return tables[own] ? own : otherFileTable(tables, name);
+}
+
 /**
  * The tables a bundle's relations, lookups and rollups reach, by the names
  * they use: the bundle's own, and, for a name it doesn't hold, the table of
@@ -52,11 +58,19 @@ export function relatedTables(tables: Record<string, ParsedTable>, bundle: strin
     for (const field of table.schema.fields) {
       const name = field.relation?.table;
       if (!name || reached[name]) continue;
-      const key = otherFileTable(tables, name);
+      const key = linkedTableKey(tables, bundle, name);
       if (key) reached[name] = tables[key]!;
     }
   }
   return reached;
+}
+
+/** Finds the files of the tables the one at `active` links to, as AttachmentsProvider's `linked` asks for them: by the relation's name. `of` finds one by its table's key. */
+export function linkedFiles<T>(tables: Record<string, ParsedTable>, active: string, of: (key: string, fileName: string) => T): (table: string, fileName: string) => T | undefined {
+  return (table, fileName) => {
+    const key = linkedTableKey(tables, bundleOf(active), table);
+    return key === undefined ? undefined : of(key, fileName);
+  };
 }
 
 /** The `.table` files a bundle's relations name and it doesn't hold, by name (SPEC section 2): to be read beside it. */

@@ -12,6 +12,7 @@ import { LogBox, Platform, StatusBar, useColorScheme } from "react-native";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as ExpoHaptics from "expo-haptics";
 import { AttachmentsProvider, DisplaySettingsProvider, HapticsProvider, screenBackground, type Haptics } from "@workspace.sh/table-ui";
+import { linkedFiles } from "@workspace.sh/table-app";
 import { fixtureAttachmentUrls } from "@workspace.sh/table-fixtures/native-attachments";
 import { TableAppProvider, useTableAppContext } from "../TableAppContext";
 
@@ -89,7 +90,9 @@ function Providers({ children }: { children: React.ReactNode }) {
   return (
     <DisplaySettingsProvider value={app.display}>
       <HapticsProvider value={haptics}>
-        <AttachmentsProvider value={(file) => fixtureAttachmentUrls[app.state.active]?.[file]}>{children}</AttachmentsProvider>
+        <AttachmentsProvider value={(file) => fixtureAttachmentUrls[app.state.active]?.[file]} linked={linkedFiles(app.state.tables, app.state.active, (key, file) => fixtureAttachmentUrls[key]?.[file])}>
+          {children}
+        </AttachmentsProvider>
       </HapticsProvider>
     </DisplaySettingsProvider>
   );

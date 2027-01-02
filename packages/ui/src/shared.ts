@@ -22,7 +22,9 @@ export { cellFormulaDraft, cellFormulaText, FORMULA_PREFIX, commitDraft, storedA
 export { expectsReference, explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaPlaceholder, formulaInputCells, formulaStatus, typeFamily, viewGrid, type FormulaExplained, type FormulaInput, type FormulaStatus } from "./formulaCell";
 export { LOOP_ITERATION, loopNote } from "./formulaCell";
 export * from "./fieldEdit";
-export { AttachmentsProvider, isImageFile, useAttachmentUrl, type AttachmentUrl } from "./Attachments";
+export { AttachmentsProvider, isImageFile, useAttachmentUrl, type AttachmentUrl, type LinkedAttachmentUrl } from "./Attachments";
+export { hasPictures, linkedRows, type LinkedRow, type RowPicture } from "./linkedRows";
+export { useLinkedRows } from "./useLinkedRows";
 export { pageSave, type PageSave } from "./pageEdit";
 export { keepTyped, useTyped, type Typed } from "./typing";
 export { fieldHint, fieldHintText, type FieldHintFacts } from "./fieldHintFacts";

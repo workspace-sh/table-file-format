@@ -38,6 +38,7 @@ import {
   Menu,
   Namespace,
   Popover,
+  RNHostView,
   ScrollView,
   Spacer,
   Text,
@@ -77,7 +78,9 @@ import {
   shapes,
   textInputAutocapitalization,
   tint,
+  useScrollGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
+import { ChoiceMark } from "@workspace.sh/table-ui";
 import { FormulaField } from "./FormulaField.ios";
 import type { GlassBarAction, GlassBarDetails, GlassBarEditing, GlassBarHandle, GlassBarProps, GlassBarState, GlassBarWorking } from "./types";
 
@@ -532,8 +535,20 @@ function Toast({ toast, ns }: Part) {
   );
 }
 
+/** Choices whose pictures are asked for at a time: about a screen of them. */
+const PICTURES = 8;
+
 function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, editor, expansion }: Part) {
   const dark = useColorScheme() === "dark";
+  const choices = state.kind === "choosing" ? state.choices : undefined;
+  // How many of the choices have been on screen, or nearly: the ones past them don't ask for their pictures yet.
+  const [reached, setReached] = useState({ of: choices, count: PICTURES });
+  const near = reached.of === choices ? reached.count : PICTURES;
+  const onReach = useScrollGeometryChange(({ contentOffsetX, containerWidth, contentWidth }) => {
+    if (!choices || contentWidth <= 0) return;
+    const count = Math.ceil((((contentOffsetX + containerWidth) / contentWidth) * choices.length) / PICTURES + 1) * PICTURES;
+    if (count > near) setReached({ of: choices, count });
+  });
   // Expanded, the operators are inside the capsule. Collapsing, they wait
   // until it's slim: a glass piece that appears grows out of its nearest
   // neighbour, and out of the tall capsule it swelled into an oval.
@@ -546,8 +561,9 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
           ...(state.canClear && !state.multiple
             ? [{ id: "\u0000none", label: "None", detail: undefined, symbol: undefined, on: !state.selected, tone: undefined, press: () => onClear?.() }]
             : []),
-          ...state.choices.map((c) => ({
+          ...state.choices.map((c, i) => ({
             ...c,
+            near: i < near,
             detail: undefined,
             symbol: undefined,
             on: Array.isArray(state.selected) ? state.selected.includes(c.id) : c.id === state.selected,
@@ -564,8 +580,9 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
   if (chips.every((c) => c.symbol)) return <SymbolGroup chips={chips} ns={ns} />;
   // As many as there are, on one line each, scrolling sideways when they don't fit.
   const canAdd = state.kind === "choosing" && state.canAdd;
+  const pictured = choices?.some((c) => c.picture) ?? false;
   return (
-    <ScrollView axes="horizontal" showsIndicators={false}>
+    <ScrollView axes="horizontal" showsIndicators={false} {...(pictured && onReach ? { modifiers: [onReach] } : {})}>
     <HStack spacing={6} modifiers={[padding({ vertical: 2 })]}>
       {chips.map((c) => (
         <VStack
@@ -587,6 +604,16 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
           <HStack spacing={5}>
             {/* What's chosen carries a checkmark, as a menu's choice does. */}
             {c.on ? <Image systemName="checkmark" size={13} color={c.tone ? c.tone.fg : "white"} /> : null}
+            {"picture" in c && c.picture ? (
+              <RNHostView matchContents>
+                {/* The chip takes the tap. */}
+                <View pointerEvents="none">
+                  <ChoiceMark picture={c.picture} size="large" near={c.near} />
+                </View>
+              </RNHostView>
+            ) : "dot" in c && c.dot ? (
+              <Image systemName="circle.fill" size={12} color={dark ? c.dot.dark : c.dot.light} />
+            ) : null}
             <Text modifiers={[font({ size: c.detail ? 14 : 17, weight: c.detail || c.on ? "semibold" : "regular", design: c.detail ? "monospaced" : "default" }), lineLimit(1), fixedSize({ horizontal: true, vertical: false }), ...chipLabel(c)]}>
               {c.label}
             </Text>

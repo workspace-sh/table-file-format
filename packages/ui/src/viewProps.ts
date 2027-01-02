@@ -110,9 +110,10 @@ export interface ViewProps {
   /** Delete a row, and its body. The app confirms first if it wants to. */
   onDeleteRow?: (rowId: string) => void;
   /**
-   * Pictures on the web (a gallery led by a picture's address): whether the reader has agreed to
-   * load from its site, and how to ask them. Fetching tells that site who looked, and when, so
-   * nothing is fetched without it. Absent, such a picture's place stays empty.
+   * Pictures on the web (a gallery led by a picture's address, and its rows where another table
+   * picks them): whether the reader has agreed to load from its site, and how to ask them. Fetching
+   * tells that site who looked, and when, so nothing is fetched without it. Absent, such a picture's
+   * place in a gallery stays empty, and a row is picked by its colour or its name.
    */
   remoteImages?: {
     mayLoad: (url: string) => boolean;
