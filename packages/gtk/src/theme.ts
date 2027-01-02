@@ -214,6 +214,8 @@ export const styles = {
   choiceSwatch: css({ minWidth: "14px", minHeight: "14px", borderRadius: "7px" }),
   /** A choice's colour, as a dot before its name in a list of them. */
   choiceDot: css({ minWidth: "12px", minHeight: "12px", borderRadius: "6px" }),
+  /** A linked row's picture before its name there, rounded as a cell's is. */
+  choicePicture: css({ borderRadius: "4px" }),
   /** A calendar's month or week, bold, as its heading: a button that opens a date to go to. */
   calendarHeading: css({ fontSize: "15px", fontWeight: "700" }),
   calendarOffDay: css({ backgroundColor: "alpha(currentColor, 0.025)" }),

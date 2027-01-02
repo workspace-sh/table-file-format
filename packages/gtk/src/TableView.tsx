@@ -563,6 +563,7 @@ export function TableView({
   onTypeAhead,
   problemCells,
   onFocusCell,
+  remoteImages,
 }: GtkTableViewProps) {
   const dark = useDark();
   // A view's colour rules (D53), worked out once per row as it's drawn.
@@ -1743,6 +1744,7 @@ export function TableView({
                     // Only a relation shows another table's rows. The tables change at every edit, so the
                     // other cells aren't given them, and stay as they were.
                     relatedTables={field?.relation ? relatedTables : undefined}
+                    remoteImages={field?.relation ? remoteImages : undefined}
                     onOpenRelation={onOpenRelation}
                     lines={lines}
                     xalign={xalign}

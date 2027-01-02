@@ -23,10 +23,11 @@ import {
 } from "@gtkx/jsx/gtk";
 import { enumOptions, FormulaError, type Field, type ParsedTable } from "@workspace.sh/table-core";
 import { pillClass, styles, useDark } from "./theme.js";
-import { type GridEditEnd, inputHints, cellFormulaText, FORMULA_PREFIX, commitDraft, type CellFormulaEntry, currencySymbolOf, dateOfStored, draftOf, editorKind, localDate, storedOfDate, type DateKind, relatesMany, relationOptions, relationToggled, useDisplaySettings, EMPTY_TEXT, useTyped } from "@workspace.sh/table-ui/shared";
+import { type GridEditEnd, inputHints, cellFormulaText, FORMULA_PREFIX, commitDraft, type CellFormulaEntry, currencySymbolOf, dateOfStored, draftOf, editorKind, localDate, storedOfDate, type DateKind, relatesMany, relationToggled, useDisplaySettings, EMPTY_TEXT, useLinkedRows, useTyped, type LinkedRow, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
 import { DayCalendar } from "./DayCalendar.js";
+import { choiceFactory } from "./choiceFactory.js";
 import { ListEditor } from "./ListEditor.js";
 import { StringList } from "./StringList.js";
 import { useSelected } from "./useSelected.js";
@@ -37,6 +38,8 @@ export interface EditableCellProps {
   value: unknown;
   onCommit: (next: unknown) => void;
   relatedTables?: Record<string, ParsedTable>;
+  /** Whether a linked row's picture on the web may be shown where it's picked. Absent: none is. */
+  remoteImages?: ViewProps["remoteImages"];
   onOpenRelation?: (address: string) => void;
   lines?: number;
   xalign?: number;
@@ -71,7 +74,8 @@ export interface EditableCellProps {
  * A choice cell being edited: a drop-down of the field's choices, and "—"
  * for none. Picking one saves it; leaving or Escape closes without. A
  * field's own choices are drawn as the cell draws them, each a pill in its
- * colour; a relation's rows are plain names. With `onAdd`, the last item is
+ * colour; a relation's rows are names, each with its picture or its colour's
+ * dot before it. With `onAdd`, the last item is
  * "New Choice…": the drop-down becomes an entry, and the name typed there,
  * with Enter, is added to the field and picked.
  */
@@ -88,7 +92,7 @@ function ChoiceEditor({
   onClose: (how: GridEditEnd) => void;
   onCommit: (next: unknown) => void;
   /** The choices, when they aren't the field's own (a relation's rows). */
-  choices?: { value: string; label?: string }[];
+  choices?: LinkedRow[];
   /** A new choice, named: added to the field and picked. */
   onAdd?: (value: string) => void;
 }) {
@@ -164,7 +168,7 @@ function ChoiceEditor({
               />
             ),
           }
-        : {})}
+        : choiceFactory([{ label: EMPTY_TEXT }, ...choices!], dark))}
       onNotifySelected={(index) => {
         if (index === null || index === at) return;
         if (onAdd && index === options.length + 1) return setNaming(true);
@@ -186,13 +190,14 @@ const PICKERS: Record<DateKind, { tooltip: string; icon: string }> = {
   time: { tooltip: "Choose a Time", icon: "preferences-system-time-symbolic" },
 };
 
-export function EditableCell({ field, value, onCommit, relatedTables, onOpenRelation, lines, xalign = 0, autoEdit, onAttach, editRequest, onEditHeard, onEditEnd, formula, onAddChoice }: EditableCellProps) {
+export function EditableCell({ field, value, onCommit, relatedTables, remoteImages, onOpenRelation, lines, xalign = 0, autoEdit, onAttach, editRequest, onEditHeard, onEditEnd, formula, onAddChoice }: EditableCellProps) {
   const kind = editorKind(field);
   const { locale } = useDisplaySettings();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   // Editing the cell's own formula (D52): its `=` is drawn before the entry, not in it, and put back on saving.
   const [asFormula, setAsFormula] = useState(false);
+  const linkedRows = useLinkedRows(remoteImages);
   // Why the typed text wasn't saved, and the date it probably meant.
   const [problem, setProblem] = useState<{ message: string; suggestion?: string } | null>(null);
   // The draft already asked about (an early year, D42): saved if saved again.
@@ -380,7 +385,7 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
         relatedTables={relatedTables}
         lines={lines}
         xalign={xalign}
-        choices={relationOptions(field, relatedTables)}
+        choices={linkedRows(field, relatedTables)}
         toggled={(id) => relationToggled(field, value, id, relatedTables)}
         onOpenRelation={onOpenRelation}
       />
@@ -422,7 +427,7 @@ export function EditableCell({ field, value, onCommit, relatedTables, onOpenRela
           onEditEnd?.(how);
         }}
         onCommit={onCommit}
-        choices={kind === "relation" ? relationOptions(field, relatedTables) : undefined}
+        choices={kind === "relation" ? linkedRows(field, relatedTables) : undefined}
         onAdd={
           kind === "choice" && onAddChoice
             ? (name) => {

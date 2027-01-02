@@ -7,7 +7,7 @@ import * as Adw from "@gtkx/gi/adw";
 import * as Gio from "@gtkx/gi/gio";
 import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
-import { attachedNames, attachmentPath, bundleOf, droppedAttachments, tableNameOf, whyNot, type AppState, type EmbedShown } from "@workspace.sh/table-app";
+import { attachedNames, attachmentPath, bundleOf, droppedAttachments, linkedFiles, tableNameOf, whyNot, type AppState, type EmbedShown } from "@workspace.sh/table-app";
 import { attachFile, packSingleFile } from "@workspace.sh/table-app/node";
 import { isImageFile } from "@workspace.sh/table-ui/shared";
 import { rmSync } from "node:fs";
@@ -31,6 +31,8 @@ export type ShowPicture = (picture: { path: string; name: string }) => Promise<"
 export interface CellFiles {
   /** Where an attachment's file is, for AttachmentsProvider. */
   urlOf: (fileName: string) => string | undefined;
+  /** And its `linked`: where one of a table it links to is. */
+  linkedUrlOf: (table: string, fileName: string) => string | undefined;
   /** For the views: an attachment cell edited. Absent in a file to look at only. */
   onAttachFile: ((rowId: string, field: string) => void) | undefined;
   /** The question a filled cell asks, while it's asked. */
@@ -169,12 +171,14 @@ export function useCellFiles({
     />
   ) : null;
 
+  const fileOf = (key: string, fileName: string) => {
+    const dir = tableDirOf(key);
+    const table = state.tables[key];
+    return dir === undefined || !table ? undefined : attachmentPath({ ...table, path: dir }, fileName);
+  };
   return {
-    urlOf: (fileName) => {
-      const dir = tableDirOf(state.active);
-      const table = state.tables[state.active];
-      return dir === undefined || !table ? undefined : attachmentPath({ ...table, path: dir }, fileName);
-    },
+    urlOf: (fileName) => fileOf(state.active, fileName),
+    linkedUrlOf: linkedFiles(state.tables, state.active, fileOf),
     onAttachFile,
     dialog,
   };
