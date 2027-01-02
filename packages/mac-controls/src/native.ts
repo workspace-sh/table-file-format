@@ -8,6 +8,15 @@ export type PopUpItem =
   | { id: string; title: string; checked?: boolean; disabled?: boolean; /** An SF Symbol's name. */ symbol?: string }
   | { separator: true };
 
+/** A line of the popover of choices: a choice as its tag, in its `color`; or a linked row's name, after its `picture` (an address) or its colour's `dot`. */
+export interface PopoverChoice {
+  value: string;
+  label: string;
+  color?: string;
+  dot?: string;
+  picture?: string;
+}
+
 interface TableMacControlsModule {
   popUp(items: PopUpItem[], at: { x: number; y: number } | null): Promise<string | null>;
   pickDate(kind: string, date: number | null, rect: { x: number; y: number; width: number; height: number }, anchor: string | null): Promise<number | null>;
@@ -18,8 +27,8 @@ interface TableMacControlsModule {
   popUpChoose(title: string, seconds: number): void;
   setSettingsForm(json: string): void;
   setInspectorShown(shown: boolean): void;
-  chooseMany(options: { value: string; label: string; color?: string }[], selected: string[], rect: { x: number; y: number; width: number; height: number }, anchor: string | null): Promise<null>;
-  chooseOne(options: { value: string; label: string; color?: string }[], selected: string | null, anchor: string | null, at: { x: number; y: number } | null): Promise<string | null>;
+  chooseMany(options: PopoverChoice[], selected: string[], rect: { x: number; y: number; width: number; height: number }, anchor: string | null): Promise<null>;
+  chooseOne(options: PopoverChoice[], selected: string | null, anchor: string | null, at: { x: number; y: number } | null): Promise<string | null>;
   chooseManyClose(): void;
   showProblem(message: string, confirmable: boolean, suggestion: string | null, rect: { x: number; y: number; width: number; height: number }): void;
   closeProblem(): void;
@@ -114,7 +123,7 @@ export function onSettingsForm<E>(then: (event: E) => void): () => void {
  * closes.
  */
 export function chooseMany(
-  options: { value: string; label: string; color?: string }[],
+  options: PopoverChoice[],
   selected: string[],
   rect: { x: number; y: number; width: number; height: number },
   anchor: string | null,
@@ -134,7 +143,7 @@ export function chooseMany(
  * value picked, or null when it closed without one.
  */
 export function chooseOne(
-  options: { value: string; label: string; color?: string }[],
+  options: PopoverChoice[],
   selected: string | null,
   anchor: string | null,
   at: { x: number; y: number } | null = null,

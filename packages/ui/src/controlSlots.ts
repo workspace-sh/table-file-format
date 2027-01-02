@@ -8,6 +8,7 @@ import type { TableFormProps } from "./formPicture";
 import type { ComponentType, ForwardRefExoticComponent, ReactElement, ReactNode, RefAttributes } from "react";
 import type { View } from "@workspace.sh/table-core";
 import type { AnchorRect } from "./internal/anchorRect";
+import type { RowPicture } from "./linkedRows";
 import { hiddenPatch } from "./viewEdit";
 
 /** An entry of a menu the platform draws: a row's, or a column's. */
@@ -64,6 +65,10 @@ export interface SelectOption {
   disabled?: boolean;
   /** A choice's colour (EnumColor), for a control that draws choices as tags. */
   color?: string;
+  /** A linked row's picture, before its name. */
+  picture?: RowPicture;
+  /** A linked table's row: its `color` is a dot before its name, never a tag (linkedRows). */
+  linked?: true;
 }
 
 /**
@@ -129,7 +134,7 @@ export interface DateInputProps {
  * popover of the system's on a Mac. Absent, the views draw their own menu.
  */
 export interface ChooseManyProps {
-  options: { value: string; label: string; /** A choice's colour's name (EnumColor), for its tag. */ color?: string }[];
+  options: SelectOption[];
   /** The values chosen now. */
   selected: string[];
   /** A choice picked: on if it was off, off if it was on. */

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { ParsedTable } from "@workspace.sh/table-core";
-import { addressTarget, applyTarget, bundleTables, fromBundle, keyForAddress, otherFileTable, otherFilesNamed, relatedTables, tableKeysIn, toBundle } from "./bundles.ts";
+import { addressTarget, applyTarget, bundleTables, fromBundle, keyForAddress, linkedFiles, otherFileTable, otherFilesNamed, relatedTables, tableKeysIn, toBundle } from "./bundles.ts";
 
 const t = (title: string): ParsedTable => ({
   path: title,
@@ -103,6 +103,9 @@ test("applying a target: its table, its view over the others, its page, the view
     assert.equal(relatedTables(held, "orders")["suppliers"], held["suppliers/suppliers"]);
     // A file's own table of a name comes first.
     assert.deepEqual(Object.keys(relatedTables(held, "suppliers")).sort(), ["contacts", "suppliers"]);
+    // And its files are looked for there; one no file holds, nowhere.
+    const files = linkedFiles(held, "orders/orders", (key, file) => `${key}/${file}`);
+    assert.deepEqual([files("lines", "a.png"), files("suppliers", "a.png"), files("nowhere", "a.png")], ["orders/lines/a.png", "suppliers/suppliers/a.png", undefined]);
   });
 
   test("the files a bundle's relations name and it doesn't hold", () => {

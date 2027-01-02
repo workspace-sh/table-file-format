@@ -3,7 +3,7 @@ import { forwardRef, useImperativeHandle, useRef } from "react";
 import { html, css } from "react-strict-dom";
 import type { MenuScrollerHandle, MenuScrollerProps } from "./MenuScroller.types";
 
-export const MenuScroller = forwardRef<MenuScrollerHandle, MenuScrollerProps>(function MenuScroller({ children }, ref) {
+export const MenuScroller = forwardRef<MenuScrollerHandle, MenuScrollerProps>(function MenuScroller({ onScroll, children }, ref) {
   const view = useRef<HTMLDivElement | null>(null);
   useImperativeHandle(ref, () => ({
     scrollTo: (y) => {
@@ -12,7 +12,7 @@ export const MenuScroller = forwardRef<MenuScrollerHandle, MenuScrollerProps>(fu
   }));
   return (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    <html.div ref={view as any} style={styles.scroller}>
+    <html.div ref={view as any} onScroll={onScroll && (() => onScroll(view.current?.scrollTop ?? 0))} style={styles.scroller}>
       {children}
     </html.div>
   );

@@ -2,7 +2,7 @@
 // filename (SPEC section 6) and leaves resolving it to the app, so the app
 // supplies this: a filename in, a URL out, or nothing when it can't.
 
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext, useRef } from "react";
 import type { ReactNode } from "react";
 
 /**
@@ -13,10 +13,27 @@ import type { ReactNode } from "react";
  */
 export type AttachmentUrl = (fileName: string) => string | null | undefined;
 
-const AttachmentsContext = createContext<AttachmentUrl>(() => undefined);
+/** The same for a file of another table, by the name the relation that links to it gives it (`relatedTables`' key). */
+export type LinkedAttachmentUrl = (table: string, fileName: string) => string | null | undefined;
 
-export function AttachmentsProvider({ value, children }: { value: AttachmentUrl; children: ReactNode }) {
-  return <AttachmentsContext.Provider value={value}>{children}</AttachmentsContext.Provider>;
+const AttachmentsContext = createContext<AttachmentUrl>(() => undefined);
+export const LinkedAttachmentsContext = createContext<LinkedAttachmentUrl | undefined>(undefined);
+
+/**
+ * `value` finds the files of the table drawn, and `linked` those of the
+ * tables it links to, for a linked row to be picked by its picture. Without
+ * `linked`, a row is shown by its colour or its name alone.
+ */
+export function AttachmentsProvider({ value, linked, children }: { value: AttachmentUrl; linked?: LinkedAttachmentUrl | undefined; children: ReactNode }) {
+  // One function for good, which asks the latest given: a whole table reads it, and would be drawn again at each new one.
+  const latest = useRef(linked);
+  latest.current = linked;
+  const ask = useCallback<LinkedAttachmentUrl>((table, fileName) => latest.current?.(table, fileName), []);
+  return (
+    <AttachmentsContext.Provider value={value}>
+      <LinkedAttachmentsContext.Provider value={linked ? ask : undefined}>{children}</LinkedAttachmentsContext.Provider>
+    </AttachmentsContext.Provider>
+  );
 }
 
 export function useAttachmentUrl(): AttachmentUrl {

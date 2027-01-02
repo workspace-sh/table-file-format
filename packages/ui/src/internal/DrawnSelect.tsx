@@ -2,23 +2,26 @@
  * A select drawn by the views themselves: a button showing the chosen label,
  * which opens a menu of the options in the app's `Portal`. The chosen option
  * is ticked, a disabled one can't be picked, and a click outside or Escape
- * closes it. Each option with a colour has its dot before its name.
+ * closes it. Each option with a colour has its dot before its name, and a
+ * linked row its picture.
  *
  * It's the select where the platform has none (`Select.tsx`), and where its
- * own can't show a colour (`Select.web.tsx`).
+ * own can't show a colour or a picture (`Select.web.tsx`, `Select.ios.tsx`).
  */
-import type { SelectHandle, SelectProps } from "../controlSlots";
+import type { SelectHandle, SelectOption, SelectProps } from "../controlSlots";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { html, css } from "react-strict-dom";
 import { measureAnchor, type AnchorRect } from "./measureAnchor";
 import { Portal } from "./Portal";
-import { ITEM_HEIGHT, ROOMY_ITEM_HEIGHT, placeMenu } from "./selectMenu";
+import { ITEM_HEIGHT, ROOMY_ITEM_HEIGHT, nearMenu, openedAt, placeMenu } from "./selectMenu";
 import { Icon } from "./Icon";
 import { PLATFORM_OS } from "./platformOS";
-import { ChoiceDot } from "./ChoiceDot";
+import { ChoiceMark, MARK_WIDTH, markSize } from "./ChoiceMark";
+import { hasPictures } from "../linkedRows";
 import { MenuScroller } from "./MenuScroller";
 import type { MenuScrollerHandle } from "./MenuScroller.types";
-import { hasDots } from "../choiceDots";
+
+const marked = (o: SelectOption) => o.color !== undefined || o.picture !== undefined;
 
 export interface DrawnSelectProps extends SelectProps {
   id?: string;
@@ -49,8 +52,10 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
   const optionRefs = useRef<any[]>([]);
   const scroller = useRef<MenuScrollerHandle>(null);
   const itemHeight = roomy ? ROOMY_ITEM_HEIGHT : ITEM_HEIGHT;
-  // The ones without a colour keep a dot's room, so every name starts in line.
-  const dotted = hasDots(options);
+  // The ones with no colour or picture keep the room of one, so every name starts in line.
+  const marks = markSize(options, roomy);
+  // How far down the list is, by halves of the menu: what's near is drawn with its picture.
+  const [scrolled, setScrolled] = useState<number | null>(null);
 
   const open = async () => {
     setRect(await measureAnchor(anchor.current));
@@ -60,6 +65,7 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
   const close = () => {
     setRect(null);
     setBounds(null);
+    setScrolled(null);
     // A browser leaves the keyboard on a select whose list has closed.
     if (PLATFORM_OS === "web") anchor.current?.focus?.();
   };
@@ -94,18 +100,20 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
     rect ?? { top: 0, left: 0, width: 0, height: 0 },
     options.map((o) => o.label),
     bounds ?? { width: 0, height: 0 },
-    { itemHeight, dotted },
+    { itemHeight, mark: MARK_WIDTH[marks] },
   );
+
+  const chosenAt = Math.max(0, options.findIndex((o) => o.value === value));
+  const listTop = scrolled ?? openedAt(chosenAt, itemHeight, height);
 
   // Opened: the chosen option is in view, near the middle of a long list,
   // and has focus, so arrows and Enter work at once.
   useEffect(() => {
     if (!bounds) return;
-    const at = Math.max(0, options.findIndex((o) => o.value === value));
     // After the list's first layout, or the scroll is ignored.
     const frame = requestAnimationFrame(() => {
-      scroller.current?.scrollTo(Math.max(0, at * itemHeight - height / 2 + itemHeight));
-      optionRefs.current[at]?.focus?.();
+      scroller.current?.scrollTo(openedAt(chosenAt, itemHeight, height));
+      optionRefs.current[chosenAt]?.focus?.();
     });
     return () => cancelAnimationFrame(frame);
     // Only as the menu appears.
@@ -141,11 +149,19 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
             }
           : {})}
         {...said}
-        style={[styles.button, style as never, chosen?.color !== undefined && styles.dotted]}
+        style={[styles.button, style as never, chosen !== undefined && marked(chosen) && styles.dotted]}
       >
-        {chosen?.color !== undefined ? <ChoiceDot color={chosen.color} /> : null}
-        {/* One string, so it takes the caller's text style as a button's own label does. */}
-        {`${chosen?.label ?? ""}${mark ? "  ▾" : ""}`}
+        {chosen !== undefined && marked(chosen) ? <ChoiceMark color={chosen.color} picture={chosen.picture} size={markSize([chosen], roomy)} /> : null}
+        {PLATFORM_OS === "web" && mark && chosen !== undefined && marked(chosen) ? (
+          // On one line beside its dot or picture: wrapped in a narrow cell, the mark of a menu fell under the name.
+          <>
+            <html.span style={styles.name}>{chosen.label}</html.span>
+            <html.span>▾</html.span>
+          </>
+        ) : (
+          // One string, so it takes the caller's text style as a button's own label does.
+          `${chosen?.label ?? ""}${mark ? "  ▾" : ""}`
+        )}
       </html.button>
       {rect && (
         <Portal>
@@ -163,7 +179,7 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
               onKeyDown={onMenuKey}
               style={[styles.menu, styles.menuAt(top, left, width, height)]}
             >
-              <MenuScroller ref={scroller}>
+              <MenuScroller ref={scroller} {...(hasPictures(options) ? { onScroll: (y: number) => setScrolled(Math.round(y / (height / 2)) * (height / 2)) } : {})}>
                 {options.map((o, i) => (
                   <html.button
                     key={o.value}
@@ -178,7 +194,7 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
                     style={[styles.item, roomy && styles.itemRoomy, o.disabled && styles.itemDisabled]}
                   >
                     <html.div style={styles.tick}>{o.value === value ? <Icon name="check" size={13} /> : null}</html.div>
-                    {dotted ? <ChoiceDot color={o.color} /> : null}
+                    <ChoiceMark color={o.color} picture={o.picture} size={marks} near={nearMenu(i, itemHeight, listTop, height)} />
                     <html.span style={[styles.itemLabel, roomy && styles.itemLabelRoomy, o.disabled && styles.itemLabelDisabled]}>{o.label}</html.span>
                   </html.button>
                 ))}
@@ -202,6 +218,7 @@ const styles = css.create({
     alignItems: "center",
     gap: 6,
   },
+  name: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   // Above every other overlay (popovers 50, body editor 100, cell notes 1000):
   // a select's menu is opened from inside them.
   backdrop: {

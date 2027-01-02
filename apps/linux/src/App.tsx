@@ -78,6 +78,7 @@ import {
   asStored,
   ingestingText,
   viewSearches,
+  linkedFiles,
 } from "@workspace.sh/table-app";
 import { useTableApp, type SaveState } from "@workspace.sh/table-app/react";
 import { loadClosed, saveClosed } from "./closedFiles.js";
@@ -1096,7 +1097,10 @@ export function App({
       >
         <DisplaySettingsProvider value={shownDisplay}>
           {/* An attachment is a file in its table's attachments/ folder. */}
-          <AttachmentsProvider value={(file) => (held ? attachmentPath({ ...tables[state.active]!, path: tableDir(state.active) }, file) : undefined)}>
+          <AttachmentsProvider
+            value={(file) => (held ? attachmentPath({ ...tables[state.active]!, path: tableDir(state.active) }, file) : undefined)}
+            linked={linkedFiles(tables, state.active, (key, file) => attachmentPath({ ...tables[key]!, path: tableDir(key) }, file))}
+          >
           <AdwToastOverlay ref={toastOverlay}>
           <AdwOverlaySplitView
             collapsed={narrow}

@@ -9,6 +9,7 @@
 // picks it and closes.
 
 import AppKit
+import ImageIO
 import SwiftUI
 
 @objc(TableChoicePicker)
@@ -18,7 +19,7 @@ public final class TableChoicePicker: NSObject, NSPopoverDelegate {
   private var popover: NSPopover?
   private var done: (() -> Void)?
 
-  /// Show `options` ({ value, label, color? }) with `selected` ticked, pointing at
+  /// Show `options` ({ value, label, color?, dot?, picture? }) with `selected` ticked, pointing at
   /// `rect` in `view`. `toggled` hears each pick; `done` the popover closing.
   @objc public func show(
     options: [[String: Any]],
@@ -56,7 +57,9 @@ public final class TableChoicePicker: NSObject, NSPopoverDelegate {
     let model = ChoicesModel(
       options: options.compactMap { o in
         guard let value = o["value"] as? String else { return nil }
-        return Choice(value: value, label: o["label"] as? String ?? value, color: o["color"] as? String)
+        return Choice(
+          value: value, label: o["label"] as? String ?? value, color: o["color"] as? String, dot: o["dot"] as? String,
+          picture: (o["picture"] as? String).flatMap(URL.init(string:)))
       },
       selected: Set(selected),
       single: single
@@ -94,7 +97,11 @@ public final class TableChoicePicker: NSObject, NSPopoverDelegate {
 private struct Choice: Identifiable, Equatable {
   let value: String
   let label: String
+  /// A choice's, which its tag is drawn in.
   let color: String?
+  /// A linked row's, before its name; or its picture.
+  let dot: String?
+  let picture: URL?
   var id: String { value }
 }
 
@@ -103,11 +110,14 @@ private final class ChoicesModel: ObservableObject {
   @Published var selected: Set<String>
   /// One choice: a click picks it and the list closes.
   let single: Bool
+  /// Linked rows, some with a picture or a dot: how wide a place each name has before it, so they start in line.
+  let markWidth: CGFloat?
   var toggled: (String) -> Void = { _ in }
   var picked: () -> Void = {}
 
   init(options: [Choice], selected: Set<String>, single: Bool = false) {
     self.options = options
+    self.markWidth = options.contains { $0.picture != nil } ? RowPicture.side : options.contains { $0.dot != nil } ? 12 : nil
     self.selected = selected
     self.single = single
   }
@@ -144,7 +154,11 @@ private struct ChoicesList: View {
                 .font(.system(size: 11, weight: .semibold))
                 .opacity(on ? 1 : 0)
                 .frame(width: 14)
-              Tag(choice: choice)
+              if let width = model.markWidth {
+                RowName(choice: choice, markWidth: width)
+              } else {
+                Tag(choice: choice)
+              }
               Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
@@ -221,6 +235,83 @@ private struct Tag: View {
         .padding(.vertical, 2)
         .background(Capsule().fill(tint.opacity(choice.color == nil ? 0.12 : 0.22)))
     }
+  }
+}
+
+/// A linked row by its name, its picture or its colour's dot before it. Only the name is read out.
+private struct RowName: View {
+  let choice: Choice
+  let markWidth: CGFloat
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Group {
+        if let picture = choice.picture {
+          RowPicture(url: picture)
+        } else {
+          Image(nsImage: ChoiceColour.dot(choice.dot))
+        }
+      }
+      .frame(width: markWidth)
+      .accessibilityHidden(true)
+      Text(choice.label)
+        .font(.system(size: 12))
+        .foregroundStyle(choice.value.isEmpty ? .secondary : .primary)
+        .padding(.vertical, 2)
+    }
+  }
+}
+
+/// A linked row's picture, filling a square the height of its name. Its place is empty until it's read: once its
+/// line has been on screen, away from the main thread, and no larger than it's drawn.
+private struct RowPicture: View {
+  static let side: CGFloat = 18
+  let url: URL
+  @State private var seen = false
+  @State private var image: NSImage?
+
+  var body: some View {
+    Color.clear
+      .frame(width: Self.side, height: Self.side)
+      .overlay {
+        if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
+      }
+      .clipShape(RoundedRectangle(cornerRadius: 4))
+      .onScrollVisibilityChange(threshold: 0.01) { if $0 { seen = true } }
+      .task(id: seen) {
+        guard seen, image == nil else { return }
+        image = await SmallPicture.read(url, side: Self.side)
+      }
+  }
+}
+
+private enum SmallPicture {
+  static func read(_ url: URL, side: CGFloat) async -> NSImage? {
+    guard let data = await bytes(of: url) else { return nil }
+    return await Task.detached(priority: .utility) { make(data, side: side) }.value
+  }
+
+  private static func bytes(of url: URL) async -> Data? {
+    if url.isFileURL { return await Task.detached(priority: .utility) { try? Data(contentsOf: url, options: .mappedIfSafe) }.value }
+    guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
+    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+    return data
+  }
+
+  /// Decoded at twice its size, for a Retina screen; a wide or tall one larger, since it's cropped to its middle.
+  private static func make(_ data: Data, side: CGFloat) -> NSImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+      let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = about[kCGImagePropertyPixelWidth] as? CGFloat, let height = about[kCGImagePropertyPixelHeight] as? CGFloat,
+      width > 0, height > 0
+    else { return NSImage(data: data) }  // An SVG, which NSImage draws at any size.
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: min(side * 2 * max(width, height) / min(width, height), 512),
+    ]
+    guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    return NSImage(cgImage: small, size: NSSize(width: small.width, height: small.height))
   }
 }
 

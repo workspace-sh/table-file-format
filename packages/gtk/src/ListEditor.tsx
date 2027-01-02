@@ -7,9 +7,10 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkCheckButton, GtkEntry, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkLabel, GtkMenuButton, GtkPopover } from "@gtkx/jsx/gtk";
 import { enumOptions, type EnumOption, type Field, type ParsedTable } from "@workspace.sh/table-core";
-import { listFromText, listItems, listText, listToggled, useTyped } from "@workspace.sh/table-ui/shared";
+import { hasDots, hasPictures, listFromText, listItems, listText, listToggled, useTyped, type LinkedRow } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
+import { ChoiceMark } from "./ChoiceMark.js";
 import { pillClass, styles, useDark } from "./theme.js";
 
 interface ListEditorProps {
@@ -17,7 +18,7 @@ interface ListEditorProps {
   value: unknown;
   onCommit: (next: unknown) => void;
   /** The choices, when they aren't the field's own (a relation's rows). */
-  choices?: { value: string; label?: string }[];
+  choices?: LinkedRow[];
   /** The value with a choice toggled, when that isn't listToggled's (a relation keeps its table's order). */
   toggled?: (choice: string) => unknown;
   relatedTables?: Record<string, ParsedTable>;
@@ -32,6 +33,8 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
   const items = listItems(value);
   const options = choices ?? enumOptions(field);
   const dark = useDark();
+  const pictured = hasPictures(choices ?? []);
+  const marked = pictured || hasDots(choices ?? []);
   return (
     <GtkMenuButton
       hexpand
@@ -42,17 +45,25 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
       popover={
         <GtkPopover>
           <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={2} marginTop={4} marginBottom={4} marginStart={4} marginEnd={4}>
-            {options.map((o) => (
+            {options.map((o, i) => (
               <GtkCheckButton
                 key={o.value}
-                // A field's own choices are drawn as its cells draw them, each a pill in its colour; a relation's rows are plain names.
-                {...(choices ? { label: o.label ?? o.value } : { accessibleLabel: o.label ?? o.value })}
+                // A field's own choices are drawn as its cells draw them, each a pill in its colour; a relation's rows are names,
+                // each with its picture or its colour's dot before it where any has one.
+                {...(choices && !marked ? { label: o.label ?? o.value } : { accessibleLabel: o.label ?? o.value })}
                 active={items.includes(o.value)}
                 onToggled={(b) => {
                   if (b.getActive() !== items.includes(o.value)) onCommit(toggled ? toggled(o.value) : listToggled(field, value, o.value));
                 }}
               >
-                {choices ? null : <GtkLabel label={o.label ?? o.value} halign={Gtk.Align.START} cssClasses={[styles.pill, pillClass((o as EnumOption).color, dark)]} />}
+                {choices ? (
+                  marked ? (
+                    <GtkBox spacing={8}>
+                      <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} pictured={pictured} dark={dark} />
+                      <GtkLabel label={choices[i]!.label} xalign={0} />
+                    </GtkBox>
+                  ) : null
+                ) : <GtkLabel label={o.label ?? o.value} halign={Gtk.Align.START} cssClasses={[styles.pill, pillClass((o as EnumOption).color, dark)]} />}
               </GtkCheckButton>
             ))}
           </GtkBox>

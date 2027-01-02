@@ -322,7 +322,7 @@ function Opened({
 
   return (
     <DisplaySettingsProvider value={display}>
-     <AttachmentsProvider value={cellFiles.urlOf}>
+     <AttachmentsProvider value={cellFiles.urlOf} linked={cellFiles.linkedUrlOf}>
       <GtkBox
         ref={box}
         name="table-file"

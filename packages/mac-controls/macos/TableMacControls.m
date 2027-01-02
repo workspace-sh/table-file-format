@@ -430,7 +430,7 @@ RCT_EXPORT_METHOD(setInspectorShown:(BOOL)shown)
   [TableInspector setShown:shown];
 }
 
-/// Several choices (`options`: { value, label, color }) in a popover pointing at
+/// Several choices (`options`: { value, label, color, dot, picture }, as PopoverChoice in native.ts) in a popover pointing at
 /// the view React marked with `nativeID` `anchor`, else at `rect` (as React
 /// measures in its surface), `selected` ticked (TableChoicePicker.swift). Each
 /// pick is sent as a `choiceToggled` event; resolves when it closes.

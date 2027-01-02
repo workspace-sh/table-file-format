@@ -14,7 +14,7 @@ import { isImageFile, useAttachmentUrl } from "@workspace.sh/table-ui/shared";
 import { useEffect, useMemo, useState } from "react";
 
 /** A local path for an attachment URL: a plain path, or a file:// URL. Remote URLs aren't drawn. */
-function localPath(url: string | undefined): string | undefined {
+export function localPath(url: string | undefined): string | undefined {
   if (!url) return undefined;
   if (url.startsWith("file://")) return decodeURIComponent(url.slice("file://".length));
   return url.startsWith("/") ? url : undefined;

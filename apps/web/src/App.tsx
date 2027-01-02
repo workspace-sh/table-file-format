@@ -84,6 +84,7 @@ import {
   readingText,
   ingestingText,
   viewSearches,
+  linkedFiles,
 } from "@workspace.sh/table-app";
 import { useIndexedTables, useSearchBehind, useTableApp } from "@workspace.sh/table-app/react";
 import { FormView } from "@workspace.sh/table-app/form-view";
@@ -1052,7 +1053,7 @@ export function App() {
 
   return (
     <DisplaySettingsProvider value={shownDisplay}>
-    <AttachmentsProvider value={(file) => attachmentUrl(activeTablePath, file)}>
+    <AttachmentsProvider value={(file) => attachmentUrl(activeTablePath, file)} linked={linkedFiles(tables, activeTablePath, attachmentUrl)}>
     <html.div style={styles.root}>
       {/* At phone width the view's controls are along the foot of the screen,
           where a thumb reaches: the tables and views, search, Undo, and More
