@@ -87,6 +87,9 @@ const CASES: Record<string, { form: FormDefinition } & Partial<TableFormProps> &
   refused: { form: signups, answer: () => ({ ok: false, problems: [{ field: "email", code: "value.unique", details: {}, message: "" }] }) },
   "closed-since": { form: signups, answer: () => ({ ok: false, problems: [{ code: "entry.closed", details: {}, message: "" }] }) },
   "many-times": { form: { ...signups, max_per_person: 3 } },
+  // A host that says where answers go, for a form that doesn't say who's asking, and one that does.
+  "asked-by-nobody": { form: { ...signups, fields: signups.fields.map((f) => (f.name === "email" ? { ...f, personal: "email" as const } : f)) }, facts: () => ({ where: "To the device of whoever made this form.", can: "Whoever they share the table with can read them." }) },
+  "asked-by-someone": { form: { ...signups, about: { who: "Example Studio", contact: "hello@example.org", why: "To plan who to let in first." } }, facts: ({ who }) => ({ where: `To ${who}’s device.`, can: `${who} and whoever they share the table with can read them.` }) },
   closed: { form: signups, closed: true },
   "already-sent": { form: signups, alreadySent: true },
   preview: { form: signups, preview: true },
