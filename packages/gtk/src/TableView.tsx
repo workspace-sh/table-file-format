@@ -77,6 +77,7 @@ import {
   afterEdit,
   cellPicks,
   editorKind,
+  relatesMany,
   gridKey,
   mirroredKey,
   type GridPlace,
@@ -195,6 +196,7 @@ function Cell({
   cellRef,
   onFocused,
   choosesOnPress = false,
+  onBeside,
   tooltip,
 }: {
   width: number;
@@ -208,6 +210,8 @@ function Cell({
   onFocused?: (focused: boolean) => void;
   /** A press takes the keyboard's focus to it: a cell with no editor of its own to take it. */
   choosesOnPress?: boolean;
+  /** A click beside what the cell holds, which is as tall as its text and not as its row: what it holds doesn't hear it. */
+  onBeside?: () => void;
 }) {
   const self = useRef<Gtk.Box | null>(null);
   return (
@@ -227,6 +231,21 @@ function Cell({
           <>
             <GtkEventControllerFocus onEnter={() => onFocused(true)} onLeave={() => onFocused(false)} />
             {choosesOnPress ? <GtkGestureClick onPressed={() => void self.current?.grabFocus()} /> : null}
+            {onBeside ? (
+              <GtkGestureClick
+                name="beside"
+                onReleased={(_n, x, y) => {
+                  const cell = self.current;
+                  if (!cell) return;
+                  const on = cell.pick(x, y, Gtk.PickFlags.DEFAULT);
+                  if (on !== cell && on !== cell.getFirstChild()) return;
+                  // Its editor is open: it goes on as it was.
+                  const focus = (cell.getRoot() as Gtk.Window | null)?.getFocus() ?? null;
+                  if (focus !== null && focus !== cell && focus.isAncestor(cell)) return;
+                  onBeside();
+                }}
+              />
+            ) : null}
           </>
         ) : undefined
       }
@@ -1711,6 +1730,18 @@ export function TableView({
               tooltip={ownNote(cellFormulas, row.id, name, row)}
               // A held answer's too: Add to Table and Delete in the bar act on the row chosen.
               choosesOnPress={!editable && (!!onTypeAhead || !!onAddToTable)}
+              // As a click on its value: it opens where that would, and is chosen where the value is a control of its own.
+              onBeside={
+                !editable || awaited
+                  ? undefined
+                  : () => {
+                      const key = cellKey(row.id, name);
+                      const kind = editorKind(field);
+                      if (field?.computed) setOpenFormula({ rowId: row.id, name });
+                      else if (kind === "text" || kind === "choice" || (kind === "relation" && !relatesMany(field))) setEditRequest({ key, n: Date.now() });
+                      else cells.current.get(key)?.grabFocus();
+                    }
+              }
               cellRef={(widget) => {
                 if (awaited) return;
                 if (widget) cells.current.set(cellKey(row.id, name), widget);

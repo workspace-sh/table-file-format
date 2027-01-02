@@ -69,6 +69,30 @@ describe("the keyboard in a table on Linux", () => {
     await waitFor(async () => expect((await cellOf("Land .table extension")).getTooltipText()).toBe("Shipped in 0.3"));
   });
 
+  it("a click at a cell's very edge opens it, as one on its value does", async () => {
+    await openTasks();
+    const first = await cellOf("Land .table extension");
+    const beside = (cell: Gtk.Widget, y: number) => {
+      const controllers = cell.observeControllers();
+      for (let i = 0; i < controllers.getNItems(); i++) {
+        const c = controllers.getItem(i) as unknown as Gtk.EventController;
+        if (c.getName() === "beside") (c as Gtk.GestureClick).emit("released", 1, 20, y);
+      }
+    };
+    // In the middle is its value, which hears the click itself.
+    beside(first, first.getHeight() / 2);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(focused(first)?.isAncestor(first) ?? false).toBe(false);
+    beside(first, 3);
+    await waitFor(() => expect(focused(first)?.isAncestor(first)).toBe(true));
+    // Open, what's typed stays as another click beside it comes.
+    const entry = focused(first) as Gtk.Text;
+    entry.setText("Half typed");
+    beside(first, 3);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((focused(first) as Gtk.Text).getText()).toBe("Half typed");
+  });
+
   it("arrows move between cells", async () => {
     await openTasks();
     const first = await cellOf("Land .table extension");
