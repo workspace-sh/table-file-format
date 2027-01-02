@@ -21,7 +21,7 @@
  * view. The Host fits its content, so touches outside the controls reach
  * whatever is behind.
  */
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ComponentProps, type ReactElement, type RefObject } from "react";
 import { Animated, Dimensions, Easing, Keyboard, PlatformColor, StyleSheet, View, useColorScheme, useWindowDimensions, type KeyboardEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -78,6 +78,9 @@ import {
   shapes,
   textInputAutocapitalization,
   tint,
+  id as scrollId,
+  scrollPosition,
+  scrollTargetLayout,
   useScrollGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { ChoiceMark } from "@workspace.sh/table-ui";
@@ -541,13 +544,25 @@ const PICTURES = 8;
 function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, editor, expansion }: Part) {
   const dark = useColorScheme() === "dark";
   const choices = state.kind === "choosing" ? state.choices : undefined;
-  // How many of the choices have been on screen, or nearly: the ones past them don't ask for their pictures yet.
-  const [reached, setReached] = useState({ of: choices, count: PICTURES });
-  const near = reached.of === choices ? reached.count : PICTURES;
+  const isOn = (id: string) => state.kind === "choosing" && (Array.isArray(state.selected) ? state.selected.includes(id) : id === state.selected);
+  // The choices opened: the one they open at, and the ones on screen or nearly. The rest don't ask for their
+  // pictures yet; one that has asked keeps its own.
+  const opened = (n: number) => {
+    const at = choices?.findIndex((c) => isOn(c.id)) ?? -1;
+    return { of: choices, n, at: at < 0 ? null : choices![at]!.id, from: at - PICTURES, to: Math.max(0, at) + PICTURES };
+  };
+  const [shown, setShown] = useState(() => opened(0));
+  let row = shown;
+  if (row.of !== choices) {
+    row = opened(row.n + 1);
+    setShown(row);
+  }
   const onReach = useScrollGeometryChange(({ contentOffsetX, containerWidth, contentWidth }) => {
     if (!choices || contentWidth <= 0) return;
-    const count = Math.ceil((((contentOffsetX + containerWidth) / contentWidth) * choices.length) / PICTURES + 1) * PICTURES;
-    if (count > near) setReached({ of: choices, count });
+    const per = (x: number) => ((x / contentWidth) * choices.length) / PICTURES;
+    const from = Math.floor(per(contentOffsetX) - 1) * PICTURES;
+    const to = Math.ceil(per(contentOffsetX + containerWidth) + 1) * PICTURES;
+    if (from !== row.from || to !== row.to) setShown({ ...row, from, to });
   });
   // Expanded, the operators are inside the capsule. Collapsing, they wait
   // until it's slim: a glass piece that appears grows out of its nearest
@@ -563,10 +578,10 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
             : []),
           ...state.choices.map((c, i) => ({
             ...c,
-            near: i < near,
+            near: i >= row.from && i < row.to,
             detail: undefined,
             symbol: undefined,
-            on: Array.isArray(state.selected) ? state.selected.includes(c.id) : c.id === state.selected,
+            on: isOn(c.id),
             tone: c.colors ? (dark ? c.colors.dark : c.colors.light) : undefined,
             press: () => onChoose?.(c.id),
           })),
@@ -581,9 +596,8 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
   // As many as there are, on one line each, scrolling sideways when they don't fit.
   const canAdd = state.kind === "choosing" && state.canAdd;
   const pictured = choices?.some((c) => c.picture) ?? false;
-  return (
-    <ScrollView axes="horizontal" showsIndicators={false} {...(pictured && onReach ? { modifiers: [onReach] } : {})}>
-    <HStack spacing={6} modifiers={[padding({ vertical: 2 })]}>
+  const line = (
+    <HStack spacing={6} modifiers={[padding({ vertical: 2 }), ...(choices ? [scrollTargetLayout()] : [])]}>
       {chips.map((c) => (
         <VStack
           key={c.id}
@@ -599,18 +613,22 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
             accessibilityElement("ignore"),
             ...asButton(c.detail ? `${c.label}, ${c.detail}` : c.label),
             ...(c.on ? [accessibilityAddTraits(["isSelected"])] : []),
+            ...(choices ? [scrollId(c.id)] : []),
           ]}
         >
           <HStack spacing={5}>
             {/* What's chosen carries a checkmark, as a menu's choice does. */}
             {c.on ? <Image systemName="checkmark" size={13} color={c.tone ? c.tone.fg : "white"} /> : null}
             {"picture" in c && c.picture ? (
-              <RNHostView matchContents>
-                {/* The chip takes the tap. */}
-                <View pointerEvents="none">
-                  <ChoiceMark picture={c.picture} size="large" near={c.near} />
-                </View>
-              </RNHostView>
+              <HStack modifiers={[frame({ width: 22, height: 22 })]}>
+                {/* Its room from the start: measured late, it would push the choice opened at out of view. */}
+                <RNHostView matchContents>
+                  {/* The chip takes the tap. */}
+                  <View pointerEvents="none">
+                    <ChoiceMark picture={c.picture} size="large" near={c.near} />
+                  </View>
+                </RNHostView>
+              </HStack>
             ) : "dot" in c && c.dot ? (
               <Image systemName="circle.fill" size={12} color={dark ? c.dot.dark : c.dot.light} />
             ) : null}
@@ -636,6 +654,24 @@ function Chips({ state, ns, onChip, onChoose, onPickDate, onAddChoice, onClear, 
         />
       ) : null}
     </HStack>
+  );
+  if (!choices) return <ScrollView axes="horizontal" showsIndicators={false}>{line}</ScrollView>;
+  return (
+    <OpenedAt key={row.n} at={row.at} modifiers={pictured && onReach ? [onReach] : []}>
+      {line}
+    </OpenedAt>
+  );
+}
+
+/**
+ * A row that scrolls sideways and opens with the chip `at` in view: SwiftUI keeps what its scroll position names in
+ * view as the row is first laid out. It's named once, as the row is made: a tick doesn't move the row.
+ */
+function OpenedAt({ at, modifiers, children }: { at: string | null; modifiers: NonNullable<ComponentProps<typeof ScrollView>["modifiers"]>; children: ReactElement }) {
+  const position = useNativeState<string | null>(at);
+  return (
+    <ScrollView axes="horizontal" showsIndicators={false} modifiers={[scrollPosition(position), ...modifiers]}>
+      {children}
     </ScrollView>
   );
 }

@@ -17,6 +17,7 @@ const COLS: { key: Col; label: string; width: number; numeric?: boolean }[] = [
   { key: "left", label: "LEFT", width: 90, numeric: true },
 ];
 const STATUSES = ["active", "planning", "on-hold", "done"];
+const STATUS_CHOICES = STATUSES.map((s) => ({ id: s, label: s }));
 const SEED: Row[] = [
   ["Workspace v1", "lena", "active", 40000, 31500, 2000], ["Table file format", "lena", "done", 12000, 11400, 600],
   ["iOS Pro launch", "lena", "planning", 60000, 18200, 3000], ["Web companion app", "chloe", "planning", 25000, 9800, 1200],
@@ -127,7 +128,7 @@ export default function GlassProvingGround() {
 
   let state: GlassBarState;
   if (searching) state = { kind: "searching", query };
-  else if (sel && choosing) state = { kind: "choosing", label: "Status", detail: rows[sel.row].title, choices: STATUSES.map((s) => ({ id: s, label: s })), selected: rows[sel.row].status };
+  else if (sel && choosing) state = { kind: "choosing", label: "Status", detail: rows[sel.row].title, choices: STATUS_CHOICES, selected: rows[sel.row].status };
   else if (sel && editing) {
     const formulaCol = sel.col === "left";
     const err = formulaCol ? evaluate(live, rows[sel.row]) : 0;

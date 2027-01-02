@@ -37,7 +37,10 @@ export type GlassBarState =
     }
   /** The editor. */
   | GlassBarEditing
-  /** Picking a field's choices: no keyboard. `multiple`: each tap turns one on or off. */
+  /**
+   * Picking a field's choices: no keyboard. `multiple`: each tap turns one on or off. Their row opens with the
+   * first one selected in view, and afresh when `choices` is another array: give the same one while they're open.
+   */
   | { kind: "choosing"; label: string; detail?: string; choices: GlassBarChoice[]; selected?: string | string[]; multiple?: boolean; canAdd?: boolean; canClear?: boolean }
   /** Picking a date or time with the system's calendar: no keyboard. */
   | { kind: "dating"; label: string; detail?: string; value?: Date; components: ("date" | "hourAndMinute")[]; shown?: string; canClear?: boolean };
