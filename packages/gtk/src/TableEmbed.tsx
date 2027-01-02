@@ -90,11 +90,12 @@ export interface TableEmbedProps extends EmbedTarget {
  * What holds the table (a document's text) gives it the least height it asks for, and a
  * scroller asks for almost none: so the height it would like (its rows, up to the limit)
  * is asked for outright, and again whenever what it holds grows or shrinks. `view`: what
- * tells one scroller from the next, as a view of another layout is another.
+ * tells one scroller from the next, as a view of another layout is another. `start`: how
+ * tall it is before it's measured.
  */
-function useFittedHeight(view: string) {
+function useFittedHeight(view: string, start = -1) {
   const frame = useRef<Gtk.Box | null>(null);
-  const [height, setHeight] = useState(-1);
+  const [height, setHeight] = useState(start);
   const fit = () => {
     const scroller = frame.current?.getFirstChild();
     if (!scroller) return;
@@ -127,6 +128,8 @@ interface OpenedAt {
   /** Right-clicked: the menu asked for opens on the table. */
   menu: { current: boolean };
   more: boolean;
+  /** How tall the preview was. The table starts so: any shorter, the cell chosen could look out of sight, and be scrolled to. */
+  tall: { current: number };
 }
 
 /**
@@ -145,9 +148,12 @@ function Preview({
   onPlace,
   onMenuAsked,
   onTypeAhead,
+  tall,
 }: {
   readOnly: boolean;
   previewed: EmbedPreviewed;
+  /** Where its height is kept, for the table that takes its place. */
+  tall: OpenedAt["tall"];
   maxHeight: number;
   locale: string | undefined;
   gutter: number;
@@ -166,6 +172,7 @@ function Preview({
   const display = useMemo(() => ({ ...withViewerLocale({}, locale), direction: textDirection(viewerLocale({}, locale)) }), [locale]);
   const embedded = useMemo(() => ({ maxHeight, gutter, rows: size.rows, cut: size.rest === "more" }), [maxHeight, gutter, size]);
   const { frame, height } = useFittedHeight(`${preview.view.layout} ${maxHeight}`);
+  useEffect(() => void (tall.current = height));
   const follow = (address: string) => {
     const link = previewLinkAddress(path, address);
     if (link) onOpenLink?.(link);
@@ -284,7 +291,7 @@ function Shown({
     // The table is read once, so what was typed is all there is by the time it's drawn.
     [openedAt],
   );
-  const { frame, height } = useFittedHeight(`${derived.view.layout} ${maxHeight} ${table.indexed && !!indexed.source}`);
+  const { frame, height } = useFittedHeight(`${derived.view.layout} ${maxHeight} ${table.indexed && !!indexed.source}`, openedAt?.tall.current);
   /** A linked row, said as the file's address, for the app to open there. */
   const followLink = (address: string) => {
     const link = linkedRowAddress(address, shown.library, state, bundleOf(state.active));
@@ -372,9 +379,10 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const pressed = useRef(false);
   const typed = useRef("");
   const menu = useRef(false);
+  const tall = useRef(-1);
   const open = (how: { more?: boolean; pressed?: boolean } = {}) => {
     pressed.current ||= how.pressed === true;
-    setOpenedAt((before) => before ?? { place, pressed, typed, menu, more: how.more === true });
+    setOpenedAt((before) => before ?? { place, pressed, typed, menu, tall, more: how.more === true });
   };
   const typeAhead = (key: string) => {
     typed.current = key === "Backspace" ? [...typed.current].slice(0, -1).join("") : typed.current + key;
@@ -426,6 +434,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
     pressed.current = false;
     typed.current = "";
     menu.current = false;
+    tall.current = -1;
   }
 
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
@@ -433,7 +442,7 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   const drawn = read ?? previewed;
   return (
     <GtkBox name="table-embed" orientation={Gtk.Orientation.VERTICAL} spacing={6} hexpand>
-      {read === null && previewed ? <Preview readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} onMenuAsked={menuAsked} onTypeAhead={typeAhead} /> : null}
+      {read === null && previewed ? <Preview tall={tall} readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} onMenuAsked={menuAsked} onTypeAhead={typeAhead} /> : null}
       {read?.kind === "shown" ? <Shown openedAt={openedAt} key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`} shown={read} maxHeight={maxHeight} locale={locale} readOnly={readOnly} gutter={gutter} openIndex={openIndex} onOpenLink={onOpenLink} onChanges={onChanges} /> : null}
       {read?.kind === "problem" ? (
         <GtkBox name="table-embed-problem" cssClasses={[styles.embedProblem]}>
