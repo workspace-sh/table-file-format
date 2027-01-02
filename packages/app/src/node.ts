@@ -184,9 +184,10 @@ const tellSaved = (path: string): void => {
   for (const listener of [...savedListeners]) listener(path);
 };
 
-const arrivedListeners = new Set<(path: string) => void>();
-/** Hear of each `.table` the sync has moved, by where it is now: for a view that looked there before it came. Returns what stops it. */
-export function onTableArrived(listener: (path: string) => void): () => void {
+type ArrivedListener = (path: string, edited?: boolean) => void;
+const arrivedListeners = new Set<ArrivedListener>();
+/** Hear of each `.table` the sync has moved, or that edits made where it was have been brought to, by where it is now: for a view that looked there before (`edited`: or read it there, without them). Returns what stops it. */
+export function onTableArrived(listener: ArrivedListener): () => void {
   arrivedListeners.add(listener);
   return () => void arrivedListeners.delete(listener);
 }
@@ -353,13 +354,26 @@ export const syncedSingleFiles = {
   moved: (from: string, to: string): Promise<void> => carryEdits(from, to),
 };
 
+/** Working folders brought along with their files, and where each is now: for the rest of an edit that began in one. */
+const broughtTo = new Map<string, string>();
+
 /** `syncedSingleFiles.moved`. `inTurnOf`: the file whose turn this already is. */
 async function carryEdits(from: string, to: string, inTurnOf?: string): Promise<void> {
   for (const { workDir, target } of await editsIn(nodeFs, singleFilesHome(), resolve(from))) {
     const file = resolve(to) + target.slice(resolve(from).length);
     const dir = workDirFor(singleFilesHome(), file);
     const carry = async () => {
+      // Brought along meanwhile, by the sync and a save that both found where it went.
+      if (!(await editsIn(nodeFs, singleFilesHome(), target)).some((left) => left.workDir === workDir)) return;
       if (!(await moveEdits(nodeFs, workDir, dir, file))) return;
+      broughtTo.set(workDir, dir);
+      broughtTo.delete(dir);
+      // What's written there next is the new file's.
+      if (!singleFiles.has(dir)) singleFiles.set(dir, { target: file });
+      // A view that has opened it there already read it without them: it writes nothing more, and reads it again. In the
+      // file's turn, so one opening it next has them. (A move of the sync's own is told once it's done.)
+      readings.set(file, (readings.get(file) ?? 0) + 1);
+      if (target !== inTurnOf) for (const listener of [...arrivedListeners]) listener(file, true);
       // A view of it where it was writes nothing more.
       letGo(target);
       tellSaving(target, null);
@@ -398,16 +412,70 @@ export function packSingleFile(path: string): Promise<void> {
   );
 }
 
-/** Write in `path`, and where it's in a single file's working folder, in that file's turn and packed back into it. */
-async function writeAt(path: string, write: () => Promise<void>): Promise<void> {
+/** For an app whose tables can be renamed or moved by something else while they're open in it. */
+export interface TablesThatMove {
+  /** Where the table last at `path` is now: `path` itself where that can't be told. Asked only when nothing is there. */
+  whereIs(path: string): Promise<string>;
+  /** An edit was written to the table at `path`, where it is now, by a view that knows it only where it was. */
+  wrote(path: string): void;
+}
+let moving: TablesThatMove | null = null;
+
+/** Save tables where they are now, never as a second one where they were. Returns what stops it. */
+export function findMovedTablesWith(tables: TablesThatMove): () => void {
+  moving = tables;
+  return () => {
+    if (moving === tables) moving = null;
+  };
+}
+
+const placeNow = async (path: string): Promise<string> => (moving === null || existsSync(path) ? path : resolve(await moving.whereIs(path)));
+
+/** The `.table` folder that `path` is in, or is. */
+function tableFolderOf(path: string): string {
+  let at = path;
+  while (!/\.table$/i.test(at) && dirname(at) !== at) at = dirname(at);
+  return /\.table$/i.test(at) ? at : path;
+}
+
+/**
+ * Write in `path`, or where its table is now, and where it's in a single
+ * file's working folder, in that file's turn and packed back into it.
+ */
+async function writeAt(given: string, write: (path: string) => Promise<void>): Promise<void> {
+  const left = [...broughtTo.keys()].find((dir) => given === dir || given.startsWith(`${dir}/`));
+  const path = left === undefined ? given : broughtTo.get(left)! + given.slice(left.length);
   const dir = workDirOf(path);
   const held = dir === undefined ? undefined : singleFiles.get(dir);
-  if (!held || dir === undefined) return write();
-  return inTurn(held.target, async () => {
-    await markEdits(nodeFs, dir, held.target);
-    await write();
-    await pack(dir, held.target);
+  if (!held || dir === undefined) {
+    const table = tableFolderOf(path);
+    // In its turn, as the sync's move of it is: moved in the middle of a write, the rest would make another where it was.
+    const written = await inTurn(table, async () => {
+      if (moving !== null && !existsSync(table)) return false;
+      await write(path);
+      return true;
+    });
+    if (written) return;
+    // Asked outside its turn, which whoever finds it takes.
+    const now = await placeNow(table);
+    await inTurn(now, () => write(now === table ? path : now + path.slice(table.length)));
+    if (now !== table) moving?.wrote(now);
+    return;
+  }
+  const { target } = held;
+  const packed = await inTurn(target, async () => {
+    await markEdits(nodeFs, dir, target);
+    await write(path);
+    if (moving !== null && !existsSync(target)) return false;
+    await pack(dir, target);
+    return true;
   });
+  if (packed) return;
+  // Asked outside its turn, as above: its edits are brought along in it.
+  const now = await placeNow(target);
+  if (now === target) return inTurn(target, () => pack(dir, target));
+  await carryEdits(target, now);
+  moving?.wrote(now);
 }
 
 /** The working folder held for the single file `file`, let go of here. */
@@ -447,14 +515,13 @@ export async function discardSingleFileEdits(file: string): Promise<void> {
  */
 export async function saveBundle(library: Library, tables: Record<string, ParsedTable>, bundles: Record<string, BundleMeta>, key: string): Promise<void> {
   if (isLetGo(library)) return;
-  const write = () => writeLibraryBundle(nodeFs, library, tables, bundles, key);
   const path = library.paths[key];
-  if (path === undefined) return write();
+  if (path === undefined) return writeLibraryBundle(nodeFs, library, tables, bundles, key);
   const file = library.singleFiles?.[key] ?? path;
   let written = false;
   try {
-    await writeAt(path, async () => {
-      await write();
+    await writeAt(path, async (now) => {
+      await writeLibraryBundle(nodeFs, now === path ? library : { ...library, paths: { ...library.paths, [key]: now } }, tables, bundles, key);
       written = true;
     });
   } catch (error) {
@@ -472,7 +539,7 @@ export async function saveBundle(library: Library, tables: Record<string, Parsed
  */
 export async function appendHistory(tableDir: string, events: readonly EditEvent[]): Promise<void> {
   if (events.length === 0) return;
-  await writeAt(tableDir, () => appendEvents(tableDir, events));
+  await writeAt(tableDir, (now) => appendEvents(now, events));
 }
 
 /** Events there was an attempt to write: the file is read for them when they're given again, and only then. */

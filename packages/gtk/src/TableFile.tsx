@@ -509,9 +509,9 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
       current = false;
     };
   }, [path, reading]);
-  // Looked for before it was moved here (renamed while open): read once it has come.
+  // Looked for before it was moved here (renamed while open), or read before an edit made where it was came too: read once it has.
   const shown = read?.kind === "shown";
-  useEffect(() => (shown ? undefined : onTableArrived((at) => at === resolve(path) && setReading((n) => n + 1))), [path, shown]);
+  useEffect(() => onTableArrived((at, edited) => at === resolve(path) && (edited === true || !shown) && setReading((n) => n + 1)), [path, shown]);
   if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
