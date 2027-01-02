@@ -53,7 +53,7 @@ export function TablesMenu({ titles, selected, onSelect, edits }: TablesMenuProp
                   ? [
                       {
                         section: [
-                          { label: "New Table…", action: "tables.new" },
+                          { label: "New Table", action: "tables.new" },
                           { label: "Rename Table…", action: "tables.rename" },
                           // A file always has a table: its last isn't offered.
                           ...(edits.onDelete ? [{ label: "Delete Table…", action: "tables.delete" }] : []),

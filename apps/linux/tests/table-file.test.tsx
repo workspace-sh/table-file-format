@@ -335,7 +335,7 @@ describe("a file's tables, from its Tables menu", () => {
     await screen.findByText("Ada");
     // Its only table can't be deleted. An underscore is drawn, not read as a mark.
     expect((await tablesMenu()).getLabel()).toBe("People_here");
-    expect(await entries()).toEqual([["People__here"], ["New Table…", "Rename Table…"]]);
+    expect(await entries()).toEqual([["People__here"], ["New Table", "Rename Table…"]]);
 
     await choose("new");
     // Made at once as "Table 2", the keyboard in its name over it: typing is all there is to do.
@@ -343,7 +343,7 @@ describe("a file's tables, from its Tables menu", () => {
     await nameNew("Sign-ups");
     await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Sign-ups"));
     await waitFor(() => expect(tablesOf(path)).toEqual(["people", "table-2"]), { timeout: 10_000 });
-    expect(await entries()).toEqual([["People__here", "Sign-ups"], ["New Table…", "Rename Table…", "Delete Table…"]]);
+    expect(await entries()).toEqual([["People__here", "Sign-ups"], ["New Table", "Rename Table…", "Delete Table…"]]);
 
     await choose("rename");
     await screen.findByText("Rename Table");
