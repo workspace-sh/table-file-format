@@ -40,7 +40,7 @@ const RETAIN_CHOICES = ["P30D", "P3M", "P6M", "P1Y", "P2Y", "P5Y", "until_delete
  */
 export const RETAIN_NOTE = "People are told this. It’s counted from when each answer arrives. Answers aren’t deleted for you yet, so delete them yourself when their time is up.";
 
-/** What a form still has to say before anyone can be given its link, as a list says it. */
+/** What a form open to anyone ought to say and doesn't, as a list says it. */
 export const MISSING_WORDS: Record<PublicPart, string> = { who: "who’s asking", contact: "a contact", why: "why", retain: "how long answers are kept" };
 
 /** The form as people will be given it, for what it says and asks; null while its table can't make one. */

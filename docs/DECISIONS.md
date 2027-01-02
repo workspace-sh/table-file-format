@@ -1890,3 +1890,27 @@ in place of a library of several hundred. It's the data other tools check
 by. It doesn't say which numbers are mobiles, nor how each is spaced.
 
 **One answer a question.** A form that wants two profiles asks twice.
+
+## D75: a form can have a link before it says who's asking
+
+Maintainer decision, 2 Jan 2027 (#1187). A form open to anyone had to have
+a name, a contact, a reason and how long answers are kept before an app
+could give it a link (section 4, "Who's asking"). They're now asked for and
+never insisted on.
+
+**A missing line exposes nobody by itself.** What it would protect is the
+person answering, and they see the form before they send anything. So they're
+told instead: where the name would be, the app says the form doesn't say
+who's asking, and they can leave.
+
+**Being stopped gets a worse answer than being reminded.** Someone made to
+fill in four boxes to go on writes something in them. A form with "x" for a
+name tells the person answering less than one that says it has none.
+
+**The app's words, and a MUST.** Whoever makes a form can leave its name out.
+They can't leave out that it's missing.
+
+**Considered:** insisting on a name and a contact only where the form asks
+for a personal detail. What a question asks for is worked out from its
+words, in English (`personal`), so the rule would hold for some forms and
+not for others like them, and nobody could tell which.

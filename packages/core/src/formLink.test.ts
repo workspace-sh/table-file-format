@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { applyChanges, type BundleChange } from "./changes.js";
+import { missingForPublic } from "./formAbout.js";
 import { formsForLinks, formLinkProblems, formLinkQuestions, takeLinkedEntry, takeMemberEntry } from "./formLink.js";
 import { makeEntry, type FormDefinition } from "./forms.js";
 import { addHeldChanges, deleteHeldChanges, heldEntries } from "./held.js";
@@ -59,13 +60,13 @@ test("a send_label that's too long never stops a form being linked or answered: 
   assert.equal(questions(bundleOf({ form: { ...signUp.form, send_label: " Join " } })).send_label, "Join");
 });
 
-test("a form can't be given a link until it says who's asking, how to reach them, why and for how long; a link given already goes on working", () => {
+test("a form that doesn't say who's asking, how to reach them, why or for how long can still be given a link, and answered", () => {
   const { about: _a, retain: _r, ...bare } = signUp.form!;
-  const missing = (form: View["form"]) => formLinkProblems(bundleOf({ form }), "f1")?.map((p) => [p.code, p.missing]);
-  assert.deepEqual(missing(signUp.form), []);
-  assert.deepEqual(missing(bare), [["link.about", ["who", "contact", "why", "retain"]]]);
-  assert.deepEqual(missing({ ...signUp.form, about: { ...signUp.form!.about, contact: "ask at the desk" } }), [["link.about", ["contact"]]]);
   const bundle = bundleOf({ form: bare });
+  assert.deepEqual(codes(bundle), []);
+  // What's missing is for whoever makes it to be told.
+  assert.deepEqual(missingForPublic(questions(bundle)), ["who", "contact", "why", "retain"]);
+  assert.deepEqual(codes(bundleOf({ form: { ...signUp.form, about: { ...signUp.form!.about, contact: "ask at the desk" } } })), []);
   assert.ok(take(bundle, entryFor(bundle))?.answer === "added");
 });
 

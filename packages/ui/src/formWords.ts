@@ -93,10 +93,11 @@ export interface FormWords {
     title: string;
     /** What's inside, under its title while it's folded. */
     inside: string;
-    /** The same, where the form doesn't say who's asking or why. */
+    /** The same, where the form doesn't say who's asking. */
     insideAnswers: string;
-    /** Who's asking, as one short line by the start. */
+    /** Who's asking, as one short line by the start; and in its place, for a form that doesn't say. */
     askedBy(who: string): string;
+    askedByNobody: string;
     who: string;
     why: string;
     contact: string;
@@ -327,6 +328,7 @@ export const FORM_WORDS: FormWords = {
     inside: "Who’s asking, and where your answers go",
     insideAnswers: "Where your answers go",
     askedBy: (who) => `Asked by ${who}`,
+    askedByNobody: "This form doesn’t say who’s asking.",
     who: "Who’s asking",
     why: "Why",
     contact: "Contact",
