@@ -46,12 +46,14 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
   // before it's laid out: a place given while it's being laid out is kept but not drawn.
   const openAtTicked = () => {
     const down = scroller.current?.getVadjustment();
-    if (firstTicked < 0 || !down || !list.current) return;
+    if (firstTicked < 0 || !list.current || !down) return;
     first.current?.grabFocus();
     const [, height] = list.current.measure(Gtk.Orientation.VERTICAL, -1);
     if (height <= LIST_HEIGHT) return;
-    const middle = ((firstTicked + 0.5) / options.length) * height;
-    down.configure(middle - LIST_HEIGHT / 2, 0, height, down.getStepIncrement(), down.getPageIncrement(), LIST_HEIGHT);
+    const top = ((firstTicked + 0.5) / options.length) * height - LIST_HEIGHT / 2;
+    down.configure(top, 0, height, down.getStepIncrement(), down.getPageIncrement(), LIST_HEIGHT);
+    // Set as well, which ends GTK's own glide to what had the keyboard: its top, as nothing in it has a place yet.
+    down.setValue(top);
   };
   return (
     <GtkMenuButton
