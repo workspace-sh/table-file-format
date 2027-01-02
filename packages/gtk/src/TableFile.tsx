@@ -30,6 +30,7 @@ import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
 import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
+import { TableNaming } from "./TableNaming.js";
 import { useUndoToast } from "./useUndoToast.js";
 import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
@@ -414,6 +415,7 @@ function Opened({
         ) : null}
         <ProblemsNotice items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
         {cellItem ? <CellFixBar item={cellItem} onFix={fix} onOpen={(id) => setProblemsOpen({ focus: id })} /> : null}
+        <TableNaming state={state} dispatch={dispatch} />
         {table.indexed ? (
           // A table this large is read through its bundle's index (SPEC section 8), as the table app reads it.
           <IndexedView

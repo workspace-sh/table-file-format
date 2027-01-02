@@ -14,6 +14,7 @@ import { html, css } from "react-strict-dom";
 import { isSheet, newId, newViewId } from "@workspace.sh/table-core";
 import type { Row } from "@workspace.sh/table-core";
 import { asStored, bundleOf, bundleTables, ingestingText, isReview, offeredName, readingText, reviewCallbacks, rowTitleFor, sheetReaders, tableNameOf, undoRedoMenu, viewCallbacks, viewSearches, viewsMenu } from "@workspace.sh/table-app";
+import { TableNaming } from "@workspace.sh/table-app/embed-view";
 import { useUndoToast } from "@workspace.sh/table-app/react";
 import { BodyEditor, CellEditorContext, PageGutter, PageScrollContext, PortalHost, ViewSettings, canInsertAt, pageScrollOver } from "@workspace.sh/table-ui";
 import { LAYOUT_SYMBOLS, type PlaceMeasure } from "@workspace.sh/table-ui/shared";
@@ -367,6 +368,7 @@ export default function TableScreen() {
               </html.button>
             )}
           </html.div>
+          <TableNaming state={state} dispatch={dispatch} />
           {appSettings && <AppSettings onClose={() => setAppSettings(false)} />}
           {state.settingsOpen && (
             <ViewSettings

@@ -189,6 +189,8 @@ export interface AppState {
   departed: Departed | null;
   /** What was just deleted, for the toast that says so and offers Undo (deleted.ts); null once anything else is done to the table. */
   deleted: Deleted | null;
+  /** The table just made, whose name is ready to type over (TableNaming): until it has something in it, or is left. */
+  naming: string | null;
 }
 
 /**
@@ -333,6 +335,8 @@ export type AppAction =
   // Files, and questions
   /** With a `name`, made at once under it; without, its name is asked for. */
   | { type: "create"; making: Making; name?: string }
+  /** What was typed over a new table's name. `done`: with Return, or Escape for the name it had. */
+  | { type: "nameTable"; key: string; title: string; done?: true }
   /** The form on screen saves its answers in another table of its file: `to`, or null for a new one, named after the form. */
   | { type: "moveForm"; to: string | null }
   /** The table on screen: its title asked for. */
@@ -460,6 +464,7 @@ export function initialAppState(input: AppStart): AppState {
     editLog: input.writesHistory ? { ...NO_EDIT_LOG, on: true } : NO_EDIT_LOG,
     departed: null,
     deleted: null,
+    naming: null,
   };
   const target = input.start ? addressTarget(input.start, tables, bundles, "") : null;
   const state = target ? follow(base, target) : base;
@@ -568,6 +573,10 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
       search: place.search ?? "",
       openPage: place.page && rows.some((r) => r.id === place.page) ? place.page : null,
     };
+  }
+  if (next.naming !== null) {
+    const table = next.tables[next.naming];
+    if (!table || next.naming !== next.active || next.sidebar.files || startOf(table, tableNameOf(next.naming)) === null) next = { ...next, naming: null };
   }
   next = withDeparted(prev, next, action);
   next = withDeleted(prev, next, action);
@@ -1315,12 +1324,33 @@ function step(state: AppState, action: AppAction): AppState {
 
     case "create":
       if (action.name !== undefined) return created(state, action.making, action.name);
-      return { ...state, asking: { kind: "name", prompt: namePrompt(action.making, state.bundles), on: { type: "create", making: action.making } } };
+      // Made at once, as "Table 3", and named where it is.
+      if (action.making.kind === "table") {
+        const made = created(state, action.making, nextTableName(state.tables, action.making.bundle));
+        return made === state ? state : { ...made, naming: made.active };
+      }
+      return { ...state, asking: { kind: "name", prompt: namePrompt(), on: { type: "create", making: action.making } } };
     case "moveForm": {
       const view = currentView(state);
       if (view?.layout !== "form" || state.tables[state.active]?.indexed) return state;
       if (action.to !== null) return withFormMoved(state, state.active, view.id, action.to);
       return withFormInNewTable(state, state.active, view.id, nextTableName(state.tables, bundleOf(state.active), view.form?.title || view.name));
+    }
+    case "nameTable": {
+      const title = action.title.trim();
+      const named = title
+        ? edit(
+            state,
+            "Rename Table",
+            (t) =>
+              t.meta.title === title
+                ? t
+                : // A form made in it meanwhile is headed by the table's name, until someone names it.
+                  { ...t, meta: { ...t.meta, title }, views: t.views.map((v) => (v.layout === "form" && v.name === t.meta.title ? { ...v, name: title } : v)) },
+            action.key,
+          )
+        : state;
+      return action.done && named.naming === action.key ? { ...named, naming: null } : named;
     }
     case "renameTable": {
       const table = state.tables[state.active];

@@ -97,6 +97,7 @@ import {
   NameDialog,
   RowPage,
   ViewSettings,
+  TableNaming,
   useUndoToast,
 } from "@workspace.sh/table-gtk";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -242,6 +243,7 @@ function TablePane({
   viewActions,
   onSearch,
   settingsOpen,
+  naming,
   onSettings,
   findRequest,
   navigation,
@@ -283,6 +285,8 @@ function TablePane({
   navigation: ReactNode;
   /** The primary menu, at the header's end. */
   menu: ReactNode;
+  /** A table just made: its name, over it, to type over. */
+  naming: ReactNode;
 }) {
   const { table, view, shown, summary, breadcrumb } = derived;
   // Find in View puts the keyboard in the search box.
@@ -349,6 +353,7 @@ function TablePane({
           {/* A form view has no rows to search. */}
           {viewSearches(derived.view) ? <GtkSearchEntry ref={searchRef} placeholderText="Search rows" sensitive={!building} onSearchChanged={(entry) => onSearch(entry.getText())} /> : null}
         </GtkBox>
+        {naming}
         {building && !showReading ? (
           <AdwStatusPage
             vexpand
@@ -1132,6 +1137,7 @@ export function App({
                 findRequest={findRequest}
                 navigation={navigation}
                 menu={primaryMenu}
+                naming={<TableNaming state={state} dispatch={dispatch} />}
                 source={indexed.source}
                 building={indexed.building ?? (loadingTable ? { done: 0, total: loadingTable.estimate } : null)}
                 reading={indexed.reading ?? loadingRows}

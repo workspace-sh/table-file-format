@@ -455,17 +455,41 @@ test("reset to nothing of the examples still shows a held table", () => {
   assert.equal(s.active, "notes/notes");
 });
 
-test("create asks for a name; a name makes it and shows it, and none makes nothing", () => {
-  const asked = run(start(), { type: "create", making: { kind: "table", bundle: "crm" } });
+test("a new table is made at once, called the next number, and its name is ready to type over", () => {
+  const s = run(start(), { type: "create", making: { kind: "table", bundle: "crm" } });
+  assert.equal(s.asking, null);
+  assert.equal(s.active, "crm/table-4");
+  assert.equal(s.tables[s.active]!.meta.title, "Table 4");
+  assert.equal(s.bundles["crm"]!.tables?.at(-1), "table-4");
+  assert.deepEqual(s.dirty, ["crm"]);
+  assert.equal(s.naming, s.active);
+  // What's typed is its title; its key stays. Nothing typed leaves it "Table 4".
+  const named = run(s, { type: "nameTable", key: s.active, title: " Leads " });
+  assert.equal(named.tables["crm/table-4"]!.meta.title, "Leads");
+  assert.equal(named.naming, s.active, "still there to type in");
+  assert.equal(run(s, { type: "nameTable", key: s.active, title: "  ", done: true }).tables, s.tables);
+  assert.equal(run(named, { type: "nameTable", key: s.active, title: "Leads", done: true }).naming, null);
+  // A form made in it before it was named is headed by the name it's given.
+  const form = run(s, { type: "startAs", layout: "form" }, { type: "nameTable", key: s.active, title: "Sign up" });
+  assert.equal(form.tables[s.active]!.views[0]!.name, "Sign up");
+});
+
+test("a new table's name is there until the table has something in it, or is left", () => {
+  const s = run(start(), { type: "create", making: { kind: "table", bundle: "crm" } });
+  assert.equal(run(s, { type: "startAs", layout: "board" }).naming, s.active, "what it starts as is part of making it");
+  assert.equal(run(s, { type: "addRow", id: "r1" }).naming, null);
+  const left = run(s, { type: "showTable", key: "crm/deals" });
+  assert.equal(left.naming, null);
+  // What was typed is saved as its box goes, which is after the table was left.
+  assert.equal(run(left, { type: "nameTable", key: s.active, title: "Leads" }).tables[s.active]!.meta.title, "Leads");
+  assert.equal(run(s, { type: "create", making: { kind: "table", bundle: "crm" } }).tables["crm/table-5"]!.meta.title, "Table 5");
+});
+
+test("a new file's name is asked for; a blank one, or none, makes nothing", () => {
+  const asked = run(start(), { type: "create", making: { kind: "file" } });
   assert.equal(asked.asking?.kind, "name");
-  assert.equal(asked.asking!.kind === "name" ? asked.asking.prompt.heading : "", "New table in CRM");
   assert.equal(run(asked, { type: "answer", response: "create", text: "  " }).tables, asked.tables);
   assert.equal(run(asked, { type: "answer", response: "cancel", text: "Leads" }).tables, asked.tables);
-  const s = run(asked, { type: "answer", response: "create", text: "Leads" });
-  assert.equal(s.asking, null);
-  assert.equal(s.active, "crm/leads");
-  assert.deepEqual(s.bundles["crm"]!.tables?.at(-1), "leads");
-  assert.deepEqual(s.dirty, ["crm"]);
 });
 
 test("create a file makes a bundle of its own", () => {
@@ -1330,17 +1354,12 @@ test("a new table's one view made something else is called that", () => {
 // A file's tables
 
 test("a table made in a file is shown, last in the file's order, and the file is to write", () => {
-  const s = run(start(), { type: "create", making: { kind: "table", bundle: "crm" } });
-  assert.equal(s.asking?.kind === "name" && s.asking.prompt.heading, "New table in CRM");
-  const made = run(s, { type: "answer", response: "create", text: " Testers " });
+  const made = run(start(), { type: "create", making: { kind: "table", bundle: "crm" }, name: " Testers " });
+  assert.equal(made.naming, null, "named already");
   assert.equal(made.active, "crm/testers");
   assert.equal(made.tables["crm/testers"]!.meta.title, "Testers");
   assert.equal(made.bundles["crm"]!.tables!.at(-1), "testers");
   assert.deepEqual(made.dirty, ["crm"]);
-  // Named by the app where there's no prompt: made at once.
-  const named = run(start(), { type: "create", making: { kind: "table", bundle: "crm" }, name: "Table 9" });
-  assert.equal(named.asking, null);
-  assert.equal(named.tables[named.active]!.meta.title, "Table 9");
 });
 
 test("renaming a table changes its title, never its key, and is undone", () => {

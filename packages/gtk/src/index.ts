@@ -23,3 +23,4 @@ export { LayoutView } from "./LayoutView.js";
 export { EmbeddedContext, useEmbedded, type Embedded } from "./embedded.js";
 export { ChangedElsewhereBar } from "./NotSaved.js";
 export { NameDialog } from "./TableDialogs.js";
+export { TableNaming } from "./TableNaming.js";

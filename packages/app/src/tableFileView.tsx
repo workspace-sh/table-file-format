@@ -38,10 +38,11 @@ import { useFront } from "./useFront";
 import { useIndexedTables } from "./useIndexedTables.ts";
 import { readingText } from "./reading.ts";
 import { reviewCallbacks, viewSearches } from "./appState.ts";
-import { nextTableName, startOf } from "./creating.ts";
+import { startOf } from "./creating.ts";
 import { filteredRows, type FilteredRows } from "./filteredRows.ts";
 import { floodedForm, heldAsAsked, isReview, offeredName, waitingCount } from "./review.ts";
 import { askName, asksNames } from "./askName";
+import { TableNaming } from "./tableNaming.tsx";
 import { problemItems, type ProblemItem } from "./problemWords";
 import { whyNot } from "./whyNot.ts";
 
@@ -54,7 +55,7 @@ export interface TableFileChrome {
   /** The table on screen. */
   table: string;
   showTable: (key: string) => void;
-  /** A new table in the file, its name asked for (or "Table 2" where the platform has no prompt). Absent when it's to look at only. */
+  /** A new table in the file, made at once as "Table 2" and shown, its name over it ready to type over. Absent when it's to look at only. */
   addTable?: () => void;
   /** Changes the title of the table on screen, asked for. Absent when it can't be, or the platform has no prompt. */
   renameTable?: () => void;
@@ -501,7 +502,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
     ...(editsOff
       ? {}
       : {
-          addTable: () => dispatch({ type: "create", making: { kind: "table", bundle }, ...(asksNames ? {} : { name: nextTableName(state.tables, bundle) }) }),
+          addTable: () => dispatch({ type: "create", making: { kind: "table", bundle } }),
           ...(asksNames ? { renameTable: () => dispatch({ type: "renameTable" }) } : {}),
           ...(tables.length > 1 ? { deleteTable: () => dispatch({ type: "deleteTable" }) } : {}),
         }),
@@ -591,6 +592,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
     <DisplaySettingsProvider value={shownDisplay}>
       {chrome?.(file)}
       {onChrome && placed ? <ChromeUp chrome={file} onChrome={onChrome} /> : null}
+      <TableNaming state={state} dispatch={dispatch} />
       <AskedOfViewContext.Provider value={asked}>
       <OptionsInBar.Provider value={optionsInBar === true}>
       <LayoutView

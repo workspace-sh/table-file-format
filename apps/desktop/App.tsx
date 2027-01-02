@@ -128,6 +128,7 @@ import { isSheet } from "@workspace.sh/table-core";
 import { openStore } from "./nativeStore";
 import { checkFs } from "./fsCheck";
 import { LARGE_KEY, OPENED_KEY, reopenFolders, useFolders, type OpenedDocuments } from "./folders";
+import { TableNaming } from "@workspace.sh/table-app/embed-view";
 import { useFolderHistories, useIndexedTables, useSearchBehind, useTableApp, type TableAppAdapter } from "@workspace.sh/table-app/react";
 import { bundleDir, openIndexDatabase, openZip, removeAllFolders, removeFolder } from "./indexHost";
 import { chooseFile, choosePath } from "./panels";
@@ -1217,8 +1218,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
   useEffect(() => {
     if (!__DEV__) return;
     const named = (making: Making, title: string) => {
-      dispatch({ type: "create", making });
-      dispatch({ type: "answer", response: "create", text: title });
+      dispatch({ type: "create", making, name: title });
     };
     (globalThis as { __tableDesktop?: unknown }).__tableDesktop = {
       // Table embeds over the `.table` folders in `folder` (EmbedTest.tsx); null closes it.
@@ -1258,7 +1258,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
         return `opening ${path}`;
       },
       folders: () => stateRef.current.opened,
-      // What the New buttons do once a name is given (the prompt can't be typed into from here).
+      // What the New buttons do under a name of one's own (a prompt can't be typed into from here).
       newTable: (title: string) => {
         named({ kind: "table", bundle: bundleOf(stateRef.current.active) }, title);
         return `made table ${title}`;
@@ -1535,6 +1535,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
               }}
             >
               <PageScrollContext.Provider value={pageScroller.pageScroll}>
+              <TableNaming state={state} dispatch={dispatch} />
               <html.div style={styles.subtitle}>
                 {/* While a large table is read, how far that has got is in the count's place, and nothing is said of its rows yet. */}
                 {indexed.building ? (
