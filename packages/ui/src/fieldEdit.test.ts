@@ -1,7 +1,7 @@
 import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 
-import type { Field } from "@workspace.sh/table-core";
+import { enumOptions, type EnumOption, type Field } from "@workspace.sh/table-core";
 import { tables } from "@workspace.sh/table-fixtures";
 import {
   addableChoices,
@@ -177,6 +177,15 @@ describe("a field's choices, as Field settings changes them", () => {
     assert.equal(movedChoices(choices, 0, -1), choices);
     assert.equal(movedChoices(choices, 2, 3), choices);
   });
+});
+
+test("a choice keeps its icon and its picture as its field's choices are edited, with a label and a colour or without", () => {
+  const field: Field = { name: "where", type: "string", categories: [{ value: "lake", icon: "boat", image: "pictures/lake.jpg" }, { value: "hills", image: "pictures/hills.jpg" }, { value: "sea", icon: "🌊", color: "blue" }, "town"] };
+  // Another choice's label changed, one's colour taken away, one's place moved: each is every choice written back.
+  const [lake, hills, sea, town] = enumOptions(field) as [EnumOption, EnumOption, EnumOption, EnumOption];
+  assert.deepEqual(choicesPatch(field, [lake, hills, sea, choiceLabel(town, "Town")]).categories, [...field.categories!.slice(0, 3), { value: "town", label: "Town" }]);
+  assert.deepEqual(choicesPatch(field, [lake, hills, choiceColour(sea, "none"), town]).categories, [lake, hills, { value: "sea", icon: "🌊" }, "town"]);
+  assert.deepEqual(choicesPatch(field, movedChoices([lake, hills, sea, town], 0, 1)).categories, [hills, lake, sea, "town"]);
 });
 
 test("a new field can be each kind the format makes from a stored type", () => {

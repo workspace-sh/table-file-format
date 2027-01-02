@@ -271,9 +271,9 @@ export const CHOICE_COLOURS: { value: "none" | EnumColor; label: string; color?:
   })),
 ];
 
-/** A field's choices written back, each as `{ value, label?, color? }`, or the bare value when it has neither (SPEC "enum"). */
+/** A field's choices written back, each with everything said of it (its label, colour, icon, picture), or the bare value when nothing is (SPEC "Choices"). */
 export function choicesPatch(field: Field, next: EnumOption[]): Partial<Field> {
-  return categoriesPatch(field, next.map((o) => (o.label || o.color ? o : o.value)));
+  return categoriesPatch(field, next.map((o) => (Object.entries(o).some(([key, said]) => key !== "value" && said !== undefined && said !== "") ? o : o.value)));
 }
 
 /** A choice's label as typed: none when it's empty or the value itself. */
