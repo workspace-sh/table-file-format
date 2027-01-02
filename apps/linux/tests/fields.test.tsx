@@ -164,9 +164,21 @@ describe("fields on Linux", () => {
     expect((await entryRow("Name")).getText()).toBe("spend");
   });
 
+  it("a field nobody names is called the next number, its name chosen to be typed over", async () => {
+    await openTasks();
+    const unnamed = `Field ${(await schemaOnDisk()).fields.length + 1}`;
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" }));
+    const name = (await entryRow("Name")) as Adw.EntryRow;
+    expect(name.getText()).toBe(unnamed);
+    await waitFor(() => expect([...name.getSelectionBounds()]).toEqual([true, 0, unnamed.length]));
+    await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
+    await waitFor(async () => expect((await schemaOnDisk()).fields.at(-1)).toMatchObject({ name: unnamed.toLowerCase().replace(" ", "_"), title: unnamed, type: "string" }));
+  });
+
   it("a field added with a name gets a key from it and is saved", async () => {
     await openTasks();
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" }));
+    await userEvent.clear(await entryRow("Name"));
     await userEvent.type(await entryRow("Name"), "Due soon");
     await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
     await waitFor(async () => {

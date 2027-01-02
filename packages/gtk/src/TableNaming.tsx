@@ -2,7 +2,7 @@
 // "Table 3" already, with its name over it ready to type over.
 
 import * as Gdk from "@gtkx/gi/gdk";
-import type * as Gtk from "@gtkx/gi/gtk";
+import * as Gtk from "@gtkx/gi/gtk";
 import { GtkEntry, GtkEventControllerFocus, GtkEventControllerKey } from "@gtkx/jsx/gtk";
 import { tableNameOf, type AppAction, type AppState } from "@workspace.sh/table-app";
 import { useTyped } from "@workspace.sh/table-ui/shared";
@@ -44,6 +44,7 @@ function NameEntry({ title, name }: { title: string; name: (title: string, done:
         <>
           <GtkEventControllerFocus onLeave={() => !ended.current && save(false)} />
           <GtkEventControllerKey
+            propagationPhase={Gtk.PropagationPhase.CAPTURE}
             onKeyPressed={(keyval) => {
               if (keyval !== Gdk.KEY_Escape) return false;
               ended.current = true;

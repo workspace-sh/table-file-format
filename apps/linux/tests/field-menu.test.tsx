@@ -95,6 +95,7 @@ describe("a column's header menu on Linux", () => {
     await openTasks();
     const before = await fieldsOnDisk();
     (await headerMenu("status")).activateAction("field.insert-right", null);
+    await userEvent.clear(await entryRow("Name"));
     await userEvent.type(await entryRow("Name"), "Due soon");
     await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
     const at = before.indexOf("status");
@@ -105,6 +106,7 @@ describe("a column's header menu on Linux", () => {
     await openTasks();
     const before = await fieldsOnDisk();
     (await headerMenu("status")).activateAction("field.insert-left", null);
+    await userEvent.clear(await entryRow("Name"));
     await userEvent.type(await entryRow("Name"), "Due soon");
     await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
     const at = before.indexOf("status");
@@ -210,6 +212,7 @@ describe("New Field in the main menu on Linux", () => {
     const window = (await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Back" })).getRoot() as unknown as Gtk.ApplicationWindow;
     expect(window.getActionEnabled("new-field")).toBe(true);
     window.activateAction("win.new-field", null);
+    await userEvent.clear(await entryRow("Name"));
     await userEvent.type(await entryRow("Name"), "Due soon");
     await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
     await waitFor(async () => expect((await fieldsOnDisk()).at(-1)).toBe("due_soon"));

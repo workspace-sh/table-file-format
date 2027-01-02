@@ -112,6 +112,17 @@ describe("adding, where the new thing will go", () => {
     await waitFor(() => expect(screen.queryByText("New Card")).toBeNull());
   });
 
+  it("adds a row with nothing in it", async () => {
+    const add = vi.fn(() => "new");
+    await draw({ id: "l", name: "L", layout: "list" } as View, [row(1, "Leeds")], add);
+    await userEvent.click(await screen.findByText("+ New"));
+    const confirm = (await screen.findAllByName("add-row-confirm"))[0] as Gtk.Button;
+    expect(confirm.getSensitive()).toBe(true);
+    await userEvent.click(confirm);
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryAllByName("add-row-confirm")).toHaveLength(0));
+  });
+
   it("asks before dropping what was typed, and adds nothing", async () => {
     const add = vi.fn(() => "new");
     await draw({ id: "l", name: "L", layout: "list" } as View, [row(1, "Leeds")], add);

@@ -292,6 +292,7 @@ describe("a table held in the index on Linux", () => {
       name = rows.find((r) => r.getTitle() === "Name");
       expect(name).toBeDefined();
     });
+    await userEvent.clear(name!);
     await userEvent.type(name!, "Due soon");
     await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
     await screen.findAllByText("Due soon");

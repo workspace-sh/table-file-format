@@ -76,8 +76,8 @@ export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRow
       fill
       title={adding.title}
       cancel={{ label: "Cancel", onPress: cancel }}
-      // Nothing known and nothing typed: there's nothing to add yet.
-      confirm={{ label: "Add", onPress: () => handle.current?.send(), disabled: !typed && Object.keys(adding.initial).length === 0 }}
+      // A row with nothing in it yet is a row: it can be filled in later.
+      confirm={{ label: "Add", onPress: () => handle.current?.send() }}
       dismissible={!typed}
       onDismiss={cancel}
     >

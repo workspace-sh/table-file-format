@@ -37,6 +37,7 @@ import {
   friendlyType,
   newChoice,
   newField,
+  nextFieldName,
   requiredPatch,
   takesChoices,
   useDirection,
@@ -370,13 +371,15 @@ export interface AddFieldProps {
   grid?: Grid;
 }
 
-/** "Add a field": a name, a type, and a formula when it's a formula. */
+/** "Add a field": a name ("Field 3" until one is typed over it), a type, and a formula when it's a formula. */
 export function AddField({ existing, fields, onAdd, onClose, grid }: AddFieldProps) {
   const { formulaSyntax } = useDisplaySettings();
-  const [name, setName] = useState("");
+  const unnamed = nextFieldName(fields);
+  const [name, setName] = useState(unnamed);
+  const nameRow = useRef<Adw.EntryRow | null>(null);
   const [type, setType] = useState<AddableChoice>("string");
   const [formulaDraft, setFormulaDraft] = useState("");
-  const made = newField({ name, type, formula: formulaDraft, existing, fields, grid });
+  const made = newField({ name: name.trim() || unnamed, type, formula: formulaDraft, existing, fields, grid });
   const add = () => {
     if (!made.field) return;
     onAdd(made.field);
@@ -395,8 +398,19 @@ export function AddField({ existing, fields, onAdd, onClose, grid }: AddFieldPro
         }
       >
         <AdwPreferencesPage>
-          <AdwPreferencesGroup description={trimmed && made.key !== trimmed ? `Stored as “${made.key}”` : undefined}>
-            <AdwEntryRow title="Name" text={name} onChanged={(row) => setName(row.getText())} onEntryActivated={add} />
+          <AdwPreferencesGroup description={trimmed && trimmed !== unnamed && made.key !== trimmed ? `Stored as “${made.key}”` : undefined}>
+            <AdwEntryRow
+              ref={nameRow}
+              title="Name"
+              text={unnamed}
+              // All of it chosen, the keyboard in it: what's typed takes its place.
+              onMap={() => {
+                nameRow.current?.grabFocus();
+                nameRow.current?.selectRegion(0, -1);
+              }}
+              onChanged={(row) => setName(row.getText())}
+              onEntryActivated={add}
+            />
             <Combo title="Type" options={addableChoices()} value={type} onChange={(v) => setType(v as AddableChoice)} />
           </AdwPreferencesGroup>
           {type === "formula" ? (
