@@ -58,6 +58,8 @@ export interface TableFileProps {
   within?: string;
   /** The reader's locale, for dates, numbers and which way it reads. The system's, when not given. */
   locale?: string;
+  /** How formulas are written for the reader: `=a + b`, or as the file stores them. As a spreadsheet does, when not given. */
+  formulaSyntax?: "excel" | "stored";
   /**
    * Where to go in the file, from the app: an address as the file's (`…/projects.table#table=tasks&view=v2&row=t3`).
    * Its table and view are shown, its row is selected, and its row's page opens when it has one. Each new `n` goes
@@ -117,6 +119,7 @@ function Opened({
   shown,
   readOnly,
   locale,
+  formulaSyntax,
   at,
   store,
   openIndex,
@@ -141,6 +144,7 @@ function Opened({
   openIndex: (bundleDir: string) => IndexHost;
   readOnly: boolean;
   locale: string | undefined;
+  formulaSyntax: TableFileProps["formulaSyntax"];
   at: TableFileProps["at"];
   onOpenLink: ((address: string) => void) | undefined;
   chooseFile: TableFileProps["chooseFile"];
@@ -160,7 +164,8 @@ function Opened({
       await saveIndexed.current([bundle], tables);
     },
   };
-  const { state, dispatch, saving, flush, front, derived: drawn, display, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
+  const { state, dispatch, saving, flush, front, derived: drawn, display: own, tableName, related, callbacks } = useEmbeddedTable(shown, files, locale, kept);
+  const display = useMemo(() => (formulaSyntax ? { ...own, formulaSyntax } : own), [own, formulaSyntax]);
   useShowsSingleFiles(shown.library);
   // Edits from before it was opened, which still can't be saved: in its folder, and shown, though nothing has been changed here.
   const single = shown.library.singleFiles?.[bundleOf(shown.key)];
@@ -510,7 +515,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, within, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, showPicture, onNavigation, onChanges, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
+export function TableFile({ path, within, readOnly = false, locale, formulaSyntax, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, showPicture, onNavigation, onChanges, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
   const changes = useFileChanges(path, onChanges);
   const [read, setRead] = useState<EmbedRead | null>(null);
   const [reading, setReading] = useState(0);
@@ -528,7 +533,7 @@ export function TableFile({ path, within, readOnly = false, locale, at, store, o
   // Looked for before it was moved here (renamed while open), or read before an edit made where it was came too: read once it has.
   const shown = read?.kind === "shown";
   useEffect(() => onTableArrived((at, edited) => at === resolve(path) && (edited === true || !shown) && setReading((n) => n + 1)), [path, shown]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} {...(within !== undefined ? { within } : {})} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} showPicture={showPicture} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} {...(within !== undefined ? { within } : {})} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} formulaSyntax={formulaSyntax} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} showPicture={showPicture} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (
