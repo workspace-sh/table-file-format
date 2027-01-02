@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ITEM_HEIGHT, MENU_MAX, MENU_PADDING, ROOMY_ITEM_HEIGHT, nearMenu, openedAt, placeMenu } from "./internal/selectMenu.ts";
+import { ITEM_HEIGHT, MENU_MAX, MENU_PADDING, ROOMY_ITEM_HEIGHT, nearMenu, openedAt, placeMenu, revealedAt } from "./internal/selectMenu.ts";
 
 const screen = { width: 1200, height: 800 };
 const button = { top: 100, left: 200, width: 90, height: 28 };
@@ -58,4 +58,33 @@ test("a list opened far down has only the lines there near it, and the first whe
   assert.equal(openedAt(0, ITEM_HEIGHT, MENU_MAX), 0);
   assert.equal(near(0)[0], 0);
   assert.ok(near(0).length < 3 * shown);
+});
+
+test("a list kept beside what it opens from goes where there's more room, never over it, and scrolls in what there is", () => {
+  const many = Array.from({ length: 60 }, (_, i) => `Choice ${i}`);
+  const at = (top: number, height: number, labels = many) => {
+    const cell = { ...button, top };
+    const m = placeMenu(cell, labels, { width: 1200, height }, { beside: true });
+    return { ...m, side: m.top >= cell.top + cell.height ? "below" : m.top + m.height <= cell.top ? "above" : "over", inside: m.top >= 8 && m.top + m.height <= height - 8 };
+  };
+  const shown = ({ side, inside, height }: ReturnType<typeof at>) => [side, inside, height];
+  // Room for a whole menu below; then only above; then for neither, where the taller side is filled.
+  assert.deepEqual(shown(at(100, 800)), ["below", true, MENU_MAX]);
+  assert.deepEqual(shown(at(700, 800)), ["above", true, MENU_MAX]);
+  assert.deepEqual(shown(at(100, 360)), ["below", true, 360 - 8 - 132]);
+  assert.deepEqual(shown(at(250, 360)), ["above", true, 250 - 4 - 8]);
+  // A short one stays below while it fits, however much more there is above.
+  assert.equal(at(700, 800, ["A"]).side, "below");
+  // No room either side: still a line of it, in the window.
+  const tiny = at(20, 60);
+  assert.deepEqual([tiny.inside, tiny.height], [true, ITEM_HEIGHT + 2 * MENU_PADDING]);
+});
+
+test("the keyboard's line is brought whole into view, and a list that shows it already stays where it is", () => {
+  const shown = 10 * ITEM_HEIGHT;
+  const height = shown + 2 * MENU_PADDING;
+  assert.deepEqual([0, 9].map((i) => revealedAt(i, ITEM_HEIGHT, 0, height)), [0, 0]);
+  assert.equal(revealedAt(10, ITEM_HEIGHT, 0, height), ITEM_HEIGHT);
+  assert.equal(revealedAt(4, ITEM_HEIGHT, 5 * ITEM_HEIGHT, height), 4 * ITEM_HEIGHT);
+  assert.equal(revealedAt(59, ITEM_HEIGHT, 0, height), 60 * ITEM_HEIGHT - shown);
 });

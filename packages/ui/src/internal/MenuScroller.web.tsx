@@ -19,5 +19,6 @@ export const MenuScroller = forwardRef<MenuScrollerHandle, MenuScrollerProps>(fu
 });
 
 const styles = css.create({
-  scroller: { height: "100%", overflowY: "auto" },
+  // At its end, the page behind stays where it is.
+  scroller: { height: "100%", overflowY: "auto", overscrollBehavior: "contain" },
 });

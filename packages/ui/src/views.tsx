@@ -53,7 +53,8 @@ import type { ViewProps } from "./viewProps";
 import { choiceDot, choiceOptions } from "./choiceDots";
 import type { LinkedRow } from "./linkedRows";
 import { useLinkedRows } from "./useLinkedRows";
-import { ChoiceMark, markSize } from "./internal/ChoiceMark";
+import { ChoiceMark, MARK_WIDTH, markSize } from "./internal/ChoiceMark";
+import { MenuList, type MenuKeyEvent } from "./internal/MenuList";
 import { cellFormulaText, commitDraft, storedAsTyped, currencySymbolOf, FORMULA_PREFIX, draftOf, ownFormula, ownNote, type CellFormulaEntry, editorKind, inputKind, listFromText, listItems, listText, listToggled, relatesMany, relationOptions, relationToggled, type Commit } from "./cellEdit";
 import { useTyped } from "./typing";
 import { isBlankValue } from "./fieldEdit";
@@ -1837,7 +1838,9 @@ const styles = css.create({
     },
   },
   choiceItem: { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 },
-  choiceCheck: { width: 12, fontSize: 12 },
+  choiceLine: (height: number) => ({ height, width: "100%", boxSizing: "border-box" }),
+  choiceCheck: { flexShrink: 0, width: 12, fontSize: 12 },
+  choiceName: { flexShrink: 1, minWidth: 0, lineClamp: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" },
   relationList: { display: "flex", flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 2 },
   /** Links cut to one line, with a "+N" for the rest; the last one shown is cut short if it must be. */
   relationListOneLine: { flexWrap: "nowrap", overflow: "hidden", alignItems: "center", minWidth: 0 },
@@ -3268,8 +3271,11 @@ function EditableCell({
   );
 }
 
-/** More lines of the list below than a screen holds: a picture past them isn't read, as the list doesn't scroll. */
-const LIST_SCREENFUL = 60;
+/** A line of the list below: a choice's tag, or a linked row's name, and 6 points above and below. */
+const TAG_LINE_HEIGHT = 33;
+const NAME_LINE_HEIGHT = 30;
+/** A tag's own padding, either side of its name. */
+const TAG_PADDING = 20;
 
 /**
  * A list cell (D35). With a choice list it opens a picker of the choices,
@@ -3322,8 +3328,6 @@ function ListCell({
   const [rect, setRect] = useState<AnchorRect | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const anchor = useRef<any>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const optionRefs = useRef<any[]>([]);
   // Where the cell is, measured as the finger comes down, so the picker opens on the tap with nothing to wait for.
   const measuredAtPress = useRef<AnchorRect | null>(null);
   const measureOnPress = () => {
@@ -3344,10 +3348,6 @@ function ListCell({
     // Each request once, as it arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRequest?.n]);
-  // Opened: the first choice has focus, so arrows and Space work at once.
-  useEffect(() => {
-    if (open) optionRefs.current[0]?.focus?.();
-  }, [open]);
   const close = (how: EditEnd) => {
     ended.current = true;
     setOpen(false);
@@ -3371,17 +3371,10 @@ function ListCell({
     },
     ended,
   );
-  // Up and down move between choices; Space or Enter toggles (the
-  // button's own); Escape closes; Tab closes and moves across.
-  const onPickerKey = (e: KeyEventLike) => {
-    const at = optionRefs.current.findIndex((el) => el === e.target);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault?.();
-      const next = Math.max(0, Math.min(options.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
-      optionRefs.current[next]?.focus?.();
-    } else if (e.key === "Escape") {
-      close("done");
-    } else if (e.key === "Tab") {
+  // Space or Enter toggles (the button's own); Escape closes; Tab closes and moves across.
+  const onPickerKey = (e: MenuKeyEvent) => {
+    if (e.key === "Escape") close("done");
+    else if (e.key === "Tab") {
       e.preventDefault?.();
       close(e.shiftKey ? "shift-tab" : "tab");
     }
@@ -3465,46 +3458,46 @@ function ListCell({
   return (
     <>
       {shown}
-      <Portal>
-        <html.div style={styles.rowMenuBackdrop} onClick={() => setOpen(false)} />
-        <html.div
-          role="listbox"
-          aria-multiselectable={true}
-          onKeyDown={onPickerKey}
-          style={[
-            styles.rowMenu,
-            styles.rowMenuAt(
-              (rect?.top ?? 0) + (rect?.height ?? 0) + 4,
-              !hasWindowSize() ? (rect?.left ?? 0) : Math.min(rect?.left ?? 0, window.innerWidth - 200),
-            ),
-          ]}
+      {rect ? (
+        <MenuList
+          anchor={rect}
+          labels={options.map((o) => o.label ?? o.value)}
+          itemHeight={choices ? NAME_LINE_HEIGHT : TAG_LINE_HEIGHT}
+          mark={choices ? MARK_WIDTH[marks] : TAG_PADDING}
+          // The cell stays in sight: it changes with each one ticked.
+          beside
+          // The first one ticked, else the first, so arrows and Space work at once.
+          startAt={Math.max(0, options.findIndex((o) => items.includes(o.value)))}
+          multiple
+          onDismiss={() => setOpen(false)}
+          onKey={onPickerKey}
         >
-          {options.map((o, i) => (
-            <html.button
-              key={o.value}
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              ref={(el: any) => {
-                optionRefs.current[i] = el;
-              }}
-              role="option"
-              aria-selected={items.includes(o.value)}
-              style={[styles.rowMenuItem, styles.choiceItem]}
-              onClick={() => toggle(o.value)}
-            >
-              <html.div style={styles.choiceCheck}>{items.includes(o.value) ? <Icon name="check" size={12} /> : null}</html.div>
-              {/* A relation's rows are named, each with its picture or its colour's dot, not tagged as choices are. */}
-              {choices ? (
-                <>
-                  <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} size={marks} near={i < LIST_SCREENFUL} />
-                  <html.span>{choices[i]!.label}</html.span>
-                </>
-              ) : (
-                <EnumPill pill={pillFor(field, o.value)} />
-              )}
-            </html.button>
-          ))}
-        </html.div>
-      </Portal>
+          {(i, line) => {
+            const o = options[i]!;
+            return (
+              <html.button
+                key={o.value}
+                ref={line.ref}
+                role="option"
+                aria-selected={items.includes(o.value)}
+                style={[styles.rowMenuItem, styles.choiceItem, styles.choiceLine(choices ? NAME_LINE_HEIGHT : TAG_LINE_HEIGHT)]}
+                onClick={() => toggle(o.value)}
+              >
+                <html.div style={styles.choiceCheck}>{items.includes(o.value) ? <Icon name="check" size={12} /> : null}</html.div>
+                {/* A relation's rows are named, each with its picture or its colour's dot, not tagged as choices are. */}
+                {choices ? (
+                  <>
+                    <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} size={marks} near={line.near} />
+                    <html.span style={styles.choiceName}>{choices[i]!.label}</html.span>
+                  </>
+                ) : (
+                  <EnumPill pill={pillFor(field, o.value)} shrinks />
+                )}
+              </html.button>
+            );
+          }}
+        </MenuList>
+      ) : null}
     </>
   );
 }
