@@ -41,13 +41,14 @@ const rows = (name = "one"): Row[] => [{ id: "1", name: "One", photo: `${origin}
 it("asks before fetching, and fetches once the reader agrees", async () => {
   let agreed = false;
   const asked: string[] = [];
+  const places: ({ top: number; left: number; width: number; height: number } | undefined)[] = [];
   await render(
     <LayoutView
       layout="gallery"
       view={view}
       rows={rows()}
       schema={schema}
-      remoteImages={{ mayLoad: () => agreed, ask: async (url) => (asked.push(url), (agreed = true)) }}
+      remoteImages={{ mayLoad: () => agreed, ask: async (url, at) => (asked.push(url), places.push(at), (agreed = true)) }}
     />,
   );
   const label = await screen.findByText("Load One");
@@ -58,6 +59,11 @@ it("asks before fetching, and fetches once the reader agrees", async () => {
   await userEvent.click(place!);
   await waitFor(() => expect(hits).toEqual(["/one.png"]));
   expect(asked).toEqual([`${origin}/one.png`]);
+  // Where it is in the window, to point a popover at.
+  expect(places[0]!.width).toBeGreaterThan(100);
+  expect(places[0]!.height).toBeGreaterThan(100);
+  expect(places[0]!.left).toBeGreaterThanOrEqual(0);
+  expect(places[0]!.top).toBeGreaterThanOrEqual(0);
   await waitFor(() => expect(screen.queryByText("Load One")).toBeNull());
 });
 
