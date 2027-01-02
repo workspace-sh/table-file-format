@@ -34,6 +34,8 @@ function smallPicture(picture: RowPicture): Promise<Gdk.Texture | null> {
   if (!reading) {
     reading = read(url).catch(() => null);
     pictures.set(url, reading);
+    // Not there yet, or the web out of reach: asked for again the next time it's shown.
+    void reading.then((found) => found ?? pictures.delete(url));
   }
   return reading;
 }

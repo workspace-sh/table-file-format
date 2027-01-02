@@ -81,9 +81,9 @@ describe("linked rows on Linux", () => {
   it("several are ticked in a list of their pictures, colours or names, each named by its name alone", async () => {
     await draw(several, ["p0"], places(MIXED));
     await openSeveral();
-    const boxes = await screen.findAllByRole(Gtk.AccessibleRole.CHECKBOX);
+    // Asked at once: with no desktop around it, the list soon closes.
+    const boxes = await screen.findAllByRole(Gtk.AccessibleRole.CHECKBOX, { name: /^Place \d$/ });
     await waitFor(() => expect(boxes.map((b) => markOf(labelsIn(b)[0]!))).toEqual(["picture", "dot", null]));
-    expect(await screen.findByRole(Gtk.AccessibleRole.CHECKBOX, { name: "Place 0" })).toBeDefined();
   });
 
   it("one is picked from a list of them, and the button has the chosen one's", async () => {
@@ -95,6 +95,24 @@ describe("linked rows on Linux", () => {
       expect(down).toBeDefined();
     });
     await waitFor(() => expect(labelsIn(down!).filter((l) => l.getLabel() === "Place 0").map(markOf)).toContain("picture"));
+  });
+
+  it("a picture whose file hasn't arrived yet is there the next time the list is shown", async () => {
+    const late = places([{ photo: "late.svg" }]);
+    const mark = async () => {
+      await openSeveral();
+      const [box] = await screen.findAllByRole(Gtk.AccessibleRole.CHECKBOX);
+      return () => markOf(labelsIn(box!)[0]!);
+    };
+    await draw(several, [], late);
+    const before = await mark();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(before()).toBe("a picture not read");
+    await cleanup();
+    writeFileSync(join(dir, "late.svg"), SVG);
+    await draw(several, [], late);
+    const after = await mark();
+    await waitFor(() => expect(after()).toBe("picture"));
   });
 
   it("a picture on the web is fetched only from a site agreed to, and only once the list is open", async () => {
