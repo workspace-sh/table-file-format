@@ -115,9 +115,9 @@ export interface FieldEditorProps {
   fields: Field[];
   onUpdate: (patch: Partial<Field>) => void;
   onAddChoice: (value: string) => void;
-  /** Remove a choice; rows holding it lose it (the app asks first). Absent: choices can't be removed here. */
+  /** Remove a choice; rows holding it lose it. Absent: choices can't be removed here. */
   onRemoveChoice?: (value: string) => void;
-  /** Delete the field (the app asks first). */
+  /** Delete the field: the app's Undo brings it back. */
   onDelete?: () => void;
   /** Close, putting the field back as it was when the editor opened. Absent: there's no Cancel. */
   onCancel?: () => void;

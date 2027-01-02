@@ -86,7 +86,8 @@ import {
   viewSearches,
   linkedFiles,
 } from "@workspace.sh/table-app";
-import { useIndexedTables, useSearchBehind, useTableApp } from "@workspace.sh/table-app/react";
+import { UndoToastView } from "@workspace.sh/table-app/embed-view";
+import { useIndexedTables, useSearchBehind, useTableApp, useUndoToast } from "@workspace.sh/table-app/react";
 import { FormView } from "@workspace.sh/table-app/form-view";
 import { Sidebar } from "./Sidebar";
 import { FileView } from "./FileView";
@@ -583,6 +584,8 @@ export function App() {
     };
   }, [front]);
 
+  // What was just deleted, or left the view, with Undo.
+  const toast = useUndoToast(state, dispatch);
   // Questions and messages, the browser's way.
   useEffect(() => {
     const asking = state.asking;
@@ -1334,6 +1337,7 @@ export function App() {
           onClose={() => dispatch({ type: "openPage", rowId: null })}
         />
       )}
+      <UndoToastView toast={toast} over="window" above={narrow ? 56 : 0} />
     </html.div>
     </AttachmentsProvider>
     </DisplaySettingsProvider>

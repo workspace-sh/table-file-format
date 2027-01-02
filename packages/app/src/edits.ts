@@ -14,7 +14,6 @@ import { isSheet, newFieldId, renameProblem, renamesInIndex } from "@workspace.s
 import { insertRowAt, sheetDependents } from "@workspace.sh/table-ui/shared";
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
-import { CANCEL, type Confirm } from "./confirm.ts";
 
 /** Apply `edit` to the table at `key` in an app's `bundle/table` map. */
 export function onTable(
@@ -160,19 +159,6 @@ export function rowsHolding(table: ParsedTable, name: string, value: string): nu
   return table.rows.filter((r) => r[name] === value || (Array.isArray(r[name]) && (r[name] as unknown[]).includes(value))).length;
 }
 
-/** Asking before a choice that rows hold is removed; null when none hold it. */
-export function removingChoice(table: ParsedTable, name: string, value: string): Confirm | null {
-  const n = rowsHolding(table, name, value);
-  if (n === 0) return null;
-  const field = table.schema.fields.find((f) => f.name === name);
-  const label = enumLabel(field, value);
-  return {
-    heading: `Remove “${label}”?`,
-    body: `${n} row${n === 1 ? " has" : "s have"} it; ${n === 1 ? "it is" : "they are"} cleared.`,
-    responses: [CANCEL, { id: "remove", label: "Remove", destructive: true }],
-  };
-}
-
 /**
  * Without the field: gone from the schema, from every row, and from every
  * view that names it (its columns, sorts, filters, grouping, widths and
@@ -223,27 +209,9 @@ export function fieldRenameProblem(table: ParsedTable, name: string, to: string)
   return renameProblem(table, name, to);
 }
 
-/** Asking before a field is deleted. */
-export function deletingField(table: ParsedTable, name: string): Confirm {
-  const field = table.schema.fields.find((f) => f.name === name);
-  const used = table.rows.filter((r) => r[name] !== undefined && r[name] !== null && r[name] !== "").length;
-  return {
-    heading: `Delete “${field?.title ?? name}”?`,
-    body: used > 0
-      ? `The field and its value${used === 1 ? "" : "s"} in ${used} row${used === 1 ? "" : "s"} are removed from the file.`
-      : "The field is removed from the file.",
-    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
-  };
-}
-
 function withoutKey<T extends Record<string, unknown>>(obj: T, key: string): T {
   const { [key]: _gone, ...rest } = obj;
   return rest as T;
-}
-
-function enumLabel(field: Field | undefined, value: string): string {
-  const o = (rawChoices(field) ?? []).find((e) => (typeof e === "string" ? e : e.value) === value);
-  return typeof o === "object" && o?.label ? o.label : value;
 }
 
 /** A field one place earlier or later. Unchanged at either end. */
@@ -309,7 +277,7 @@ export function withoutView(table: ParsedTable, viewId: string): ParsedTable {
   return { ...table, views: table.views.filter((v) => v.id !== viewId) };
 }
 
-/** A row as a person would name it: its first text field, else its id. For confirmations. */
+/** A row as a person would name it: its first text field, else its id. */
 export function rowTitleFor(table: ParsedTable, rowId: string): string {
   return rowNameFor(table, rowId) ?? rowId;
 }
@@ -330,102 +298,6 @@ export function rowNameFor(table: ParsedTable, rowId: string): string | null {
 /** How many formulas read view `view` of table `key` by place (D41): none unless it's a Sheet view. */
 export function sheetReaders(tables: Record<string, ParsedTable>, key: string, view: View): number {
   return isSheet(view) ? sheetDependents(bundleTables(tables, bundleOf(key)), tableNameOf(key), view.id).length : 0;
-}
-
-/**
- * What to ask before changing a view's settings, or null when nothing is
- * lost and the change can simply be made. Turning a Sheet view into
- * anything else loses its grid, so formulas that read it by place will
- * show #REF! (D41); the answer to go ahead is `stop`.
- */
-export function viewPatchPrompt(
-  tables: Record<string, ParsedTable>,
-  key: string,
-  view: View,
-  patch: Partial<View>,
-): Confirm | null {
-  if (!isSheet(view) || isSheet({ ...view, ...patch })) return null;
-  const readers = sheetReaders(tables, key, view);
-  if (readers === 0) return null;
-  return {
-    heading: `${readers === 1 ? "A formula reads" : `${readers} formulas read`} this sheet by place and will show #REF!.`,
-    body: "Stop showing it as a sheet?",
-    responses: [CANCEL, { id: "stop", label: "Stop", destructive: true }],
-  };
-}
-
-/**
- * What to ask before deleting a view: the rows stay, only this way of
- * showing them goes; and, for a Sheet view, how many formulas read it by
- * place and will show #REF! (D41). Null when it's the table's last view,
- * which can't be deleted.
- */
-export function deleteViewPrompt(tables: Record<string, ParsedTable>, key: string, view: View): Confirm | null {
-  const table = tables[key];
-  if (!table || table.views.length <= 1) return null;
-  const readers = sheetReaders(tables, key, view);
-  const losing = readers > 0 ? ` ${readers === 1 ? "A formula reads" : `${readers} formulas read`} it by place and will show #REF!.` : "";
-  return {
-    heading: `Delete the view “${view.name}”?`,
-    body: `The rows stay; only this way of showing them goes.${losing}`,
-    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
-  };
-}
-
-/**
- * Deleting a view: what to ask, and which view shows after (the table's
- * first other view). Null when it's the table's last view, which can't be
- * deleted.
- */
-export function deletingView(
-  tables: Record<string, ParsedTable>,
-  key: string,
-  view: View,
-): { prompt: Confirm; nextViewId: string } | null {
-  const prompt = deleteViewPrompt(tables, key, view);
-  const next = tables[key]?.views.find((v) => v.id !== view.id);
-  return prompt && next ? { prompt, nextViewId: next.id } : null;
-}
-
-/**
- * Deleting a row: what to ask (its page goes with it), and whether the
- * page open now is that row's, so the app closes it once the row goes.
- */
-export function deletingRow(table: ParsedTable, rowId: string, openBody: string | null): { prompt: Confirm; closeBody: boolean } {
-  const hasBody = table.bodies?.[rowId] !== undefined;
-  const name = rowNameFor(table, rowId);
-  // The heading names the row as a person knows it; its id, which they don't, is in the body only.
-  return {
-    prompt: {
-      heading: name === null ? "Delete this row?" : `Delete “${name}”?`,
-      // Its id only where nothing else says which row it is.
-      body: `${hasBody ? "The row and its page are removed from the file." : "The row is removed from the file."}${name === null ? `\nRow ID: ${rowId}` : ""}`,
-      responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
-    },
-    closeBody: openBody === rowId,
-  };
-}
-
-/** Several rows at once, from a range of cells selected: one question for them all. */
-export function deletingRows(table: ParsedTable, rowIds: string[]): Confirm {
-  if (rowIds.length === 1) return deletingRow(table, rowIds[0]!, null).prompt;
-  const pages = rowIds.filter((id) => table.bodies?.[id] !== undefined).length;
-  return {
-    heading: `Delete ${rowIds.length} rows?`,
-    body: pages > 0 ? `The rows and ${pages === 1 ? "a page" : `${pages} pages`} are removed from the file.` : "The rows are removed from the file.",
-    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
-  };
-}
-
-/** Several fields at once, from a range of cells selected: one question for them all. */
-export function deletingFields(table: ParsedTable, names: string[]): Confirm {
-  if (names.length === 1) return deletingField(table, names[0]!);
-  const titles = names.map((n) => `“${table.schema.fields.find((f) => f.name === n)?.title ?? n}”`);
-  return {
-    heading: `Delete ${names.length} fields?`,
-    body: `${titles.join(", ")} and their values are removed from the file.`,
-    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
-  };
 }
 
 /**

@@ -24,6 +24,7 @@ import { LAYOUT_LABELS, LAYOUT_SYMBOLS, START_LAYOUTS, type TextFiles, type View
 
 import { bundleOf, bundleTables, tableNameOf } from "./bundles.ts";
 import type { Confirm } from "./confirm.ts";
+import { useUndoToast, type UndoToastShown } from "./useUndoToast.ts";
 import { linkedRowAddress, type EmbeddedTableFiles, type EmbedRead, type EmbedShown } from "./embed.ts";
 import { rowNameFor, rowTitleFor, sheetReaders } from "./edits.ts";
 import { formTables } from "./moveForm.ts";
@@ -98,6 +99,11 @@ export interface TableFileChrome {
   redoName: string | null;
   undo: () => void;
   redo: () => void;
+  /**
+   * What was just deleted, or left the view, to say for a moment beside Undo, in the host's own toast: nothing is
+   * asked before a delete, so a host with no toast has Undo where people look for it. Gone by itself (`ms`).
+   */
+  toast?: UndoToastShown;
   /** Where the table lives, as the .table app's window says it under its title ("Shop (shop.table) › Orders"). */
   breadcrumb: string;
   /** Whether its rows meet its schema, said ("schema valid"), and what that means. */
@@ -124,7 +130,7 @@ export interface TableFileChrome {
   /**
    * While "To review" (a table's held answers) is on screen and can be changed: how many wait, how many
    * rows are selected, and what's done to them, for the host's own bar (a Mac's toolbar, a phone's
-   * bottom bar). Delete asks first, as deleting rows does; both are undone as any edit.
+   * bottom bar). Both are undone as any edit, and Delete is said in `toast`.
    */
   review?: {
     waiting: number;
@@ -450,7 +456,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
     else if (link) onOpenLink?.(link);
   };
 
-  // A question (deleting a row, say) or a message, in the host's own dialog, once each.
+  // A question or a message, in the host's own dialog, once each.
   const asking = state.asking;
   useEffect(() => {
     if (asking?.kind === "confirm") questions(asking.confirm, (response) => dispatch({ type: "answer", response }));
@@ -481,6 +487,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
     if (editing !== null && (!edited || !(opensRows || changesHeld))) setEditing(null);
   }, [editing, edited, opensRows, changesHeld]);
   const filtered = filteredRows(state, derived, dispatch);
+  const toast = useUndoToast(state, dispatch);
   // A form's rows are its answers, which Send adds: what's added to the form itself is a question, in its settings.
   const addQuestion = () => {
     setAskQuestion((n) => n + 1);
@@ -526,6 +533,7 @@ function Opened({ shown, files, readOnly, locale, at, onOpenLink, ask, chrome, o
     redoName: derived.redoName,
     undo: () => dispatch({ type: "undo" }),
     redo: () => dispatch({ type: "redo" }),
+    ...(toast ? { toast } : {}),
     breadcrumb: derived.breadcrumb.text,
     valid: derived.summary.valid,
     standing: derived.summary.standing,

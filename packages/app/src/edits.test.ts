@@ -4,10 +4,6 @@ import assert from "node:assert/strict";
 import type { ParsedTable } from "@workspace.sh/table-core";
 import { tables } from "@workspace.sh/table-fixtures";
 import {
-  deleteViewPrompt,
-  deletingRow,
-  deletingView,
-  viewPatchPrompt,
   onTable,
   rowTitleFor,
   withBody,
@@ -16,8 +12,6 @@ import {
   withField,
   withoutChoice,
   withoutField,
-  removingChoice,
-  deletingField,
   rowsHolding,
   withFieldMoved,
   withFieldPatch,
@@ -115,65 +109,10 @@ test("a row is named by its first text field", () => {
   assert.equal(rowTitleFor(tasks, "missing"), "missing");
 });
 
-test("deleting a view asks first, and warns when formulas read a Sheet view by place", () => {
-  const held = { "household-budget/ledger": ledger, "household-budget/budget": tables["budget"]!, "projects/tasks": tasks };
-  const byDate = ledger.views.find((v) => v.id === "87jkeekgwbfgr")!;
-  const asked = deleteViewPrompt(held, "household-budget/ledger", byDate)!;
-  assert.equal(asked.heading, "Delete the view “By date”?");
-  assert.match(asked.body, /formula.* by place and will show #REF!/);
-  const plain = deleteViewPrompt(held, "projects/tasks", tasks.views[0]!)!;
-  assert.equal(plain.body, "The rows stay; only this way of showing them goes.");
-  assert.equal(deleteViewPrompt({ "projects/tasks": withoutView(tasks, "mufe9nmjruiq5") }, "projects/tasks", tasks.views[0]!), null);
-});
-
-test("a view's delete prompt carries its responses, Cancel first", () => {
-  const asked = deleteViewPrompt({ "projects/tasks": tasks }, "projects/tasks", tasks.views[0]!)!;
-  assert.deepEqual(asked.responses, [{ id: "cancel", label: "Cancel" }, { id: "delete", label: "Delete", destructive: true }]);
-});
-
-test("deleting a view shows the table's first other view after", () => {
-  const held = { "projects/tasks": tasks };
-  const [first, second] = tasks.views;
-  assert.equal(deletingView(held, "projects/tasks", first!)!.nextViewId, second!.id);
-  assert.equal(deletingView(held, "projects/tasks", second!)!.nextViewId, first!.id);
-  assert.equal(deletingView({ "projects/tasks": withoutView(tasks, second!.id) }, "projects/tasks", first!), null);
-});
-
-test("deleting a row names it, says whether its page goes, and closes that page if it's open", () => {
-  const projects = tables["projects"]!;
-  const withDoc = deletingRow(projects, "1h38m5st7rwanz3hyjb6dy8igr", "1h38m5st7rwanz3hyjb6dy8igr");
-  assert.equal(withDoc.prompt.heading, `Delete “${rowTitleFor(projects, "1h38m5st7rwanz3hyjb6dy8igr")}”?`);
-  assert.equal(withDoc.prompt.body, "The row and its page are removed from the file.");
-  assert.equal(withDoc.closeBody, true);
-  const plain = deletingRow(tasks, "ytjc8tj8w8ftnbf9h86s5k9jfk", "1h38m5st7rwanz3hyjb6dy8igr");
-  assert.equal(plain.prompt.body, "The row is removed from the file.");
-  // A row with no text to name it by: the heading doesn't name it by its id.
-  const blank = { ...tasks, rows: [...tasks.rows, { id: "r_blank" }] };
-  assert.equal(deletingRow(blank, "r_blank", null).prompt.heading, "Delete this row?");
-  assert.equal(plain.closeBody, false);
-  assert.equal(deletingRow(tasks, "ytjc8tj8w8ftnbf9h86s5k9jfk", null).closeBody, false);
-  assert.equal(plain.prompt.responses.at(-1)!.destructive, true);
-});
-
-test("turning a Sheet view that formulas read into anything else asks first", () => {
-  const held = { "household-budget/ledger": ledger, "household-budget/budget": tables["budget"]!, "projects/tasks": tasks };
-  const byDate = ledger.views.find((v) => v.id === "87jkeekgwbfgr")!;
-  const asked = viewPatchPrompt(held, "household-budget/ledger", byDate, { coordinates: undefined })!;
-  assert.match(asked.heading, /^(A formula reads|\d+ formulas read) this sheet by place and will show #REF!\.$/);
-  assert.equal(asked.body, "Stop showing it as a sheet?");
-  assert.deepEqual(asked.responses.map((r) => [r.id, r.destructive ?? false]), [["cancel", false], ["stop", true]]);
-  assert.equal(viewPatchPrompt(held, "household-budget/ledger", byDate, { layout: "board" })?.body, "Stop showing it as a sheet?");
-  // Anything that keeps it a sheet, or a sheet nothing reads, or a view that isn't one, just changes.
-  assert.equal(viewPatchPrompt(held, "household-budget/ledger", byDate, { name: "Dated" }), null);
-  assert.equal(viewPatchPrompt(held, "projects/tasks", { ...tasks.views[0]!, coordinates: true }, { coordinates: undefined }), null);
-  assert.equal(viewPatchPrompt(held, "projects/tasks", tasks.views[0]!, { layout: "board" }), null);
-});
-
 test("removing a choice takes it from the field and from every row that held it", () => {
   const companies = tables["companies"]!;
   const held = rowsHolding(companies, "industry", "Design");
   assert.ok(held > 0);
-  assert.ok(removingChoice(companies, "industry", "Design"));
   const without = withoutChoice(companies, "industry", "Design");
   const values = (without.schema.fields.find((f) => f.name === "industry")!.categories ?? []).map((o) => (typeof o === "string" ? o : o.value));
   assert.ok(!values.includes("Design"));
@@ -183,13 +122,10 @@ test("removing a choice takes it from the field and from every row that held it"
   const tagged = companies.rows.find((r) => Array.isArray(r.tags) && (r.tags as string[]).includes("agency") && (r.tags as string[]).length > 1)!;
   const after = withoutChoice(companies, "tags", "agency").rows.find((r) => r.id === tagged.id)!;
   assert.deepEqual(after.tags, (tagged.tags as string[]).filter((t) => t !== "agency"));
-  // A choice nothing holds goes without asking.
-  assert.equal(removingChoice(withChoice(companies, "industry", "Unused"), "industry", "Unused"), null);
 });
 
 test("deleting a field takes it from the schema, every row and every view that names it", () => {
   const companies = tables["companies"]!;
-  assert.match(deletingField(companies, "industry").heading, /Industry/);
   const without = withoutField(companies, "industry");
   assert.ok(!without.schema.fields.some((f) => f.name === "industry"));
   assert.ok(without.rows.every((r) => !("industry" in r)));

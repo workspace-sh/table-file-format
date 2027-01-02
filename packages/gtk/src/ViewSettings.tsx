@@ -361,16 +361,7 @@ function LongerText({ view, section, onChange, files }: { view: View; section: V
   );
 }
 
-export interface GtkViewSettingsProps extends ViewSettingsProps {
-  /**
-   * Bumped when a change the controls made was refused (a question
-   * answered Cancel): a GTK switch or picker keeps what it was set to, so
-   * the layout controls are drawn again from the view.
-   */
-  revision?: number;
-}
-
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
+export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, askQuestion = 0 }: ViewSettingsProps) {
   // What the form tells people: a page of its own, in place of the rest.
   const [aboutOpen, setAboutOpen] = useState(false);
   const { locale } = useDisplaySettings();
@@ -413,7 +404,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
       {/* Changes are made as they're chosen; Cancel puts the view back as it was when this opened. */}
       <AdwToolbarView topBar={<AdwHeaderBar start={onCancel ? <GtkButton label="Cancel" onClicked={() => ((cancelled.current = true), onCancel())} /> : undefined} />}>
         <AdwPreferencesPage>
-          <AdwPreferencesGroup key={revision}>
+          <AdwPreferencesGroup>
             <TypedRow title="Name" text={view.name} cancelled={cancelled} onApply={(name) => onChange({ name })} />
             <Choice
               title="Layout"

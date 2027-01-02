@@ -317,20 +317,12 @@ describe("a table held in the index on Linux", () => {
     const fieldsOnDisk = () => (JSON.parse(readFileSync(join(bundle, "tables", "tasks", "schema.json"), "utf8")) as { fields: { name: string }[] }).fields.map((f) => f.name);
     const assignees = () => rowsOnDisk().filter((r) => r.assignee !== undefined).length;
     expect(assignees()).toBe(ROWS + 8);
-    // Its column header's menu: Delete Field, asked first.
+    // Its column header's menu: Delete Field.
     let overlay: Gtk.Widget | null = (await screen.findAllByText("assignee"))[0]!;
     while (overlay && !(overlay instanceof Gtk.Overlay)) overlay = overlay.getParent();
     let menu: Gtk.MenuButton | undefined;
     for (let c = overlay!.getFirstChild(); c; c = c.getNextSibling()) if (c instanceof Gtk.MenuButton) menu = c;
     menu!.activateAction("field.delete-field", null);
-    // Asked first, and answered Delete. (Its buttons can be laid out late with the whole suite
-    // running, so the answer is given as the dialog gives it, by its response.)
-    let asked: Adw.AlertDialog | undefined;
-    await waitFor(async () => {
-      asked = (await screen.findAllByRole(Gtk.AccessibleRole.ALERT_DIALOG)).find((w) => w instanceof Adw.AlertDialog) as Adw.AlertDialog | undefined;
-      expect(asked?.getHeading()).toBe("Delete “assignee”?");
-    }, { timeout: 15000 });
-    asked!.emit("response", "delete");
     await waitFor(() => expect(fieldsOnDisk()).not.toContain("assignee"), { timeout: 10000 });
     await waitFor(() => expect(assignees()).toBe(0), { timeout: 20000 });
     // Undone: back where it was, its values in the file again, not one of them lost.

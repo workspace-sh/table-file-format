@@ -8,7 +8,6 @@
 
 import { enumOptions, HELD_FIELDS, heldEntries, heldTable, type EnumColor, type EnumOption, type Field, type ParsedTable, type Row, type View } from "@workspace.sh/table-core";
 
-import { CANCEL, type Confirm } from "./confirm.ts";
 
 /** The id of the view offered to a table with held answers and no view of its own for them. */
 export const REVIEW_VIEW_ID = "to-review";
@@ -202,29 +201,6 @@ export const addingName = (n: number): string => (n === 1 ? "Add to Table" : `Ad
 
 /** What deleting `n` answers is called. */
 export const deletingName = (n: number): string => (n === 1 ? "Delete Answer" : "Delete Answers");
-
-/** The question before answers are deleted: as deleting rows asks it, and undone the same way. */
-export function deletingHeld(table: ParsedTable, ids: readonly string[]): Confirm {
-  const n = ids.length;
-  const shown = reviewTable(table);
-  const row = n === 1 ? shown.rows.find((r) => r.id === ids[0]) : undefined;
-  const title = row ? titleOf(table, row) : null;
-  return {
-    heading: n === 1 ? (title ? `Delete “${title}”?` : "Delete this answer?") : `Delete ${n.toLocaleString("en")} answers?`,
-    body: n === 1 ? "The answer is deleted, and not added to the table." : "The answers are deleted, and not added to the table.",
-    responses: [CANCEL, { id: "delete", label: "Delete", destructive: true }],
-  };
-}
-
-/** An answer as a person knows it: the first of the table's text fields it fills. */
-function titleOf(table: ParsedTable, row: Row): string | null {
-  for (const f of table.schema.fields) {
-    if (f.type !== "string") continue;
-    const v = row[f.name];
-    if (typeof v === "string" && v.trim() !== "") return v.trim().length > 60 ? `${v.trim().slice(0, 59)}…` : v.trim();
-  }
-  return null;
-}
 
 /** The table with `view` among its own: a held view offered but not saved is saved as it's first changed. */
 export function withOffered(table: ParsedTable, view: View | undefined): ParsedTable {

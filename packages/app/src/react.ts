@@ -511,7 +511,7 @@ export function useSearchBehind(state: AppState): AppState {
 
 export { useIndexedTables, type IndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
 export { useFolderHistories, type FolderHistories } from "./useFolderHistories.ts";
-export { DEPARTED_TOAST_MS, useDepartedToast, type DepartedToast } from "./useDepartedToast.ts";
+export { useUndoToast, type UndoToastShown } from "./useUndoToast.ts";
 
 /** What was told of a file's changes since the state being written was drawn: a write of that has them too, or it would take them back. */
 class ToldSince {

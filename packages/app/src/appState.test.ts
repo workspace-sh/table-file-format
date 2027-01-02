@@ -5,7 +5,9 @@ import { checkStamp, type BundleMeta, type IndexCheck, type ParsedTable } from "
 import { bundles as fixtures } from "@workspace.sh/table-fixtures";
 
 import { derive, initialAppState, isEditable, tableApp, viewCallbacks, viewIdOf, type AppAction, type AppState } from "./appState.ts";
-import { fromBundle } from "./bundles.ts";
+import { bundleOf, fromBundle } from "./bundles.ts";
+import { attachedNames } from "./droppedAttachments.ts";
+import { undoToast } from "./undoToast.ts";
 import { filteredRows } from "./filteredRows.ts";
 import { namedForLayout, newView, withNewFile } from "./creating.ts";
 import { viewAddress } from "./history.ts";
@@ -192,7 +194,7 @@ test("history: back with nowhere to go changes nothing", () => {
 
 test("history: back skips a view deleted since, and opens again the page it was left with", () => {
   let s = run(start(), { type: "showTable", key: "crm/deals" }, { type: "openPage", rowId: "jddy8scd44w9r1kqur3j4meoii" }, { type: "showTable", key: "projects/projects" });
-  s = run(s, { type: "addView", id: "gone" }, { type: "deleteView" }, { type: "answer", response: "delete" });
+  s = run(s, { type: "addView", id: "gone" }, { type: "deleteView" });
   assert.equal(viewOf(s), "juycicwios88m");
   s = run(s, { type: "back" });
   assert.equal(s.active, "crm/deals");
@@ -317,66 +319,103 @@ test("a page open closes when another table shows, even one with a row of the sa
   assert.equal(back.openPage, "wexwuo344aoowkqiieeb8fk56z", "the page this table was left with, not the other table's row of the same id");
 });
 
-test("deleteRow asks first; cancel keeps the row, delete removes it and closes its page", () => {
-  const asked = run(start(), { type: "openPage", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" });
-  assert.equal(asked.asking?.kind, "confirm");
-  assert.match(asked.asking!.kind === "confirm" ? asked.asking.confirm.body : "", /page/);
-  assert.ok(rowIds(asked).includes("ryumw55g4nqi7ytmzrudb7fyru"), "nothing changes before the answer");
-  const kept = run(asked, { type: "answer", response: "cancel" });
-  assert.equal(kept.asking, null);
-  assert.ok(rowIds(kept).includes("ryumw55g4nqi7ytmzrudb7fyru"));
-  assert.deepEqual(kept.dirty, []);
-  const gone = run(asked, { type: "answer", response: "delete" });
+test("deleteRow deletes it at once, with its page, and closes the page", () => {
+  const gone = run(start(), { type: "openPage", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" });
   assert.equal(gone.asking, null);
   assert.ok(!rowIds(gone).includes("ryumw55g4nqi7ytmzrudb7fyru"));
   assert.equal(gone.openPage, null);
   assert.deepEqual(gone.dirty, ["projects"]);
+  assert.equal(run(gone, { type: "deleteRow", rowId: "nobody" }), gone);
 });
 
 test("deleteRow leaves another row's page open", () => {
-  const s = run(start(), { type: "openPage", rowId: "jqujockyrs4yw6k6uue9h97tp1" }, { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, { type: "answer", response: "delete" });
+  const s = run(start(), { type: "openPage", rowId: "jqujockyrs4yw6k6uue9h97tp1" }, { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" });
   assert.equal(s.openPage, "jqujockyrs4yw6k6uue9h97tp1");
 });
 
-test("deleteRows asks once for them all, and one undo puts them all back", () => {
-  const ids = ["ryumw55g4nqi7ytmzrudb7fyru", "xsdxifzn73ohismzm8q5uri8fe"];
-  const asked = run(start(), { type: "deleteRows", rowIds: ids });
-  assert.equal(asked.asking?.kind, "confirm");
-  assert.match(asked.asking!.kind === "confirm" ? asked.asking.confirm.heading : "", /Delete 2 rows\?/);
-  assert.ok(ids.every((id) => rowIds(asked).includes(id)), "nothing changes before the answer");
-  const gone = run(asked, { type: "answer", response: "delete" });
-  assert.ok(ids.every((id) => !rowIds(gone).includes(id)));
-  const back = run(gone, { type: "undo" });
-  assert.ok(ids.every((id) => rowIds(back).includes(id)));
-});
-
-test("deleteFields asks once, naming them, and removes every one", () => {
-  const table = start().tables[start().active]!;
-  const names = table.schema.fields.slice(-2).map((f) => f.name);
-  const asked = run(start(), { type: "deleteFields", names });
-  assert.match(asked.asking?.kind === "confirm" ? asked.asking.confirm.heading : "", /Delete 2 fields\?/);
-  const gone = run(asked, { type: "answer", response: "delete" });
-  const left = gone.tables[gone.active]!.schema.fields.map((f) => f.name);
-  assert.ok(names.every((n) => !left.includes(n)));
-});
-
 test("an answer that isn't one of the question's responses does nothing", () => {
-  const asked = run(start(), { type: "deleteRow", rowId: "xsdxifzn73ohismzm8q5uri8fe" });
+  const before = run(start(), { type: "showTable", key: "crm/deals" });
+  const asked = run(before, { type: "deleteTable" });
   const s = run(asked, { type: "answer", response: "reset" });
   assert.equal(s.asking, null);
-  assert.ok(rowIds(s).includes("xsdxifzn73ohismzm8q5uri8fe"));
+  assert.equal(s.tables, before.tables);
   assert.equal(tableApp(start(), { type: "answer", response: "delete" }).asking, null);
 });
 
-test("deleteView asks first, then shows the table's next view", () => {
-  const asked = run(start(), { type: "showView", key: "crm/deals", viewId: "6wfiqak18zfgo" }, { type: "deleteView" });
-  assert.equal(asked.asking?.kind, "confirm");
-  assert.ok(asked.tables["crm/deals"]!.views.some((v) => v.id === "6wfiqak18zfgo"));
-  const s = run(asked, { type: "answer", response: "delete" });
-  assert.ok(!s.tables["crm/deals"]!.views.some((v) => v.id === "6wfiqak18zfgo"));
-  assert.equal(viewOf(s), "6dc54nqbzhf64");
-  assert.equal(s.viewIds["crm/deals"], "6dc54nqbzhf64", "no table is left pointing at a view that's gone");
-  assert.deepEqual(s.dirty, ["crm"]);
+// What a delete says, and that Undo puts back exactly what was there: the whole table as it was, its rows' values,
+// pages, notes, formulas and the files they name among it.
+const deletes: { what: string; key: string; view?: string; action: AppAction; says: RegExp; undoName: string; gone: (t: ParsedTable) => boolean }[] = [
+  { what: "a row and its page", key: "projects/projects", action: { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, says: /^“.+” deleted$/, undoName: "Delete Row", gone: (t) => t.bodies!["ryumw55g4nqi7ytmzrudb7fyru"] === undefined },
+  { what: "rows", key: "projects/projects", action: { type: "deleteRows", rowIds: ["ryumw55g4nqi7ytmzrudb7fyru", "xsdxifzn73ohismzm8q5uri8fe"] }, says: /^2 rows deleted$/, undoName: "Delete Rows", gone: (t) => !t.rows.some((r) => r.id === "xsdxifzn73ohismzm8q5uri8fe") },
+  { what: "a row with a file attached", key: "crm/companies", action: { type: "deleteRow", rowId: "wexwuo344aoowkqiieeb8fk56z" }, says: /^“Atlas Freight” deleted$/, undoName: "Delete Row", gone: (t) => !attachedNames(t)!.has("co-atlas.svg") },
+  { what: "a field and its values", key: "crm/companies", action: { type: "deleteField", name: "logo" }, says: /^“Logo” deleted$/, undoName: "Delete Field", gone: (t) => attachedNames(t)!.size === 0 && t.views.every((v) => v.gallery_field === undefined) },
+  { what: "fields", key: "crm/companies", action: { type: "deleteFields", names: ["industry", "tags"] }, says: /^2 fields deleted$/, undoName: "Delete Fields", gone: (t) => t.rows.every((r) => !("industry" in r) && !("tags" in r)) },
+  { what: "a choice, and what had it", key: "crm/companies", action: { type: "removeChoice", name: "industry", value: "Design" }, says: /^“Design” removed, and cleared from \d+ rows?$/, undoName: "Remove Choice", gone: (t) => t.rows.every((r) => r["industry"] !== "Design") },
+  { what: "a view", key: "crm/deals", view: "6wfiqak18zfgo", action: { type: "deleteView" }, says: /^“.+” deleted$/, undoName: "Delete View", gone: (t) => !t.views.some((v) => v.id === "6wfiqak18zfgo") },
+  { what: "a page", key: "projects/projects", action: { type: "updateBody", rowId: "ryumw55g4nqi7ytmzrudb7fyru", content: "" }, says: /^Page deleted$/, undoName: "Delete Page", gone: (t) => !("ryumw55g4nqi7ytmzrudb7fyru" in t.bodies!) },
+  { what: "a sheet that formulas read", key: "household-budget/ledger", view: "87jkeekgwbfgr", action: { type: "updateView", patch: { coordinates: undefined } }, says: /^(1 formula now shows|\d+ formulas now show) #REF!$/, undoName: "Change View", gone: (t) => t.views[0]!.coordinates === undefined },
+  { what: "the view they read", key: "household-budget/ledger", view: "87jkeekgwbfgr", action: { type: "deleteView" }, says: /^“By date” deleted\. .+ now shows? #REF!$/, undoName: "Delete View", gone: (t) => !t.views.some((v) => v.id === "87jkeekgwbfgr") },
+];
+for (const { what, key, view, action, says, undoName, gone } of deletes)
+  test(`deleted at once, said, and undone whole: ${what}`, () => {
+    const before = run(start(), { type: "showTable", key }, ...(view ? [{ type: "showView", key, viewId: view } as const] : []));
+    const s = run(before, action);
+    assert.equal(s.asking, null);
+    assert.ok(gone(s.tables[key]!), "gone");
+    assert.match(undoToast(s)!.label, says);
+    assert.equal(derive(s).undoName, undoName);
+    const back = run(s, undoToast(s)!.undo);
+    assert.deepEqual(back.tables[key], before.tables[key]);
+    assert.deepEqual(back.dirty, [bundleOf(key)], "to be written again");
+    assert.equal(undoToast(back), null);
+  });
+
+test("what was deleted is said while Undo would take it back: until anything else is done to the table, or another shows", () => {
+  const s = run(start(), { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" });
+  assert.ok(undoToast(s));
+  assert.ok(undoToast(run(s, { type: "search", text: "x" })), "looking isn't an edit");
+  assert.equal(undoToast(run(s, { type: "updateRow", rowId: "xsdxifzn73ohismzm8q5uri8fe", field: "name", value: "A" })), null);
+  assert.equal(undoToast(run(s, { type: "showTable", key: "crm/deals" })), null);
+  assert.equal(undoToast(run(s, { type: "departedDone" })), null);
+  // One after another: each is said, its time started again, and Undo takes them back one at a time.
+  const two = run(s, { type: "deleteRow", rowId: "xsdxifzn73ohismzm8q5uri8fe" });
+  assert.notEqual(undoToast(two)!.n, undoToast(s)!.n);
+  assert.ok(rowIds(run(two, undoToast(two)!.undo)).includes("xsdxifzn73ohismzm8q5uri8fe"));
+  // A row with no name isn't called by its id.
+  assert.equal(undoToast(run(start(), { type: "addRow", id: "blank" }, { type: "deleteRow", rowId: "blank" }))!.label, "Row deleted");
+});
+
+test("a page typed in and then emptied: Undo brings back what was typed, not only what was there before", () => {
+  const rowId = "ryumw55g4nqi7ytmzrudb7fyru";
+  const typed = run(start(), { type: "openPage", rowId }, { type: "updateBody", rowId, content: "Typed for an hour" });
+  const gone = run(typed, { type: "updateBody", rowId, content: "" }, { type: "openPage", rowId: null });
+  assert.equal(run(gone, { type: "undo" }).tables[gone.active]!.bodies![rowId], "Typed for an hour");
+});
+
+test("a field's settings cancelled after a choice was removed: the choice is back, and in the rows that had it", () => {
+  const before = run(start(), { type: "showTable", key: "crm/companies" });
+  const t = before.tables["crm/companies"]!;
+  const s = run(before, { type: "updateField", name: "industry", patch: { title: "Trade" } }, { type: "removeChoice", name: "industry", value: "Design" }, { type: "restoreSchema", schema: t.schema });
+  assert.deepEqual(s.tables["crm/companies"]!.schema, t.schema);
+  assert.deepEqual(s.tables["crm/companies"]!.rows, t.rows);
+});
+
+test("a change made elsewhere after a delete: Undo brings the row back and keeps the change", () => {
+  const key = "crm/companies";
+  const [first, second] = ["znqnjiyryfpbdjfb57fzm6119k", "wexwuo344aoowkqiieeb8fk56z"];
+  const before = run(start(), { type: "showTable", key }, { type: "deleteRow", rowId: second });
+  const elsewhere = (to: string): AppAction => ({ type: "changesApplied", bundle: "crm", changes: [{ op: "set", table: "companies", row: first, field: "name", to }, { op: "set", table: "contacts", row: "nobody", field: "name", to }] });
+  const s = run(before, elsewhere("Changed"), elsewhere("Changed again"));
+  assert.match(undoToast(s)!.label, /^“Atlas Freight” deleted$/);
+  const back = run(s, { type: "undo" }).tables[key]!;
+  const was = start().tables[key]!;
+  assert.deepEqual(back.rows, was.rows.map((r) => (r.id === first ? { ...r, name: "Changed again" } : r)));
+  // Redone, and undone again, with another change between.
+  const again = run(s, { type: "undo" }, { type: "redo" }, elsewhere("And again"), { type: "undo" }).tables[key]!;
+  assert.deepEqual(again.rows.map((r) => r["name"]), back.rows.map((r) => (r.id === first ? "And again" : r["name"])));
+  // A field renamed changed other tables too: what's from there back is let go, as it would undo the other side's.
+  const renamed = run(start(), { type: "showTable", key }, { type: "renameField", name: "name", to: "company_name" }, { type: "deleteRow", rowId: second }, elsewhere("x"));
+  assert.equal(renamed.undo[key]!.past.length, renamed.undo[key]!.past.filter((u) => !("others" in u)).length);
 });
 
 test("deleteView of a table's last view asks nothing and does nothing", () => {
@@ -389,16 +428,6 @@ test("updateView: most changes are made at once", () => {
   assert.equal(s.asking, null);
   assert.equal(s.tables["projects/projects"]!.views[0]!.name, "Everything");
   assert.deepEqual(s.dirty, ["projects"]);
-});
-
-test("updateView: turning off a sheet that formulas read asks first, and stop makes the change", () => {
-  const asked = run(start(), { type: "showView", key: "household-budget/ledger", viewId: "87jkeekgwbfgr" }, { type: "updateView", patch: { coordinates: undefined } });
-  assert.equal(asked.asking?.kind, "confirm");
-  assert.equal(asked.tables["household-budget/ledger"]!.views[0]!.coordinates, true);
-  assert.equal(run(asked, { type: "answer", response: "cancel" }).tables["household-budget/ledger"]!.views[0]!.coordinates, true);
-  const s = run(asked, { type: "answer", response: "stop" });
-  assert.equal(s.tables["household-budget/ledger"]!.views[0]!.coordinates, undefined);
-  assert.deepEqual(s.dirty, ["household-budget"]);
 });
 
 test("reset asks first; reset brings the examples back, keeping folders opened from disk", () => {
@@ -742,12 +771,15 @@ test("edits to an indexed table's rows are queued for the index, in order, and i
   assert.equal(s.dirty.includes("projects") && s.indexWork.length === 0, false);
 });
 
-test("deleting an indexed table's row asks first, then queues it", () => {
-  const asked = run(indexedStart(), { type: "deleteRow", rowId: "4csppbyqkcmq3kf4y7zbxeeumg" });
-  assert.equal(asked.asking?.kind, "confirm");
-  assert.deepEqual(asked.indexWork, []);
-  const s = run(asked, { type: "answer", response: "delete" });
+test("deleting an indexed table's row queues it, and says so once Undo can bring it back", () => {
+  const key = indexedStart().active;
+  const s = run(indexedStart(), { type: "deleteRow", rowId: "4csppbyqkcmq3kf4y7zbxeeumg" });
+  assert.equal(s.asking, null);
   assert.deepEqual(s.indexWork.map(({ kind, rowId }) => [kind, rowId]), [["remove", "4csppbyqkcmq3kf4y7zbxeeumg"]]);
+  assert.equal(undoToast(s), null);
+  const made = run(s, { type: "indexed", key, count: 16, done: 1, back: { 1: { kind: "restore", rowId: "4csppbyqkcmq3kf4y7zbxeeumg", row: { id: "4csppbyqkcmq3kf4y7zbxeeumg" }, at: 3 } } });
+  assert.equal(undoToast(made)!.label, "Row deleted");
+  assert.equal(run(made, undoToast(made)!.undo).indexWork.at(-1)!.kind, "restore");
 });
 
 test("once the app has made them, the edits leave the queue and the table is to be written", () => {
@@ -871,7 +903,6 @@ test("undo: fields, views and a deleted row come back", () => {
     { type: "addField", field: { name: "extra", type: "string" } },
     { type: "updateView", patch: { title: "Renamed view" } },
     { type: "deleteRow", rowId: rowIds(before)[0]! },
-    { type: "answer", response: "delete" },
   );
   assert.equal(rowIds(s).length, rowIds(before).length - 1);
   const row = run(s, { type: "undo" });
@@ -980,7 +1011,7 @@ test("undo on an indexed table: a row added is removed, and a row removed comes 
   assert.deepEqual(workOf(run(added, { type: "undo" })).at(-1), { kind: "remove", rowId: "p-new" });
 
   const paged = run(indexedStart(), { type: "updateBody", rowId: "4csppbyqkcmq3kf4y7zbxeeumg", content: "# Its page" }, { type: "indexed", key, count: 17, done: 1 });
-  const removed = run(paged, { type: "deleteRow", rowId: "4csppbyqkcmq3kf4y7zbxeeumg" }, { type: "answer", response: "delete" });
+  const removed = run(paged, { type: "deleteRow", rowId: "4csppbyqkcmq3kf4y7zbxeeumg" });
   assert.equal(removed.tables[key]!.bodies?.["4csppbyqkcmq3kf4y7zbxeeumg"], undefined);
   const row = { id: "4csppbyqkcmq3kf4y7zbxeeumg", name: "Third" };
   // The queue was empty, so the count starts again: the removal is the first edit in it.
@@ -1098,7 +1129,7 @@ test("a card dropped on a board is one step: undo puts back its column and the v
 test("undo names: each kind of edit has its own", () => {
   const named = (...actions: AppAction[]) => derive(run(start(), ...actions)).undoName;
   const first = rowIds(start())[0]!;
-  assert.equal(named({ type: "deleteRow", rowId: first }, { type: "answer", response: "delete" }), "Delete Row");
+  assert.equal(named({ type: "deleteRow", rowId: first }), "Delete Row");
   assert.equal(named({ type: "updateBody", rowId: first, content: "# Page" }), "Edit Page");
   assert.equal(named({ type: "addField", field: { name: "extra", type: "string" } }), "Add Field");
   assert.equal(named({ type: "addField", field: { name: "extra", type: "string" } }, { type: "updateField", name: "extra", patch: { title: "Extra" } }), "Rename Field");
@@ -1121,7 +1152,7 @@ test("undo names on an indexed table: its rows' edits are named as any are", () 
   assert.equal(derive(titled).undoName, "Edit the name");
   assert.equal(derive(run(indexedStart(), { type: "addRow", id: "p-new" })).undoName, "Add Row");
   assert.equal(derive(run(indexedStart(), { type: "updateBody", rowId: "xsdxifzn73ohismzm8q5uri8fe", content: "a" })).undoName, "Edit Page");
-  const removed = run(indexedStart(), { type: "deleteRow", rowId: "4csppbyqkcmq3kf4y7zbxeeumg" }, { type: "answer", response: "delete" });
+  const removed = run(indexedStart(), { type: "deleteRow", rowId: "4csppbyqkcmq3kf4y7zbxeeumg" });
   assert.equal(derive(removed).undoName, "Delete Row");
   const heard = run(removed, { type: "indexed", key, count: 16, done: 1, back: { 1: { kind: "restore", rowId: "4csppbyqkcmq3kf4y7zbxeeumg", row: { id: "4csppbyqkcmq3kf4y7zbxeeumg" }, at: 3 } } });
   assert.equal(derive(run(heard, { type: "undo" })).redoName, "Delete Row");
@@ -1132,7 +1163,7 @@ test("undo on an indexed table: a change of fields is a step, and a field delete
   const key = before.active;
   const fields = (s: AppState) => s.tables[key]!.schema.fields.map((f) => f.name);
   const gone = fields(before)[1]!;
-  const deleted = run(before, { type: "deleteField", name: gone }, { type: "answer", response: "delete" });
+  const deleted = run(before, { type: "deleteField", name: gone });
   assert.equal(fields(deleted).includes(gone), false);
   assert.equal(derive(deleted).canUndo, true, "a step to undo");
   // Undone: the field is back where it was, and the index is to restore its values.

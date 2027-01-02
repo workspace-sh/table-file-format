@@ -14,7 +14,7 @@ import { html, css } from "react-strict-dom";
 import { isSheet, newId, newViewId } from "@workspace.sh/table-core";
 import type { Row } from "@workspace.sh/table-core";
 import { asStored, bundleOf, bundleTables, ingestingText, isReview, offeredName, readingText, reviewCallbacks, rowTitleFor, sheetReaders, tableNameOf, undoRedoMenu, viewCallbacks, viewSearches, viewsMenu } from "@workspace.sh/table-app";
-import { useDepartedToast } from "@workspace.sh/table-app/react";
+import { useUndoToast } from "@workspace.sh/table-app/react";
 import { BodyEditor, CellEditorContext, PageGutter, PageScrollContext, PortalHost, ViewSettings, canInsertAt, pageScrollOver } from "@workspace.sh/table-ui";
 import { LAYOUT_SYMBOLS, type PlaceMeasure } from "@workspace.sh/table-ui/shared";
 import { GlassBar } from "@workspace.sh/glass-bar";
@@ -112,8 +112,8 @@ export default function TableScreen() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoring?.n]);
-  // Rows an edit took out of the view: said above the bar, with Undo (#598).
-  const toast = useDepartedToast(app?.state, app?.dispatch);
+  // Rows an edit took out of the view (#598), and what was deleted: said above the bar, with Undo.
+  const toast = useUndoToast(app?.state, app?.dispatch);
   const glass = useGlassEditor({
     onScrollBy: (dy) => scroller.current?.scrollTo({ y: scrollY.current + dy, animated: true }),
     query: search ?? "",

@@ -80,12 +80,12 @@ describe("a card's menu on Linux", () => {
     await waitFor(() => expect(screen.queryAllByText(title)).toEqual([]));
   });
 
-  it("deletes the row it's over, once asked", async () => {
+  it("deletes the row it's over, and says so", async () => {
     await open("gallery");
     const button = await menuOf("Search v2");
     await rightClick(button);
     await act(() => void button.activateAction("row.delete", null));
-    expect(await screen.findByText(/Search v2”/)).toBeTruthy();
+    expect(await screen.findByText("“Search v2” deleted")).toBeTruthy();
   });
 
   it("opens from the keyboard, with the card chosen", async () => {

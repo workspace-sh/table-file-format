@@ -7,7 +7,7 @@
 // `asking` and `telling` its own way, and writes the bundles in `dirty`.
 
 import { applyChanges, applyFixes, type BundleChange, type Fix, type IndexCheck, type ParsedBundle } from "@workspace.sh/table-core";
-import { agreedWording, type AgreedWording, coordinateOf, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
+import { agreedWording, type AgreedWording, coordinateOf, enumValues, formQuestionList, isSheet, mergeOfRange, mergeOver, renameField, textDirection, withMerge, type Address, type BundleMeta, type Field, type ParsedTable, type Row, type TableSchema, type UnreadLine, type ValidationError, type View, type ViewLayout } from "@workspace.sh/table-core";
 import { columnToAdd, canInsertAt, visibleFields, type DisplaySettingKind, type DisplaySettings, type ViewProps } from "@workspace.sh/table-ui/shared";
 
 import { arrange, arrangedView, isArranged, reset as resetArrangement, savingForEveryone, type Arrangement, type Arrangements, showingAll } from "./arrangements.ts";
@@ -20,17 +20,11 @@ import { namedForLayout, creating, deletingTable, isDeletedWhole, namePrompt, ne
 import { viewerLocale, viewerOrder, withDisplayChoice } from "./displaySettings.ts";
 import {
   bumpSchemaVersion,
-  deletingField,
-  deletingFields,
   fieldRenameProblem,
-  deletingRow,
-  deletingRows,
-  deletingView,
-  removingChoice,
   withoutChoice,
   withoutField,
   onTable,
-  viewPatchPrompt,
+  sheetReaders,
   withBody,
   withCell,
   withCellFormula,
@@ -49,6 +43,7 @@ import {
   type FieldPlace,
 } from "./edits.ts";
 import { afterCellEdit, departedCount, type Departed } from "./departed.ts";
+import { deletedAnswers, deletedChoice, deletedFields, deletedPage, deletedRows, deletedView, sheetStopped, type Deleted, type DeletedWords } from "./deleted.ts";
 import { indexChanges, logged, NO_EDIT_LOG, pruned, recorded, settledPages, written, type EditLogState } from "./editLog.ts";
 import { filesTree, type FilesTreeBundle } from "./filesTree.ts";
 import { isRowChange, type IndexEdit, type RowChange } from "./indexed.ts";
@@ -61,7 +56,7 @@ import { formMoved } from "./moveForm.ts";
 import { flattenSidebar, sidebarTree, type SidebarBundle, type SidebarEntry } from "./sidebar.ts";
 import { withFileToggled, withFileUnfolded, type SidebarPrefs } from "./sidebarPrefs.ts";
 import { firstTableKey, firstViews, NO_TABLE } from "./starting.ts";
-import { addingName, deletingHeld, deletingName, isReview, offeredView, reviewTable, viewsOffered, withHeldAdded, withOffered, withoutHeld } from "./review.ts";
+import { addingName, deletingName, isReview, offeredView, reviewTable, viewsOffered, withHeldAdded, withOffered, withoutHeld } from "./review.ts";
 import { skippedText } from "./tableFiles.ts";
 import { schemaVersions, viewSummary, type ViewSummary } from "./viewSummary.ts";
 
@@ -73,14 +68,6 @@ export interface ShownFile {
 
 /** What answering the question does, as data. */
 export type Pending =
-  | { type: "deleteRow"; key: string; rowId: string }
-  | { type: "deleteField"; key: string; name: string }
-  | { type: "deleteRows"; key: string; rowIds: string[] }
-  | { type: "deleteHeld"; key: string; rowIds: string[] }
-  | { type: "deleteFields"; key: string; names: string[] }
-  | { type: "removeChoice"; key: string; name: string; value: string }
-  | { type: "deleteView"; key: string; viewId: string; nextViewId: string }
-  | { type: "updateView"; key: string; viewId: string; patch: Partial<View> }
   | { type: "reset"; fresh: Library }
   | { type: "create"; making: Making }
   | { type: "renameTable"; key: string }
@@ -200,6 +187,8 @@ export interface AppState {
    * says so and puts them back (departed.ts, #598); null when there's none.
    */
   departed: Departed | null;
+  /** What was just deleted, for the toast that says so and offers Undo (deleted.ts); null once anything else is done to the table. */
+  deleted: Deleted | null;
 }
 
 /**
@@ -213,7 +202,7 @@ export interface AppState {
  * to edits that are one stretch of the same thing (typing in a page),
  * which undo as one.
  */
-export type UndoStep = { name: string; run?: string } & (
+export type UndoStep = { name: string; run?: string; /** Changes made elsewhere since, made to `table` too before it's put back. */ since?: readonly (readonly BundleChange[])[] } & (
   /** `others`: other tables the edit changed with it (a field renamed, and the formulas that read it), undone with it. */
   /** `gone`: tables that weren't there before it, which taking it back takes away again (a table deleted, put back: redo deletes it). */
   | { table: ParsedTable; others?: Record<string, ParsedTable>; gone?: string[] }
@@ -300,7 +289,7 @@ export type AppAction =
   | { type: "deleteRow"; rowId: string }
   // Several, from a range of cells selected: asked once, undone as one.
   | { type: "deleteRows"; rowIds: string[] }
-  // Held answers, from "To review" (review.ts): added as rows, or deleted (asked first). Each undone as one.
+  // Held answers, from "To review" (review.ts): added as rows, or deleted. Each undone as one.
   | { type: "addHeld"; rowIds: string[]; /** Of one answer: what whoever looked at it changed first. */ values?: Record<string, unknown> }
   /** Whether a form's links ask for the app's stronger check against spam (`extra_check`). */
   | { type: "extraCheck"; form: string; on: boolean }
@@ -361,8 +350,9 @@ export type AppAction =
   /**
    * Changes made somewhere else (`diffBundle`), applied to what's on screen:
    * only what they reach is drawn again. What's being edited here stays, and
-   * is still to write. Undo for those tables starts again, as it holds whole
-   * tables and would take the other side's edit back with it. `told`: which set it is of those
+   * is still to write, and can still be undone, without taking the other
+   * side's edit back with it (in a table held in the index, Undo starts
+   * again). `told`: which set it is of those
    * whoever holds this has heard (AppState.told). `when`: as it was told (IndexNews.when).
    */
   | { type: "changesApplied"; bundle: string; changes: BundleChange[]; at?: string; told?: number; when?: number }
@@ -387,7 +377,7 @@ export type AppAction =
   /** Put the table on screen back as it was before its last edit; and forward again. */
   | { type: "undo" }
   | { type: "redo" }
-  /** The toast saying rows left the view is gone (its time is up, or it was dismissed). */
+  /** The toast saying rows left the view, or what was deleted, is gone (its time is up, or it was dismissed). */
   | { type: "departedDone" }
   /** Put back every row the toast counted, as they were before, as one step (#598). */
   | { type: "putBackDeparted" }
@@ -469,6 +459,7 @@ export function initialAppState(input: AppStart): AppState {
     undo: {},
     editLog: input.writesHistory ? { ...NO_EDIT_LOG, on: true } : NO_EDIT_LOG,
     departed: null,
+    deleted: null,
   };
   const target = input.start ? addressTarget(input.start, tables, bundles, "") : null;
   const state = target ? follow(base, target) : base;
@@ -579,11 +570,11 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
     };
   }
   next = withDeparted(prev, next, action);
+  next = withDeleted(prev, next, action);
   // What the action edited, kept for the table's history.
   if (next.editLog.on) {
     const open = next.openPage !== null ? { key: next.active, rowId: next.openPage } : null;
-    // (Deleting a row asks first: its answer is the edit.)
-    const edits = ROW_EDITS.has(action.type) || (action.type === "answer" && (prev.asking?.on.type === "deleteRow" || prev.asking?.on.type === "deleteRows" || prev.asking?.on.type === "note"));
+    const edits = ROW_EDITS.has(action.type) || (action.type === "answer" && prev.asking?.on.type === "note");
     let editLog = next.tables === prev.tables ? next.editLog : pruned(next.editLog, next.tables);
     // The examples put back as they shipped: their files are new, and what was edited before is no part of them.
     if (action.type === "answer" && prev.asking?.on.type === "reset" && next.tables !== prev.tables) editLog = { ...NO_EDIT_LOG, on: true };
@@ -601,7 +592,7 @@ function settle(prev: AppState, state: AppState, action: AppAction): AppState {
  * a file opened or read again, rows moved into the index, the examples
  * reset, a field's change and what it does to the rows.
  */
-const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["addHeld", "updateRow", "moveCard", "editRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "updateBody", "undo", "redo", "putBackDeparted"]);
+const ROW_EDITS: ReadonlySet<AppAction["type"]> = new Set(["addHeld", "updateRow", "moveCard", "editRow", "applyFixes", "setCellFormula", "setCellNote", "addRow", "insertRow", "deleteRow", "deleteRows", "updateBody", "undo", "redo", "putBackDeparted"]);
 
 /** Where you are in the view on screen, all of it: what history keeps as it's left. */
 function placeOf(state: AppState): Place {
@@ -679,6 +670,56 @@ function withDeparted(prev: AppState, next: AppState, action: AppAction): AppSta
   return departed === next.departed ? next : { ...next, departed };
 }
 
+/** What a delete took, in the toast's words; null for any other action, and for one that only needs Undo's own. */
+function deletedBy(state: AppState, action: AppAction): DeletedWords | null {
+  const key = action.type === "updateBody" ? (action.table ?? state.active) : state.active;
+  const table = state.tables[key];
+  if (!table) return null;
+  switch (action.type) {
+    case "deleteRow":
+      return deletedRows(table, [action.rowId]);
+    case "deleteRows":
+      return deletedRows(table, action.rowIds.filter((id) => table.rows.some((r) => r.id === id)));
+    case "deleteHeld": {
+      const held = reviewTable(table);
+      return deletedAnswers(held, action.rowIds.filter((id) => held.rows.some((r) => r.id === id)));
+    }
+    case "deleteField":
+      return deletedFields(table, [action.name]);
+    case "deleteFields":
+      return deletedFields(table, action.names.filter((n) => table.schema.fields.some((f) => f.name === n)));
+    case "removeChoice":
+      return deletedChoice(table, action.name, action.value);
+    case "deleteView": {
+      const view = currentView(state);
+      return view ? deletedView(view, sheetReaders(state.tables, key, view)) : null;
+    }
+    case "updateView": {
+      const view = currentView(state);
+      return view && !isSheet({ ...view, ...action.patch }) ? sheetStopped(sheetReaders(state.tables, key, view)) : null;
+    }
+    case "updateBody":
+      return action.content === "" && table.bodies?.[action.rowId] !== undefined ? deletedPage() : null;
+    default:
+      return null;
+  }
+}
+
+/** Which step Undo would take back, by what only it has: another once anything is done to the table. */
+function lastStep(state: AppState, key: string): unknown {
+  const step = state.undo[key]?.past.at(-1);
+  return step && ("table" in step ? step.table : step.rows.n);
+}
+
+/** The toast for a delete: while it's what Undo takes back, on the table on screen. */
+function withDeleted(prev: AppState, next: AppState, action: AppAction): AppState {
+  const made = next.undo !== prev.undo ? deletedBy(prev, action) : null;
+  const key = next.active;
+  if (made && next.undo[key] !== prev.undo[key]) return { ...next, departed: null, deleted: { ...made, key, n: (prev.deleted?.n ?? 0) + 1 } };
+  const was = next.deleted;
+  return was && (was.key !== key || next.sidebar.files || lastStep(next, key) !== lastStep(prev, key)) ? { ...next, deleted: null } : next;
+}
+
 /** This viewer's own arrangements of a table's views, a field of it renamed. */
 function arrangementsRenamed(arrangements: Arrangements, key: string, from: string, to: string): Arrangements {
   const mine = arrangements[key];
@@ -711,6 +752,66 @@ function without<T>(record: Record<string, T>, keys: string[]): Record<string, T
   return Object.fromEntries(Object.entries(record).filter(([k]) => !keys.includes(k)));
 }
 
+/** A step's table with what was changed elsewhere since made to it, so putting it back takes back only what was done here. */
+function broughtUp(step: Extract<UndoStep, { table: ParsedTable }>, key: string): ParsedTable {
+  if (!step.since) return step.table;
+  const name = tableNameOf(key);
+  return applyChanges({ path: "", meta: {}, tables: { [name]: step.table } } as ParsedBundle, step.since.flat()).tables[name] ?? step.table;
+}
+
+/** Every table's steps after `changes` made elsewhere reached the tables under `keys`. */
+function undoSince(undo: AppState["undo"], keys: readonly string[], changes: readonly BundleChange[]): AppState["undo"] {
+  const next = { ...undo };
+  for (const key of keys) {
+    const steps = stepsSince(undo[key], tableNameOf(key), changes);
+    if (steps) next[key] = steps;
+    else delete next[key];
+  }
+  return next;
+}
+
+/** The most sets of changes a step waits with: past that it's let go, as an undo from long ago. */
+const SINCE_MOST = 500;
+
+/**
+ * A table's steps after changes made elsewhere to it. Each holds the table as
+ * it was, which would take the other side's edit back with its own, so it
+ * keeps what was changed since. One that changed other tables too is let go,
+ * and those before it. A step for a row in the index holds that row alone: it's
+ * let go where the row was changed elsewhere, and stands where it wasn't.
+ */
+function stepsSince(stack: { past: UndoStep[]; future: UndoStep[] } | undefined, name: string, changes: readonly BundleChange[]): { past: UndoStep[]; future: UndoStep[] } | undefined {
+  const mine = changes.filter((c) => c.table === name);
+  const kept = stack?.past ?? [];
+  const rows = new Set(mine.flatMap((c) => (isRowChange(c) ? [c.row] : [])));
+  const from = kept.reduce((after, s, i) => ("table" in s && (s.others !== undefined || s.gone !== undefined || (s.since?.length ?? 0) >= SINCE_MOST) ? i + 1 : after), 0);
+  const past = kept.slice(from).flatMap((s): UndoStep[] => ("rows" in s ? (rows.has(s.rows.forth.rowId) ? [] : [s]) : [{ ...s, since: [...(s.since ?? []), s.table.indexed ? mine.filter((c) => !isRowChange(c)) : mine] }]));
+  return past.length > 0 ? { past, future: [] } : undefined;
+}
+
+/**
+ * Cells a choice was cleared from, filled again as the field gets it back (a
+ * field's settings cancelled after removing it): from the table as it was
+ * before those settings changed anything, where that's still kept.
+ */
+function withChoicesBack(table: ParsedTable, now: TableSchema, past: readonly UndoStep[]): ParsedTable {
+  const before = past.flatMap((s) => ("table" in s && s.table.schema === table.schema ? [s.table] : [])).at(-1);
+  if (!before || table.indexed) return table;
+  const choices = (schema: TableSchema, name: string) => new Set(enumValues(schema.fields.find((f) => f.name === name)));
+  const back = table.schema.fields.flatMap((f) => {
+    const gone = [...choices(table.schema, f.name)].filter((v) => !choices(now, f.name).has(v));
+    return gone.length > 0 ? [{ name: f.name, gone: new Set<unknown>(gone) }] : [];
+  });
+  if (back.length === 0) return table;
+  const was = new Map(before.rows.map((r) => [r.id, r]));
+  const rows = table.rows.map((row) => {
+    const had = was.get(row.id);
+    const filled = back.filter(({ name, gone }) => had && had[name] !== row[name] && (gone.has(had[name]) || (Array.isArray(had[name]) && had[name].some((v) => gone.has(v)))));
+    return filled.length > 0 ? { ...row, ...Object.fromEntries(filled.map(({ name }) => [name, had![name]])) } : row;
+  });
+  return { ...table, rows };
+}
+
 /** Undo or redo on the table on screen: its last step taken back (or made again), and put on the other stack. */
 function stepBack(state: AppState, from: "past" | "future"): AppState {
   const key = state.active;
@@ -732,10 +833,11 @@ function stepBack(state: AppState, from: "past" | "future"): AppState {
   }
   // A table held in the index: its views and fields go back, its rows stay what the index holds.
   // Fields that come back come back with their values, which the index kept hidden (#562).
-  const restore = step.table.schema.fields.filter((f) => !now.schema.fields.some((g) => g.name === f.name)).map((f) => f.name);
+  const before = broughtUp(step, key);
+  const restore = before.schema.fields.filter((f) => !now.schema.fields.some((g) => g.name === f.name)).map((f) => f.name);
   const table = now.indexed
-    ? { ...now, views: step.table.views, schema: step.table.schema, indexed: { count: now.indexed.count, version: now.indexed.version, ...(restore.length > 0 ? { restore } : {}), ...(now.indexed.checked ? { checked: now.indexed.checked } : {}) } }
-    : step.table;
+    ? { ...now, views: before.views, schema: before.schema, indexed: { count: now.indexed.count, version: now.indexed.version, ...(restore.length > 0 ? { restore } : {}), ...(now.indexed.checked ? { checked: now.indexed.checked } : {}) } }
+    : before;
   // Other tables the edit changed with this one go back (or forward) with it, and are kept as they are now for the way back.
   const changed = [...Object.keys(step.others ?? {}), ...(step.gone ?? [])];
   const others = changed.length > 0 ? Object.fromEntries(changed.flatMap((k) => (state.tables[k] ? [[k, state.tables[k]!]] : []))) : undefined;
@@ -1038,8 +1140,12 @@ function step(state: AppState, action: AppAction): AppState {
     case "deleteRow": {
       const table = state.tables[state.active];
       if (!table || (!table.indexed && !table.rows.some((r) => r.id === action.rowId))) return state;
-      const { prompt } = deletingRow(table, action.rowId, state.openPage);
-      return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "deleteRow", key: state.active, rowId: action.rowId } } };
+      // Its page, if open, goes with it (settle's rule).
+      const without = edit(state, "Delete Row", (t) => withoutRow(t, action.rowId));
+      if (!table.indexed) return without;
+      // What undoes it is the index's to say (the row, and where it was); its page is here, and kept to go back with it.
+      const page = table.bodies?.[action.rowId];
+      return queued(without, state.active, { kind: "remove", rowId: action.rowId }, { name: "Delete Row", back: null, ...(page !== undefined ? { page } : {}) });
     }
     case "deleteRows": {
       const table = state.tables[state.active];
@@ -1047,7 +1153,7 @@ function step(state: AppState, action: AppAction): AppState {
       if (!table || table.indexed) return state;
       const rowIds = action.rowIds.filter((id) => table.rows.some((r) => r.id === id));
       if (rowIds.length === 0) return state;
-      return { ...state, asking: { kind: "confirm", confirm: deletingRows(table, rowIds), on: { type: "deleteRows", key: state.active, rowIds } } };
+      return edit(state, rowIds.length === 1 ? "Delete Row" : "Delete Rows", (t) => rowIds.reduce((acc, id) => withoutRow(acc, id), t));
     }
     case "extraCheck":
       return edit(state, "Change Form", (t) => {
@@ -1069,19 +1175,23 @@ function step(state: AppState, action: AppAction): AppState {
       const held = new Set(reviewTable(table).rows.map((r) => r.id));
       const rowIds = action.rowIds.filter((id) => held.has(id));
       if (rowIds.length === 0) return state;
-      return { ...state, asking: { kind: "confirm", confirm: deletingHeld(table, rowIds), on: { type: "deleteHeld", key: state.active, rowIds } } };
+      return edit(state, deletingName(rowIds.length), (t) => withoutHeld(t, rowIds));
     }
     case "updateBody": {
       const key = action.table ?? state.active;
+      // A page emptied is deleted, a step of its own: undone, what was typed before it stays.
+      const deletes = action.content === "";
+      const name = deletes ? "Delete Page" : "Edit Page";
+      const run = deletes ? {} : { run: `page:${action.rowId}` };
       if (state.tables[key]?.indexed) {
         // The page is held here; the index hears of it for its search.
         const was = state.tables[key]!.bodies?.[action.rowId] ?? "";
-        const held = edit(state, "Edit Page", (t) => withIndexedBody(t, action.rowId, action.content), key);
+        const held = edit(state, name, (t) => withIndexedBody(t, action.rowId, action.content), key);
         if (held === state) return state;
         // Each save of a page while it's typed in is one stretch: undo takes it back whole.
-        return queued(held, key, { kind: "body", rowId: action.rowId, content: action.content }, { name: "Edit Page", back: { kind: "body", rowId: action.rowId, content: was }, run: `page:${action.rowId}` });
+        return queued(held, key, { kind: "body", rowId: action.rowId, content: action.content }, { name, back: { kind: "body", rowId: action.rowId, content: was }, ...run });
       }
-      return edit(state, "Edit Page", (t) => withBody(t, action.rowId, action.content), action.table, `page:${action.rowId}`);
+      return edit(state, name, (t) => withBody(t, action.rowId, action.content), key, run.run);
     }
     case "updateField":
       return edit(state, onlyTitle(action.patch) ? "Rename Field" : "Change Field", (t) => withFieldPatch(t, action.name, action.patch));
@@ -1119,36 +1229,23 @@ function step(state: AppState, action: AppAction): AppState {
       if (state.tables[state.active]?.indexed) return state;
       return edit(state, action.name, (t) => applyFixes(t, action.fixes));
     case "restoreSchema":
-      return edit(state, "Change Fields", (t) => (t.schema === action.schema ? t : { ...t, schema: action.schema }));
+      return edit(state, "Change Fields", (t) => (t.schema === action.schema ? t : withChoicesBack({ ...t, schema: action.schema }, t.schema, state.undo[state.active]?.past ?? [])));
     case "addChoice":
       return edit(state, "Add Choice", (t) => withChoice(t, action.name, action.value));
-    case "removeChoice": {
-      // Rows that hold it lose it, so ask first; none hold it, it just goes.
-      const table = state.tables[state.active];
-      if (!table) return state;
-      const prompt = removingChoice(table, action.name, action.value);
-      if (!prompt) return edit(state, "Remove Choice", (t) => withoutChoice(t, action.name, action.value));
-      return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "removeChoice", key: state.active, name: action.name, value: action.value } } };
-    }
-    case "deleteField": {
-      const table = state.tables[state.active];
-      if (!table?.schema.fields.some((f) => f.name === action.name)) return state;
-      return { ...state, asking: { kind: "confirm", confirm: deletingField(table, action.name), on: { type: "deleteField", key: state.active, name: action.name } } };
-    }
+    case "removeChoice":
+      return edit(state, "Remove Choice", (t) => withoutChoice(t, action.name, action.value));
+    case "deleteField":
+      return edit(state, "Delete Field", (t) => withoutField(t, action.name));
     case "deleteFields": {
       const table = state.tables[state.active];
       const names = action.names.filter((n) => table?.schema.fields.some((f) => f.name === n));
       if (!table || names.length === 0) return state;
-      return { ...state, asking: { kind: "confirm", confirm: deletingFields(table, names), on: { type: "deleteFields", key: state.active, names } } };
+      return edit(state, names.length === 1 ? "Delete Field" : "Delete Fields", (t) => names.reduce((acc, name) => withoutField(acc, name), t));
     }
     case "updateView": {
       const view = currentView(state);
       if (!view) return state;
       const patch = namedForLayout(view, state.tables[state.active]!, tableNameOf(state.active), action.patch);
-      const prompt = viewPatchPrompt(state.tables, state.active, view, patch);
-      if (prompt) {
-        return { ...state, asking: { kind: "confirm", confirm: prompt, on: { type: "updateView", key: state.active, viewId: view.id, patch } } };
-      }
       // A layout whose column the table hasn't adds it in the same step, so undo takes back both.
       const adds = patch.layout && patch.layout !== view.layout ? columnToAdd(patch.layout, view, state.tables[state.active]!.schema) : null;
       const shown = adds && patch.fields ? { ...patch, fields: [...patch.fields, adds.name] } : patch;
@@ -1168,12 +1265,11 @@ function step(state: AppState, action: AppAction): AppState {
     }
     case "deleteView": {
       const view = currentView(state);
-      const deleting = view ? deletingView(state.tables, state.active, view) : null;
-      if (!view || !deleting) return state;
-      return {
-        ...state,
-        asking: { kind: "confirm", confirm: deleting.prompt, on: { type: "deleteView", key: state.active, viewId: view.id, nextViewId: deleting.nextViewId } },
-      };
+      // The table's first other view shows after; its last can't be deleted.
+      const next = view && state.tables[state.active]!.views.find((v) => v.id !== view.id);
+      if (!view || !next) return state;
+      const edited = edit(state, "Delete View", (t) => withoutView(t, view.id));
+      return edited === state ? state : { ...edited, viewIds: { ...edited.viewIds, [state.active]: next.id } };
     }
 
     case "arrange": {
@@ -1335,7 +1431,8 @@ function step(state: AppState, action: AppAction): AppState {
         ...state,
         tables,
         bundles: { ...state.bundles, [action.bundle]: next.meta },
-        undo: without(state.undo, [...changed, ...gone, ...news.map((n) => n.key)]),
+        // A table in the index whose fields changed with its rows is read again for them: its steps are from before that.
+        undo: undoSince(without(state.undo, [...gone, ...news.flatMap((n) => (n.fields ? [n.key] : []))]), [...new Set([...changed.filter((k) => state.tables[k]), ...news.map((n) => n.key)])], action.changes),
         indexNews: [...state.indexNews.filter((n) => !gone.includes(n.key)), ...news],
         newsTold: state.newsTold + news.length,
         ...(gone.length > 0 ? { viewIds: without(state.viewIds, gone) } : {}),
@@ -1408,7 +1505,7 @@ function step(state: AppState, action: AppAction): AppState {
       return editLog === state.editLog ? state : { ...state, editLog };
     }
     case "departedDone":
-      return state.departed ? { ...state, departed: null } : state;
+      return state.departed || state.deleted ? { ...state, departed: null, deleted: null } : state;
     case "putBackDeparted": {
       const gone = state.departed;
       if (!gone) return state;
@@ -1485,34 +1582,6 @@ function answered(state: AppState, asking: Asking, action: { response: string; t
       }
       return edit(state, "Edit Note", (t) => withCellNote(t, on.rowId, on.field, action.text ?? ""), on.key);
     }
-    case "deleteRow":
-      // Its page, if open, goes with it (settle's rule).
-      if (state.tables[on.key]?.indexed) {
-        // What undoes it is the index's to say (the row, and where it was); its page is here, and kept to go back with it.
-        const page = state.tables[on.key]!.bodies?.[on.rowId];
-        return queued(edit(state, "Delete Row", (t) => withoutRow(t, on.rowId), on.key), on.key, { kind: "remove", rowId: on.rowId }, { name: "Delete Row", back: null, ...(page !== undefined ? { page } : {}) });
-      }
-      return edit(state, "Delete Row", (t) => withoutRow(t, on.rowId), on.key);
-    case "deleteField":
-      return edit(state, "Delete Field", (t) => withoutField(t, on.name), on.key);
-    case "deleteRows":
-      return edit(state, "Delete Rows", (t) => on.rowIds.reduce((acc, id) => withoutRow(acc, id), t), on.key);
-    case "deleteHeld":
-      return edit(state, deletingName(on.rowIds.length), (t) => withoutHeld(t, on.rowIds), on.key);
-    case "deleteFields":
-      return edit(state, "Delete Fields", (t) => on.names.reduce((acc, name) => withoutField(acc, name), t), on.key);
-    case "removeChoice":
-      return edit(state, "Remove Choice", (t) => withoutChoice(t, on.name, on.value), on.key);
-    case "deleteView": {
-      const edited = edit(state, "Delete View", (t) => withoutView(t, on.viewId), on.key);
-      if (edited === state) return state;
-      // The next view shows, where this one was showing.
-      return viewIdOf(state, on.key) === on.viewId
-        ? { ...edited, viewIds: { ...edited.viewIds, [on.key]: on.nextViewId } }
-        : edited;
-    }
-    case "updateView":
-      return edit(state, onlyTitle(on.patch) ? "Rename View" : "Change View", (t) => withViewPatch(withOffered(t, offeredView(t, on.viewId)), on.viewId, on.patch), on.key);
     case "reset": {
       const keep = Object.keys(state.opened);
       const after = afterReset(state.tables, state.bundles, on.fresh, keep);

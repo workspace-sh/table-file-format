@@ -10,6 +10,7 @@ export { CalendarView } from "./calendar.js";
 export { CellValue, type CellValueProps } from "./CellValue.js";
 export { EditableCell, type EditableCellProps } from "./EditableCell.js";
 export { useDark } from "./theme.js";
+export { useUndoToast } from "./useUndoToast.js";
 export { DisplaySettingsProvider, useDirection, useDisplaySettings, type DisplaySettings, type ViewProps, type ViewSettingsProps } from "@workspace.sh/table-ui/shared";
 export { FormulaPanel, type FormulaPanelProps } from "./FormulaPanel.js";
 export { ViewSettings } from "./ViewSettings.js";

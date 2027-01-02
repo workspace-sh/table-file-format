@@ -22,6 +22,8 @@ import { derive } from "./appState.ts";
 import type { Row } from "@workspace.sh/table-core";
 import { useIndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
 import { LayoutView } from "./layoutView.tsx";
+import { UndoToastView } from "./undoToastView.tsx";
+import { useUndoToast } from "./useUndoToast.ts";
 import { rowTitleFor } from "./edits.ts";
 import { askName } from "./askName";
 import { useFront } from "./useFront";
@@ -71,7 +73,7 @@ export interface TableEmbedProps {
    * single-file `.table` (no path), it offers nothing.
    */
   onOpen?: (address: string) => void;
-  /** Ask a question (deleting a row, say) in the host's own way; `answer` gets the response's id. Each platform has a default. */
+  /** Ask a question, or tell of something, in the host's own way; `answer` gets the response's id. Each platform has a default. */
   ask?: (confirm: Confirm, answer: (response: string) => void) => void;
   /**
    * The link as written. While it's read, the embed keeps the room it will
@@ -310,7 +312,7 @@ function Shown({
   const rows = shown.size.rows;
   const limit =
     !cut && rows !== undefined && (view.layout === "table" || view.layout === "list") ? Math.min(maxHeight, ROW_HEIGHT + rows * (view.rowHeight ?? ROW_HEIGHT)) : maxHeight;
-  // A question (deleting a row, say) or a message, in the host's own dialog, once each.
+  // A question or a message, in the host's own dialog, once each.
   const asking = state.asking;
   useEffect(() => {
     if (asking?.kind === "confirm") ask(asking.confirm, (response) => dispatch({ type: "answer", response }));
@@ -324,6 +326,7 @@ function Shown({
     if (telling) ask({ heading: telling.heading, body: telling.body ?? "", responses: [{ id: "ok", label: "OK" }] }, () => dispatch({ type: "told" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [telling]);
+  const toast = useUndoToast(state, dispatch);
   const [asked, setAsked] = useState({ add: 0, answers: 0 });
   useEffect(() => {
     if (!add) return;
@@ -375,6 +378,8 @@ function Shown({
         </AskedOfViewContext.Provider>
       </Frame>
       </KeyboardOnShow.Provider>
+      {/* On its foot, as an embed has no bar of its own; a table as tall as its page has its foot out of sight. */}
+      <UndoToastView toast={toast} over={limit === Number.POSITIVE_INFINITY ? "window" : "table"} />
       {leftOut > 0 ? (
         <html.button style={styles.more} onClick={() => setOpened(true)}>
           <html.span style={styles.moreText}>{embedMoreText(leftOut, view.layout)}</html.span>
@@ -497,7 +502,8 @@ const styles = css.create({
   // The table, drawn over its preview while it settles; then in its place.
   body: { display: "flex", flexDirection: "column", gap: 6, position: "relative" },
   over: { position: "absolute", top: 0, insetInline: 0 },
-  under: { display: "flex", flexDirection: "column", gap: 6 },
+  // Where what's drawn over its foot is placed from.
+  under: { display: "flex", flexDirection: "column", gap: 6, position: "relative" },
   problem: {
     paddingBlock: 12,
     paddingInline: 14,

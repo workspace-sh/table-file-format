@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { fixturesDir } from "../src/fixtures.js";
+import { clickFresh } from "./clickFresh.js";
 
 // View settings change the view in the file: read back after each change.
 
@@ -235,14 +236,15 @@ describe("view settings on Linux", () => {
     expect((await tasksOnDisk()).views.find((v) => v.id === "juycicwios88m")?.filter).toBeUndefined();
   });
 
-  it("deleting a view asks first, then removes it from the file", async () => {
+  it("deleting a view takes it out of the file at once, and Undo puts it back", async () => {
     await openSettings();
     await userEvent.click(await screen.findByText("Delete View"));
-    expect(await screen.findByText("Delete the view “All tasks by priority”?")).toBeDefined();
-    await userEvent.click(await screen.findByText("Delete"));
     await waitFor(async () => {
       const t = await tasksOnDisk();
       expect(t.views.map((v) => v.id)).toEqual(["mufe9nmjruiq5"]);
     });
+    expect(await screen.findByText("“All tasks by priority” deleted")).toBeDefined();
+    await clickFresh(() => screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Undo" }));
+    await waitFor(async () => expect((await tasksOnDisk()).views).toHaveLength(2));
   });
 });

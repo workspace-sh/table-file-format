@@ -80,11 +80,11 @@ export interface ViewProps {
   /** Rename a field: its name becomes `to` everywhere it's used (renameField). Absent: the name isn't edited. */
   onRenameField?: (fieldName: string, to: string) => void;
   onAddEnumValue?: (fieldName: string, value: string) => void;
-  /** Remove a choice from a field; rows holding it lose it (the host asks first). */
+  /** Remove a choice from a field; rows holding it lose it. The host's Undo brings it back. */
   onRemoveEnumValue?: (fieldName: string, value: string) => void;
-  /** Delete a field from the table: its values and every view's use of it (the host asks first). */
+  /** Delete a field from the table: its values and every view's use of it. The host's Undo brings it back. */
   onDeleteField?: (fieldName: string) => void;
-  /** Delete several fields at once, from whole columns selected (the host asks once, first). */
+  /** Delete several fields at once, from whole columns selected: one step to undo. */
   onDeleteFields?: (fieldNames: string[]) => void;
   onMoveField?: (fieldName: string, delta: -1 | 1) => void;
   /**

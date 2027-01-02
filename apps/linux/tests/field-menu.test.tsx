@@ -121,11 +121,9 @@ describe("a column's header menu on Linux", () => {
     await waitFor(async () => expect(await widthsOnDisk()).toBeUndefined());
   });
 
-  it("Delete Field asks first, then removes the field from the file", async () => {
+  it("Delete Field removes the field from the file", async () => {
     await openTasks();
     (await headerMenu("status")).activateAction("field.delete-field", null);
-    expect(await fieldsOnDisk()).toContain("status");
-    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Delete" }));
     await waitFor(async () => expect(await fieldsOnDisk()).not.toContain("status"));
   });
 });
