@@ -9,17 +9,14 @@
  * own can't show a colour or a picture (`Select.web.tsx`, `Select.ios.tsx`).
  */
 import type { SelectHandle, SelectOption, SelectProps } from "../controlSlots";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { html, css } from "react-strict-dom";
 import { measureAnchor, type AnchorRect } from "./measureAnchor";
-import { Portal } from "./Portal";
-import { ITEM_HEIGHT, ROOMY_ITEM_HEIGHT, nearMenu, openedAt, placeMenu } from "./selectMenu";
+import { MenuList, type MenuKeyEvent } from "./MenuList";
+import { ITEM_HEIGHT, ROOMY_ITEM_HEIGHT } from "./selectMenu";
 import { Icon } from "./Icon";
 import { PLATFORM_OS } from "./platformOS";
 import { ChoiceMark, MARK_WIDTH, markSize } from "./ChoiceMark";
-import { hasPictures } from "../linkedRows";
-import { MenuScroller } from "./MenuScroller";
-import type { MenuScrollerHandle } from "./MenuScroller.types";
 
 const marked = (o: SelectOption) => o.color !== undefined || o.picture !== undefined;
 
@@ -42,20 +39,11 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
   ref,
 ) {
   const [rect, setRect] = useState<AnchorRect | null>(null);
-  // The space overlays have, measured from the backdrop that fills it once
-  // the menu opens. (useWindowDimensions is the screen, not the window, on
-  // macOS.) The menu waits for it, so it's placed once, in the right place.
-  const [bounds, setBounds] = useState<AnchorRect | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const anchor = useRef<any>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const optionRefs = useRef<any[]>([]);
-  const scroller = useRef<MenuScrollerHandle>(null);
   const itemHeight = roomy ? ROOMY_ITEM_HEIGHT : ITEM_HEIGHT;
   // The ones with no colour or picture keep the room of one, so every name starts in line.
   const marks = markSize(options, roomy);
-  // How far down the list is, by halves of the menu: what's near is drawn with its picture.
-  const [scrolled, setScrolled] = useState<number | null>(null);
 
   const open = async () => {
     setRect(await measureAnchor(anchor.current));
@@ -64,8 +52,6 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
 
   const close = () => {
     setRect(null);
-    setBounds(null);
-    setScrolled(null);
     // A browser leaves the keyboard on a select whose list has closed.
     if (PLATFORM_OS === "web") anchor.current?.focus?.();
   };
@@ -77,48 +63,14 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
     close();
     onBlur?.();
   };
-  const onMenuKey = (e: { key: string; shiftKey?: boolean; target?: unknown; preventDefault?: () => void }) => {
-    const at = optionRefs.current.findIndex((el) => el === e.target);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault?.();
-      const next = Math.max(0, Math.min(options.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
-      optionRefs.current[next]?.focus?.();
-    } else if (e.key === "Escape" || e.key === "Tab") {
-      close();
-      if (onKeyDown) onKeyDown(e);
-      else onBlur?.();
-    } else if (e.key.length === 1 && e.key !== " ") {
-      // A letter goes to the next choice that starts with it, as a browser's own list does.
-      const after = [...options.keys()].map((i) => (at + 1 + i) % options.length);
-      const next = after.find((i) => options[i]!.label.toLowerCase().startsWith(e.key.toLowerCase()));
-      if (next !== undefined) optionRefs.current[next]?.focus?.();
-    }
+  const onMenuKey = (e: MenuKeyEvent) => {
+    if (e.key !== "Escape" && e.key !== "Tab") return;
+    close();
+    if (onKeyDown) onKeyDown(e);
+    else onBlur?.();
   };
 
   const chosen = options.find((o) => o.value === value);
-  const { top, left, width, height } = placeMenu(
-    rect ?? { top: 0, left: 0, width: 0, height: 0 },
-    options.map((o) => o.label),
-    bounds ?? { width: 0, height: 0 },
-    { itemHeight, mark: MARK_WIDTH[marks] },
-  );
-
-  const chosenAt = Math.max(0, options.findIndex((o) => o.value === value));
-  const listTop = scrolled ?? openedAt(chosenAt, itemHeight, height);
-
-  // Opened: the chosen option is in view, near the middle of a long list,
-  // and has focus, so arrows and Enter work at once.
-  useEffect(() => {
-    if (!bounds) return;
-    // After the list's first layout, or the scroll is ignored.
-    const frame = requestAnimationFrame(() => {
-      scroller.current?.scrollTo(openedAt(chosenAt, itemHeight, height));
-      optionRefs.current[chosenAt]?.focus?.();
-    });
-    return () => cancelAnimationFrame(frame);
-    // Only as the menu appears.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bounds]);
 
   return (
     <>
@@ -164,44 +116,36 @@ export const DrawnSelect = forwardRef<SelectHandle, DrawnSelectProps>(function D
         )}
       </html.button>
       {rect && (
-        <Portal>
-          <html.div
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            ref={(el: any) => {
-              if (el && !bounds) void measureAnchor(el).then(setBounds);
-            }}
-            style={styles.backdrop}
-            onClick={dismiss}
-          />
-          {bounds && (
-            <html.div
-              role="listbox"
-              onKeyDown={onMenuKey}
-              style={[styles.menu, styles.menuAt(top, left, width, height)]}
-            >
-              <MenuScroller ref={scroller} {...(hasPictures(options) ? { onScroll: (y: number) => setScrolled(Math.round(y / (height / 2)) * (height / 2)) } : {})}>
-                {options.map((o, i) => (
-                  <html.button
-                    key={o.value}
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    ref={(el: any) => {
-                      optionRefs.current[i] = el;
-                    }}
-                    role="option"
-                    aria-selected={o.value === value}
-                    disabled={o.disabled}
-                    onClick={() => choose(o.value)}
-                    style={[styles.item, roomy && styles.itemRoomy, o.disabled && styles.itemDisabled]}
-                  >
-                    <html.div style={styles.tick}>{o.value === value ? <Icon name="check" size={13} /> : null}</html.div>
-                    <ChoiceMark color={o.color} picture={o.picture} size={marks} near={nearMenu(i, itemHeight, listTop, height)} />
-                    <html.span style={[styles.itemLabel, roomy && styles.itemLabelRoomy, o.disabled && styles.itemLabelDisabled]}>{o.label}</html.span>
-                  </html.button>
-                ))}
-              </MenuScroller>
-            </html.div>
-          )}
-        </Portal>
+        <MenuList
+          anchor={rect}
+          labels={options.map((o) => o.label)}
+          itemHeight={itemHeight}
+          mark={MARK_WIDTH[marks]}
+          // The chosen one, near the middle of a long list, so arrows and Enter work at once.
+          startAt={Math.max(0, options.findIndex((o) => o.value === value))}
+          onDismiss={dismiss}
+          onKey={onMenuKey}
+          letters
+        >
+          {(i, line) => {
+            const o = options[i]!;
+            return (
+              <html.button
+                key={o.value}
+                ref={line.ref}
+                role="option"
+                aria-selected={o.value === value}
+                disabled={o.disabled}
+                onClick={() => choose(o.value)}
+                style={[styles.item, roomy && styles.itemRoomy, o.disabled && styles.itemDisabled]}
+              >
+                <html.div style={styles.tick}>{o.value === value ? <Icon name="check" size={13} /> : null}</html.div>
+                <ChoiceMark color={o.color} picture={o.picture} size={marks} near={line.near} />
+                <html.span style={[styles.itemLabel, roomy && styles.itemLabelRoomy, o.disabled && styles.itemLabelDisabled]}>{o.label}</html.span>
+              </html.button>
+            );
+          }}
+        </MenuList>
       )}
     </>
   );
@@ -219,48 +163,14 @@ const styles = css.create({
     gap: 6,
   },
   name: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  // Above every other overlay (popovers 50, body editor 100, cell notes 1000):
-  // a select's menu is opened from inside them.
-  backdrop: {
-    position: "absolute",
-    zIndex: 1999,
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "transparent",
-  },
-  menu: {
-    position: "absolute",
-    zIndex: 2000,
-    // selectMenu's MENU_PADDING: StyleX styles take literals, not imported constants.
-    paddingBlock: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderStyle: "solid",
-    display: "flex",
-    flexDirection: "column",
-    boxShadow: "0 6px 24px rgba(0, 0, 0, 0.18)",
-    borderColor: {
-      default: "#e5e5ea",
-      "@media (prefers-color-scheme: dark)": "#2c2c31",
-    },
-    backgroundColor: {
-      default: "#ffffff",
-      "@media (prefers-color-scheme: dark)": "#1c1c1f",
-    },
-  },
-  menuAt: (top: number, left: number, width: number, height: number) => ({
-    top,
-    left,
-    width,
-    height,
-  }),
   item: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    // As wide as the list, so a click anywhere along it picks it: a browser makes a button only as wide as its name.
+    width: "100%",
+    boxSizing: "border-box",
     // selectMenu's ITEM_HEIGHT.
     height: 28,
     paddingInline: 8,

@@ -22,13 +22,13 @@ const places = (rows: Partial<Row>[], photo: Partial<Field> = { attachment: true
 const visits = { fields: [{ name: "day", type: "string" }, { name: "place", type: "string", relation: { table: "places", field: "id" } }, { name: "also", type: "array", relation: { table: "places", field: "id", cardinality: "many" } }] } as TableSchema;
 
 /** The picker of a visit's `field` open: each row's name, its picture's address, and its dot's colour. */
-async function pick(field: "place" | "also", linked: ParsedTable, more: object = {}, files = true) {
+async function pick(field: "place" | "also", linked: ParsedTable, more: object = {}, files = true, row: Partial<Row> = { place: "p0", also: ["p0"] }) {
   const asked: string[] = [];
   const saved: unknown[] = [];
   const page = document.createElement("div");
   document.body.append(page);
   const root = createRoot(page);
-  const rows = [{ id: "v", day: "Saturday", place: "p0", also: ["p0"] }];
+  const rows = [{ id: "v", day: "Saturday", ...row }];
   const find = (table: string, file: string) => (asked.push(`${table}/${file}`), `files/${file}`);
   await act(async () =>
     root.render(
@@ -41,8 +41,8 @@ async function pick(field: "place" | "also", linked: ParsedTable, more: object =
   // Nothing is laid out here, and a list is as tall as the window it opens in: each element is a window's size.
   const unsized = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 800);
-  // Both cells say "Place 0". One click selects it, the next opens its list.
-  const cell = () => [...page.querySelectorAll<HTMLElement>("span")].filter((e) => e.textContent === "Place 0").at(field === "place" ? 0 : -1)!;
+  // Both cells say what's chosen. One click selects it, the next opens its list.
+  const cell = () => [...page.querySelectorAll<HTMLElement>("span")].filter((e) => e.textContent === linked.rows.find((r) => r.id === row.place)!["name"]).at(field === "place" ? 0 : -1)!;
   for (let i = 0; i < 2; i++) await act(async () => void cell().dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
   await act(async () => new Promise((r) => setTimeout(r, 30)));
   const options = [...document.querySelectorAll('[role="option"]')] as HTMLElement[];
@@ -79,13 +79,21 @@ test("a picture on the web is drawn only from a site agreed to", async () => {
   await unasked.done();
 });
 
-test("a long list asks for the pictures near where it's opened, and names every row", async () => {
-  const at = await pick("place", places(Array.from({ length: 500 }, (_, i) => ({ photo: `${i}.jpg` }))));
-  assert.equal(at.options.length, 501);
-  assert.ok(new Set(at.asked).size < 60, `${new Set(at.asked).size} asked for`);
-  assert.ok(at.asked.includes("places/0.jpg"));
-  await at.done();
-});
+for (const field of ["place", "also"] as const) {
+  test(`a long list of ${field === "place" ? "one choice" : "several"} opens at the one chosen nearest the top, with the keyboard on it, and asks for the pictures near it`, async () => {
+    const at = await pick(field, places(Array.from({ length: 500 }, (_, i) => ({ photo: `${i}.jpg` }))), {}, true, { place: "p300", also: ["p300", "p450"] });
+    assert.equal(at.options.length, field === "place" ? 501 : 500);
+    const asked = [...new Set(at.asked)];
+    assert.ok(asked.includes("places/300.jpg") && !asked.includes("places/0.jpg") && !asked.includes("places/450.jpg") && asked.length < 60, asked.join());
+    assert.equal(document.activeElement?.textContent, "Place 300");
+    const press = (key: string) => act(async () => void document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    await press("ArrowDown");
+    assert.equal(document.activeElement?.textContent, "Place 301");
+    await press("Escape");
+    assert.equal(document.querySelector('[role="listbox"]'), null);
+    await at.done();
+  });
+}
 
 test("with neither pictures nor colours, one row is picked from the browser's own select, as before", async () => {
   const at = await pick("place", { ...places([{}, {}]), views: [] });
