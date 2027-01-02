@@ -30,25 +30,23 @@ export function columnsFor(fields: Field[], grid: Grid | undefined, except?: str
 }
 
 // libadwaita's palette, the shade of each that reads on its background: blue for
-// what is read, purple for functions, red for text, green for numbers.
-const COLOURS: Record<Exclude<FormulaSpan["kind"], "op">, { light: string; dark: string }> = {
+// what is read, purple for functions, red for text, green for numbers, and a grey
+// that steps back for operators and brackets: a colour, as Pango draws one given
+// only as fainter in black where it's selected, which is how the panel opens.
+const COLOURS: Record<FormulaSpan["kind"], { light: string; dark: string }> = {
   ref: { light: "#1c71d8", dark: "#78aeed" },
   fn: { light: "#9141ac", dark: "#dc8add" },
   str: { light: "#c01c28", dark: "#ff7b63" },
   num: { light: "#1b8553", dark: "#57e389" },
+  op: { light: "#5e5c64", dark: "#c0bfbc" },
 };
-/** Operators and brackets step back: the text's own colour, fainter. */
-const OPERATOR_ALPHA = Math.round(0.6 * 65535);
 
 /** A formula's colours as Pango attributes, in the form `Pango.AttrList.fromString` reads. */
 export function formulaAttributes(text: string, dark: boolean): string {
   // Pango counts in bytes of UTF-8; the spans are JavaScript's string indices.
   const bytes = (index: number) => Buffer.byteLength(text.slice(0, index), "utf8");
   return formulaSpans(text)
-    .map((span) => {
-      const range = `${bytes(span.start)} ${bytes(span.end)}`;
-      return span.kind === "op" ? `${range} foreground-alpha ${OPERATOR_ALPHA}` : `${range} foreground ${COLOURS[span.kind][dark ? "dark" : "light"]}`;
-    })
+    .map((span) => `${bytes(span.start)} ${bytes(span.end)} foreground ${COLOURS[span.kind][dark ? "dark" : "light"]}`)
     .join("\n");
 }
 
