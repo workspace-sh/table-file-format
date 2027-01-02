@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { fixturesDir } from "../src/fixtures.js";
+import { clickFresh } from "./clickFresh.js";
 
 // The line under a view's name, and the questions asked before something
 // is lost: table-app's wording, as the web and macOS show it.
@@ -74,25 +75,14 @@ describe("a sheet that formulas read, turned off", () => {
     const sheet = (await screen.findAllByRole(Gtk.AccessibleRole.SWITCH)).find((w) => w instanceof Gtk.Switch) as Gtk.Switch;
     expect(sheet.getActive()).toBe(true);
     await userEvent.click(sheet);
-    expect(await screen.findByText(/this sheet by place and will show #REF!\.$/)).toBeDefined();
+    expect(await screen.findByText(/now shows? #REF!$/)).toBeDefined();
   }
 
-  it("asks first, and Cancel keeps it a sheet", async () => {
+  it("is off at once, says what shows #REF! for it, and Undo makes it a sheet again", async () => {
     await turnOff();
-    // The question's Cancel, not the settings' own (which would put the whole view back).
-    await userEvent.click((await screen.findAllByText("Cancel")).at(-1)!);
-    // The switch shows the view as it still is, not where it was flicked.
-    await waitFor(async () => {
-      const sheet = (await screen.findAllByRole(Gtk.AccessibleRole.SWITCH)).find((w) => w instanceof Gtk.Switch) as Gtk.Switch;
-      expect(sheet.getActive()).toBe(true);
-    });
-    expect((await ledgerOnDisk()).views.find((v) => v.id === "87jkeekgwbfgr")?.coordinates).toBe(true);
-  });
-
-  it("Stop saves it as a plain table", async () => {
-    await turnOff();
-    await userEvent.click(await screen.findByText("Stop"));
     await waitFor(async () => expect((await ledgerOnDisk()).views.find((v) => v.id === "87jkeekgwbfgr")?.coordinates).toBeUndefined());
+    await clickFresh(() => screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Undo" }));
+    await waitFor(async () => expect((await ledgerOnDisk()).views.find((v) => v.id === "87jkeekgwbfgr")?.coordinates).toBe(true));
   });
 });
 

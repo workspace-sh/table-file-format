@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { fixturesDir } from "../src/fixtures.js";
+import { clickFresh } from "./clickFresh.js";
 
 // A row's page, opened from the quick list, edited as text, and read back
 // as bodies/{id}.md.
@@ -81,27 +82,20 @@ describe("row pages on Linux", () => {
     await waitFor(() => expect(readFileSync(page("table-file-format-spike--1h38m5st7rwanz3hyjb6dy8igr"), "utf8")).toContain("Kept."));
   });
 
-  it("wiping a page isn't saved as typed; closing asks, and Keep Editing leaves the file", async () => {
-    await openList();
-    const before = readFileSync(page("table-file-format-spike--1h38m5st7rwanz3hyjb6dy8igr"), "utf8");
-    await userEvent.click(await screen.findByText("Table file format spike"));
-    const view = await textView();
-    view.getBuffer().text = "";
-    expect(await screen.findByText("Empty, not saved")).toBeDefined();
-    (await dialogOf()).close();
-    expect(await screen.findByText("Delete this page?")).toBeDefined();
-    await userEvent.click(await screen.findByText("Keep Editing"));
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    expect(readFileSync(page("table-file-format-spike--1h38m5st7rwanz3hyjb6dy8igr"), "utf8")).toBe(before);
-  });
-
-  it("Delete Page removes the page's file", async () => {
+  it("a page wiped and closed is deleted, and Undo puts its file back", async () => {
     await openList();
     await userEvent.click(await screen.findByText("Table file format spike"));
+    const file = page("table-file-format-spike--1h38m5st7rwanz3hyjb6dy8igr");
+    const before = readFileSync(file, "utf8");
     (await textView()).getBuffer().text = "";
+    // Not as it's typed: a whole page is often pasted over.
+    expect(await screen.findByText("Empty: closing deletes it")).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(readFileSync(file, "utf8")).toBe(before);
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Done" }));
-    expect(await screen.findByText("Delete this page?")).toBeDefined();
-    await userEvent.click(await screen.findByText("Delete Page"));
-    await waitFor(() => expect(existsSync(page("table-file-format-spike--1h38m5st7rwanz3hyjb6dy8igr"))).toBe(false));
+    await waitFor(() => expect(existsSync(file)).toBe(false));
+    expect(await screen.findByText("Deleted Page")).toBeDefined();
+    await clickFresh(() => screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Undo" }));
+    await waitFor(() => expect(readFileSync(file, "utf8")).toBe(before));
   });
 });

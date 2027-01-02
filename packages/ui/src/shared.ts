@@ -5,6 +5,9 @@
 
 export * from "./display";
 export * from "./choiceDots";
+export * from "./choiceLook";
+export { CHOICE_DRAWINGS, choiceDrawing } from "./choiceIcons";
+export { useChoicePictures } from "./useChoicePictures";
 export { checkEntry, coerceValue, type CellCheck } from "./cellCheck";
 export { moveInColumns, moveInGrid, nudge } from "./cardNav";
 export { fieldKey } from "./fieldKey";
@@ -22,7 +25,7 @@ export { cellFormulaDraft, cellFormulaText, FORMULA_PREFIX, commitDraft, storedA
 export { expectsReference, explainFormula, FORMULA_DIALECT, formulaDraftOf, formulaPlaceholder, formulaInputCells, formulaStatus, typeFamily, viewGrid, type FormulaExplained, type FormulaInput, type FormulaStatus } from "./formulaCell";
 export { LOOP_ITERATION, loopNote } from "./formulaCell";
 export * from "./fieldEdit";
-export { AttachmentsProvider, isImageFile, useAttachmentUrl, type AttachmentUrl, type LinkedAttachmentUrl } from "./Attachments";
+export { AttachmentsProvider, ChoicePicturesProvider, isImageFile, useAttachmentUrl, type AttachmentUrl, type ChoicePictureUrl, type LinkedAttachmentUrl } from "./Attachments";
 export { hasPictures, linkedRows, type LinkedRow, type RowPicture } from "./linkedRows";
 export { useLinkedRows } from "./useLinkedRows";
 export { pageSave, type PageSave } from "./pageEdit";

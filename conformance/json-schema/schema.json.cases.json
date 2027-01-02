@@ -804,6 +804,182 @@
       }
     },
     {
+      "description": "choices with an icon from the list, an emoji, and a picture",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": true,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "icon": "bus"
+              },
+              {
+                "value": "b",
+                "icon": "☀️",
+                "color": "yellow"
+              },
+              {
+                "value": "c",
+                "label": "By the lake",
+                "image": "pictures/lake.jpg"
+              },
+              {
+                "value": "d",
+                "image": "../Pictures/a b.png",
+                "icon": "place",
+                "color": "blue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a choice icon that isn't on the list",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "icon": "building.2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a choice icon that is empty",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "icon": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a choice picture from the web",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "image": "https://example.com/lake.jpg"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a choice picture by a path from the root",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "image": "/pictures/lake.jpg"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a choice picture in a hidden folder",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "image": "../.hidden/lake.jpg"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a choice picture that is a hidden file",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "image": ".lake.jpg"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "a choice picture that is empty",
+      "rule": "SPEC 2, Choices: categories",
+      "valid": false,
+      "data": {
+        "fields": [
+          {
+            "id": "kq3ufmy8b9xpe",
+            "name": "x",
+            "type": "string",
+            "categories": [
+              {
+                "value": "a",
+                "image": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "description": "every annotation",
       "rule": "SPEC 2, Field annotations",
       "valid": true,

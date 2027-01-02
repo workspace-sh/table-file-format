@@ -80,8 +80,8 @@ export interface CellEditSession {
   dropPrefix?(): void;
   /** Word suggestions, autocorrection and capitals: prose only, never a number, code or formula. */
   suggestions?: boolean;
-  /** A choice field: picked, not typed. Each in its colours, as its pill is drawn; a linked row with its picture, or the dot of its colour, before its name. */
-  choices?: { id: string; label: string; colors?: { light: { bg: string; fg: string }; dark: { bg: string; fg: string } }; picture?: RowPicture; dot?: { light: string; dark: string } }[];
+  /** A choice field: picked, not typed. Each in its colours, as its pill is drawn, its picture or its icon before its name; a linked row with its picture, or the dot of its colour. */
+  choices?: { id: string; label: string; colors?: { light: { bg: string; fg: string }; dark: { bg: string; fg: string } }; icon?: string; picture?: RowPicture; dot?: { light: string; dark: string } }[];
   /** Add a new choice to the field and pick it. */
   addChoice?(label: string): void;
   selected?: string;

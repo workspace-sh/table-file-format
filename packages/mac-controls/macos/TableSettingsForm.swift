@@ -13,8 +13,13 @@ public struct SettingsOptionData: Decodable, Equatable {
   var value: String
   var label: String
   var disabled: Bool?
-  /// A choice's colour (EnumColor): a dot before its name.
+  /// What it looks like (src/marks.ts): before its name.
   var color: String?
+  var symbol: String?
+  var emoji: String?
+  var picture: String?
+
+  var look: ChoiceLook { ChoiceLook(color: color, symbol: symbol, emoji: emoji, picture: picture.flatMap(URL.init(string:))) }
 }
 
 /// Who a row picks, drawn before its words: a "person", by their initials on a colour of theirs, or a figure for
@@ -172,16 +177,19 @@ private struct ChoiceRow: View {
       get: { row.value ?? "" },
       set: { next in if next != row.value { send(["what": "change", "id": row.id, "value": next]) } }
     )
-    let dotted = row.options?.contains { $0.color != nil } ?? false
-    let picker = Picker(row.label ?? "", selection: selection) {
-      ForEach(row.options ?? [], id: \.value) { option in
-        ChoiceName(option.label, color: option.color, dotted: dotted).tag(option.value).selectionDisabled(option.disabled == true)
+    let options = row.options ?? []
+    let room = ChoiceLook.room(options.map(\.look))
+    WithPictures(urls: options.compactMap(\.look.picture)) { pictures in
+      let picker = Picker(row.label ?? "", selection: selection) {
+        ForEach(options, id: \.value) { option in
+          ChoiceName(option.label, look: option.look, room: room, pictures: pictures).tag(option.value).selectionDisabled(option.disabled == true)
+        }
       }
-    }
-    switch row.style {
-    case "inline": picker.pickerStyle(.inline).labelsHidden()
-    case "segmented": picker.pickerStyle(.segmented).labelsHidden()
-    default: picker.pickerStyle(.menu).labelsHidden(compact)
+      switch row.style {
+      case "inline": picker.pickerStyle(.inline).labelsHidden()
+      case "segmented": picker.pickerStyle(.segmented).labelsHidden()
+      default: picker.pickerStyle(.menu).labelsHidden(compact)
+      }
     }
   }
 }

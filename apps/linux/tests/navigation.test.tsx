@@ -98,7 +98,6 @@ describe("back and forward on Linux", () => {
     await userEvent.click(await screen.findByText("Board by status"));
     await userEvent.click(await button("View Settings"));
     await userEvent.click(await screen.findByText("Delete View"));
-    await userEvent.click(await screen.findByText("Delete"));
     await waitFor(async () => expect(await title()).toBe("All tasks by priority"));
     // Back would be the deleted board, then this very view: nowhere to go.
     await waitFor(async () => expect((await button("Back")).getSensitive()).toBe(false));

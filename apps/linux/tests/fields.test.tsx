@@ -109,15 +109,12 @@ describe("fields on Linux", () => {
     await waitFor(async () => expect(await choicesOnDisk()).toEqual(["doing", { value: "todo", label: "Not started", color: "red" }, "done"]));
   });
 
-  it("a choice that rows hold is removed only after asking, and comes out of those rows", async () => {
+  it("a choice that rows hold is removed, and comes out of those rows", async () => {
     await openTasks();
     const held = (await parseTable(join(bundle, "tables", "tasks"))).rows.filter((r) => r.status === "done").length;
     expect(held).toBeGreaterThan(0);
     await userEvent.click(await screen.findByText("status"));
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Remove done" }));
-    // Asked first: the file still has it.
-    expect(rawChoices((await schemaOnDisk()).fields.find((f) => f.name === "status"))).toContain("done");
-    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Remove" }));
     await waitFor(async () => {
       const table = await parseTable(join(bundle, "tables", "tasks"));
       expect(rawChoices(table.schema.fields.find((f) => f.name === "status"))).not.toContain("done");
@@ -137,12 +134,10 @@ describe("fields on Linux", () => {
     await waitFor(async () => expect(await schemaOnDisk()).toEqual(before));
   });
 
-  it("Delete Field in the editor asks first, then removes the field", async () => {
+  it("Delete Field in the editor closes it and removes the field", async () => {
     await openTasks();
     await userEvent.click(await screen.findByText("status"));
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Delete Field" }));
-    expect((await schemaOnDisk()).fields.some((f) => f.name === "status")).toBe(true);
-    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Delete" }));
     await waitFor(async () => expect((await schemaOnDisk()).fields.some((f) => f.name === "status")).toBe(false));
   });
 
@@ -169,9 +164,21 @@ describe("fields on Linux", () => {
     expect((await entryRow("Name")).getText()).toBe("spend");
   });
 
+  it("a field nobody names is called the next number, its name chosen to be typed over", async () => {
+    await openTasks();
+    const unnamed = `Field ${(await schemaOnDisk()).fields.length + 1}`;
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" }));
+    const name = (await entryRow("Name")) as Adw.EntryRow;
+    expect(name.getText()).toBe(unnamed);
+    await waitFor(() => expect([...name.getSelectionBounds()]).toEqual([true, 0, unnamed.length]));
+    await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
+    await waitFor(async () => expect((await schemaOnDisk()).fields.at(-1)).toMatchObject({ name: unnamed.toLowerCase().replace(" ", "_"), title: unnamed, type: "string" }));
+  });
+
   it("a field added with a name gets a key from it and is saved", async () => {
     await openTasks();
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" }));
+    await userEvent.clear(await entryRow("Name"));
     await userEvent.type(await entryRow("Name"), "Due soon");
     await userEvent.click((await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Add Field" })).at(-1)!);
     await waitFor(async () => {

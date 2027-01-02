@@ -166,9 +166,9 @@ export type PictureRow =
   /** On or off: a yes/no box, or the switch that gives a date. */
   | { kind: "toggle"; at: string; label: string; on: boolean; role: "answer" | "giveDate" }
   /** Every option a row of its own, the chosen ones ticked: one of them, or several. */
-  | { kind: "options"; at: string; many: boolean; options: { value: string; label: string; on: boolean; /** Its colour's name (EnumColor), for a dot before its own. */ color?: string }[]; clear?: string }
+  | { kind: "options"; at: string; many: boolean; options: { value: string; label: string; on: boolean; /** What it looks like, as the form has it: choiceLook reads it. */ color?: string; icon?: string; image?: string }[]; clear?: string }
   /** One choice from a menu. `part` says which of a two-part answer it is. */
-  | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string; color?: string }[]; part?: "month" | "unit" | "service" }
+  | { kind: "menu"; at: string; label: string; value: string; options: { value: string; label: string; color?: string; icon?: string; image?: string }[]; part?: "month" | "unit" | "service" }
   /** The system's date picker, over a draft as the web's inputs write it (`2027-03-04`, `2027-03-04T19:30`, `19:30`). */
   | { kind: "date"; at: string; label: string; mode: "date" | "time" | "datetime"; draft: string; clear: string }
   /** Two controls side by side that make one answer (a month and its year, an amount and its unit, a service and the name on it). */
@@ -301,6 +301,9 @@ export type PictureAction =
 
 /** As on the web: what's wrong with a question is said a moment after it's left, so a press that follows lands where it was aimed. */
 const LEAVE_MS = 200;
+
+/** A choice's look as the form has it, for each platform to read (choiceLook). */
+const looksOf = ({ color, icon, image }: FormField["choices"][number]) => ({ ...(color ? { color } : {}), ...(icon ? { icon } : {}), ...(image ? { image } : {}) });
 
 const two = (n: number) => String(n).padStart(2, "0");
 
@@ -797,11 +800,11 @@ function question(field: FormField, draft: FormDraft | undefined, trouble: strin
       kind: "options",
       at,
       many,
-      options: options.map((o) => ({ value: o.value, label: o.label, on: chosen.includes(o.value), ...(o.color ? { color: o.color } : {}) })),
+      options: options.map((o) => ({ value: o.value, label: o.label, on: chosen.includes(o.value), ...looksOf(o) })),
       ...(!many && !field.required && chosen.length > 0 ? { clear: words.clearAnswer } : {}),
     });
   } else if (kind === "pick") {
-    section.rows.push({ kind: "menu", at, label: field.label, value: typed, options: [{ value: "", label: words.chooseOne }, ...field.choices.map((o) => ({ value: o.value, label: o.label, ...(o.color ? { color: o.color } : {}) }))] });
+    section.rows.push({ kind: "menu", at, label: field.label, value: typed, options: [{ value: "", label: words.chooseOne }, ...field.choices.map((o) => ({ value: o.value, label: o.label, ...looksOf(o) }))] });
   } else if (kind === "date" || kind === "time" || kind === "datetime") {
     // Nothing yet: a switch that gives one. Filled in: the date itself, and a way to take it away.
     if (typed === "") section.rows.push({ kind: "toggle", at, label: words.giveDate[kind], on: false, role: "giveDate" });

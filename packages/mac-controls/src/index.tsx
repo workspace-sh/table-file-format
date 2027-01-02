@@ -8,11 +8,13 @@
 // once, and link the TableMacControls pod.
 
 import { cloneElement, forwardRef, useEffect, useId, useImperativeHandle, useRef, type ReactElement } from "react";
-import { Image, Pressable, requireNativeComponent, useColorScheme, View as ReactNativeView, type View, type ViewProps } from "react-native";
+import { Pressable, requireNativeComponent, View as ReactNativeView, type View, type ViewProps } from "react-native";
 import { html, css } from "react-strict-dom";
-import { dateOfStored, dotColor, storedOfDate } from "@workspace.sh/table-ui/shared";
+import { ChoiceMark, markSize } from "@workspace.sh/table-ui";
+import { dateOfStored, storedOfDate } from "@workspace.sh/table-ui/shared";
 import type { CalendarControlsProps, CellProblemProps, CellProblemSlot, ChooseManyProps, ChooseManySlot, ChooseOneProps, ChooseOneSlot, DateInputProps, DateInputSlot, MenuAction, PlatformControls, RowActionsProps, RowActionsSlot, SelectHandle, SelectOption, SelectProps, SelectSlot, ToggleProps, ToggleSlot } from "@workspace.sh/table-ui/shared";
 import { MacForm } from "./form";
+import { nativeMark } from "./marks";
 import { chooseMany, chooseManyClose, chooseOne, onContextMenu, pickDate, popUpMenu, showProblem, type PopoverChoice, type PopUpItem } from "./native";
 
 export { MacForm } from "./form";
@@ -21,9 +23,8 @@ export { MacSettingsForm, cancelSettingsForm, dismissSettingsForm, macSheet, onS
 export { datePickerClose, datePickerSet, datePickerShown, onContextMenu, pickDate, popUpChoose, popUpMenu, popUpTitles, type PopUpItem } from "./native";
 
 /** A choice, or a linked row, as the popover draws it. It reads a picture once its line is on screen. */
-function inPopover({ value, label, color, picture, linked }: SelectOption): PopoverChoice {
-  const at = picture?.url();
-  return { value, label, ...(at ? { picture: at } : color === undefined ? {} : linked ? { dot: color } : { color }) };
+function inPopover({ value, label, linked, ...look }: SelectOption): PopoverChoice {
+  return { value, label, ...nativeMark(look), ...(linked ? { named: true } : {}) };
 }
 
 /**
@@ -40,7 +41,6 @@ const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
   // The popover points at this view itself, wherever it has scrolled (an
   // embed's native scroll view is out of React's measurements).
   const anchorId = `select-${useId()}`;
-  const dark = useColorScheme() === "dark";
   // The same popover as several choices (TableChoicePicker): the choices as
   // their tags, the chosen one ticked; a click picks and closes.
   const choose = async (at: { x: number; y: number } | null) => {
@@ -64,11 +64,11 @@ const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
     );
   }
   const chosen = options.find((o) => o.value === value);
-  const picture = chosen?.picture?.url();
+  const mark = chosen ? markSize([chosen]) : "none";
   return (
-    <ReactNativeView nativeID={anchorId} style={{ alignSelf: "stretch", flexDirection: "row", ...(picture || chosen?.color !== undefined ? { alignItems: "center", gap: 6 } : {}) }}>
-    {/* The linked row's picture, or the choice's colour as a dot, before its button. Not read out: the button's name is. */}
-    {picture ? <Image source={{ uri: picture }} accessible={false} style={{ width: 18, height: 18, borderRadius: 4 }} /> : chosen?.color !== undefined ? <ReactNativeView style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: dotColor(chosen.color, dark) }} /> : null}
+    <ReactNativeView nativeID={anchorId} style={{ alignSelf: "stretch", flexDirection: "row", ...(mark !== "none" ? { alignItems: "center", gap: 6 } : {}) }}>
+    {/* What it looks like, before its button. Not read out: the button's name is. */}
+    {chosen ? <ChoiceMark {...(chosen.color !== undefined ? { color: chosen.color } : {})} {...(chosen.icon !== undefined ? { icon: chosen.icon } : {})} {...(chosen.picture ? { picture: chosen.picture } : {})} size={mark} /> : null}
     <html.button
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ref={(el: any) => {

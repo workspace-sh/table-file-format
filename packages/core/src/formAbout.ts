@@ -1,17 +1,16 @@
 // What a form says of whoever is asking (SPEC section 4, "Who's asking"): what
-// it needs before anyone at all may be asked, and where its contact and links
-// go. Its words come from whoever made the form, so nothing here is trusted:
+// one open to anyone ought to say, and where its contact and links go. Its words come from whoever made the form, so nothing here is trusted:
 // an address is one of three kinds, or it's only words.
 
 import type { FormDefinition } from "./forms.js";
 
-/** What a form open to anyone has to say, by its name in the form. */
+/** What a form open to anyone ought to say, by its name in the form. */
 export type PublicPart = "who" | "contact" | "why" | "retain";
 
 /**
- * What a form still has to say before it may be opened to anyone with a link: nothing when it says it all. A
- * contact that isn't an email address, a phone number or a web address counts as none, since nobody could use
- * it. A form filled in privately needs none of this.
+ * What a form open to anyone ought to say and doesn't: nothing when it says it all. For whoever makes the form
+ * to be reminded of, never a reason to refuse it a link. A contact that isn't an email address, a phone number
+ * or a web address counts as none, since nobody could use it. A form filled in privately needs none of this.
  */
 export function missingForPublic(form: Pick<FormDefinition, "about" | "retain">): PublicPart[] {
   const { who, contact, why } = form.about ?? {};

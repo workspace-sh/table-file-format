@@ -9,11 +9,12 @@
 import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
+import { AdwToastOverlay } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
 import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, embedPath, heardFrom, heldFile, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
-import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
+import { choicePictureFiles, embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
 import { useEmbeddedTable } from "@workspace.sh/table-app/react";
-import { DisplaySettingsProvider, type ViewProps } from "@workspace.sh/table-ui/shared";
+import { ChoicePicturesProvider, DisplaySettingsProvider, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { basename } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -24,6 +25,7 @@ import { LayoutView } from "./LayoutView.js";
 import type { GtkTableViewProps } from "./TableView.js";
 import { TableDialogs } from "./TableDialogs.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
+import { useUndoToast } from "./useUndoToast.js";
 import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { IndexedView } from "./indexed/IndexedView.js";
 import { sharedIndexHosts } from "./indexed/sharedHosts.js";
@@ -297,6 +299,7 @@ function Shown({
     const link = linkedRowAddress(address, shown.library, state, bundleOf(state.active));
     if (link) onOpenLink?.(link);
   };
+  const toastOverlay = useUndoToast(state, dispatch);
   const undoKeys = (keyval: number, mods: Gdk.ModifierType): boolean => {
     if (readOnly || !(mods & Gdk.ModifierType.CONTROL_MASK)) return false;
     const key = Gdk.keyvalToLower(keyval);
@@ -310,8 +313,10 @@ function Shown({
   return (
     <DisplaySettingsProvider value={display}>
       <EmbeddedContext.Provider value={embedded}>
+        {/* As wide and as tall as what it's over: it draws nothing past its own edges. */}
+        <AdwToastOverlay ref={toastOverlay} heightRequest={height} cssClasses={gutter > 0 ? [overMargins(gutter)] : []}>
         {/* Undo and redo here are the table's own: the keys don't reach the document around it. */}
-        <GtkBox ref={frame} heightRequest={height} cssClasses={gutter > 0 ? [overMargins(gutter)] : []} onStateFlagsChanged={(was, self) => frontOfWindow(was, self, front)} controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
+        <GtkBox ref={frame} onStateFlagsChanged={(was, self) => frontOfWindow(was, self, front)} controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
           {table.indexed ? (
             // A table this large is read through its bundle's index, shared with the file opened as a document.
             <IndexedView
@@ -358,6 +363,7 @@ function Shown({
             />
           )}
         </GtkBox>
+        </AdwToastOverlay>
       </EmbeddedContext.Provider>
       {leftOut > 0 ? (
         <GtkButton name="table-embed-more" label={embedMoreText(leftOut, derived.view.layout)} halign={Gtk.Align.START} cssClasses={["flat"]} onClicked={() => setOpened(true)} />
@@ -366,6 +372,8 @@ function Shown({
     </DisplaySettingsProvider>
   );
 }
+
+const noPicture = () => undefined;
 
 export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBED_MAX_HEIGHT, locale, readOnly = false, gutter = 0, onOpenLink, onOpen, previews, onChanges, openIndex = openWorkerIndexHost }: TableEmbedProps) {
   // What's changed elsewhere in the file it names, from before it's read.
@@ -440,7 +448,9 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
   // Where Open goes: the file at the table and view drawn. Nothing for a file without a path, or a host that opens none.
   const openAt = onOpen ? (read?.kind === "shown" ? embedFileAddress(read) : previewed ? formatAddress({ tablePath: previewed.path, tableName: previewed.tableName, viewId: previewed.preview.view.id }) : null) : null;
   const drawn = read ?? previewed;
+  const choicePictures = useMemo(() => (file === null ? undefined : choicePictureFiles(file, within)), [file, within]);
   return (
+    <ChoicePicturesProvider value={choicePictures ?? noPicture}>
     <GtkBox name="table-embed" orientation={Gtk.Orientation.VERTICAL} spacing={6} hexpand>
       {read === null && previewed ? <Preview tall={tall} readOnly={readOnly} previewed={previewed} maxHeight={maxHeight} locale={locale} gutter={gutter} onOpenLink={onOpenLink} onOpen={open} onPlace={(at) => (place.current = at)} onMenuAsked={menuAsked} onTypeAhead={typeAhead} /> : null}
       {read?.kind === "shown" ? <Shown openedAt={openedAt} key={`${read.library.paths[bundleOf(read.key)]}\u0000${read.key}\u0000${read.viewId}`} shown={read} maxHeight={maxHeight} locale={locale} readOnly={readOnly} gutter={gutter} openIndex={openIndex} onOpenLink={onOpenLink} onChanges={onChanges} /> : null}
@@ -469,5 +479,6 @@ export function TableEmbed({ address, baseDir, within, caption, maxHeight = EMBE
         />
       ) : null}
     </GtkBox>
+    </ChoicePicturesProvider>
   );
 }

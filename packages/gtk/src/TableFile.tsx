@@ -9,10 +9,10 @@
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
-import { AdwAlertDialog } from "@gtkx/jsx/adw";
+import { AdwAlertDialog, AdwToastOverlay } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
 import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, heardFrom, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, whyNot, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
-import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, notSavedOf, onTableArrived, onTableSaving, packSingleFile, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
+import { choicePictureFiles, discardSingleFileEdits, embedFiles, keepSingleFileEdits, notSavedOf, onTableArrived, onTableSaving, packSingleFile, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
 import { storeFor, useEmbeddedTable } from "@workspace.sh/table-app/react";
 import { LAYOUT_LABELS, remember, remembered, tableViewKey, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { DisplaySettingsProvider } from "@workspace.sh/table-ui/shared";
@@ -30,6 +30,8 @@ import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
 import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
+import { TableNaming } from "./TableNaming.js";
+import { useUndoToast } from "./useUndoToast.js";
 import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
 import { TableDialogs } from "./TableDialogs.js";
@@ -52,6 +54,8 @@ export interface TableFileProps {
   path: string;
   /** To look at only: nothing in it can be changed, and nothing is written. */
   readOnly?: boolean;
+  /** The workspace the file is in: a choice's picture (D77) is found anywhere in it. Its own folder, when not given. */
+  within?: string;
   /** The reader's locale, for dates, numbers and which way it reads. The system's, when not given. */
   locale?: string;
   /** How formulas are written for the reader: `=a + b`, or as the file stores them. As a spreadsheet does, when not given. */
@@ -111,6 +115,7 @@ export interface TableNavigation {
 
 function Opened({
   path,
+  within,
   shown,
   readOnly,
   locale,
@@ -128,6 +133,7 @@ function Opened({
   onReadAgain,
 }: {
   path: string;
+  within?: string;
   shown: EmbedShown;
   /** Read the file again, as it now is: what was held of it is let go. */
   onReadAgain: () => void;
@@ -147,6 +153,7 @@ function Opened({
 }) {
   // For a form's text to be copied from.
   const textFiles = useMemo(() => textFilesBeside(nodeFs, path), [path]);
+  const choicePictures = useMemo(() => choicePictureFiles(path, within), [path, within]);
   const kept = useMemo(() => (store ? storeFor(store, shown.library.paths[bundleOf(shown.key)] ?? shown.key) : null), [store, shown]);
   // A large table's rows are in its bundle's index: written back after the rest of the bundle is.
   const saveIndexed = useRef<(bundles: string[], tables: Record<string, ParsedTable>) => Promise<void>>(async () => {});
@@ -322,12 +329,14 @@ function Opened({
   };
 
   const filtered = filteredRows(state, derived, dispatch);
+  const toastOverlay = useUndoToast(state, dispatch);
   // While nothing has been done with a new table, what it is to be is offered.
   const startLayout = lookOnly || reviewing ? null : startOf(table, tableNameOf(state.active));
 
   return (
     <DisplaySettingsProvider value={display}>
-     <AttachmentsProvider value={cellFiles.urlOf} linked={cellFiles.linkedUrlOf}>
+     <AttachmentsProvider value={cellFiles.urlOf} linked={cellFiles.linkedUrlOf} choices={choicePictures}>
+      <AdwToastOverlay ref={toastOverlay}>
       <GtkBox
         ref={box}
         name="table-file"
@@ -416,6 +425,7 @@ function Opened({
         ) : null}
         <ProblemsNotice items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
         {cellItem ? <CellFixBar item={cellItem} onFix={fix} onOpen={(id) => setProblemsOpen({ focus: id })} /> : null}
+        <TableNaming state={state} dispatch={dispatch} />
         {table.indexed ? (
           // A table this large is read through its bundle's index (SPEC section 8), as the table app reads it.
           <IndexedView
@@ -463,6 +473,7 @@ function Opened({
           />
         )}
       </GtkBox>
+      </AdwToastOverlay>
       {settingsOpen && !lookOnly ? (
         <ViewSettings
           view={derived.shown.view}
@@ -504,7 +515,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, formulaSyntax, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, showPicture, onNavigation, onChanges, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
+export function TableFile({ path, within, readOnly = false, locale, formulaSyntax, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, showPicture, onNavigation, onChanges, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
   const changes = useFileChanges(path, onChanges);
   const [read, setRead] = useState<EmbedRead | null>(null);
   const [reading, setReading] = useState(0);
@@ -522,7 +533,7 @@ export function TableFile({ path, readOnly = false, locale, formulaSyntax, at, s
   // Looked for before it was moved here (renamed while open), or read before an edit made where it was came too: read once it has.
   const shown = read?.kind === "shown";
   useEffect(() => onTableArrived((at, edited) => at === resolve(path) && (edited === true || !shown) && setReading((n) => n + 1)), [path, shown]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} formulaSyntax={formulaSyntax} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} showPicture={showPicture} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} {...(within !== undefined ? { within } : {})} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} formulaSyntax={formulaSyntax} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} showPicture={showPicture} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (

@@ -1,7 +1,7 @@
 import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 
-import type { Field } from "@workspace.sh/table-core";
+import { enumOptions, type EnumOption, type Field } from "@workspace.sh/table-core";
 import { tables } from "@workspace.sh/table-fixtures";
 import {
   addableChoices,
@@ -21,6 +21,7 @@ import {
   friendlyType,
   newChoice,
   newField,
+  nextFieldName,
   requiredPatch,
   takesChoices,
 } from "./fieldEdit";
@@ -114,6 +115,17 @@ test("a changed formula saves, with a new type when its family changes; the same
   assert.equal(fieldFormula(quarter, budget, "(+ jan").compiled.ok, false);
 });
 
+test("a field nobody names is called the next number", () => {
+  const two: Field[] = [{ name: "title", type: "string" }, { name: "n", title: "Count", type: "number" }];
+  assert.equal(nextFieldName([]), "Field 1");
+  assert.equal(nextFieldName(two), "Field 3");
+  const made = newField({ name: nextFieldName(two), type: "string", existing: new Set(two.map((f) => f.name)), fields: two }).field!;
+  assert.deepEqual(made, { name: "field_3", title: "Field 3", type: "string" });
+  // One deleted since: the number already used is passed over, by its title or its key.
+  assert.equal(nextFieldName([two[0]!, made]), "Field 4");
+  assert.equal(nextFieldName([two[0]!, { name: "field_3", title: "Notes", type: "string" }]), "Field 4");
+});
+
 test("a new field's key comes from its name, never clashing; a formula field needs a formula that compiles", () => {
   const existing = new Set(budget.map((x) => x.name));
   assert.deepEqual(newField({ name: "Notes", type: "string", existing, fields: budget }).field, { name: "notes", title: "Notes", type: "string" });
@@ -165,6 +177,15 @@ describe("a field's choices, as Field settings changes them", () => {
     assert.equal(movedChoices(choices, 0, -1), choices);
     assert.equal(movedChoices(choices, 2, 3), choices);
   });
+});
+
+test("a choice keeps its icon and its picture as its field's choices are edited, with a label and a colour or without", () => {
+  const field: Field = { name: "where", type: "string", categories: [{ value: "lake", icon: "boat", image: "pictures/lake.jpg" }, { value: "hills", image: "pictures/hills.jpg" }, { value: "sea", icon: "🌊", color: "blue" }, "town"] };
+  // Another choice's label changed, one's colour taken away, one's place moved: each is every choice written back.
+  const [lake, hills, sea, town] = enumOptions(field) as [EnumOption, EnumOption, EnumOption, EnumOption];
+  assert.deepEqual(choicesPatch(field, [lake, hills, sea, choiceLabel(town, "Town")]).categories, [...field.categories!.slice(0, 3), { value: "town", label: "Town" }]);
+  assert.deepEqual(choicesPatch(field, [lake, hills, choiceColour(sea, "none"), town]).categories, [lake, hills, { value: "sea", icon: "🌊" }, "town"]);
+  assert.deepEqual(choicesPatch(field, movedChoices([lake, hills, sea, town], 0, 1)).categories, [hills, lake, sea, "town"]);
 });
 
 test("a new field can be each kind the format makes from a stored type", () => {

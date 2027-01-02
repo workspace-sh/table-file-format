@@ -6,12 +6,12 @@
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkCheckButton, GtkEntry, GtkEventControllerFocus, GtkEventControllerKey, GtkGestureClick, GtkLabel, GtkMenuButton, GtkPopover, GtkScrolledWindow } from "@gtkx/jsx/gtk";
-import { enumOptions, type EnumOption, type Field, type ParsedTable } from "@workspace.sh/table-core";
-import { hasDots, hasPictures, listFromText, listItems, listText, listToggled, useTyped, type LinkedRow } from "@workspace.sh/table-ui/shared";
+import { enumOptions, type Field, type ParsedTable } from "@workspace.sh/table-core";
+import { hasDots, hasPictures, pillFor, listFromText, listItems, listText, listToggled, useTyped, type LinkedRow } from "@workspace.sh/table-ui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CellValue } from "./CellValue.js";
-import { ChoiceMark } from "./ChoiceMark.js";
-import { pillClass, styles, useDark } from "./theme.js";
+import { ChoiceMark, Tag } from "./ChoiceMark.js";
+import { useDark } from "./theme.js";
 
 interface ListEditorProps {
   field: Field | undefined;
@@ -88,11 +88,11 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
                   {choices ? (
                     marked ? (
                       <GtkBox spacing={8}>
-                        <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} pictured={pictured} dark={dark} />
+                        <ChoiceMark color={choices[i]!.color} picture={choices[i]!.picture} marked={pictured} dark={dark} />
                         <GtkLabel label={choices[i]!.label} xalign={0} />
                       </GtkBox>
                     ) : null
-                  ) : <GtkLabel label={o.label ?? o.value} halign={Gtk.Align.START} cssClasses={[styles.pill, pillClass((o as EnumOption).color, dark)]} />}
+                  ) : <Tag pill={pillFor(field, o.value)} dark={dark} label={{ halign: Gtk.Align.START }} />}
                 </GtkCheckButton>
               ))}
             </GtkBox>

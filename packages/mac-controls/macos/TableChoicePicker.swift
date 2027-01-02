@@ -9,7 +9,6 @@
 // picks it and closes.
 
 import AppKit
-import ImageIO
 import SwiftUI
 
 @objc(TableChoicePicker)
@@ -19,7 +18,7 @@ public final class TableChoicePicker: NSObject, NSPopoverDelegate {
   private var popover: NSPopover?
   private var done: (() -> Void)?
 
-  /// Show `options` ({ value, label, color?, dot?, picture? }) with `selected` ticked, pointing at
+  /// Show `options` ({ value, label, named?, color?, symbol?, emoji?, picture? }) with `selected` ticked, pointing at
   /// `rect` in `view`. `toggled` hears each pick; `done` the popover closing.
   @objc public func show(
     options: [[String: Any]],
@@ -58,8 +57,10 @@ public final class TableChoicePicker: NSObject, NSPopoverDelegate {
       options: options.compactMap { o in
         guard let value = o["value"] as? String else { return nil }
         return Choice(
-          value: value, label: o["label"] as? String ?? value, color: o["color"] as? String, dot: o["dot"] as? String,
-          picture: (o["picture"] as? String).flatMap(URL.init(string:)))
+          value: value, label: o["label"] as? String ?? value, named: o["named"] as? Bool ?? false,
+          look: ChoiceLook(
+            color: o["color"] as? String, symbol: o["symbol"] as? String, emoji: o["emoji"] as? String,
+            picture: (o["picture"] as? String).flatMap(URL.init(string:))))
       },
       selected: Set(selected),
       single: single
@@ -97,11 +98,9 @@ public final class TableChoicePicker: NSObject, NSPopoverDelegate {
 private struct Choice: Identifiable, Equatable {
   let value: String
   let label: String
-  /// A choice's, which its tag is drawn in.
-  let color: String?
-  /// A linked row's, before its name; or its picture.
-  let dot: String?
-  let picture: URL?
+  /// A linked row: its name, after its mark. Else a choice, as its tag.
+  let named: Bool
+  let look: ChoiceLook
   var id: String { value }
 }
 
@@ -110,7 +109,7 @@ private final class ChoicesModel: ObservableObject {
   @Published var selected: Set<String>
   /// One choice: a click picks it and the list closes.
   let single: Bool
-  /// Linked rows, some with a picture or a dot: how wide a place each name has before it, so they start in line.
+  /// Linked rows: how wide a place each name has before it, so they start in line; none where none has a mark.
   let markWidth: CGFloat?
   /// The line it opens at: the first one ticked, else the first.
   let opensAt: String?
@@ -119,7 +118,8 @@ private final class ChoicesModel: ObservableObject {
 
   init(options: [Choice], selected: Set<String>, single: Bool = false) {
     self.options = options
-    self.markWidth = options.contains { $0.picture != nil } ? RowPicture.side : options.contains { $0.dot != nil } ? 12 : nil
+    let rows = options.filter(\.named)
+    self.markWidth = rows.isEmpty ? nil : ChoiceLook.room(rows.map(\.look)) ?? 0
     self.selected = selected
     self.single = single
     self.opensAt = (options.first { selected.contains($0.value) } ?? options.first)?.value
@@ -230,12 +230,15 @@ private struct ChoicesList: View {
   }
 }
 
-/// A choice's tag: its label on its colour, as the table draws it.
+/// A choice's tag: its label on its colour, as the table draws it, after its picture or its icon.
 private struct Tag: View {
   let choice: Choice
 
   var body: some View {
-    let tint = choice.color.map { Color(nsColor: ChoiceColour.of($0)) } ?? .secondary
+    let look = choice.look
+    let tint = look.color.map { Color(nsColor: ChoiceColour.of($0)) } ?? .secondary
+    let ink = look.color == nil ? Color.primary : tint
+    let marked = look.picture != nil || look.hasIcon
     if choice.value.isEmpty {
       // No choice: its word, not a tag.
       Text(choice.label)
@@ -243,12 +246,16 @@ private struct Tag: View {
         .foregroundStyle(.secondary)
         .padding(.vertical, 2)
     } else {
-      Text(choice.label)
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(choice.color == nil ? Color.primary : tint)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(Capsule().fill(tint.opacity(choice.color == nil ? 0.12 : 0.22)))
+      HStack(spacing: 4) {
+        if marked { ChoiceMark(look: look, side: 14, ink: ink) }
+        Text(choice.label)
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(ink)
+      }
+      .padding(.leading, marked ? 6 : 8)
+      .padding(.trailing, 8)
+      .padding(.vertical, 2)
+      .background(Capsule().fill(tint.opacity(look.color == nil ? 0.12 : 0.22)))
     }
   }
 }
@@ -260,132 +267,11 @@ private struct RowName: View {
 
   var body: some View {
     HStack(spacing: 6) {
-      Group {
-        if let picture = choice.picture {
-          RowPicture(url: picture)
-        } else {
-          Image(nsImage: ChoiceColour.dot(choice.dot))
-        }
-      }
-      .frame(width: markWidth)
-      .accessibilityHidden(true)
+      if markWidth > 0 { ChoiceMark(look: choice.look, side: markWidth) }
       Text(choice.label)
         .font(.system(size: 12))
         .foregroundStyle(choice.value.isEmpty ? .secondary : .primary)
         .padding(.vertical, 2)
-    }
-  }
-}
-
-/// A linked row's picture, filling a square the height of its name. Its place is empty until it's read: once its
-/// line has been on screen, away from the main thread, and no larger than it's drawn.
-private struct RowPicture: View {
-  static let side: CGFloat = 18
-  let url: URL
-  @State private var seen = false
-  @State private var image: NSImage?
-
-  var body: some View {
-    Color.clear
-      .frame(width: Self.side, height: Self.side)
-      .overlay {
-        if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
-      }
-      .clipShape(RoundedRectangle(cornerRadius: 4))
-      .onScrollVisibilityChange(threshold: 0.01) { if $0 { seen = true } }
-      .task(id: seen) {
-        guard seen, image == nil else { return }
-        image = await SmallPicture.read(url, side: Self.side)
-      }
-  }
-}
-
-private enum SmallPicture {
-  static func read(_ url: URL, side: CGFloat) async -> NSImage? {
-    guard let data = await bytes(of: url) else { return nil }
-    return await Task.detached(priority: .utility) { make(data, side: side) }.value
-  }
-
-  private static func bytes(of url: URL) async -> Data? {
-    if url.isFileURL { return await Task.detached(priority: .utility) { try? Data(contentsOf: url, options: .mappedIfSafe) }.value }
-    guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
-    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-    return data
-  }
-
-  /// Decoded at twice its size, for a Retina screen; a wide or tall one larger, since it's cropped to its middle.
-  private static func make(_ data: Data, side: CGFloat) -> NSImage? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-      let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-      let width = about[kCGImagePropertyPixelWidth] as? CGFloat, let height = about[kCGImagePropertyPixelHeight] as? CGFloat,
-      width > 0, height > 0
-    else { return NSImage(data: data) }  // An SVG, which NSImage draws at any size.
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: min(side * 2 * max(width, height) / min(width, height), 512),
-    ]
-    guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-    return NSImage(cgImage: small, size: NSSize(width: small.width, height: small.height))
-  }
-}
-
-/// The table's choice colours (EnumColor) as the system's, and a choice's dot
-/// where a menu or a form names it.
-enum ChoiceColour {
-  static func of(_ name: String) -> NSColor {
-    switch name {
-    case "brown": return .systemBrown
-    case "red": return .systemRed
-    case "orange": return .systemOrange
-    case "yellow": return .systemYellow
-    case "lime": return NSColor(srgbRed: 0.55, green: 0.78, blue: 0.2, alpha: 1)
-    case "green": return .systemGreen
-    case "mint": return .systemMint
-    case "teal": return .systemTeal
-    case "cyan": return .systemCyan
-    case "blue": return .systemBlue
-    case "indigo": return .systemIndigo
-    case "purple": return .systemPurple
-    case "pink": return .systemPink
-    // Gray, and a name this reader doesn't know (SPEC section 4).
-    default: return .systemGray
-    }
-  }
-
-  /// Drawn as it's shown, so it follows light and dark. Not a template: a menu would fill that with its text's colour.
-  /// Nil is a dot's room, with nothing in it.
-  static func dot(_ name: String?) -> NSImage {
-    let color = name.map(of) ?? .clear
-    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
-      color.setFill()
-      NSBezierPath(ovalIn: rect).fill()
-      return true
-    }
-    image.isTemplate = false
-    return image
-  }
-}
-
-/// A choice by its name, the dot of its colour before it. Where any of a list's choices has one (`dotted`), the
-/// rest keep a dot's room, so the names start in line. Only the name is read out.
-struct ChoiceName: View {
-  let label: String
-  let color: String?
-  let dotted: Bool
-
-  init(_ label: String, color: String?, dotted: Bool) {
-    self.label = label
-    self.color = color
-    self.dotted = dotted
-  }
-
-  var body: some View {
-    if dotted {
-      Label { Text(label) } icon: { Image(nsImage: ChoiceColour.dot(color)).accessibilityHidden(true) }
-        .labelStyle(.titleAndIcon)
-    } else {
-      Text(label)
     }
   }
 }

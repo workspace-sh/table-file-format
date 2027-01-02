@@ -14,7 +14,7 @@ import { readBundle, writeBundleTo } from "@workspace.sh/table-core/io";
 import { nodeFs } from "@workspace.sh/table-core/node-fs";
 import { openNodeDatabase } from "@workspace.sh/table-core/sqlite-node";
 
-import { initialAppState, tableApp } from "./appState.ts";
+import { initialAppState, tableApp, type AppAction } from "./appState.ts";
 import { changesElsewhere } from "./changesElsewhere.ts";
 import { embedFilesWith, embedIn, heardFrom, type EmbeddedTableFiles, type EmbedShown } from "./embed.ts";
 import { takeInChanges, type IndexEdit, type RowChange } from "./indexed.ts";
@@ -28,6 +28,7 @@ import { useEmbeddedTable } from "./react.ts";
 import { bundleToArchive } from "./tableFiles.ts";
 import { renderHook, settleUntil } from "./testing/hook.ts";
 import { platformIn } from "./testing/indexPlatform.ts";
+import { undoToast } from "./undoToast.ts";
 import { useIndexedTables, type IndexedTablesDatabase } from "./useIndexedTables.ts";
 
 // Each of its rows files is over 1 MB, from where an archive's are read lazily.
@@ -56,6 +57,8 @@ interface Place {
   prepare: (change: (t: ParsedTable) => Partial<ParsedTable>, at?: string) => Promise<() => void>;
   /** The table's rows as they're saved: in the file on Linux, in the app's own folder for it on a device. */
   saved: () => Promise<Row[]>;
+  /** The table, all of it, the same way. */
+  whole: () => Promise<ParsedTable>;
 }
 
 /** The file, and the table in it as this app opened it. */
@@ -111,12 +114,12 @@ async function place(t: { after: (f: () => void) => void }, kind: "device" | "be
       heldRows: () => null,
       close: async () => {},
     };
-    return { shown: as(embedIn(library, { extra: {} }, "big.table", { readsIndex: true })), slowly, open: () => slow(db), files: embedFilesWith(nodeFs), elsewhere, prepare, saved: async () => (await readBundle(nodeFs, path)).tables.t!.rows };
+    return { shown: as(embedIn(library, { extra: {} }, "big.table", { readsIndex: true })), slowly, open: () => slow(db), files: embedFilesWith(nodeFs), elsewhere, prepare, saved: async () => (await readBundle(nodeFs, path)).tables.t!.rows, whole: async () => (await readBundle(nodeFs, path)).tables.t! };
   }
   const host = createIndexHost(platformIn(dir));
   const read = (await readLargeTableFile(await bundleToArchive("big", now), "big.table", { bundleDir: host.bundleDir, openZip: (bytes, taken) => host.openZip(bytes, taken, 1000) }))!;
   t.after(() => void host.removeAllFolders());
-  return { shown: as(read.read), slowly, open: (bundle) => slow(host.openIndexDatabase(bundle)), files: embedFilesWith(nodeFs), elsewhere, prepare, saved: async () => (await readBundle(nodeFs, read.folder)).tables.t!.rows };
+  return { shown: as(read.read), slowly, open: (bundle) => slow(host.openIndexDatabase(bundle)), files: embedFilesWith(nodeFs), elsewhere, prepare, saved: async () => (await readBundle(nodeFs, read.folder)).tables.t!.rows, whole: async () => (await readBundle(nodeFs, read.folder)).tables.t! };
 }
 
 /** The table on screen, as each app's view of it has it. */
@@ -268,6 +271,47 @@ for (const kind of ["device", "beside"] as const) {
     await still();
     const back = await at.saved();
     assert.deepEqual([back[1]!["title"], back[1]!["town"], back[2]!["title"], back[3]!["town"]], ["Changed", "Oslo", "Mine", undefined]);
+    await h.unmount();
+  });
+
+  test(`${kind}: a row and a field deleted are undone whole, and the file is as it was`, async (t) => {
+    const at = await place(t, kind);
+    const { h, still } = await drawn(at);
+    const make = async (...actions: AppAction[]) => {
+      for (const a of actions) {
+        await act(async () => h.current().dispatch(a));
+        await still();
+      }
+      await act(async () => void (await h.current().flush()));
+      const { schema, rows, bodies, cells, views } = await at.whole();
+      return { fields: schema.fields, rows, bodies, cells, views };
+    };
+    // A row with a value in every field, a page, a formula of its own and a note.
+    const was = await make(
+      { type: "updateRow", rowId: "r1500", field: "town", value: "Bath" },
+      { type: "updateBody", rowId: "r1500", content: "Its page\n" },
+      { type: "setCellFormula", rowId: "r1500", field: "n", expr: "(+ 1 2)" },
+      { type: "setCellNote", rowId: "r1500", field: "town", note: "Checked" },
+    );
+    assert.equal(was.cells?.length, 2);
+    const row = await make({ type: "deleteRow", rowId: "r1500" });
+    assert.ok(!row.rows.some((r) => r.id === "r1500") && !row.bodies?.["r1500"] && !row.cells?.length, "gone");
+    assert.match(undoToast(h.current().state)!.label, /^Deleted (Row|“.+”)$/);
+    assert.deepEqual(await make({ type: "undo" }), was);
+    const field = await make({ type: "deleteField", name: "town" });
+    assert.ok(field.rows.every((r) => !("town" in r)), "gone");
+    assert.deepEqual(await make({ type: "undo" }), was);
+    // And with other rows changed on another device between: those changes stay, and what was deleted here is back.
+    await make({ type: "deleteRow", rowId: "r1500" });
+    const changed = (title: string) => ({ ...was, rows: was.rows.map((r) => (r.id === "r7" ? { ...r, title } : r)) });
+    await at.elsewhere(change("r7", { title: "Changed" }));
+    await still();
+    assert.ok(undoToast(h.current().state), "still offered");
+    assert.deepEqual(await make({ type: "undo" }), changed("Changed"));
+    await make({ type: "deleteField", name: "town" });
+    await at.elsewhere(change("r7", { title: "Changed again" }));
+    await still();
+    assert.deepEqual(await make({ type: "undo" }), changed("Changed again"));
     await h.unmount();
   });
 

@@ -261,7 +261,7 @@ export function resolvePath(base: string, path: string): string {
 }
 
 /** Whether `path` is inside `folder` (not the folder itself). Both are absolute and worked out. */
-function insidePath(path: string, folder: string): boolean {
+export function insidePath(path: string, folder: string): boolean {
   const root = folder.endsWith("/") ? folder : `${folder}/`;
   return path.startsWith(root) && path.length > root.length;
 }

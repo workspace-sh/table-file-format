@@ -44,12 +44,16 @@ export type EnumColor =
  * Rich enum entry. The on-disk `enum` array may hold bare strings
  * (minimal form) or these objects; readers normalise both
  * via `enumOptions()`. Only `value` participates in validation and
- * sort/group order — `color` and `label` are display-only.
+ * sort/group order: the rest is display-only.
  */
 export interface EnumOption {
   value: string;
   color?: EnumColor;
   label?: string;
+  /** An emoji, or one of `CHOICE_ICONS` (D77). Read it with `choiceIcon()`. Shown in place of the colour's dot. */
+  icon?: string;
+  /** A picture, by its path from the folder the `.table` is in (D77). Read it with `choicePicture()`. Shown in place of the icon. */
+  image?: string;
 }
 
 export interface FieldConstraints {
@@ -57,7 +61,7 @@ export interface FieldConstraints {
   unique?: boolean;
   /**
    * Allowed values. Each entry is either a bare string or an
-   * `EnumOption` carrying display metadata (color, label). Mixed
+   * `EnumOption` carrying display metadata (color, label, icon, image). Mixed
    * arrays are legal. Normalise with `enumOptions()` / `enumValues()`
    * rather than reading this directly.
    */

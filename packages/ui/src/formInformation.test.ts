@@ -25,6 +25,20 @@ test("by the start: who's asking, why, and which personal details it asks for", 
   assert.deepEqual(read(told(form).start), [{ label: "Who’s asking", text: "Example Studio" }, { label: "Why", text: "To choose who to invite first." }, { text: "Your name and email address are asked for, but you can leave them out." }]);
 });
 
+test("a form that doesn't say who's asking says so in that place, to whoever fills it in and whoever makes it; one's own table asks nobody", () => {
+  const nobody = { text: "This form doesn’t say who’s asking." };
+  const { who: _w, ...rest } = form.about!;
+  const asks = { text: "Your name and email address are asked for, but you can leave them out." };
+  const why = { label: "Why", text: "To choose who to invite first." };
+  assert.deepEqual(read(told({ ...form, about: rest }).start), [nobody, why, asks]);
+  assert.deepEqual(read(told({ ...form, about: { ...rest, who: " \u202e " } }).start)[0], nobody);
+  assert.deepEqual(read(told({ ...form, about: rest }, { preview: true }).start)[0], nobody);
+  assert.deepEqual(read(told({ ...form, about: rest }, {}).start), [why, asks]);
+  // What's inside doesn't promise it either.
+  assert.equal(told({ ...form, about: rest }).inside, "Where your answers go");
+  assert.ok(!all(form).includes(nobody.text));
+});
+
 test("a personal detail that has to be given is never said to be one that can be left out", () => {
   const must = (more: Partial<FormField>) => told({ ...form, fields: [ask("mail", { personal: "email", ...more })] }).start.at(-1)!.text;
   assert.equal(must({}), "Your email address is asked for, but you can leave it out.");

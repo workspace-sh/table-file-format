@@ -112,7 +112,7 @@ import { growWithText } from "./textHeight.js";
 import { useDark } from "./theme.js";
 import { useSelected } from "./useSelected.js";
 import { useEffect, useRef, useState } from "react";
-import { useDisplaySettings, useTyped } from "@workspace.sh/table-ui/shared";
+import { useChoicePictures, useDisplaySettings, useTyped, type ChoiceLook } from "@workspace.sh/table-ui/shared";
 import { TypedRow } from "./TypedRow.js";
 
 const label = (f: Field) => f.title ?? f.name;
@@ -131,7 +131,7 @@ function Choice({
 }: {
   title: string;
   subtitle?: string;
-  options: { value: string; label: string; color?: string }[];
+  options: ({ value: string; label: string } & ChoiceLook)[];
   value: string | undefined;
   none?: string;
   onChange: (value: string | undefined) => void;
@@ -157,7 +157,7 @@ function Choice({
 }
 
 /** A small drop-down, for a filter's or sort's parts in one row. */
-function Pick({ options, value, onChange, tooltip }: { options: { value: string; label: string; color?: string }[]; value: string; onChange: (value: string) => void; tooltip: string }) {
+function Pick({ options, value, onChange, tooltip }: { options: ({ value: string; label: string } & ChoiceLook)[]; value: string; onChange: (value: string) => void; tooltip: string }) {
   const at = Math.max(0, options.findIndex((o) => o.value === value));
   const dark = useDark();
   const ref = useSelected<Gtk.DropDown>(at, options.map((o) => o.label).join("\u0000"));
@@ -182,6 +182,7 @@ function FilterRow({ filter, fields, onChange, onRemove }: { filter: ViewFilter;
   // What's typed, kept as typed, so "1," on the way to "1, 2" isn't
   // tidied away under the cursor. The stored value follows it.
   const [draft, setDraft] = useState(() => filterValueText(filter.value));
+  const pictures = useChoicePictures();
   return (
     <AdwActionRow title="Where" activatable={false}
       suffix={
@@ -207,7 +208,7 @@ function FilterRow({ filter, fields, onChange, onRemove }: { filter: ViewFilter;
             picksChoice(field, filter.operator) ? (
               <Pick
                 tooltip="Value"
-                options={[{ value: "", label: "Choose…" }, ...choiceOptions(field)]}
+                options={[{ value: "", label: "Choose…" }, ...choiceOptions(field, pictures)]}
                 value={String(filter.value ?? "")}
                 onChange={(v) => onChange({ ...filter, value: v })}
               />
@@ -361,16 +362,7 @@ function LongerText({ view, section, onChange, files }: { view: View; section: V
   );
 }
 
-export interface GtkViewSettingsProps extends ViewSettingsProps {
-  /**
-   * Bumped when a change the controls made was refused (a question
-   * answered Cancel): a GTK switch or picker keeps what it was set to, so
-   * the layout controls are drawn again from the view.
-   */
-  revision?: number;
-}
-
-export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, revision = 0, askQuestion = 0 }: GtkViewSettingsProps) {
+export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCancel, onArrange, personal, onSaveForEveryone, onReset, onAddField, answersIn, textFiles, askQuestion = 0 }: ViewSettingsProps) {
   // What the form tells people: a page of its own, in place of the rest.
   const [aboutOpen, setAboutOpen] = useState(false);
   const { locale } = useDisplaySettings();
@@ -413,7 +405,7 @@ export function ViewSettings({ view, schema, onChange, onDelete, onClose, onCanc
       {/* Changes are made as they're chosen; Cancel puts the view back as it was when this opened. */}
       <AdwToolbarView topBar={<AdwHeaderBar start={onCancel ? <GtkButton label="Cancel" onClicked={() => ((cancelled.current = true), onCancel())} /> : undefined} />}>
         <AdwPreferencesPage>
-          <AdwPreferencesGroup key={revision}>
+          <AdwPreferencesGroup>
             <TypedRow title="Name" text={view.name} cancelled={cancelled} onApply={(name) => onChange({ name })} />
             <Choice
               title="Layout"

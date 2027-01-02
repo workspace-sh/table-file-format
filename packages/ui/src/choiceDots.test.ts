@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Field } from "@workspace.sh/table-core";
 
-import { CHOICE_DOTS, choiceDot, choiceOptions, dotColor, hasDots } from "./choiceDots.ts";
+import { CHOICE_DOTS, choiceDot, dotColor, hasDots } from "./choiceDots.ts";
+import { choiceOptions } from "./choiceLook.ts";
 import { PILL_PALETTE } from "./display.ts";
 import { CHOICE_COLOURS } from "./fieldEdit.ts";
 import { menuDot } from "./menuDots.ts";

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { fixturesDir } from "../src/fixtures.js";
 
-// New tables and .table files, named in a dialog, read back from disk.
+// New tables, named where they are, and .table files, named in a dialog, read back from disk.
 
 let dir: string;
 let bundle: string;
@@ -36,14 +36,22 @@ describe("making tables and files on Linux", () => {
     const library = await loadLibrary([bundle]);
     await render(<App library={library} initialTable="projects/tasks" initialView="juycicwios88m" newFilesIn={dir} />);
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "New Table in Projects" }));
-    // Asked in table-app's words, the same on the web and macOS; the name is trimmed.
-    expect(await screen.findByText("New table in Projects")).toBeDefined();
-    await name("  Reading list ");
+    // Made already, its name over it with the keyboard in it: what's typed takes the name's place, trimmed.
+    expect(await screen.findByText("Projects (projects.table) › Table 3")).toBeDefined();
+    const entry = (await screen.findAllByName("table-name"))[0] as Gtk.Entry;
+    expect(entry.getPlaceholderText()).toBe("Table 3");
+    await waitFor(() => {
+      const focused = entry.getRoot()?.getFocus();
+      expect(!!focused && (focused === entry || focused.isAncestor(entry))).toBe(true);
+    });
+    await userEvent.type(entry, "  Reading list ");
+    await userEvent.keyboard(entry, "{Enter}");
     await waitFor(async () => {
       const b = await parseBundle(bundle);
-      expect(b.meta.tables).toEqual(["projects", "tasks", "reading-list"]);
-      expect(b.tables["reading-list"]?.meta.title).toBe("Reading list");
+      expect(b.meta.tables).toEqual(["projects", "tasks", "table-3"]);
+      expect(b.tables["table-3"]?.meta.title).toBe("Reading list");
     });
+    await waitFor(() => expect(screen.queryAllByName("table-name")).toHaveLength(0));
   });
 
   it("a new .table file is made in the new-files folder", async () => {
@@ -75,12 +83,12 @@ describe("making tables and files on Linux", () => {
     expect(readdirSync(join(dir, "garden.table"))).toEqual(["keep.txt"]);
   });
 
-  it("a blank name makes nothing", async () => {
+  it("a blank name makes no file", async () => {
     const library = await loadLibrary([bundle]);
     await render(<App library={library} initialTable="projects/tasks" initialView="juycicwios88m" newFilesIn={dir} />);
-    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "New Table in Projects" }));
+    await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "New .table File" }));
     await name("   ");
-    // A table made would be shown at once; the one open is still open.
+    // A file made would be shown at once; the one open is still open.
     expect(await screen.findByText("Projects (projects.table) › Tasks")).toBeDefined();
     expect(screen.queryByText(/^Projects \(projects\.table\) › (?!Tasks$)/)).toBeNull();
   });

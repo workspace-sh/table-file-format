@@ -8,7 +8,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog, AdwDialog, AdwHeaderBar, AdwToolbarView } from "@gtkx/jsx/adw";
 import { GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
 import { acceptEntry, checkEntry, formDefinition, makeEntry, type Row, type TableSchema, type View } from "@workspace.sh/table-core";
-import { addingView, type FormHandle } from "@workspace.sh/table-ui/shared";
+import { addingView, formWithPictures, type FormHandle } from "@workspace.sh/table-ui/shared";
 import { useMemo, useRef, useState } from "react";
 
 import { TableForm } from "./TableForm.js";
@@ -32,7 +32,7 @@ export interface AddRowProps {
 
 export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRowProps) {
   const asked = useMemo(() => addingView(view, schema), [view, schema]);
-  const form = useMemo(() => formDefinition(schema, asked), [schema, asked]);
+  const form = useMemo(() => formWithPictures(formDefinition(schema, asked), schema), [schema, asked]);
   const handle = useRef<FormHandle | null>(null);
   const [typed, setTyped] = useState(false);
   // Leaving drops what was typed, so that is asked about first.
@@ -47,8 +47,8 @@ export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRow
             showStartTitleButtons={false}
             showEndTitleButtons={false}
             start={<GtkButton label="Cancel" onClicked={leave} />}
-            // Nothing known and nothing typed: there's nothing to add yet.
-            end={<GtkButton name="add-row-confirm" label="Add" cssClasses={["suggested-action"]} sensitive={typed || Object.keys(adding.initial).length > 0} onClicked={() => handle.current?.send()} />}
+            // A row with nothing in it yet is a row: it can be filled in later.
+            end={<GtkButton name="add-row-confirm" label="Add" cssClasses={["suggested-action"]} onClicked={() => handle.current?.send()} />}
           />
         }
       >

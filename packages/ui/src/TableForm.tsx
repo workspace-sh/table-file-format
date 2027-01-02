@@ -58,9 +58,10 @@ import { valuesNow, type FormAction, type FormHandle, type FormLead } from "./fo
 import { formProgress, formSteps, LAST_STEP, START_STEP, stepAt, stepCount, stepOf, stepStops, stepTroubles } from "./formSteps";
 import { formInformation, nameInWords, type AnswerFactsOf, type FormInformation, type InformationRow } from "./formInformation";
 import { FORM_WORDS, formFormat, formRuns, linksWithin, monthNames, sendLabel, troubleWords, type DurationUnit, type FormWords } from "./formWords";
-import { hasDots } from "./choiceDots";
+import { choiceLook, hasMarks } from "./choiceLook";
+import { useChoicePictures } from "./useChoicePictures";
 import { Away } from "./internal/Away";
-import { ChoiceDot } from "./internal/ChoiceDot";
+import { ChoiceMark, markSize } from "./internal/ChoiceMark";
 import { DrawnSelect } from "./internal/DrawnSelect";
 import { OpensMark, ProblemMark, SendingMark, SentMark } from "./internal/FormMarks";
 import { Icon } from "./internal/Icon";
@@ -912,6 +913,7 @@ interface QuestionProps {
 }
 
 function Question({ field, draft, trouble, typing, words, big, bare, locale, sending, idOf, tell, leave, stay, hold, enter, enterHint }: QuestionProps) {
+  const pictures = useChoicePictures();
   const at = field.name;
   const kind = formControl(field);
   const id = idOf(at);
@@ -998,7 +1000,8 @@ function Question({ field, draft, trouble, typing, words, big, bare, locale, sen
   if (kind === "one" || kind === "yesNo" || kind === "many") {
     const many = kind === "many";
     const options: FormField["choices"] = kind === "yesNo" ? [{ value: "yes", label: words.yes }, { value: "no", label: words.no }] : field.choices;
-    const dotted = hasDots(options);
+    const looks = options.map((o) => choiceLook(o, pictures));
+    const marks = markSize(looks, true);
     const chosen: readonly string[] = many ? (Array.isArray(draft) ? (draft as readonly string[]) : []) : typed === "" ? [] : [typed];
     return (
       // A fieldset takes its name from a legend, which React Strict DOM hasn't got: from the question's words instead.
@@ -1031,11 +1034,11 @@ function Question({ field, draft, trouble, typing, words, big, bare, locale, sen
                   aria-invalid={many && trouble ? true : undefined}
                   style={[styles.box, many ? styles.tickBox : styles.dotBox, on && (many ? styles.boxOn : styles.dotOn), on && many && styles.tickOn, !!trouble && styles.boxWrong]}
                 />
-                {dotted ? (
-                  <html.div style={styles.choiceDot}>
-                    <ChoiceDot color={o.color} />
+                {marks === "none" ? null : (
+                  <html.div style={[styles.choiceDot, marks === "large" && styles.choiceLarge]}>
+                    <ChoiceMark {...looks[i]} size={marks} />
                   </html.div>
-                ) : null}
+                )}
                 <html.span style={styles.choiceText}>
                   <html.span dir="auto">{o.label}</html.span>
                 </html.span>
@@ -1225,7 +1228,7 @@ function Question({ field, draft, trouble, typing, words, big, bare, locale, sen
   );
 }
 
-/** The browser's own list that opens, with this form's outline; or, as its options hold only text, the library's for choices with colours. */
+/** The browser's own list that opens, with this form's outline; or, as its options hold only text, the library's for choices with a colour, an icon or a picture. */
 function Choose({
   name,
   label,
@@ -1243,7 +1246,7 @@ function Choose({
   name?: string;
   label?: string;
   value: string;
-  options: readonly { value: string; label: string; color?: string }[];
+  options: readonly { value: string; label: string; color?: string; icon?: string; image?: string }[];
   /** What it says with nothing chosen. Absent: something always is. */
   empty: string | undefined;
   onChange: (value: string) => void;
@@ -1257,10 +1260,12 @@ function Choose({
   "aria-describedby"?: string | undefined;
 }) {
   const look = [styles.input, styles.select, empty !== undefined && value === "" && styles.selectEmpty, wrong && styles.fieldWrong];
-  if (hasDots(options)) {
+  const pictures = useChoicePictures();
+  const shown = options.map(({ value: v, label: l, ...o }) => ({ value: v, label: l, ...choiceLook(o, pictures) }));
+  if (hasMarks(shown)) {
     return (
       <html.div style={[styles.pick, half && styles.half]}>
-        <DrawnSelect {...rest} button={hold} label={label ?? name} value={value} options={[...(empty !== undefined ? [{ value: "", label: empty }] : []), ...options]} onChange={onChange} roomy mark={false} style={look} />
+        <DrawnSelect {...rest} button={hold} label={label ?? name} value={value} options={[...(empty !== undefined ? [{ value: "", label: empty }] : []), ...shown]} onChange={onChange} roomy mark={false} style={look} />
         <html.span style={styles.opens}>
           <OpensMark />
         </html.span>
@@ -1808,6 +1813,8 @@ const styles = css.create({
   },
   // On its name's first line, and nearer it than the box is.
   choiceDot: { flexShrink: 0, marginTop: "0.4rem", marginInlineEnd: -3 },
+  // An icon or a picture is a line of text tall, so it starts where the line does.
+  choiceLarge: { marginTop: "0.1rem" },
   choiceText: {
     flex: 1,
     minWidth: 0,

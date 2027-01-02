@@ -1,4 +1,3 @@
-import * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkWindow } from "@gtkx/jsx/gtk";
 import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
@@ -63,21 +62,16 @@ describe("answers held for review", () => {
     expect((views.getSelectedItem() as Gtk.StringObject).getString()).toBe("To review (1) · Table");
   });
 
-  it("deletes the answer pressed once that's agreed to, without adding it", async () => {
+  it("deletes the answer pressed, without adding it, and Undo holds it again", async () => {
     await review();
     await press("Held One");
     await waitFor(async () => expect((await button("table-file-delete-answer")).getSensitive()).toBe(true));
     await userEvent.click(await button("table-file-delete-answer"));
-    let asked: Adw.AlertDialog | undefined;
-    await waitFor(async () => {
-      asked = (await screen.findAllByRole(Gtk.AccessibleRole.ALERT_DIALOG)).find((w) => w instanceof Adw.AlertDialog) as Adw.AlertDialog | undefined;
-      expect(asked).toBeDefined();
-    });
-    expect(held()).toContain("Held One");
-    await userEvent.click((await screen.findAllByText("Delete")).filter((w) => w.isAncestor(asked!)).at(-1)!);
     await waitFor(() => expect(held()).not.toContain("Held One"));
     expect(held()).toContain("Held Two");
     expect(rows()).not.toContain("Held One");
+    await clickFresh(() => screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Undo" }));
+    await waitFor(() => expect(held()).toContain("Held One"));
   });
 
   it("offers the form's stronger check beside answers that came too many at once, by the app's name for it", async () => {

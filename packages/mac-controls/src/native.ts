@@ -2,19 +2,18 @@
 // its date picker, and right-clicks asking for a row's menu.
 
 import { NativeEventEmitter, NativeModules } from "react-native";
+import type { NativeMark } from "./marks";
 
 /** One line of a pop-up menu: something to choose, or a separator. */
 export type PopUpItem =
   | { id: string; title: string; checked?: boolean; disabled?: boolean; /** An SF Symbol's name. */ symbol?: string }
   | { separator: true };
 
-/** A line of the popover of choices: a choice as its tag, in its `color`; or a linked row's name, after its `picture` (an address) or its colour's `dot`. */
-export interface PopoverChoice {
+/** A line of the popover of choices: a choice as its tag, its picture or its icon before its label; or (`named`) a linked row's name, after its picture or its colour's dot. */
+export interface PopoverChoice extends NativeMark {
   value: string;
   label: string;
-  color?: string;
-  dot?: string;
-  picture?: string;
+  named?: true;
 }
 
 interface TableMacControlsModule {

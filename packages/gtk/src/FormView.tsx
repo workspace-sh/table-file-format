@@ -7,14 +7,14 @@
 
 import { checkEntry, formDefinition } from "@workspace.sh/table-core";
 import { addFormEntry } from "@workspace.sh/table-app";
-import type { ViewProps } from "@workspace.sh/table-ui/shared";
+import { formWithPictures, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { useMemo } from "react";
 
 import { AddEntry } from "./AddRow.js";
 import { TableForm } from "./TableForm.js";
 
 export function FormView({ view, schema, allRows, source, onAddRow, onAddQuestion }: ViewProps) {
-  const form = useMemo(() => formDefinition(schema, view), [schema, view]);
+  const form = useMemo(() => formWithPictures(formDefinition(schema, view), schema), [schema, view]);
   const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
   const canAdd = onAddRow && allRows && !source;
   return (

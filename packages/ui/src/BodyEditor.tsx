@@ -1,7 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { html, css } from "react-strict-dom";
 import { Sheet, usePlatformControls } from "./PlatformControls";
-import { confirmDestructive } from "./internal/confirm";
 import { PanelSurface } from "./panelSurface";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { useEscape } from "./internal/useEscape";
@@ -50,8 +49,8 @@ interface BodyEditorProps {
  * A row's page. What's typed is saved as it's typed, a moment after each
  * pause, as Notes and Docs do: Done closes, and there's nothing to
  * discard. The one thing it won't do as you type is delete: a page wiped
- * of its text isn't saved (an empty page is no page), and closing asks
- * first.
+ * of its text is no page, so it's deleted as it's closed, and Undo brings
+ * it back.
  */
 export function BodyEditor(props: BodyEditorProps) {
   // A fresh editor for each page, so one page's text and timer never carry
@@ -97,28 +96,16 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose }: BodyEditorPro
   useTyped(next === "save", { finish: flush, keep: flush });
 
   const close = useCallback(() => {
-    if (pageSave(latest.current.saved, latest.current.draft) !== "ask") {
-      flush();
-      onClose();
-      return;
-    }
-    void confirmDestructive({
-      title: "Delete this page?",
-      message: `Its text is gone, so closing deletes bodies/${pageFile}.`,
-      confirm: "Delete Page",
-      cancel: "Keep Editing",
-    }).then((yes) => {
-      if (!yes) return;
-      latest.current.onSave("");
-      onClose();
-    });
-  }, [flush, onClose, pageFile]);
+    if (pageSave(latest.current.saved, latest.current.draft) === "delete") latest.current.onSave("");
+    else flush();
+    onClose();
+  }, [flush, onClose]);
 
   // Escape closes it, as Done does (internal/useEscape: the document on the
   // web, the text input on macOS, nothing on touch screens).
   const escape = useEscape(close);
 
-  const status = next === "save" ? "Saving…" : next === "ask" ? "Empty, not saved" : saved === "" ? undefined : "Saved";
+  const status = next === "save" ? "Saving…" : next === "delete" ? "Empty: closing deletes it" : saved === "" ? undefined : "Saved";
 
   return (
     // The platform's sheet (PlatformControls): a card over the page on the
@@ -136,9 +123,8 @@ function PageEditor({ rowId, rowTitle, content, onSave, onClose }: BodyEditorPro
         : { subtitle: `bodies/${pageFile}${isNew ? " · new" : ""}` })}
       confirm={{ label: "Done", onPress: close }}
       {...(status ? { status } : {})}
-      // A swipe or a tap outside closes it, saving, unless it would delete
-      // the page: then it stays, and a swipe asks (onDismiss).
-      dismissible={next !== "ask"}
+      // A swipe or a tap outside closes it, as Done does.
+      dismissible
       onDismiss={close}
       fill={!!HostEditor}
     >

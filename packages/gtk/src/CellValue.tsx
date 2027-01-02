@@ -9,10 +9,11 @@ import { useState, type ReactNode } from "react";
 import * as Adw from "@gtkx/gi/adw";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import type { Field, ParsedTable } from "@workspace.sh/table-core";
+import { Tag } from "./ChoiceMark.js";
 import { ASK_BEFORE_OPENING, describeCell, linkOpening, useDisplaySettings, type RelationLink, EMPTY_TEXT } from "@workspace.sh/table-ui/shared";
 import { AttachmentImage } from "./AttachmentImage.js";
 import { ErrorMark } from "./ErrorMark.js";
-import { pillClass, styles, useDark } from "./theme.js";
+import { styles, useDark } from "./theme.js";
 
 export interface CellValueProps {
   field: Field | undefined;
@@ -184,12 +185,12 @@ export function CellValue({ field, value, relatedTables, onOpenRelation, lines, 
         <Clipped>
           <GtkBox spacing={4} halign={Gtk.Align.START}>
             {shown.pills.map((pill, i) => (
-              <GtkLabel
+              <Tag
                 key={`${i}\u0000${String(pill.value)}`}
-                label={pill.label}
-                cssClasses={[styles.pill, pillClass(pill.color, dark)]}
+                pill={pill}
+                dark={dark}
                 {...(pill.label.length > PILL_KEEPS
-                  ? { ellipsize: Pango.EllipsizeMode.END, widthChars: shown.pills.length > 1 ? PILL_KEEPS : -1, tooltipText: pill.label }
+                  ? { label: { ellipsize: Pango.EllipsizeMode.END, widthChars: shown.pills.length > 1 ? PILL_KEEPS : -1, tooltipText: pill.label } }
                   : {})}
               />
             ))}

@@ -9,12 +9,12 @@ test("typing is saved; unchanged text isn't", () => {
   assert.equal(pageSave("", "First words"), "save");
 });
 
-test("wiping a page asks rather than deleting it as you type", () => {
-  assert.equal(pageSave("# Plan", ""), "ask");
-  assert.equal(pageSave("# Plan", "  \n"), "ask");
+test("wiping a page deletes it as it's closed, not as you type", () => {
+  assert.equal(pageSave("# Plan", ""), "delete");
+  assert.equal(pageSave("# Plan", "  \n"), "delete");
 });
 
-test("a new page left empty saves nothing and asks nothing", () => {
+test("a new page left empty saves nothing and deletes nothing", () => {
   assert.equal(pageSave("", ""), "none");
   assert.equal(pageSave("", "  \n"), "none");
 });

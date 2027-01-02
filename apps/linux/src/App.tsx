@@ -72,7 +72,6 @@ import {
   type Confirm,
   type Place,
   loadingViewRows,
-  departedText,
   storedTableRows,
   sheetReaders,
   asStored,
@@ -83,7 +82,7 @@ import {
 import { useTableApp, type SaveState } from "@workspace.sh/table-app/react";
 import { loadClosed, saveClosed } from "./closedFiles.js";
 import { measureWith, measuring } from "./measure.js";
-import { appendHistory, attachFile, attachmentsIn, bundlesIn, discardSingleFileEdits, keepSingleFileEdits, loadLibrary, openIndexHost, openSingleFile, readRows, saveBundle, type IndexHost, type Library } from "@workspace.sh/table-app/node";
+import { appendHistory, attachFile, attachmentsIn, bundlesIn, choicePictureFiles, discardSingleFileEdits, keepSingleFileEdits, loadLibrary, openIndexHost, openSingleFile, readRows, saveBundle, type IndexHost, type Library } from "@workspace.sh/table-app/node";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { FilePane, FilesSidebar } from "./Files.js";
@@ -98,6 +97,8 @@ import {
   NameDialog,
   RowPage,
   ViewSettings,
+  TableNaming,
+  useUndoToast,
 } from "@workspace.sh/table-gtk";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -242,8 +243,8 @@ function TablePane({
   viewActions,
   onSearch,
   settingsOpen,
+  naming,
   onSettings,
-  revision,
   findRequest,
   navigation,
   menu,
@@ -278,14 +279,14 @@ function TablePane({
   settingsOpen: boolean;
   /** Open or close the view's settings; `revert` closes them putting the view back as it was when they opened. */
   onSettings: (open: boolean, revert?: boolean) => void;
-  /** Bumped when a settings change is refused, so its controls show the view as it still is. */
-  revision: number;
   /** Bumped by Find in View: the keyboard goes to the search box. */
   findRequest: number;
   /** Back and forward, at the header's start. */
   navigation: ReactNode;
   /** The primary menu, at the header's end. */
   menu: ReactNode;
+  /** A table just made: its name, over it, to type over. */
+  naming: ReactNode;
 }) {
   const { table, view, shown, summary, breadcrumb } = derived;
   // Find in View puts the keyboard in the search box.
@@ -352,6 +353,7 @@ function TablePane({
           {/* A form view has no rows to search. */}
           {viewSearches(derived.view) ? <GtkSearchEntry ref={searchRef} placeholderText="Search rows" sensitive={!building} onSearchChanged={(entry) => onSearch(entry.getText())} /> : null}
         </GtkBox>
+        {naming}
         {building && !showReading ? (
           <AdwStatusPage
             vexpand
@@ -454,7 +456,6 @@ function TablePane({
           sheetReaders={viewActions.sheetReaders}
           onClose={() => onSettings(false)}
           onCancel={() => onSettings(false, true)}
-          revision={revision}
         />
       ) : null}
     </AdwToolbarView>
@@ -571,7 +572,7 @@ export function App({
   settings,
   newFilesIn,
   pageStillMs,
-  departedMs = 3500,
+  undoToastMs,
   chooseFile = chooseFileToAttach,
   chooseToOpen = chooseToOpenFile,
   chooseSpreadsheet = chooseSpreadsheetToOpen,
@@ -594,7 +595,7 @@ export function App({
   /** How long a page being typed in is still before its changes go to its table's history as one event; a minute when absent. */
   pageStillMs?: number;
   /** How long the toast counting rows taken out of the view stays after the last (3.5 s); a test that's slow under load needs longer. */
-  departedMs?: number;
+  undoToastMs?: number;
   /** Ask for a file to attach; a path, or null when none was chosen. */
   chooseFile?: () => Promise<string | null>;
   /** Ask for something to open: a single-file `.table`, anything in a `.table` folder, or a spreadsheet. */
@@ -688,6 +689,9 @@ export function App({
   // Where a bundle is on disk: the folder it was opened from, else the new-files folder.
   const pathOf = (bundle: string): string | undefined => state.opened[bundle] ?? (filesIn ? `${filesIn}/${bundle}.table` : undefined);
   // A table's own folder, where its attachments/ is.
+  // A choice's picture is a file beside the .table, wherever it was opened from: a single file's own place, not its working folder's.
+  const pictured = state.singleFiles?.[bundleOf(state.active)] ?? pathOf(bundleOf(state.active));
+  const choicePictures = useMemo(() => (pictured ? choicePictureFiles(pictured) : undefined), [pictured]);
   const tableDir = (key: string) => `${pathOf(bundleOf(key))}/tables/${tableNameOf(key)}`;
   for (const bundle of Object.keys(bundles)) {
     const path = pathOf(bundle);
@@ -736,46 +740,8 @@ export function App({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.tables, state.active]);
-  // Rows a checkbox or a choice took out of the view (#598): one toast counts them, Undo puts them back.
-  // GNOME's own toast, kept while it's up and retitled as the count goes on; it goes 3.5 s after the last.
-  const toastOverlay = useRef<Adw.ToastOverlay | null>(null);
-  const departedToast = useRef<Adw.Toast | null>(null);
-  useEffect(() => {
-    const departed = state.departed;
-    if (!departed) {
-      const shown = departedToast.current;
-      departedToast.current = null;
-      shown?.dismiss();
-      return;
-    }
-    const table = state.tables[departed.key];
-    if (!table || !toastOverlay.current) return;
-    const view = table.views.find((v) => v.id === departed.viewId);
-    const { label } = departedText(departed, table, view?.name ?? "the view");
-    let toast = departedToast.current;
-    if (toast) toast.setTitle(label);
-    else {
-      toast = Adw.Toast.new(label);
-      toast.setUseMarkup(false);
-      toast.setButtonLabel("_Undo");
-      toast.setPriority(Adw.ToastPriority.HIGH);
-      // Gone when the app says, not on GNOME's own clock: the count restarts it.
-      toast.setTimeout(0);
-      const made = toast;
-      made.connect("button-clicked", () => dispatch({ type: "putBackDeparted" }));
-      made.connect("dismissed", () => {
-        if (departedToast.current !== made) return;
-        departedToast.current = null;
-        dispatch({ type: "departedDone" });
-      });
-      departedToast.current = made;
-      toastOverlay.current.addToast(made);
-    }
-    const shown = toast;
-    const timer = setTimeout(() => shown.dismiss(), departedMs);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.departed]);
+  // Rows a checkbox or a choice took out of the view (#598), and what was deleted: said in GNOME's toast, with Undo.
+  const toastOverlay = useUndoToast(state, dispatch, undoToastMs);
   const loadingTable = state.tables[state.active]?.loading;
   const loadingRows = useMemo(() => (loadingTable ? loadingViewRows(state.active, loadingTable.estimate) : undefined), [state.active, loadingTable]);
   const derived = derive(state, {
@@ -795,7 +761,6 @@ export function App({
   const [aboutOpen, setAboutOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   // Bumped when a settings change is answered Cancel, so its controls show the view as it still is.
-  const [refused, setRefused] = useState(0);
 
   // The main menu's New Field: the table's own new-field editor, each time it's chosen.
   const [newFieldRequest, setNewFieldRequest] = useState(0);
@@ -1100,6 +1065,7 @@ export function App({
           <AttachmentsProvider
             value={(file) => (held ? attachmentPath({ ...tables[state.active]!, path: tableDir(state.active) }, file) : undefined)}
             linked={linkedFiles(tables, state.active, (key, file) => attachmentPath({ ...tables[key]!, path: tableDir(key) }, file))}
+            {...(choicePictures ? { choices: choicePictures } : {})}
           >
           <AdwToastOverlay ref={toastOverlay}>
           <AdwOverlaySplitView
@@ -1173,9 +1139,9 @@ export function App({
                 settingsOpen={state.settingsOpen}
                 onSettings={(open, revert) => dispatch({ type: "settings", open, ...(revert ? { revert } : {}) })}
                 findRequest={findRequest}
-                revision={refused}
                 navigation={navigation}
                 menu={primaryMenu}
+                naming={<TableNaming state={state} dispatch={dispatch} />}
                 source={indexed.source}
                 building={indexed.building ?? (loadingTable ? { done: 0, total: loadingTable.estimate } : null)}
                 reading={indexed.reading ?? loadingRows}
@@ -1221,11 +1187,7 @@ export function App({
           {asking?.kind === "confirm" ? (
             <ConfirmDialog
               prompt={asking.confirm}
-              onResponse={(response) => {
-                // A settings change refused: its controls are drawn again from the view.
-                if (response === "cancel" && asking.on.type === "updateView") setRefused((n) => n + 1);
-                dispatch({ type: "answer", response });
-              }}
+              onResponse={(response) => dispatch({ type: "answer", response })}
             />
           ) : null}
           {asking?.kind === "name" ? (

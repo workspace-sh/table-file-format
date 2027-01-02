@@ -19,7 +19,7 @@
         "id": "7yfj9gjwqhktd",
         "name": "platforms",
         "type": "array",
-        "categories": [{"value":"mac", "label":"Mac", "color":"blue"},{"value":"web", "label":"Web"},"linux"]
+        "categories": [{"value":"mac", "label":"Mac", "color":"blue", "icon":"home", "image":"pictures/mac.png"},{"value":"web", "label":"Web"},"linux"]
       },
       {"id":"xjsra8cdgjcmp", "name":"size", "type":"integer", "title":"Team size", "constraints":{"minimum":1,"maximum":10000}},
       {"id":"ew7kgjqepfnz5", "name":"started", "type":"date", "constraints":{"minimum":"2020-01-01", "exclusiveMaximum":"2027-01-01"}},
@@ -102,7 +102,7 @@
             "type": "array",
             "label": "What would you use it on?",
             "required": true,
-            "choices": [{"value":"mac", "label":"Mac", "color":"blue"},{"value":"web", "label":"Web"},{"value":"linux", "label":"linux"}],
+            "choices": [{"value":"mac", "label":"Mac", "color":"blue", "icon":"home"},{"value":"web", "label":"Web"},{"value":"linux", "label":"linux"}],
             "constraints": {"maxItems":3}
           },
           {
@@ -256,7 +256,7 @@
       "missing": ["why"],
       "problems": []
     },
-    {"name":"branching","view":{"id":"v6","name":"Branching","layout":"form","fields":["name","email","platforms","size"],"form":{"questions":{"platforms":{"required":true},"size":{"required":true,"when":[{"field":"platforms","operator":"contains","value":"mac"}]}}}},"definition":{"id":"v6","title":"Branching","fields":[{"id":"edo3uxkf5wfry","name":"name","type":"string","personal":"name","label":"Name","required":true,"choices":[],"constraints":{"maxLength":20}},{"id":"aorkh5w1gdd37","name":"email","type":"string","format":"email","personal":"email","label":"Email","required":true,"choices":[],"constraints":{"maxLength":254}},{"id":"7yfj9gjwqhktd","name":"platforms","type":"array","label":"Platforms","required":true,"choices":[{"value":"mac","label":"Mac","color":"blue"},{"value":"web","label":"Web"},{"value":"linux","label":"linux"}],"constraints":{"maxItems":3}},{"id":"xjsra8cdgjcmp","name":"size","type":"integer","label":"Team size","required":false,"when":[{"field":"platforms","operator":"contains","value":"mac"}],"required_when_asked":true,"choices":[],"constraints":{"minimum":1,"maximum":10000}}],"schema-version":2},"missing":["who","contact","why","retain"],"problems":[]},
+    {"name":"branching","view":{"id":"v6","name":"Branching","layout":"form","fields":["name","email","platforms","size"],"form":{"questions":{"platforms":{"required":true},"size":{"required":true,"when":[{"field":"platforms","operator":"contains","value":"mac"}]}}}},"definition":{"id":"v6","title":"Branching","fields":[{"id":"edo3uxkf5wfry","name":"name","type":"string","personal":"name","label":"Name","required":true,"choices":[],"constraints":{"maxLength":20}},{"id":"aorkh5w1gdd37","name":"email","type":"string","format":"email","personal":"email","label":"Email","required":true,"choices":[],"constraints":{"maxLength":254}},{"id":"7yfj9gjwqhktd","name":"platforms","type":"array","label":"Platforms","required":true,"choices":[{"value":"mac","label":"Mac","color":"blue","icon":"home"},{"value":"web","label":"Web"},{"value":"linux","label":"linux"}],"constraints":{"maxItems":3}},{"id":"xjsra8cdgjcmp","name":"size","type":"integer","label":"Team size","required":false,"when":[{"field":"platforms","operator":"contains","value":"mac"}],"required_when_asked":true,"choices":[],"constraints":{"minimum":1,"maximum":10000}}],"schema-version":2},"missing":["who","contact","why","retain"],"problems":[]},
     {"name": "reach", "view": {"id": "v7", "name": "Reach you", "layout": "form", "fields": ["name", "phone", "profile"], "form": {"questions": {"phone": {"country": "GB"}, "profile": {"label": "Where are you?", "country": "GB"}, "name": {"country": "Britain"}}}}, "definition": {"id": "v7", "title": "Reach you", "fields": [{"id": "edo3uxkf5wfry", "name": "name", "type": "string", "personal": "name", "label": "Name", "required": true, "choices": [], "constraints": {"maxLength": 20}}, {"id": "r4x8kq1mdz5ue", "name": "phone", "type": "string", "format": "phone", "country": "GB", "personal": "phone", "label": "Phone", "required": false, "choices": [], "constraints": {"maxLength": 32}}, {"id": "t7n3wsc6hyd9a", "name": "profile", "type": "string", "format": "uri", "profiles": ["bluesky", "nostr"], "personal": "profile", "label": "Where are you?", "required": false, "choices": [], "constraints": {"maxLength": 2048}}], "schema-version": 2}, "problems": [{"code": "form.schema-required-not-asked", "field": "email", "key": "fields"}, {"code": "form.country", "field": "name", "key": "questions"}], "missing": ["who", "contact", "why", "retain"]}
   ],
   "checks": [

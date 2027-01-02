@@ -198,7 +198,7 @@ test("a contact and a link open only what they seem to: an email address, a phon
     assert.equal(addressOf(not), null, not);
 });
 
-test("a contact nobody could use is one a public form still has to give", () => {
+test("a contact nobody could use is one a form open to anyone is still without", () => {
   const { definition } = form("sign-up");
   assert.deepEqual(missingForPublic({ ...definition, about: { ...definition.about, contact: "ask at the desk" } }), ["contact"]);
 });

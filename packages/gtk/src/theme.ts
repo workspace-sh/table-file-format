@@ -212,6 +212,9 @@ export const styles = {
   calendarToday: css({ color: "@accent_color", fontWeight: "700" }),
   /** A choice's colour, as a dot before it in Field settings. */
   choiceSwatch: css({ minWidth: "14px", minHeight: "14px", borderRadius: "7px" }),
+  /** A choice's tag that starts with its picture or its icon. */
+  pillWithMark: css({ paddingLeft: "7px" }),
+  choiceEmoji: css({ fontSize: "12px" }),
   /** A choice's colour, as a dot before its name in a list of them. */
   choiceDot: css({ minWidth: "12px", minHeight: "12px", borderRadius: "6px" }),
   /** A linked row's picture before its name there, rounded as a cell's is. */
@@ -253,6 +256,19 @@ export function pillClass(color: string | undefined, dark: boolean): string {
   if (name === undefined) {
     name = css({ backgroundColor: bg, color: fg });
     pillClasses.set(key, name);
+  }
+  return name;
+}
+
+const inkClasses = new Map<string, string>();
+
+/** The class that draws an icon in its choice's colour, in the tone its words are written in (D43). */
+export function inkClass(color: string, dark: boolean): string {
+  const { fg } = pillColors(color)[dark ? "dark" : "light"];
+  let name = inkClasses.get(fg);
+  if (name === undefined) {
+    name = css({ color: fg });
+    inkClasses.set(fg, name);
   }
   return name;
 }

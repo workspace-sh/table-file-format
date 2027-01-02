@@ -35,7 +35,7 @@ export interface InformationRow {
 }
 
 export interface FormInformation {
-  /** By the start: who, why, and which personal details it asks for. */
+  /** By the start: who (or that it doesn't say), why, and which personal details it asks for. */
   start: InformationRow[];
   title: string;
   /** The way to it, by the start. */
@@ -103,7 +103,9 @@ export function formInformation(form: FormDefinition, { words, format, facts, pr
     ...(theirs.length > 0 ? [{ title: name ? w.saysWho(name) : w.saysMaker, rows: theirs }] : []),
     ...(ours.length > 0 ? [{ title: w.answers, ...(known ? { note: name ? w.notWrittenBy(name) : w.notWrittenByMaker } : {}), rows: [...ours, ...(known ? asks.map((r) => ({ ...r, label: w.personal })) : [])] }] : []),
   ];
-  return { start: [...row("person", w.who, who), ...row("question", w.why, why), ...asks], title: w.title, more: w.more, inside: who || why ? w.inside : w.insideAnswers, groups };
+  // Said wherever someone else is asking, which is where the host says what becomes of the answers; and to whoever makes the form.
+  const asker: InformationRow[] = who ? row("person", w.who, who) : known || preview ? [{ icon: "question", text: w.askedByNobody }] : [];
+  return { start: [...asker, ...row("question", w.why, why), ...asks], title: w.title, more: w.more, inside: who ? w.inside : w.insideAnswers, groups };
 }
 
 /** A row on one line, for a drawing with one kind of text. */

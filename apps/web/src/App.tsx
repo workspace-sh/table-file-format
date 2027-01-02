@@ -86,7 +86,8 @@ import {
   viewSearches,
   linkedFiles,
 } from "@workspace.sh/table-app";
-import { useIndexedTables, useSearchBehind, useTableApp } from "@workspace.sh/table-app/react";
+import { TableNaming, UndoToastView } from "@workspace.sh/table-app/embed-view";
+import { useIndexedTables, useSearchBehind, useTableApp, useUndoToast } from "@workspace.sh/table-app/react";
 import { FormView } from "@workspace.sh/table-app/form-view";
 import { Sidebar } from "./Sidebar";
 import { FileView } from "./FileView";
@@ -583,6 +584,8 @@ export function App() {
     };
   }, [front]);
 
+  // What was just deleted, or left the view, with Undo.
+  const toast = useUndoToast(state, dispatch);
   // Questions and messages, the browser's way.
   useEffect(() => {
     const asking = state.asking;
@@ -975,7 +978,10 @@ export function App() {
       onToggleFile={(bundle) => dispatch({ type: "toggleFile", bundle })}
       foldedDisplay={sidebarPrefs.foldedDisplay === true}
       onToggleDisplay={() => dispatch({ type: "setDisplayFolded", folded: !sidebarPrefs.foldedDisplay })}
-      onNewTable={(bundle) => dispatch({ type: "create", making: { kind: "table", bundle } })}
+      onNewTable={(bundle) => {
+        dispatch({ type: "create", making: { kind: "table", bundle } });
+        closeDrawer();
+      }}
       onNewFile={() => dispatch({ type: "create", making: { kind: "file" } })}
       onCloseFile={(bundle) => dispatch({ type: "close", bundle })}
       onNewView={() => dispatch({ type: "addView", id: newViewId() })}
@@ -1228,6 +1234,7 @@ export function App() {
             )}
           </html.div>
         </html.div>
+        <TableNaming state={state} dispatch={dispatch} />
         {state.settingsOpen && (
           <ViewSettings
             key={view.id}
@@ -1334,6 +1341,7 @@ export function App() {
           onClose={() => dispatch({ type: "openPage", rowId: null })}
         />
       )}
+      <UndoToastView toast={toast} over="window" above={narrow ? 56 : 0} />
     </html.div>
     </AttachmentsProvider>
     </DisplaySettingsProvider>

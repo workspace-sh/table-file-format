@@ -10,11 +10,11 @@ import { useContext, useMemo } from "react";
 import { checkEntry, formDefinition } from "@workspace.sh/table-core";
 import { OptionsInBar, useAnswers, usePlatformControls } from "@workspace.sh/table-ui";
 import { TableForm } from "@workspace.sh/table-ui/form";
-import type { ViewProps } from "@workspace.sh/table-ui/shared";
+import { formWithPictures, type ViewProps } from "@workspace.sh/table-ui/shared";
 import { addFormEntry } from "./formEntry.ts";
 
 export function FormView({ view, schema, allRows, source, onAddRow, onEditRow, onDeleteRow, onAddQuestion }: ViewProps) {
-  const form = useMemo(() => formDefinition(schema, view), [schema, view]);
+  const form = useMemo(() => formWithPictures(formDefinition(schema, view), schema), [schema, view]);
   const closed = form.closes !== undefined && Date.parse(form.closes) <= Date.now();
   // A table read from its index has its rows elsewhere, so its form has nothing to send.
   const canAdd = onAddRow && allRows && !source;
