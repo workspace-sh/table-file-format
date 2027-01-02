@@ -212,9 +212,10 @@ export const styles = {
   calendarToday: css({ color: "@accent_color", fontWeight: "700" }),
   /** A choice's colour, as a dot before it in Field settings. */
   choiceSwatch: css({ minWidth: "14px", minHeight: "14px", borderRadius: "7px" }),
-  /** A choice's colour, as a dot before its name in a list of them. */
+  /** A choice's tag that starts with its picture or its icon. */
   pillWithMark: css({ paddingLeft: "7px" }),
   choiceEmoji: css({ fontSize: "12px" }),
+  /** A choice's colour, as a dot before its name in a list of them. */
   choiceDot: css({ minWidth: "12px", minHeight: "12px", borderRadius: "6px" }),
   /** A linked row's picture before its name there, rounded as a cell's is. */
   choicePicture: css({ borderRadius: "4px" }),

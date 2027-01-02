@@ -119,7 +119,8 @@ describe("linked rows on Linux", () => {
     await draw(several, [], late);
     const before = await mark();
     await new Promise((r) => setTimeout(r, 200));
-    expect(before()).toBe("a picture not read");
+    // Nothing in its place meanwhile: the row has no colour either.
+    expect(before()).toBeNull();
     await cleanup();
     writeFileSync(join(dir, "late.svg"), SVG);
     await draw(several, [], late);
