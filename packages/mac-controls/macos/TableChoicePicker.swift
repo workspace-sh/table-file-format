@@ -143,15 +143,9 @@ private struct ChoicesList: View {
   @State private var focused: String?
   @FocusState private var hasKeyboard: Bool
   /// How far down the list is: near the line it opens at, then wherever it's scrolled, by the pointer or the keyboard.
-  @State private var position: ScrollPosition
+  @State private var position = ScrollPosition(idType: String.self)
   /// Where the pointer was as a key last moved the line. A list scrolling under a still pointer isn't the pointer choosing one.
   @State private var pointerAtKey: NSPoint?
-
-  init(model: ChoicesModel, close: @escaping () -> Void) {
-    self.model = model
-    self.close = close
-    _position = State(initialValue: ScrollPosition(id: model.opensAt ?? "", anchor: .center))
-  }
 
   var body: some View {
     ScrollView {
@@ -219,6 +213,8 @@ private struct ChoicesList: View {
     .onAppear {
       focused = model.opensAt
       hasKeyboard = true
+      // Named now rather than as the list is made: a position it starts with isn't gone to, and it opened at its top.
+      if let line = model.opensAt { position.scrollTo(id: line, anchor: .center) }
     }
   }
 
