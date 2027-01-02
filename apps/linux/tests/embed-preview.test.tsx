@@ -260,7 +260,8 @@ describe("an embed drawn from its preview", () => {
     const card = all(preview()!).filter((w) => w instanceof Gtk.MenuButton && w.getTooltipText() === "Row Actions")[2]!.getParent()!;
     await fireEvent(getController(card, Gtk.GestureClick)!, "pressed", 1, 5, 5);
     await act(() => void opened("Row Actions").then((menu) => menu.activateAction("row.delete", null)));
-    expect(await screen.findByText(`Deleted “Task ${N - 3}”`, { timeout: 5000 })).toBeTruthy();
+    // The one before went at once, so the third is the next.
+    expect(await screen.findByText(`Deleted “Task ${N - 4}”`, { timeout: 5000 })).toBeTruthy();
   });
 
   it("only to look at, takes no edit", async () => {

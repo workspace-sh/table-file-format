@@ -1,3 +1,4 @@
+import * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkScrolledWindow, GtkWindow } from "@gtkx/jsx/gtk";
 import { act, cleanup, render, screen, userEvent, waitFor } from "@gtkx/testing";
@@ -41,8 +42,9 @@ const problemOf = async (address: string, within?: string) => {
   return result.kind === "problem" ? result.text : `shown: ${result.key}`;
 };
 
-/** A view's scroller: a table's has its add line over it, in an overlay. */
-const scrollerIn = (box: Gtk.Widget | null) => {
+/** A view's scroller, in its embed's frame (the toast's overlay, once it can be changed): a table's has its add line over it, in an overlay. */
+const scrollerIn = (frame: Gtk.Widget | null) => {
+  const box = frame instanceof Adw.ToastOverlay ? frame.getChild() : frame;
   const first = box?.getFirstChild() ?? null;
   return first instanceof Gtk.Overlay ? first.getChild() : first;
 };
