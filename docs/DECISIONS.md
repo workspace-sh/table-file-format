@@ -1890,3 +1890,39 @@ in place of a library of several hundred. It's the data other tools check
 by. It doesn't say which numbers are mobiles, nor how each is spaced.
 
 **One answer a question.** A form that wants two profiles asks twice.
+
+## D75: a choice can have an icon or a picture
+
+Decided 2 Jan 2027 (#1189). A field's choice may have an `icon` (an emoji, or a name
+from a closed list of 48) and an `image` (a picture in a file, by a relative
+path), beside its `label` and `color`. One is shown: the picture, or else the
+icon, or else the colour.
+
+**The same words as a question's choices** in Workspace actions, where a
+choice is `{:value :label :color :icon :image}`. One that has been learnt
+there means the same here. The only difference is that a question may give a
+colour as a hex: there it's a dot, and here it's behind words that have to
+stay readable in light and in dark (D43).
+
+**A closed list that belongs to the format, not a platform's symbol names.**
+An SF Symbol's name means nothing on Linux, Android or the web, and its
+licence keeps its drawing on Apple's systems. A list names things (`bus`,
+`leaf`), and each app draws each in its own. Adding a name is additive.
+Renaming or taking one away isn't.
+
+**A field's own `icon` stays as it is:** an emoji or a symbolic name, which a
+reader may ignore. It was never a closed list, and nothing draws it by name.
+
+**A picture is a file, never a web address.** Opening a table would tell that
+website someone had. It's outside the table and not among its attachments, so
+it's found from the folder the `.table` is in, as a document finds its own.
+A table sent by itself leaves it behind, and then shows the choice's icon or
+its colour: so an author who sends tables should give both.
+
+**The check says so and a reader carries on.** `schema.schema.json` refuses a
+name that isn't on the list and a path that isn't relative, as it refuses an
+unknown colour. A reader shows nothing for either, so a file written with a
+newer name still opens.
+
+**Revisit when:** tables that travel need their pictures with them. That
+would be a picture kept in the table's own `attachments/`.

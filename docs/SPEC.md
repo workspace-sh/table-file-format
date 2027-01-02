@@ -292,7 +292,8 @@ an object carrying how it is shown:
 {
   "categories": [
     { "value": "planning", "color": "gray",   "label": "Planning" },
-    { "value": "active",   "color": "green",  "label": "Active"   },
+    { "value": "active",   "color": "green",  "label": "Active",  "icon": "sun" },
+    { "value": "visiting", "label": "On a visit", "image": "pictures/lake.jpg" },
     "done"
   ]
 }
@@ -310,11 +311,39 @@ an object carrying how it is shown:
   contrast rule they meet, are in DECISIONS D43. `color` is this
   format's own key; Table Schema readers skip it.
 - `label` (optional) — display-only text; defaults to `value`.
+- `icon` (optional, D75): an emoji (`"☀️"`), or one of the names below. A
+  reader MUST show a name it doesn't know as no icon.
+- `image` (optional, D75): a picture, by its path from the folder the
+  `.table` is in (`pictures/lake.jpg`). It MUST be relative. It MUST NOT
+  be a web address, lead out of the workspace, or name anything hidden (a
+  part that starts with `.`, other than `.` and `..`). A reader MUST show
+  one that is any of these, or can't be read, as no picture, and MUST NOT
+  fetch anything for it.
+
+A reader that shows a choice's look beside its name shows **one thing**:
+its picture, or else its icon, or else its colour. An icon with a colour is
+drawn in it. Readers MAY show the colour alone, and MUST show the label.
+
+The names an icon may have belong to this format. They name things, never
+one platform's symbols, and each app draws them in its own
+(`CHOICE_ICONS` in `@workspace.sh/table-core`):
+
+| | |
+|---|---|
+| People and places | `person`, `people`, `home`, `building`, `place`, `flag`, `globe` |
+| Time | `calendar`, `clock`, `sun`, `moon` |
+| Things | `book`, `file`, `folder`, `link`, `mail`, `phone`, `camera`, `image`, `music`, `key`, `lock`, `tag`, `gift`, `money`, `cart`, `tool`, `bell` |
+| Getting about | `walk`, `bike`, `car`, `bus`, `train`, `plane`, `boat` |
+| Food and nature | `food`, `drink`, `leaf`, `animal`, `cloud`, `rain` |
+| Marks | `star`, `heart`, `check`, `close`, `question`, `warning`, `info` |
+
+`icon` and `image` are this format's own keys, as `color` is: Table Schema
+readers skip them.
 
 Bare values and objects may be mixed in one array. Readers MUST
 coerce a bare value `"x"` into `{ "value": "x" }` (reference:
 `enumOptions()` in `@workspace.sh/table-core`). Writers MAY emit
-either form — objects when color/label is set, values otherwise. A
+either form: objects when anything else is set, values otherwise. A
 value outside the choices is invalid.
 
 `constraints.enum` keeps Table Schema's meaning: a plain list of the

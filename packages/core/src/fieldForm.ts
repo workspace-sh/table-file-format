@@ -4,7 +4,7 @@
 // written (`email`, `uri`, `uuid`, `binary`; `default` for dates). How a value
 // is shown is `display` (`currency:GBP`, `long`, `phone`, `markdown`). The
 // choices a field offers are `categories`, each a bare value or `{ value,
-// label, color }`.
+// label, color, icon, image }`.
 //
 // Files written before D68 put the display token in `format` and the choices
 // in `constraints.enum`. Readers take both forms (`displayOf`, `enumOptions`),

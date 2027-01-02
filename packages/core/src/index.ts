@@ -205,6 +205,7 @@ export {
   type SetChange,
 } from "./edit-log.js";
 export { currencyOf, effectiveFormat, inputCurrency } from "./currency.js";
+export { CHOICE_ICONS, choiceIcon, choicePicture, type ChoiceIcon } from "./choiceLook.js";
 export { hasColorRules, knownColor, rowColors, type RowColors } from "./colors.js";
 export { CELLS_DIR, cellDiagnostics, cellFormulas, cellLine, layoutCells, parseCellsText } from "./cells.js";
 export { holds } from "./validator.js";

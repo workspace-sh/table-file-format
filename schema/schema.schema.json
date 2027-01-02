@@ -120,10 +120,86 @@
             },
             "label": {
               "type": "string"
+            },
+            "icon": {
+              "$ref": "#/$defs/choiceIcon"
+            },
+            "image": {
+              "$ref": "#/$defs/choiceImage"
             }
           }
         }
       ]
+    },
+    "choiceIcon": {
+      "description": "A choice's icon: an emoji, or a name from the format's own list (SPEC section 2, \"Choices\"; D75).",
+      "anyOf": [
+        {
+          "enum": [
+            "person",
+            "people",
+            "home",
+            "building",
+            "place",
+            "flag",
+            "globe",
+            "calendar",
+            "clock",
+            "sun",
+            "moon",
+            "book",
+            "file",
+            "folder",
+            "link",
+            "mail",
+            "phone",
+            "camera",
+            "image",
+            "music",
+            "key",
+            "lock",
+            "tag",
+            "gift",
+            "money",
+            "cart",
+            "tool",
+            "bell",
+            "walk",
+            "bike",
+            "car",
+            "bus",
+            "train",
+            "plane",
+            "boat",
+            "food",
+            "drink",
+            "leaf",
+            "animal",
+            "cloud",
+            "rain",
+            "star",
+            "heart",
+            "check",
+            "close",
+            "question",
+            "warning",
+            "info"
+          ]
+        },
+        {
+          "description": "An emoji. Every one has a character past ASCII, and no name on the list does.",
+          "type": "string",
+          "pattern": "[^\\u0000-\\u007f]",
+          "maxLength": 16
+        }
+      ]
+    },
+    "choiceImage": {
+      "description": "A choice's picture, by its path from the folder the .table is in: never from the web, the root or anything hidden (SPEC section 2, \"Choices\"; D75).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?![^/]*:)(?!(?:[^/]*/)*\\.(?!\\.?(?:/|$)))[^\\u0000-\\u001f\\u007f]*$"
     },
     "numberDisplay": {
       "anyOf": [
