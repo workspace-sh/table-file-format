@@ -41,7 +41,8 @@ export interface FormField {
    */
   personal?: PersonalDetail;
   /** Its choices, in order; empty for none. On an `array` field, any number of them. */
-  choices: { value: string; label: string; color?: string }[];
+  /** `icon`: an emoji, or a name of CHOICE_ICONS (D77). `image`: only within the app (table-ui's formWithPictures), never in a form sent by its link. */
+  choices: { value: string; label: string; color?: string; icon?: string; image?: string }[];
   /**
    * The bounds its schema sets (SPEC section 2), for a control to show; checking them is `checkEntry`'s.
    * `maxLength` is always there for text: the form's creator's, up to 20,000 characters, or one sized

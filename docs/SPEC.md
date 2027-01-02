@@ -324,6 +324,10 @@ A reader that shows a choice's look beside its name shows **one thing**:
 its picture, or else its icon, or else its colour. An icon with a colour is
 drawn in it. Readers MAY show the colour alone, and MUST show the label.
 
+A form's definition (section 4) gives a choice's `icon` as it gives its
+`label` and `color`, and MUST NOT give its `image`: that's a file of whoever
+asks, which someone who has only the link can't read.
+
 The names an icon may have belong to this format. They name things, never
 one platform's symbols, and each app draws them in its own
 (`CHOICE_ICONS` in `@workspace.sh/table-core`):

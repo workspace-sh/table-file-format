@@ -810,8 +810,11 @@ fn definition(schema: &J, view: &J) -> Result<J, String> {
                 let mut o = Map::new();
                 put(&mut o, "value", value);
                 put(&mut o, "label", said(more.and_then(|m| m.get("label"))).unwrap_or(value));
-                if let Some(color) = said(more.and_then(|m| m.get("color"))) {
-                    put(&mut o, "color", color);
+                // Its picture isn't said: a file of whoever asks, which someone with only the link can't read.
+                for look in ["color", "icon"] {
+                    if let Some(it) = said(more.and_then(|m| m.get(look))) {
+                        put(&mut o, look, it);
+                    }
                 }
                 J::Object(o)
             })
@@ -1596,7 +1599,7 @@ mod tests {
                 {"id": "aaaaaaaaaaaaa", "name": "status", "type": "string", "categories": ["new", "joined"]},
                 {"id": "bbbbbbbbbbbbb", "name": "email", "type": "string", "title": "Email", "format": "email", "description": "for members", "x-tier": 1, "constraints": {"required": true, "unique": true}},
                 {"id": "ccccccccccccc", "name": "size", "type": "integer", "constraints": {"minimum": 1}},
-                {"id": "ddddddddddddd", "name": "platforms", "type": "array", "categories": [{"value": "mac", "label": "Mac", "color": "blue", "x-note": "secret"}, "web"]},
+                {"id": "ddddddddddddd", "name": "platforms", "type": "array", "categories": [{"value": "mac", "label": "Mac", "color": "blue", "icon": "home", "image": "secret/mac.png", "x-note": "secret"}, "web"]},
                 {"id": "eeeeeeeeeeeee", "name": "made", "type": "datetime"},
                 {"id": "fffffffffffff", "name": "notes", "type": "string"},
                 {"id": "ggggggggggggg", "name": "cv", "type": "string", "attachment": true},
@@ -1749,7 +1752,7 @@ mod tests {
         }
         assert_eq!((&d["title"], &d["max_per_person"]), (&json!("Sign up"), &json!(2.0)));
         assert_eq!(d["fields"][1]["label"], "How many?");
-        assert_eq!(d["fields"][2], json!({"id": "ddddddddddddd", "name": "platforms", "type": "array", "label": "Platforms", "required": true, "choices": [{"value": "mac", "label": "Mac", "color": "blue"}, {"value": "web", "label": "web"}], "constraints": {"maxItems": 2}}));
+        assert_eq!(d["fields"][2], json!({"id": "ddddddddddddd", "name": "platforms", "type": "array", "label": "Platforms", "required": true, "choices": [{"value": "mac", "label": "Mac", "color": "blue", "icon": "home"}, {"value": "web", "label": "web"}], "constraints": {"maxItems": 2}}));
         assert!(definition(&schema(), &json!({"id": "v", "name": "All", "layout": "table"})).is_err());
         for (said, given) in [(json!("email"), json!("email")), (json!("Given-Name"), json!("given-name"))] {
             let mut v = view();
