@@ -243,7 +243,7 @@ describe("view settings on Linux", () => {
       const t = await tasksOnDisk();
       expect(t.views.map((v) => v.id)).toEqual(["mufe9nmjruiq5"]);
     });
-    expect(await screen.findByText("“All tasks by priority” deleted")).toBeDefined();
+    expect(await screen.findByText("Deleted “All tasks by priority”")).toBeDefined();
     await clickFresh(() => screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Undo" }));
     await waitFor(async () => expect((await tasksOnDisk()).views).toHaveLength(2));
   });

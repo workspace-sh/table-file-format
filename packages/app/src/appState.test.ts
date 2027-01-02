@@ -345,16 +345,16 @@ test("an answer that isn't one of the question's responses does nothing", () => 
 // What a delete says, and that Undo puts back exactly what was there: the whole table as it was, its rows' values,
 // pages, notes, formulas and the files they name among it.
 const deletes: { what: string; key: string; view?: string; action: AppAction; says: RegExp; undoName: string; gone: (t: ParsedTable) => boolean }[] = [
-  { what: "a row and its page", key: "projects/projects", action: { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, says: /^“.+” deleted$/, undoName: "Delete Row", gone: (t) => t.bodies!["ryumw55g4nqi7ytmzrudb7fyru"] === undefined },
-  { what: "rows", key: "projects/projects", action: { type: "deleteRows", rowIds: ["ryumw55g4nqi7ytmzrudb7fyru", "xsdxifzn73ohismzm8q5uri8fe"] }, says: /^2 rows deleted$/, undoName: "Delete Rows", gone: (t) => !t.rows.some((r) => r.id === "xsdxifzn73ohismzm8q5uri8fe") },
-  { what: "a row with a file attached", key: "crm/companies", action: { type: "deleteRow", rowId: "wexwuo344aoowkqiieeb8fk56z" }, says: /^“Atlas Freight” deleted$/, undoName: "Delete Row", gone: (t) => !attachedNames(t)!.has("co-atlas.svg") },
-  { what: "a field and its values", key: "crm/companies", action: { type: "deleteField", name: "logo" }, says: /^“Logo” deleted$/, undoName: "Delete Field", gone: (t) => attachedNames(t)!.size === 0 && t.views.every((v) => v.gallery_field === undefined) },
-  { what: "fields", key: "crm/companies", action: { type: "deleteFields", names: ["industry", "tags"] }, says: /^2 fields deleted$/, undoName: "Delete Fields", gone: (t) => t.rows.every((r) => !("industry" in r) && !("tags" in r)) },
-  { what: "a choice, and what had it", key: "crm/companies", action: { type: "removeChoice", name: "industry", value: "Design" }, says: /^“Design” removed, and cleared from \d+ rows?$/, undoName: "Remove Choice", gone: (t) => t.rows.every((r) => r["industry"] !== "Design") },
-  { what: "a view", key: "crm/deals", view: "6wfiqak18zfgo", action: { type: "deleteView" }, says: /^“.+” deleted$/, undoName: "Delete View", gone: (t) => !t.views.some((v) => v.id === "6wfiqak18zfgo") },
-  { what: "a page", key: "projects/projects", action: { type: "updateBody", rowId: "ryumw55g4nqi7ytmzrudb7fyru", content: "" }, says: /^Page deleted$/, undoName: "Delete Page", gone: (t) => !("ryumw55g4nqi7ytmzrudb7fyru" in t.bodies!) },
+  { what: "a row and its page", key: "projects/projects", action: { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" }, says: /^Deleted “.+”$/, undoName: "Delete Row", gone: (t) => t.bodies!["ryumw55g4nqi7ytmzrudb7fyru"] === undefined },
+  { what: "rows", key: "projects/projects", action: { type: "deleteRows", rowIds: ["ryumw55g4nqi7ytmzrudb7fyru", "xsdxifzn73ohismzm8q5uri8fe"] }, says: /^Deleted 2 Rows$/, undoName: "Delete Rows", gone: (t) => !t.rows.some((r) => r.id === "xsdxifzn73ohismzm8q5uri8fe") },
+  { what: "a row with a file attached", key: "crm/companies", action: { type: "deleteRow", rowId: "wexwuo344aoowkqiieeb8fk56z" }, says: /^Deleted “Atlas Freight”$/, undoName: "Delete Row", gone: (t) => !attachedNames(t)!.has("co-atlas.svg") },
+  { what: "a field and its values", key: "crm/companies", action: { type: "deleteField", name: "logo" }, says: /^Deleted “Logo”$/, undoName: "Delete Field", gone: (t) => attachedNames(t)!.size === 0 && t.views.every((v) => v.gallery_field === undefined) },
+  { what: "fields", key: "crm/companies", action: { type: "deleteFields", names: ["industry", "tags"] }, says: /^Deleted 2 Fields$/, undoName: "Delete Fields", gone: (t) => t.rows.every((r) => !("industry" in r) && !("tags" in r)) },
+  { what: "a choice, and what had it", key: "crm/companies", action: { type: "removeChoice", name: "industry", value: "Design" }, says: /^Removed “Design” from \d+ Rows?$/, undoName: "Remove Choice", gone: (t) => t.rows.every((r) => r["industry"] !== "Design") },
+  { what: "a view", key: "crm/deals", view: "6wfiqak18zfgo", action: { type: "deleteView" }, says: /^Deleted “.+”$/, undoName: "Delete View", gone: (t) => !t.views.some((v) => v.id === "6wfiqak18zfgo") },
+  { what: "a page", key: "projects/projects", action: { type: "updateBody", rowId: "ryumw55g4nqi7ytmzrudb7fyru", content: "" }, says: /^Deleted Page$/, undoName: "Delete Page", gone: (t) => !("ryumw55g4nqi7ytmzrudb7fyru" in t.bodies!) },
   { what: "a sheet that formulas read", key: "household-budget/ledger", view: "87jkeekgwbfgr", action: { type: "updateView", patch: { coordinates: undefined } }, says: /^(1 formula now shows|\d+ formulas now show) #REF!$/, undoName: "Change View", gone: (t) => t.views[0]!.coordinates === undefined },
-  { what: "the view they read", key: "household-budget/ledger", view: "87jkeekgwbfgr", action: { type: "deleteView" }, says: /^“By date” deleted\. .+ now shows? #REF!$/, undoName: "Delete View", gone: (t) => !t.views.some((v) => v.id === "87jkeekgwbfgr") },
+  { what: "the view they read", key: "household-budget/ledger", view: "87jkeekgwbfgr", action: { type: "deleteView" }, says: /^Deleted “By date”\. .+ now shows? #REF!$/, undoName: "Delete View", gone: (t) => !t.views.some((v) => v.id === "87jkeekgwbfgr") },
 ];
 for (const { what, key, view, action, says, undoName, gone } of deletes)
   test(`deleted at once, said, and undone whole: ${what}`, () => {
@@ -382,7 +382,7 @@ test("what was deleted is said while Undo would take it back: until anything els
   assert.notEqual(undoToast(two)!.n, undoToast(s)!.n);
   assert.ok(rowIds(run(two, undoToast(two)!.undo)).includes("xsdxifzn73ohismzm8q5uri8fe"));
   // A row with no name isn't called by its id.
-  assert.equal(undoToast(run(start(), { type: "addRow", id: "blank" }, { type: "deleteRow", rowId: "blank" }))!.label, "Row deleted");
+  assert.equal(undoToast(run(start(), { type: "addRow", id: "blank" }, { type: "deleteRow", rowId: "blank" }))!.label, "Deleted Row");
 });
 
 test("a page typed in and then emptied: Undo brings back what was typed, not only what was there before", () => {
@@ -406,7 +406,7 @@ test("a change made elsewhere after a delete: Undo brings the row back and keeps
   const before = run(start(), { type: "showTable", key }, { type: "deleteRow", rowId: second });
   const elsewhere = (to: string): AppAction => ({ type: "changesApplied", bundle: "crm", changes: [{ op: "set", table: "companies", row: first, field: "name", to }, { op: "set", table: "contacts", row: "nobody", field: "name", to }] });
   const s = run(before, elsewhere("Changed"), elsewhere("Changed again"));
-  assert.match(undoToast(s)!.label, /^“Atlas Freight” deleted$/);
+  assert.match(undoToast(s)!.label, /^Deleted “Atlas Freight”$/);
   const back = run(s, { type: "undo" }).tables[key]!;
   const was = start().tables[key]!;
   assert.deepEqual(back.rows, was.rows.map((r) => (r.id === first ? { ...r, name: "Changed again" } : r)));
@@ -802,7 +802,7 @@ test("deleting an indexed table's row queues it, and says so once Undo can bring
   assert.deepEqual(s.indexWork.map(({ kind, rowId }) => [kind, rowId]), [["remove", "4csppbyqkcmq3kf4y7zbxeeumg"]]);
   assert.equal(undoToast(s), null);
   const made = run(s, { type: "indexed", key, count: 16, done: 1, back: { 1: { kind: "restore", rowId: "4csppbyqkcmq3kf4y7zbxeeumg", row: { id: "4csppbyqkcmq3kf4y7zbxeeumg" }, at: 3 } } });
-  assert.equal(undoToast(made)!.label, "Row deleted");
+  assert.equal(undoToast(made)!.label, "Deleted Row");
   assert.equal(run(made, undoToast(made)!.undo).indexWork.at(-1)!.kind, "restore");
 });
 

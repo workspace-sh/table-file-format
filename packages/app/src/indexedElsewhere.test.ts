@@ -296,7 +296,7 @@ for (const kind of ["device", "beside"] as const) {
     assert.equal(was.cells?.length, 2);
     const row = await make({ type: "deleteRow", rowId: "r1500" });
     assert.ok(!row.rows.some((r) => r.id === "r1500") && !row.bodies?.["r1500"] && !row.cells?.length, "gone");
-    assert.match(undoToast(h.current().state)!.label, /^Row deleted$|^“.+” deleted$/);
+    assert.match(undoToast(h.current().state)!.label, /^Deleted (Row|“.+”)$/);
     assert.deepEqual(await make({ type: "undo" }), was);
     const field = await make({ type: "deleteField", name: "town" });
     assert.ok(field.rows.every((r) => !("town" in r)), "gone");

@@ -56,7 +56,7 @@ function App({ first }: { first: Parameters<typeof tableApp>[1] }) {
 test("a row deleted is said, and Undo beside it brings it back", () =>
   drawn(<App first={{ type: "deleteRow", rowId: "a" }} />, async (at) => {
     const said = at.querySelector('[role="status"]')!;
-    assert.match(said.textContent!, /^“Ada” deleted/);
+    assert.match(said.textContent!, /^Deleted “Ada”/);
     await press(button("Undo"));
     assert.deepEqual(state.tables["b/people"]!.rows, people.rows);
     assert.equal(said.textContent, "");

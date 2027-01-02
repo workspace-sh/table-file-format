@@ -127,12 +127,12 @@ test("Add to Table makes rows of answers, after the last row, and undo puts them
 test("Delete deletes at once, says so, and is undone as one", () => {
   const s = run(start(), { type: "showView", key: "signups/people", viewId: REVIEW_VIEW_ID });
   const deleted = run(s, { type: "deleteHeld", rowIds: ["h1", "h2"] });
-  assert.equal(undoToast(deleted)!.label, "2 answers deleted");
+  assert.equal(undoToast(deleted)!.label, "Deleted 2 Answers");
   assert.deepEqual(deleted.tables["signups/people"]!.heldEntries!.map((e) => e.id), ["h3"]);
   assert.deepEqual(deleted.tables["signups/people"]!.rows.map((r) => r.id), ["r1"]);
   assert.equal(derive(deleted).undoName, "Delete Answers");
   assert.deepEqual(run(deleted, { type: "undo" }).tables, s.tables);
-  assert.equal(undoToast(run(s, { type: "deleteHeld", rowIds: ["h1"] }))!.label, "“Person h1” deleted");
+  assert.equal(undoToast(run(s, { type: "deleteHeld", rowIds: ["h1"] }))!.label, "Deleted “Person h1”");
 });
 
 test("with the last answer gone, To review stays on screen, empty, until another view is chosen", () => {

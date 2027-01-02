@@ -85,7 +85,7 @@ describe("a card's menu on Linux", () => {
     const button = await menuOf("Search v2");
     await rightClick(button);
     await act(() => void button.activateAction("row.delete", null));
-    expect(await screen.findByText("“Search v2” deleted")).toBeTruthy();
+    expect(await screen.findByText("Deleted “Search v2”")).toBeTruthy();
   });
 
   it("opens from the keyboard, with the card chosen", async () => {

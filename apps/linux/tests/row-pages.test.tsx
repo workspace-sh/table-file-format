@@ -94,7 +94,7 @@ describe("row pages on Linux", () => {
     expect(readFileSync(file, "utf8")).toBe(before);
     await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Done" }));
     await waitFor(() => expect(existsSync(file)).toBe(false));
-    expect(await screen.findByText("Page deleted")).toBeDefined();
+    expect(await screen.findByText("Deleted Page")).toBeDefined();
     await clickFresh(() => screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Undo" }));
     await waitFor(() => expect(readFileSync(file, "utf8")).toBe(before));
   });

@@ -5,7 +5,7 @@
 import { rawChoices, type ParsedTable, type View } from "@workspace.sh/table-core";
 import { rowNameFor, rowsHolding } from "./edits.ts";
 
-/** What the toast says, as departed.ts' words are: `lead` names it or counts it. */
+/** What the toast says, as departed.ts' words are: what was done first, as an app says it of a file ("Deleted “Ada”", "Deleted 3 Rows"). */
 export interface DeletedWords {
   lead: string;
   rest: string;
@@ -20,18 +20,18 @@ export interface Deleted extends DeletedWords {
 
 const quoted = (name: string) => `“${name.length > 40 ? `${name.slice(0, 39).trimEnd()}…` : name}”`;
 /** One thing by its name, where it has one. */
-const one = (name: string | null | undefined, what: string): DeletedWords => (name ? { lead: quoted(name), rest: " deleted" } : { lead: what, rest: " deleted" });
-const many = (n: number, what: string): DeletedWords => ({ lead: n.toLocaleString("en"), rest: ` ${what} deleted` });
+const one = (name: string | null | undefined, what: string): DeletedWords => ({ lead: `Deleted ${name ? quoted(name) : what}`, rest: "" });
+const many = (n: number, what: string): DeletedWords => ({ lead: `Deleted ${n.toLocaleString("en")} ${what}`, rest: "" });
 /** Formulas that read a Sheet view by place, once it isn't one (D41). */
 const showsRef = (n: number): DeletedWords => ({ lead: n === 1 ? "1 formula" : `${n.toLocaleString("en")} formulas`, rest: ` now show${n === 1 ? "s" : ""} #REF!` });
 
-export const deletedRows = (table: ParsedTable, ids: readonly string[]): DeletedWords => (ids.length === 1 ? one(rowNameFor(table, ids[0]!), "Row") : many(ids.length, "rows"));
+export const deletedRows = (table: ParsedTable, ids: readonly string[]): DeletedWords => (ids.length === 1 ? one(rowNameFor(table, ids[0]!), "Row") : many(ids.length, "Rows"));
 
 export const deletedFields = (table: ParsedTable, names: readonly string[]): DeletedWords =>
-  names.length === 1 ? one(table.schema.fields.find((f) => f.name === names[0])?.title ?? names[0], "Field") : many(names.length, "fields");
+  names.length === 1 ? one(table.schema.fields.find((f) => f.name === names[0])?.title ?? names[0], "Field") : many(names.length, "Fields");
 
 /** `held`: the table as it's shown in To review. */
-export const deletedAnswers = (held: ParsedTable, ids: readonly string[]): DeletedWords => (ids.length === 1 ? one(rowNameFor(held, ids[0]!), "Answer") : many(ids.length, "answers"));
+export const deletedAnswers = (held: ParsedTable, ids: readonly string[]): DeletedWords => (ids.length === 1 ? one(rowNameFor(held, ids[0]!), "Answer") : many(ids.length, "Answers"));
 
 export const deletedPage = (): DeletedWords => one(null, "Page");
 
@@ -40,7 +40,7 @@ export function deletedChoice(table: ParsedTable, field: string, value: string):
   const choice = (rawChoices(table.schema.fields.find((f) => f.name === field)) ?? []).find((c) => (typeof c === "string" ? c : c.value) === value);
   const label = typeof choice === "object" && choice.label ? choice.label : value;
   const n = rowsHolding(table, field, value);
-  return { lead: quoted(label), rest: n === 0 ? " removed" : ` removed, and cleared from ${n.toLocaleString("en")} ${n === 1 ? "row" : "rows"}` };
+  return { lead: `Removed ${quoted(label)}`, rest: n === 0 ? "" : ` from ${n.toLocaleString("en")} ${n === 1 ? "Row" : "Rows"}` };
 }
 
 /** A view gone; `readers`: the formulas that read it by place. */

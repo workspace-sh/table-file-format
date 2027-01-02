@@ -11,9 +11,9 @@ export const DEPARTED_TOAST_MS = 3500;
 export const DELETED_TOAST_MS = 8000;
 
 export interface UndoToast {
-  /** The part that changes as rows are counted, or the name of what was deleted: in quotes, or a count. */
+  /** The part that changes as rows are counted, or what was deleted: "Deleted “Ada”". */
   lead: string;
-  /** The rest: " left To read", " deleted". */
+  /** The rest: " left To read", ". 1 formula now shows #REF!", or nothing. */
   rest: string;
   /** All of it, to be read out (role="status"). */
   label: string;
