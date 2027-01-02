@@ -77,6 +77,23 @@ describe("an embed drawn from its preview", () => {
     await waitFor(() => expect((screen.getByName("table-embed") as Gtk.Box).getHeight()).toBe(before));
   });
 
+  // Shorter for a moment, the cell pressed looked out of sight, and was scrolled to: the header and the rows above it went.
+  it.each(["v1&rows=6", "v1"])("is never shorter as the table takes its place (view=%s)", async (view) => {
+    writeFileSync(rowsFile, `${readFileSync(rowsFile, "utf8").split("\n").slice(0, 40).join("\n")}\n`);
+    await render(inDocument(embed({ address: `big.table#table=tasks&view=${view}&embed=1` })));
+    const before = (await drawn()) as Gtk.Box;
+    await waitFor(() => expect(before.getHeight()).toBeGreaterThan(200));
+    const tall = before.getHeight();
+    const around = screen.getByName("table-embed") as Gtk.Box;
+    const asked = new Set<number>();
+    const watch = setInterval(() => void asked.add((around.getFirstChild() as Gtk.Box).getSizeRequest()[1]), 0);
+    await userEvent.click(screen.getAllByText("Task 38")[0]!);
+    await waitFor(() => expect(preview()).toBeNull());
+    await screen.findByDisplayValue("Task 38");
+    clearInterval(watch);
+    expect([...asked]).toEqual([tall]);
+  });
+
   it("lays its rows out where the table puts them, so nothing moves when it opens", async () => {
     await render(inDocument(embed()));
     await drawn();
