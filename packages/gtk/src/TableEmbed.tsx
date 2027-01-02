@@ -313,9 +313,10 @@ function Shown({
   return (
     <DisplaySettingsProvider value={display}>
       <EmbeddedContext.Provider value={embedded}>
-        <AdwToastOverlay ref={toastOverlay}>
+        {/* As wide and as tall as what it's over: it draws nothing past its own edges. */}
+        <AdwToastOverlay ref={toastOverlay} heightRequest={height} cssClasses={gutter > 0 ? [overMargins(gutter)] : []}>
         {/* Undo and redo here are the table's own: the keys don't reach the document around it. */}
-        <GtkBox ref={frame} heightRequest={height} cssClasses={gutter > 0 ? [overMargins(gutter)] : []} onStateFlagsChanged={(was, self) => frontOfWindow(was, self, front)} controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
+        <GtkBox ref={frame} onStateFlagsChanged={(was, self) => frontOfWindow(was, self, front)} controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
           {table.indexed ? (
             // A table this large is read through its bundle's index, shared with the file opened as a document.
             <IndexedView

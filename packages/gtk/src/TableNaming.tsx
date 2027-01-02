@@ -18,7 +18,6 @@ export function TableNaming({ state, dispatch }: { state: AppState; dispatch: (a
 function NameEntry({ title, name }: { title: string; name: (title: string, done: boolean) => void }) {
   // What it's called is there as what's typed will replace, so typing is all there is to do.
   const given = useRef(title).current;
-  const entry = useRef<Gtk.Entry | null>(null);
   const [typed, setTyped] = useState("");
   const ended = useRef(false);
   const save = (done: boolean) => {
@@ -28,7 +27,6 @@ function NameEntry({ title, name }: { title: string; name: (title: string, done:
   useTyped(typed.trim() !== "", { finish: () => save(false), keep: () => save(false) }, ended);
   return (
     <GtkEntry
-      ref={entry}
       name="table-name"
       accessibleLabel="Table name"
       placeholderText={given}
@@ -37,7 +35,7 @@ function NameEntry({ title, name }: { title: string; name: (title: string, done:
       marginEnd={12}
       marginTop={6}
       marginBottom={6}
-      onMap={() => entry.current?.grabFocus()}
+      onMap={(self) => self.grabFocus()}
       onChanged={(e) => setTyped(e.getText())}
       onActivate={() => save(true)}
       controllers={
