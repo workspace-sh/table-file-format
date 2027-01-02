@@ -171,6 +171,8 @@ const styles = css.create({
     // As wide as the list, so a click anywhere along it picks it: a browser makes a button only as wide as its name.
     width: "100%",
     boxSizing: "border-box",
+    // A browser puts a button's text in its middle.
+    textAlign: "start",
     // selectMenu's ITEM_HEIGHT.
     height: 28,
     paddingInline: 8,
