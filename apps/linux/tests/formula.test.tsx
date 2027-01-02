@@ -109,10 +109,12 @@ describe("a formula cell on Linux", () => {
     await userEvent.click(await screen.findByText("£4,350.00"));
     const entry = (await screen.findAllByDisplayValue(/^=/)).find((w) => w instanceof Gtk.Entry) as Gtk.Entry;
     const colours = () => (entry.getAttributes()?.toString() ?? "").split("\n").filter(Boolean);
-    // =C1 + D1 + E1: three references in one colour, and the operators fainter.
-    await waitFor(() => expect(colours().filter((line) => / foreground #/.test(line))).toHaveLength(3));
+    // =C1 + D1 + E1: three references in one colour, and the operators in another. Each has a colour, and not only
+    // a faintness, which would be black's where it's selected.
+    await waitFor(() => expect(colours()).toHaveLength(6));
+    expect(colours().every((line) => / foreground #/.test(line))).toBe(true);
     const reference = colours().find((line) => line.startsWith("1 3 "))!.split(" ").at(-1);
-    expect(colours().filter((line) => line.includes("foreground-alpha"))).toHaveLength(3);
+    expect(colours().filter((line) => line.endsWith(` ${reference}`))).toHaveLength(3);
     await userEvent.clear(entry);
     await userEvent.type(entry, '=round(C1, 2) & "é" & D1');
     await waitFor(() => expect(colours().length).toBeGreaterThan(6));
