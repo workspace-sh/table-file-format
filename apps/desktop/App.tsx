@@ -122,6 +122,7 @@ import {
   type NamePrompt,
   type SheetGridShown,
   sheetReaders,
+  linkedFiles,
 } from "@workspace.sh/table-app";
 import { isSheet } from "@workspace.sh/table-core";
 import { openStore } from "./nativeStore";
@@ -1495,7 +1496,7 @@ function TableApp({ store, reopened, documents, first }: { store: KeyValueStore 
         notifyLayoutChanged();
       }}
     >
-      <AttachmentsProvider value={(file) => attachmentUrl(activeTablePath, file, folderPaths)}>
+      <AttachmentsProvider value={(file) => attachmentUrl(activeTablePath, file, folderPaths)} linked={linkedFiles(tables, activeTablePath, (key, file) => attachmentUrl(key, file, folderPaths))}>
       <PortalHost>
         <PlatformControlsProvider value={windowControls}>
         <DisplaySettingsProvider value={shownDisplay}>

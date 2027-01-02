@@ -8,17 +8,23 @@
 // once, and link the TableMacControls pod.
 
 import { cloneElement, forwardRef, useEffect, useId, useImperativeHandle, useRef, type ReactElement } from "react";
-import { Pressable, requireNativeComponent, useColorScheme, View as ReactNativeView, type View, type ViewProps } from "react-native";
+import { Image, Pressable, requireNativeComponent, useColorScheme, View as ReactNativeView, type View, type ViewProps } from "react-native";
 import { html, css } from "react-strict-dom";
 import { dateOfStored, dotColor, storedOfDate } from "@workspace.sh/table-ui/shared";
-import type { CalendarControlsProps, CellProblemProps, CellProblemSlot, ChooseManyProps, ChooseManySlot, ChooseOneProps, ChooseOneSlot, DateInputProps, DateInputSlot, MenuAction, PlatformControls, RowActionsProps, RowActionsSlot, SelectHandle, SelectProps, SelectSlot, ToggleProps, ToggleSlot } from "@workspace.sh/table-ui/shared";
+import type { CalendarControlsProps, CellProblemProps, CellProblemSlot, ChooseManyProps, ChooseManySlot, ChooseOneProps, ChooseOneSlot, DateInputProps, DateInputSlot, MenuAction, PlatformControls, RowActionsProps, RowActionsSlot, SelectHandle, SelectOption, SelectProps, SelectSlot, ToggleProps, ToggleSlot } from "@workspace.sh/table-ui/shared";
 import { MacForm } from "./form";
-import { chooseMany, chooseManyClose, chooseOne, onContextMenu, pickDate, popUpMenu, showProblem, type PopUpItem } from "./native";
+import { chooseMany, chooseManyClose, chooseOne, onContextMenu, pickDate, popUpMenu, showProblem, type PopoverChoice, type PopUpItem } from "./native";
 
 export { MacForm } from "./form";
 export { useMacFormulaEditing } from "./formula";
 export { MacSettingsForm, cancelSettingsForm, dismissSettingsForm, macSheet, onSettingsFormEvent, settingsFormJson, settingsFormShown, setSettingsTransport, type SettingsFormEvent, type SettingsTransport } from "./settings";
 export { datePickerClose, datePickerSet, datePickerShown, onContextMenu, pickDate, popUpChoose, popUpMenu, popUpTitles, type PopUpItem } from "./native";
+
+/** A choice, or a linked row, as the popover draws it. It reads a picture once its line is on screen. */
+function inPopover({ value, label, color, picture, linked }: SelectOption): PopoverChoice {
+  const at = picture?.url();
+  return { value, label, ...(at ? { picture: at } : color === undefined ? {} : linked ? { dot: color } : { color }) };
+}
 
 /**
  * One choice from a list, in the same popover as several (MacChooseMany):
@@ -38,7 +44,7 @@ const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
   // The same popover as several choices (TableChoicePicker): the choices as
   // their tags, the chosen one ticked; a click picks and closes.
   const choose = async (at: { x: number; y: number } | null) => {
-    const shown = options.filter((o) => !o.disabled).map((o) => ({ value: o.value, label: o.label, ...(o.color ? { color: o.color } : {}) }));
+    const shown = options.filter((o) => !o.disabled).map(inPopover);
     const picked = await chooseOne(shown, value ?? null, at ? null : anchorId, at);
     if (picked === null) onBlur?.();
     else onChange(picked);
@@ -58,10 +64,11 @@ const SelectView = forwardRef<SelectHandle, SelectProps>(function MacSelect(
     );
   }
   const chosen = options.find((o) => o.value === value);
+  const picture = chosen?.picture?.url();
   return (
-    <ReactNativeView nativeID={anchorId} style={{ alignSelf: "stretch", flexDirection: "row", ...(chosen?.color !== undefined ? { alignItems: "center", gap: 6 } : {}) }}>
-    {/* The choice's colour, as a dot before its button. */}
-    {chosen?.color !== undefined ? <ReactNativeView style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: dotColor(chosen.color, dark) }} /> : null}
+    <ReactNativeView nativeID={anchorId} style={{ alignSelf: "stretch", flexDirection: "row", ...(picture || chosen?.color !== undefined ? { alignItems: "center", gap: 6 } : {}) }}>
+    {/* The linked row's picture, or the choice's colour as a dot, before its button. Not read out: the button's name is. */}
+    {picture ? <Image source={{ uri: picture }} accessible={false} style={{ width: 18, height: 18, borderRadius: 4 }} /> : chosen?.color !== undefined ? <ReactNativeView style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: dotColor(chosen.color, dark) }} /> : null}
     <html.button
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ref={(el: any) => {
@@ -156,7 +163,7 @@ function ChooseManyView({ options, selected, onToggle, anchor, rect, onClose }: 
   latest.current = { onToggle, onClose };
   useEffect(() => {
     let open = true;
-    void chooseMany(options, selected, rect ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : { x: 0, y: 0, width: 0, height: 0 }, anchor, (value) =>
+    void chooseMany(options.map(inPopover), selected, rect ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : { x: 0, y: 0, width: 0, height: 0 }, anchor, (value) =>
       latest.current.onToggle(value),
     ).then(() => {
       if (open) latest.current.onClose();
@@ -182,7 +189,7 @@ function ChooseOneView({ options, anchor, onPick, onClose }: ChooseOneProps): nu
   latest.current = { onPick, onClose };
   useEffect(() => {
     let open = true;
-    void chooseOne(options, null, anchor).then((picked) => {
+    void chooseOne(options.map(inPopover), null, anchor).then((picked) => {
       if (!open) return;
       if (picked === null) latest.current.onClose();
       else latest.current.onPick(picked);
