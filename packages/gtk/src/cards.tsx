@@ -413,6 +413,14 @@ function AttachmentHero({ field, value, text }: { field: Field | undefined; valu
   );
 }
 
+/** Where a widget is in its window: what a host points a popover at. */
+function placeInWindow(widget: Gtk.Widget | null | undefined) {
+  const window = widget?.getRoot();
+  if (!widget || !(window instanceof Gtk.Widget)) return undefined;
+  const [ok, at] = widget.computeBounds(window);
+  return ok ? { top: at.getY(), left: at.getX(), width: at.getWidth(), height: at.getHeight() } : undefined;
+}
+
 /**
  * A picture on the web leading a card, drawn as the other platforms draw it (table-ui's gallery).
  * Fetched only once the reader has agreed to its site; until then its place offers to load it, a
@@ -463,7 +471,7 @@ function WebHero({ url, name, remoteImages, all }: { url: string; name: string; 
         propagationPhase={Gtk.PropagationPhase.CAPTURE}
         onPressed={() => press.current?.setState(Gtk.EventSequenceState.CLAIMED)}
         onReleased={() => {
-          void ask(url, undefined, all).then((yes) => {
+          void ask(url, placeInWindow(press.current?.getWidget()), all).then((yes) => {
             if (yes) setAsked((n) => n + 1);
           });
         }}
