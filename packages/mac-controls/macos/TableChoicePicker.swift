@@ -112,6 +112,8 @@ private final class ChoicesModel: ObservableObject {
   let single: Bool
   /// Linked rows, some with a picture or a dot: how wide a place each name has before it, so they start in line.
   let markWidth: CGFloat?
+  /// The line it opens at: the first one ticked, else the first.
+  let opensAt: String?
   var toggled: (String) -> Void = { _ in }
   var picked: () -> Void = {}
 
@@ -120,6 +122,7 @@ private final class ChoicesModel: ObservableObject {
     self.markWidth = options.contains { $0.picture != nil } ? RowPicture.side : options.contains { $0.dot != nil } ? 12 : nil
     self.selected = selected
     self.single = single
+    self.opensAt = (options.first { selected.contains($0.value) } ?? options.first)?.value
   }
 
   func toggle(_ value: String) {
@@ -139,6 +142,10 @@ private struct ChoicesList: View {
   let close: () -> Void
   @State private var focused: String?
   @FocusState private var hasKeyboard: Bool
+  /// How far down the list is: near the line it opens at, then wherever it's scrolled, by the pointer or the keyboard.
+  @State private var position = ScrollPosition(idType: String.self)
+  /// Where the pointer was as a key last moved the line. A list scrolling under a still pointer isn't the pointer choosing one.
+  @State private var pointerAtKey: NSPoint?
 
   var body: some View {
     ScrollView {
@@ -173,12 +180,14 @@ private struct ChoicesList: View {
             )
           }
           .buttonStyle(.plain)
-          .onHover { inside in if inside { focused = choice.value } }
+          .onHover { inside in if inside, NSEvent.mouseLocation != pointerAtKey { focused = choice.value } }
           .accessibilityAddTraits(on ? .isSelected : [])
         }
       }
+      .scrollTargetLayout()
       .padding(6)
     }
+    .scrollPosition($position)
     .frame(minWidth: 180, idealWidth: 220, maxWidth: 320, maxHeight: 360)
     // The popover's own glass lets the table under it show through the
     // tags; a thicker material behind the list keeps them on one ground.
@@ -202,8 +211,10 @@ private struct ChoicesList: View {
     .onKeyPress(.escape) { close(); return .handled }
     // On the chosen one, when there is one, as a pop-up menu opens on its tick.
     .onAppear {
-      focused = model.options.first { model.selected.contains($0.value) }?.value ?? model.options.first?.value
+      focused = model.opensAt
       hasKeyboard = true
+      // Named now rather than as the list is made: a position it starts with isn't gone to, and it opened at its top.
+      if let line = model.opensAt { position.scrollTo(id: line, anchor: .center) }
     }
   }
 
@@ -211,7 +222,11 @@ private struct ChoicesList: View {
     let values = model.options.map(\.value)
     guard !values.isEmpty else { return }
     let at = focused.flatMap { values.firstIndex(of: $0) } ?? -1
-    focused = values[max(0, min(values.count - 1, at + by))]
+    let next = values[max(0, min(values.count - 1, at + by))]
+    focused = next
+    pointerAtKey = NSEvent.mouseLocation
+    // With no anchor, only as far as it takes: a line already in view moves nothing.
+    position.scrollTo(id: next)
   }
 }
 
