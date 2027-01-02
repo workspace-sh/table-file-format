@@ -132,7 +132,7 @@
       ]
     },
     "choiceIcon": {
-      "description": "A choice's icon: an emoji, or a name from the format's own list (SPEC section 2, \"Choices\"; D75).",
+      "description": "A choice's icon: an emoji, or a name from the format's own list (SPEC section 2, \"Choices\"; D77).",
       "anyOf": [
         {
           "enum": [
@@ -195,7 +195,7 @@
       ]
     },
     "choiceImage": {
-      "description": "A choice's picture, by its path from the folder the .table is in: never from the web, the root or anything hidden (SPEC section 2, \"Choices\"; D75).",
+      "description": "A choice's picture, by its path from the folder the .table is in: never from the web, the root or anything hidden (SPEC section 2, \"Choices\"; D77).",
       "type": "string",
       "minLength": 1,
       "maxLength": 1024,

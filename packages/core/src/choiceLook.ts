@@ -1,5 +1,5 @@
 // What a choice may look like besides its colour (SPEC section 2, "Choices";
-// DECISIONS D75): an icon, by an emoji or a name from a closed list, or a
+// DECISIONS D77): an icon, by an emoji or a name from a closed list, or a
 // picture kept in a file beside the table. Display-only, like its colour.
 
 /**

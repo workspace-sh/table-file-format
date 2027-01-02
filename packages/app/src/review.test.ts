@@ -7,6 +7,7 @@ import { HELD_FIELDS, type HeldEntry, type ParsedTable } from "@workspace.sh/tab
 
 import { derive, initialAppState, reviewCallbacks, tableApp, viewIdOf, type AppAction, type AppState } from "./appState.ts";
 import { viewsMenu } from "./commands.ts";
+import { undoToast } from "./undoToast.ts";
 import { floodedForm, heldAsAsked, offeredName, reasonWords, REVIEW_VIEW_ID, reviewTable, viewsOffered, waitingCount, withHeldAdded, withoutHeld } from "./review.ts";
 
 const held = (id: string, code: string, email: string, received: string): HeldEntry => ({
@@ -123,20 +124,15 @@ test("Add to Table makes rows of answers, after the last row, and undo puts them
   assert.equal(run(s, { type: "addHeld", rowIds: ["r1"] }), s);
 });
 
-test("Delete asks first, as deleting rows does, and is undone as one", () => {
+test("Delete deletes at once, says so, and is undone as one", () => {
   const s = run(start(), { type: "showView", key: "signups/people", viewId: REVIEW_VIEW_ID });
-  const asked = run(s, { type: "deleteHeld", rowIds: ["h1", "h2"] });
-  assert.equal(asked.asking?.kind, "confirm");
-  assert.equal(asked.asking?.kind === "confirm" && asked.asking.confirm.heading, "Delete 2 answers?");
-  assert.deepEqual(asked.tables, s.tables);
-  assert.equal(run(asked, { type: "answer", response: "cancel" }).tables, s.tables);
-  const deleted = run(asked, { type: "answer", response: "delete" });
+  const deleted = run(s, { type: "deleteHeld", rowIds: ["h1", "h2"] });
+  assert.equal(undoToast(deleted)!.label, "Deleted 2 Answers");
   assert.deepEqual(deleted.tables["signups/people"]!.heldEntries!.map((e) => e.id), ["h3"]);
   assert.deepEqual(deleted.tables["signups/people"]!.rows.map((r) => r.id), ["r1"]);
   assert.equal(derive(deleted).undoName, "Delete Answers");
-  assert.deepEqual(run(deleted, { type: "undo" }).tables["signups/people"]!.heldEntries!.map((e) => e.id), ["h1", "h2", "h3"]);
-  const one = run(s, { type: "deleteHeld", rowIds: ["h1"] });
-  assert.equal(one.asking?.kind === "confirm" && one.asking.confirm.heading, "Delete “Person h1”?");
+  assert.deepEqual(run(deleted, { type: "undo" }).tables, s.tables);
+  assert.equal(undoToast(run(s, { type: "deleteHeld", rowIds: ["h1"] }))!.label, "Deleted “Person h1”");
 });
 
 test("with the last answer gone, To review stays on screen, empty, until another view is chosen", () => {

@@ -100,16 +100,12 @@ export interface NamePrompt {
   value?: string;
 }
 
-export function namePrompt(making: Making, bundles: Record<string, BundleMeta>): NamePrompt {
-  return {
-    heading:
-      making.kind === "table" ? `New table in ${bundles[making.bundle]?.title ?? making.bundle}` : "New .table file",
-    action: "Create",
-    placeholder: "Name",
-  };
+/** A new `.table` file's name, which names it where it's kept. A new table's isn't asked for (nextTableName). */
+export function namePrompt(): NamePrompt {
+  return { heading: "New .table file", action: "Create", placeholder: "Name" };
 }
 
-/** A new table's name where none is asked for: `wanted`, or "Table 2", or the first numbered after it not taken in its file. */
+/** A new table's name, which is typed over where it is: `wanted`, or "Table 2", or the first numbered after it not taken in its file. */
 export function nextTableName(tables: Record<string, ParsedTable>, bundle: string, wanted = ""): string {
   const held = Object.entries(bundleTables(tables, bundle));
   const taken = new Set(held.map(([name, t]) => (t.meta.title ?? name).toLowerCase()));

@@ -1891,7 +1891,60 @@ by. It doesn't say which numbers are mobiles, nor how each is spaced.
 
 **One answer a question.** A form that wants two profiles asks twice.
 
-## D75: a choice can have an icon or a picture
+## D75: a form can have a link before it says who's asking
+
+Maintainer decision, 2 Jan 2027 (#1187). A form open to anyone had to have
+a name, a contact, a reason and how long answers are kept before an app
+could give it a link (section 4, "Who's asking"). They're now asked for and
+never insisted on.
+
+**A missing line exposes nobody by itself.** What it would protect is the
+person answering, and they see the form before they send anything. So they're
+told instead: where the name would be, the app says the form doesn't say
+who's asking, and they can leave.
+
+**Being stopped gets a worse answer than being reminded.** Someone made to
+fill in four boxes to go on writes something in them. A form with "x" for a
+name tells the person answering less than one that says it has none.
+
+**The app's words, and a MUST.** Whoever makes a form can leave its name out.
+They can't leave out that it's missing.
+
+**Considered:** insisting on a name and a contact only where the form asks
+for a personal detail. What a question asks for is worked out from its
+words, in English (`personal`), so the rule would hold for some forms and
+not for others like them, and nobody could tell which.
+
+## D76: nothing is asked where Undo brings it back
+
+Maintainer decision, 2 Jan 2027 (#1187). Deleting a row, a field, a view, a choice, a held
+answer or a page happens at once, and so does turning off a sheet that
+formulas read, which then show `#REF!`. What was done is said in a toast
+with Undo in it, and the app's own Undo takes it back after that, values,
+pages, formulas, notes and attached files included.
+
+**Why:** "Are you sure?" was asked every time to guard against the one time
+in fifty it was a mistake, and after the tenth time people answer it without
+reading it. Undo costs the person who meant it nothing, and helps the one
+who didn't after they've seen what happened, which is when they know.
+
+**What a question said, the toast says.** Removing a choice says how many
+rows it was cleared from. Turning off a sheet says how many formulas show
+`#REF!` for it.
+
+**Still asked:** deleting a whole table, closing a file, and starting again
+from the examples. Undo doesn't reach the last two, and the first is every
+row at once, often from a menu a press away from Rename.
+
+**Undo lives through other people's edits.** It used to start again when
+another device changed the table, which a question made bearable and a toast
+doesn't. A change made elsewhere is now kept when what was done here is
+undone, in a table held in memory and in one read through its index, whose
+step for a row goes only when that row itself was changed elsewhere. What
+still empties it: in a table read through its index, its fields changed
+elsewhere.
+
+## D77: a choice can have an icon or a picture
 
 Decided 2 Jan 2027 (#1189). A field's choice may have an `icon` (an emoji, or a name
 from a closed list of 48) and an `image` (a picture in a file, by a relative

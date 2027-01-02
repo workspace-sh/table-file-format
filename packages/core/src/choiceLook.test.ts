@@ -1,4 +1,4 @@
-// A choice's icon and picture (SPEC section 2, "Choices"; DECISIONS D75).
+// A choice's icon and picture (SPEC section 2, "Choices"; DECISIONS D77).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

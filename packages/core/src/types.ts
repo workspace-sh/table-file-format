@@ -50,9 +50,9 @@ export interface EnumOption {
   value: string;
   color?: EnumColor;
   label?: string;
-  /** An emoji, or one of `CHOICE_ICONS` (D75). Read it with `choiceIcon()`. Shown in place of the colour's dot. */
+  /** An emoji, or one of `CHOICE_ICONS` (D77). Read it with `choiceIcon()`. Shown in place of the colour's dot. */
   icon?: string;
-  /** A picture, by its path from the folder the `.table` is in (D75). Read it with `choicePicture()`. Shown in place of the icon. */
+  /** A picture, by its path from the folder the `.table` is in (D77). Read it with `choicePicture()`. Shown in place of the icon. */
   image?: string;
 }
 

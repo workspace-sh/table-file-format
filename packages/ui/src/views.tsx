@@ -1945,6 +1945,12 @@ const styles = css.create({
     whiteSpace: "nowrap",
     textOverflow: "ellipsis",
   },
+  headerUnseen: {
+    flex: "none",
+    width: 0,
+    paddingInline: 0,
+    opacity: 0,
+  },
   headerCellButtonCenter: {
     textAlign: "center",
   },
@@ -5137,7 +5143,19 @@ export function TableView({
     </html.div>
   );
   // The "+" for a new field, in the header after the last column.
-  const headerAddCell = addFieldW > 0 && <html.div style={[styles.headerAddCell, styles.cellWidth(addFieldW)]}>{addFieldButton(true)}</html.div>;
+  // Alone in its pane (the table's only column is the fixed one beside it), it has a title's height from one unseen,
+  // or the pane's rows would sit higher than the fixed column's.
+  const headerAddCell = addFieldW > 0 && (
+    <html.div style={[styles.headerAddCell, styles.cellWidth(addFieldW)]}>
+      {restNames.length === 0 && (
+        <html.div aria-hidden={true} style={[styles.headerCellButton, styles.headerUnseen]}>
+          {coords && <html.span style={[styles.columnLetter, PLATFORM_OS !== "web" && styles.columnLetterStacked]}>A</html.span>}
+          <html.span style={styles.headerTitle}>A</html.span>
+        </html.div>
+      )}
+      {addFieldButton(true)}
+    </html.div>
+  );
 
   const renderTotalCell = (name: string, idxInPane: number, paneLen: number) => {
     const field = fieldMap.get(name);

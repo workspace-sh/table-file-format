@@ -47,8 +47,8 @@ export function AddRow({ adding, view, schema, rows, onAddRow, onClose }: AddRow
             showStartTitleButtons={false}
             showEndTitleButtons={false}
             start={<GtkButton label="Cancel" onClicked={leave} />}
-            // Nothing known and nothing typed: there's nothing to add yet.
-            end={<GtkButton name="add-row-confirm" label="Add" cssClasses={["suggested-action"]} sensitive={typed || Object.keys(adding.initial).length > 0} onClicked={() => handle.current?.send()} />}
+            // A row with nothing in it yet is a row: it can be filled in later.
+            end={<GtkButton name="add-row-confirm" label="Add" cssClasses={["suggested-action"]} onClicked={() => handle.current?.send()} />}
           />
         }
       >

@@ -450,6 +450,14 @@ export function retypePatch(field: Field, choice: Exclude<AddableChoice, "formul
   };
 }
 
+/** What a new field is called where nobody names it: "Field 3" in a table of two, or the next number no field there has. */
+export function nextFieldName(fields: readonly Field[]): string {
+  const taken = new Set(fields.flatMap((f) => [f.name.toLowerCase(), (f.title ?? f.name).toLowerCase()]));
+  let n = fields.length + 1;
+  while (taken.has(`field ${n}`) || taken.has(`field_${n}`)) n++;
+  return `Field ${n}`;
+}
+
 /**
  * The field a name, a type and (for a formula) a formula make. What's
  * typed is the field's title; its stored key is made from it, never

@@ -9,6 +9,7 @@
 import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
+import { AdwToastOverlay } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkCenterBox, GtkEventControllerFocus, GtkEventControllerKey, GtkEventControllerScroll, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
 import { bundleOf, derive, embedCount, embedFileAddress, embedLeftOut, embedMoreText, embedPath, heardFrom, heldFile, linkedRowAddress, previewLinkAddress, previewLinked, previewRows, viewerLocale, withViewerLocale, type EmbeddedTableFiles, type EmbedPreviewed, type EmbedRead, type EmbedShown, type PreviewStore } from "@workspace.sh/table-app";
 import { embedFiles, readEmbed, readPreview, type EmbedTarget, type IndexHost } from "@workspace.sh/table-app/node";
@@ -24,6 +25,7 @@ import { LayoutView } from "./LayoutView.js";
 import type { GtkTableViewProps } from "./TableView.js";
 import { TableDialogs } from "./TableDialogs.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
+import { useUndoToast } from "./useUndoToast.js";
 import { openWorkerIndexHost } from "./indexed/indexClient.js";
 import { IndexedView } from "./indexed/IndexedView.js";
 import { sharedIndexHosts } from "./indexed/sharedHosts.js";
@@ -297,6 +299,7 @@ function Shown({
     const link = linkedRowAddress(address, shown.library, state, bundleOf(state.active));
     if (link) onOpenLink?.(link);
   };
+  const toastOverlay = useUndoToast(state, dispatch);
   const undoKeys = (keyval: number, mods: Gdk.ModifierType): boolean => {
     if (readOnly || !(mods & Gdk.ModifierType.CONTROL_MASK)) return false;
     const key = Gdk.keyvalToLower(keyval);
@@ -310,6 +313,7 @@ function Shown({
   return (
     <DisplaySettingsProvider value={display}>
       <EmbeddedContext.Provider value={embedded}>
+        <AdwToastOverlay ref={toastOverlay}>
         {/* Undo and redo here are the table's own: the keys don't reach the document around it. */}
         <GtkBox ref={frame} heightRequest={height} cssClasses={gutter > 0 ? [overMargins(gutter)] : []} onStateFlagsChanged={(was, self) => frontOfWindow(was, self, front)} controllers={<GtkEventControllerKey onKeyPressed={(keyval, _code, mods) => undoKeys(keyval, mods)} />}>
           {table.indexed ? (
@@ -358,6 +362,7 @@ function Shown({
             />
           )}
         </GtkBox>
+        </AdwToastOverlay>
       </EmbeddedContext.Provider>
       {leftOut > 0 ? (
         <GtkButton name="table-embed-more" label={embedMoreText(leftOut, derived.view.layout)} halign={Gtk.Align.START} cssClasses={["flat"]} onClicked={() => setOpened(true)} />

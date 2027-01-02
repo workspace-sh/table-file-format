@@ -11,6 +11,8 @@ export {
   ADD_FIELD_COLUMN_WIDTH,
 } from "./SchemaEditor";
 export { BodyEditor } from "./BodyEditor";
+export { focusInput } from "./focusInput";
+export { keyboardOnScreen } from "./internal/keyboardOnScreen";
 export { DisplaySettingsProvider, useDirection, useDisplaySettings } from "./DisplaySettings";
 export type { DisplaySettings } from "./DisplaySettings";
 export { CalendarRangeInBar, OptionsInBar, AskedOfViewContext, useAskedOfView, type AskedOfView, calendarRange, remember, remembered, setCalendarRange, setViewMemory, tableViewKey, useCalendarRange, type CalendarRangeName, type ViewMemory } from "./viewMemory";

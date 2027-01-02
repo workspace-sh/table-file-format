@@ -13,6 +13,7 @@ import { profilesOf, type ProfileService,
   renameProblem,
 } from "@workspace.sh/table-core";
 import { Portal } from "./internal/Portal";
+import { keyboardOnScreen } from "./internal/keyboardOnScreen";
 import { PLATFORM_OS } from "./internal/platformOS";
 import { storedAsTyped } from "./cellEdit";
 import { useTyped } from "./typing";
@@ -36,6 +37,7 @@ import {
   choicesPatch,
   movedChoices,
   newField,
+  nextFieldName,
   requiredPatch,
   takesChoices,
   type AddableChoice,
@@ -1401,7 +1403,9 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
   const trimmed = name.trim();
   // A formula field can only be added once its formula compiles: nothing
   // that can't be stored in the canonical form is ever written (D29).
-  const made = newField({ name, type, formula: formulaDraft, existing: existingNames, fields: fields ?? [], grid });
+  // What it's called with nothing typed: shown where the name goes, for typing to take its place.
+  const unnamed = nextFieldName(fields ?? []);
+  const made = newField({ name: trimmed || unnamed, type, formula: formulaDraft, existing: existingNames, fields: fields ?? [], grid });
   const key = made.key;
   const formula = made.compiled;
   const valid = made.field !== null;
@@ -1441,13 +1445,14 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestId]);
 
-  // Open: typing goes straight into the name, and Escape closes.
+  // Open: typing goes straight into the name, and Escape closes. On a phone the keyboard would cover the types, and
+  // the name can be left as it is, so it waits to be tapped.
   useEffect(() => {
     if (!open) {
       nameFocused.current = false;
       return;
     }
-    focusInput(nameRef.current);
+    if (!keyboardOnScreen()) focusInput(nameRef.current);
     // React Native has a `window` (its global), but no addEventListener.
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     const onKey = (e: KeyboardEvent) => {
@@ -1484,7 +1489,7 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
       {
         id: "name",
         footer: trimmed.length > 0 && key !== trimmed ? `Stored as ${key}` : undefined,
-        rows: [{ kind: "text", id: "name", label: "Name", placeholder: "Field name", value: name, autoFocus: true, onChange: setName }],
+        rows: [{ kind: "text", id: "name", label: "Name", placeholder: unnamed, value: name, autoFocus: !keyboardOnScreen(), onChange: setName }],
       },
       {
         id: "type",
@@ -1529,7 +1534,7 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
           nameRef.current = el;
           // Focused once as it appears: in a popover it can mount
           // after the effect below has run (on native, #281).
-          if (el && !nameFocused.current) {
+          if (el && !nameFocused.current && !keyboardOnScreen()) {
             nameFocused.current = true;
             focusInput(el);
           }
@@ -1537,7 +1542,7 @@ export function AddFieldButton({ existingNames, onAdd, fields, grid, compact, hu
         type="text"
         value={name}
         aria-label="Field name"
-        placeholder="Field name"
+        placeholder={unnamed}
         onChange={(e: { target: { value: string } }) => setName(e.target.value)}
         onKeyDown={(e: { key: string }) => {
           if (e.key === "Enter") submit();

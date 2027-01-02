@@ -76,15 +76,12 @@ test("a row added is an insert with the row as it is written", () => {
   assert.deepEqual(kept(s), [{ op: "insert", row: "new-1", values: rowOf(s, "new-1") }]);
 });
 
-test("a row deleted is a delete with the whole row, once the question is answered; its page is said too", () => {
+test("a row deleted is a delete with the whole row; its page is said too", () => {
   const before = start();
   const row = rowOf(before, "ryumw55g4nqi7ytmzrudb7fyru");
   const page = before.tables[KEY]!.bodies!["ryumw55g4nqi7ytmzrudb7fyru"]!;
   assert.ok(page.length > 0);
-  const asked = run(before, { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" });
-  assert.deepEqual(kept(asked), []);
-  assert.deepEqual(kept(run(asked, { type: "answer", response: "cancel" })), []);
-  const gone = run(asked, { type: "answer", response: "delete" });
+  const gone = run(before, { type: "deleteRow", rowId: "ryumw55g4nqi7ytmzrudb7fyru" });
   assert.deepEqual(kept(gone), [
     { op: "delete", row: "ryumw55g4nqi7ytmzrudb7fyru", values: row },
     { op: "page", row: "ryumw55g4nqi7ytmzrudb7fyru", from: page },
@@ -201,7 +198,6 @@ test("changes to fields and views aren't recorded, nor what a field's change doe
     { type: "addChoice", name: "status", value: "blocked" },
     { type: "updateView", patch: { name: "Renamed" } },
     { type: "deleteField", name: "owner" },
-    { type: "answer", response: "delete" },
   );
   assert.equal(s.tables[KEY]!.schema.fields.some((f) => f.name === "owner"), false);
   assert.deepEqual(s.editLog.pending, {});

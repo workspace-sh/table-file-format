@@ -21,6 +21,7 @@ import {
   friendlyType,
   newChoice,
   newField,
+  nextFieldName,
   requiredPatch,
   takesChoices,
 } from "./fieldEdit";
@@ -112,6 +113,17 @@ test("a changed formula saves, with a new type when its family changes; the same
   assert.deepEqual(fieldFormula(quarter, budget, "=jan*2").save, { computed: { expr: "(* jan 2)", dialect: "table-expr-v1" } });
   assert.equal(fieldFormula(quarter, budget, '(concatenate item "!")').save?.type, "string");
   assert.equal(fieldFormula(quarter, budget, "(+ jan").compiled.ok, false);
+});
+
+test("a field nobody names is called the next number", () => {
+  const two: Field[] = [{ name: "title", type: "string" }, { name: "n", title: "Count", type: "number" }];
+  assert.equal(nextFieldName([]), "Field 1");
+  assert.equal(nextFieldName(two), "Field 3");
+  const made = newField({ name: nextFieldName(two), type: "string", existing: new Set(two.map((f) => f.name)), fields: two }).field!;
+  assert.deepEqual(made, { name: "field_3", title: "Field 3", type: "string" });
+  // One deleted since: the number already used is passed over, by its title or its key.
+  assert.equal(nextFieldName([two[0]!, made]), "Field 4");
+  assert.equal(nextFieldName([two[0]!, { name: "field_3", title: "Notes", type: "string" }]), "Field 4");
 });
 
 test("a new field's key comes from its name, never clashing; a formula field needs a formula that compiles", () => {

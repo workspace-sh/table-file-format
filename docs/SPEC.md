@@ -311,9 +311,9 @@ an object carrying how it is shown:
   contrast rule they meet, are in DECISIONS D43. `color` is this
   format's own key; Table Schema readers skip it.
 - `label` (optional) — display-only text; defaults to `value`.
-- `icon` (optional, D75): an emoji (`"☀️"`), or one of the names below. A
+- `icon` (optional, D77): an emoji (`"☀️"`), or one of the names below. A
   reader MUST show a name it doesn't know as no icon.
-- `image` (optional, D75): a picture, by its path from the folder the
+- `image` (optional, D77): a picture, by its path from the folder the
   `.table` is in (`pictures/lake.jpg`). It MUST be relative. It MUST NOT
   be a web address, lead out of the workspace, or name anything hidden (a
   part that starts with `.`, other than `.` and `..`). A reader MUST show
@@ -1604,11 +1604,14 @@ whoever makes the form:
   address (one with a name before its host, `https://example.org@example.net`,
   among them), is left out of the definition, and is a problem of the view's
   that stops nothing.
-- **A form open to anyone needs four**: `who`, a `contact` that is one of the
-  three kinds, `why`, and `retain`. An app MUST NOT give a form a link until
-  it has them, and says which are missing. On any other form it offers them.
+- **A form open to anyone SHOULD have four**: `who`, a `contact` that is one
+  of the three kinds, `why`, and `retain`. An app tells whoever makes the
+  form which are missing, and gives it a link whether or not they are. On any
+  other form it offers them.
 - An app shows `who` and `why` by the start of the form, and all of it folded
-  just above the send button. It travels in the definition, so a person has
+  just above the send button. Where a form someone else is asking has no
+  `who`, an app MUST say there, in its own words, that the form doesn't say
+  who's asking. It travels in the definition, so a person has
   both the questions and this, or neither.
 - **It's a stranger's text.** An app draws it as text and never as markdown,
   behind labels of its own, and opens an address only when the person presses

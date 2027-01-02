@@ -9,7 +9,7 @@
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
-import { AdwAlertDialog } from "@gtkx/jsx/adw";
+import { AdwAlertDialog, AdwToastOverlay } from "@gtkx/jsx/adw";
 import { GtkBox, GtkButton, GtkDropDown, GtkEventControllerKey, GtkLabel, GtkSearchEntry, GtkSwitch } from "@gtkx/jsx/gtk";
 import { bundleOf, bundleTables, derive, filteredRows, floodedForm, formTables, heardFrom, isReview, linkedRowAddress, offeredName, problemItems, reviewCallbacks, sheetReaders, startOf, tableNameOf, textFilesBeside, viewAddress, viewSearches, whyNot, type EmbeddedTableFiles, type EmbedRead, type EmbedShown, type KeyValueStore } from "@workspace.sh/table-app";
 import { discardSingleFileEdits, embedFiles, keepSingleFileEdits, notSavedOf, onTableArrived, onTableSaving, packSingleFile, readTableFile, type IndexHost } from "@workspace.sh/table-app/node";
@@ -30,6 +30,8 @@ import { frontOfWindow } from "./frontOfWindow.js";
 import { LayoutView } from "./LayoutView.js";
 import { ChangedElsewhereBar, NotSavedBar } from "./NotSaved.js";
 import { useShowsSingleFiles } from "./useShowsSingleFiles.js";
+import { TableNaming } from "./TableNaming.js";
+import { useUndoToast } from "./useUndoToast.js";
 import { CellFixBar, ProblemsDialog, ProblemsMark, ProblemsNotice } from "./Problems.js";
 import { StringList } from "./StringList.js";
 import { TableDialogs } from "./TableDialogs.js";
@@ -317,12 +319,14 @@ function Opened({
   };
 
   const filtered = filteredRows(state, derived, dispatch);
+  const toastOverlay = useUndoToast(state, dispatch);
   // While nothing has been done with a new table, what it is to be is offered.
   const startLayout = lookOnly || reviewing ? null : startOf(table, tableNameOf(state.active));
 
   return (
     <DisplaySettingsProvider value={display}>
      <AttachmentsProvider value={cellFiles.urlOf} linked={cellFiles.linkedUrlOf}>
+      <AdwToastOverlay ref={toastOverlay}>
       <GtkBox
         ref={box}
         name="table-file"
@@ -411,6 +415,7 @@ function Opened({
         ) : null}
         <ProblemsNotice items={items} canFix={canFix} onReview={() => setProblemsOpen({ focus: null })} />
         {cellItem ? <CellFixBar item={cellItem} onFix={fix} onOpen={(id) => setProblemsOpen({ focus: id })} /> : null}
+        <TableNaming state={state} dispatch={dispatch} />
         {table.indexed ? (
           // A table this large is read through its bundle's index (SPEC section 8), as the table app reads it.
           <IndexedView
@@ -458,6 +463,7 @@ function Opened({
           />
         )}
       </GtkBox>
+      </AdwToastOverlay>
       {settingsOpen && !lookOnly ? (
         <ViewSettings
           view={derived.shown.view}

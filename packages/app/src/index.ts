@@ -35,6 +35,8 @@ export * from "./starting.ts";
 export * from "./leaving.ts";
 export * from "./appState.ts";
 export { departedCount, departedText, isDiscreteField, type Departed, type DepartedText } from "./departed.ts";
+export type { Deleted } from "./deleted.ts";
+export { undoToast, type UndoToast } from "./undoToast.ts";
 export * from "./embed.ts";
 export * from "./embedCases.ts";
 export * from "./previewFiles.ts";

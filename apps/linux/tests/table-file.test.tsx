@@ -312,6 +312,16 @@ describe("a file's tables, from its Tables menu", () => {
     await userEvent.clear(entry as never);
     await userEvent.type(entry as never, text);
   };
+  /** What a new table is called: typed over its name, above it, where the keyboard already is. */
+  const nameNew = async (text: string) => {
+    const entry = (await screen.findAllByName("table-name"))[0] as Gtk.Entry;
+    await waitFor(() => {
+      const focused = entry.getRoot()?.getFocus();
+      expect(!!focused && (focused === entry || focused.isAncestor(entry))).toBe(true);
+    });
+    await userEvent.type(entry, text);
+    await userEvent.keyboard(entry, "{Enter}");
+  };
 
   it("is there for a file with one table, and makes, renames and deletes one, each in the file", async () => {
     const path = join(root, "one.table");
@@ -325,17 +335,15 @@ describe("a file's tables, from its Tables menu", () => {
     await screen.findByText("Ada");
     // Its only table can't be deleted. An underscore is drawn, not read as a mark.
     expect((await tablesMenu()).getLabel()).toBe("People_here");
-    expect(await entries()).toEqual([["People__here"], ["New Table…", "Rename Table…"]]);
+    expect(await entries()).toEqual([["People__here"], ["New Table", "Rename Table…"]]);
 
     await choose("new");
-    await screen.findByText("New table in One");
-    // What's typed is its name at once: the keyboard is in the field, not on Cancel.
-    await waitFor(() => expect(typingInDialog()).toBe(true));
-    await typeName("Sign-ups");
-    await answer("Create");
+    // Made at once as "Table 2", the keyboard in its name over it: typing is all there is to do.
+    await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Table 2"));
+    await nameNew("Sign-ups");
     await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Sign-ups"));
-    await waitFor(() => expect(tablesOf(path)).toEqual(["people", "sign-ups"]), { timeout: 10_000 });
-    expect(await entries()).toEqual([["People__here", "Sign-ups"], ["New Table…", "Rename Table…", "Delete Table…"]]);
+    await waitFor(() => expect(tablesOf(path)).toEqual(["people", "table-2"]), { timeout: 10_000 });
+    expect(await entries()).toEqual([["People__here", "Sign-ups"], ["New Table", "Rename Table…", "Delete Table…"]]);
 
     await choose("rename");
     await screen.findByText("Rename Table");
@@ -344,7 +352,7 @@ describe("a file's tables, from its Tables menu", () => {
     await answer("Rename");
     await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Testers"));
     // Its title: the name addresses and relations go by stays.
-    await waitFor(() => expect(JSON.parse(readFileSync(join(path, "tables", "sign-ups", "meta.json"), "utf8")).title).toBe("Testers"), { timeout: 10_000 });
+    await waitFor(() => expect(JSON.parse(readFileSync(join(path, "tables", "table-2", "meta.json"), "utf8")).title).toBe("Testers"), { timeout: 10_000 });
 
     // Deleted once asked, with what goes said; cancelled, nothing is.
     await choose("show-0");
@@ -356,7 +364,7 @@ describe("a file's tables, from its Tables menu", () => {
     await choose("delete");
     await answer("Delete");
     await waitFor(async () => expect((await tablesMenu()).getLabel()).toBe("Testers"));
-    await waitFor(() => expect(tablesOf(path)).toEqual(["sign-ups"]), { timeout: 10_000 });
+    await waitFor(() => expect(tablesOf(path)).toEqual(["table-2"]), { timeout: 10_000 });
     await waitFor(() => expect(existsSync(join(path, "tables", "people"))).toBe(false), { timeout: 10_000 });
     // And put back whole.
     await userEvent.keyboard(await tablesMenu(), "{Control>}z{/Control}");
@@ -376,11 +384,10 @@ describe("a file's tables, from its Tables menu", () => {
     // A table with rows in it is what it is.
     expect(offered()).toBeUndefined();
     await choose("new");
-    await typeName("Plans");
-    await answer("Create");
+    await nameNew("Plans");
     await waitFor(() => expect(offered()).toBeDefined());
-    const views = () => (JSON.parse(readFileSync(join(path, "tables", "plans", "views.json"), "utf8")) as { layout: string }[]).map((v) => v.layout);
-    const fields = () => (JSON.parse(readFileSync(join(path, "tables", "plans", "schema.json"), "utf8")) as { fields: unknown[] }).fields.length;
+    const views = () => (JSON.parse(readFileSync(join(path, "tables", "table-3", "views.json"), "utf8")) as { layout: string }[]).map((v) => v.layout);
+    const fields = () => (JSON.parse(readFileSync(join(path, "tables", "table-3", "schema.json"), "utf8")) as { fields: unknown[] }).fields.length;
     await start("calendar");
     await waitFor(() => expect(views()).toEqual(["calendar"]), { timeout: 10_000 });
     expect(fields()).toBe(2);
@@ -401,9 +408,8 @@ describe("a file's tables, from its Tables menu", () => {
     await open(path);
     await tablesMenu();
     await choose("new");
-    await typeName("Testers");
-    await answer("Create");
-    await waitFor(async () => expect(Object.keys((await readTableArchive(new Uint8Array(readFileSync(path)))).tables).sort()).toEqual([...before, "testers"].sort()), { timeout: 10_000 });
+    await nameNew("Testers");
+    await waitFor(async () => expect(Object.keys((await readTableArchive(new Uint8Array(readFileSync(path)))).tables).sort()).toEqual([...before, `table-${before.length + 1}`].sort()), { timeout: 10_000 });
     await choose("delete");
     await answer("Delete");
     await waitFor(async () => expect(Object.keys((await readTableArchive(new Uint8Array(readFileSync(path)))).tables).sort()).toEqual([...before].sort()), { timeout: 10_000 });

@@ -245,8 +245,8 @@ describe("an embed drawn from its preview", () => {
     // Its cell is chosen, and not opened to type in.
     expect(screen.queryByDisplayValue(`Task ${N - 3}`)).toBeNull();
     await act(() => void row.activateAction("row.delete", null));
-    // It does something: the table asks, of the row that was pressed.
-    expect(await screen.findByText(new RegExp(`Task ${N - 3}”`), { timeout: 5000 })).toBeTruthy();
+    // It does something: the row that was pressed is deleted, and the table says so.
+    expect(await screen.findByText(`Deleted “Task ${N - 3}”`, { timeout: 5000 })).toBeTruthy();
 
     await cleanup();
     await render(inDocument(embed()));
@@ -260,7 +260,7 @@ describe("an embed drawn from its preview", () => {
     const card = all(preview()!).filter((w) => w instanceof Gtk.MenuButton && w.getTooltipText() === "Row Actions")[2]!.getParent()!;
     await fireEvent(getController(card, Gtk.GestureClick)!, "pressed", 1, 5, 5);
     await act(() => void opened("Row Actions").then((menu) => menu.activateAction("row.delete", null)));
-    expect(await screen.findByText(new RegExp(`Task ${N - 3}”`), { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText(`Deleted “Task ${N - 3}”`, { timeout: 5000 })).toBeTruthy();
   });
 
   it("only to look at, takes no edit", async () => {

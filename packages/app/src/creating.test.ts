@@ -52,11 +52,8 @@ test("withNewFile: a new bundle, keyed apart from those held, holding one table"
   assert.equal(made.bundles.budget, bundles.budget);
 });
 
-test("the name prompt names the file a table goes into", () => {
-  const bundles: Record<string, BundleMeta> = { crm: { title: "CRM" }, bare: {} };
-  assert.deepEqual(namePrompt({ kind: "table", bundle: "crm" }, bundles), { heading: "New table in CRM", action: "Create", placeholder: "Name" });
-  assert.equal(namePrompt({ kind: "table", bundle: "bare" }, bundles).heading, "New table in bare");
-  assert.equal(namePrompt({ kind: "file" }, bundles).heading, "New .table file");
+test("only a new file's name is asked for", () => {
+  assert.deepEqual(namePrompt(), { heading: "New .table file", action: "Create", placeholder: "Name" });
 });
 
 test("making with a name trims it, makes nothing without one, and shows what's made", () => {
