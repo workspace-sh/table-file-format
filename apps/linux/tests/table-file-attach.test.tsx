@@ -31,10 +31,10 @@ afterEach(async () => {
 });
 
 // Customers lists every field, the logo included.
-const open = (chooseFile: () => Promise<string | null>) =>
+const open = (chooseFile: () => Promise<string | null>, showPicture?: React.ComponentProps<typeof TableFile>["showPicture"]) =>
   render(
     <GtkWindow defaultWidth={1200} defaultHeight={700}>
-      <TableFile path={bundle} at={{ address: `${bundle}#table=companies&view=puifj4tbwywzp`, n: 1 }} chooseFile={chooseFile} />
+      <TableFile path={bundle} at={{ address: `${bundle}#table=companies&view=puifj4tbwywzp`, n: 1 }} chooseFile={chooseFile} {...(showPicture ? { showPicture } : {})} />
     </GtkWindow>,
   );
 
@@ -80,6 +80,23 @@ describe("a cell's file, in a .table opened as a document", () => {
     });
   });
 
+  it("a large picture takes no more room in its row than a small one", async () => {
+    const first = (await logos()).find((l): l is string => typeof l === "string" && l !== "")!;
+    // A PPM, which needs no encoder.
+    const photo = join(root, "photo.png");
+    writeFileSync(photo, Buffer.concat([Buffer.from("P6 1200 800 255\n"), Buffer.alloc(1200 * 800 * 3, 90)]));
+    await open(async () => photo, async () => "replace");
+    const tall = (w: Gtk.Widget) => w.getParent()!.getParent()!.getHeight();
+    await waitFor(async () => expect(tall(await buttonFor(first))).toBeGreaterThan(10));
+    const before = tall(await buttonFor(first));
+    await userEvent.click(await buttonFor(first));
+    const button = await buttonFor("photo.png");
+    const drawn = () => screen.getAllByRole(Gtk.AccessibleRole.IMG).find((w): w is Gtk.Picture => w instanceof Gtk.Picture && w.getAlternativeText() === "photo.png");
+    await waitFor(() => expect(drawn()?.getHeight()).toBeGreaterThan(10));
+    expect(tall(button)).toBe(before);
+    expect(drawn()!.getPaintable()!.getIntrinsicWidth()).toBeLessThanOrEqual(24);
+  });
+
   it("a filled cell's file is replaced, and the old one removed once the table closes", async () => {
     const first = (await logos()).find((l): l is string => typeof l === "string" && l !== "")!;
     const { unmount } = await open(async () => svg("replacement.svg"));
@@ -111,6 +128,25 @@ describe("a cell's file, in a .table opened as a document", () => {
     await userEvent.click(button);
     await waitFor(async () => expect((await logos()).filter((l) => l === "new-logo.svg")).toHaveLength(1));
     expect(readFileSync(join(attachments(), "new-logo.svg"), "utf8")).toContain("<svg");
+  });
+
+  it("a picture is shown by an app that has a viewer, which can replace it or take it out", async () => {
+    const first = (await logos()).find((l): l is string => typeof l === "string" && l !== "")!;
+    const answers: ("replace" | "remove" | null)[] = [null, "replace", "remove"];
+    const shown: { path: string; name: string }[] = [];
+    await open(
+      async () => svg("replacement.svg"),
+      async (picture) => (shown.push(picture), answers.shift() ?? null),
+    );
+    await userEvent.click(await buttonFor(first));
+    await waitFor(() => expect(shown).toEqual([{ path: join(attachments(), first), name: first }]));
+    // Nothing is asked besides, and closed without a choice, it stays.
+    expect(screen.queryAllByRole(Gtk.AccessibleRole.ALERT_DIALOG)).toHaveLength(0);
+    expect((await logos()).includes(first)).toBe(true);
+    await userEvent.click(await buttonFor(first));
+    await waitFor(async () => expect((await logos()).includes("replacement.svg")).toBe(true));
+    await userEvent.click(await buttonFor("replacement.svg"));
+    await waitFor(async () => expect((await logos()).includes("replacement.svg")).toBe(false));
   });
 
   it("a file in a table to look at only can't be chosen", async () => {

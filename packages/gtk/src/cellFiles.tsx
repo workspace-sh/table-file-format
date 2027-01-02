@@ -9,6 +9,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { AdwAlertDialog } from "@gtkx/jsx/adw";
 import { attachedNames, attachmentPath, bundleOf, droppedAttachments, tableNameOf, whyNot, type AppState, type EmbedShown } from "@workspace.sh/table-app";
 import { attachFile, packSingleFile } from "@workspace.sh/table-app/node";
+import { isImageFile } from "@workspace.sh/table-ui/shared";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -20,6 +21,12 @@ interface Asking {
   current: string;
   tableDir: string;
 }
+
+/**
+ * Shows a cell's picture in the app's own viewer, `path` its file and `name` what the cell calls it: with the
+ * viewer closed, whether it's to be replaced or taken out of the cell, or null for neither.
+ */
+export type ShowPicture = (picture: { path: string; name: string }) => Promise<"replace" | "remove" | null>;
 
 export interface CellFiles {
   /** Where an attachment's file is, for AttachmentsProvider. */
@@ -42,6 +49,7 @@ export function useCellFiles({
   tell,
   parent,
   chooseFile,
+  showPicture,
 }: {
   shown: EmbedShown;
   state: AppState;
@@ -51,6 +59,8 @@ export function useCellFiles({
   parent: () => Gtk.Window | null;
   /** Ask for a file to attach: a path, or null for none. The system's file chooser when absent. */
   chooseFile?: (() => Promise<string | null>) | undefined;
+  /** Where a picture is shown. Absent: it's asked about as any other file is. */
+  showPicture?: ShowPicture | undefined;
 }): CellFiles {
   const tableDirOf = (key: string): string | undefined => {
     const folder = shown.library.paths[bundleOf(key)];
@@ -118,14 +128,14 @@ export function useCellFiles({
           if (tableDir === undefined) return;
           const row = state.tables[state.active]?.rows.find((r) => r.id === rowId) as Record<string, unknown> | undefined;
           const current = row?.[field];
-          if (typeof current === "string" && current !== "") setAsking({ rowId, field, current, tableDir });
-          else choose(rowId, field, tableDir);
+          if (typeof current !== "string" || current === "") return choose(rowId, field, tableDir);
+          const was = { rowId, field, current, tableDir };
+          const path = showPicture && isImageFile(current) ? attachmentPath({ ...state.tables[state.active]!, path: tableDir }, current) : undefined;
+          if (!showPicture || !path) return setAsking(was);
+          void showPicture({ path, name: current }).then((action) => action && act(was, action));
         };
 
-  const answer = (response: string) => {
-    const was = asking;
-    setAsking(null);
-    if (!was) return;
+  const act = (was: Asking, response: string) => {
     if (response === "open") {
       const path = attachmentPath({ ...state.tables[state.active]!, path: was.tableDir }, was.current);
       if (path) {
@@ -137,6 +147,11 @@ export function useCellFiles({
       // Emptied as Delete empties it: the file stays until the table closes, for undo.
       setCell?.(was.rowId, was.field, undefined);
     }
+  };
+
+  const answer = (response: string) => {
+    setAsking(null);
+    if (asking) act(asking, response);
   };
 
   const dialog = asking ? (

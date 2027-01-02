@@ -4,8 +4,10 @@
 // know, SVG included through librsvg.
 
 import * as Gdk from "@gtkx/gi/gdk";
+import * as GdkPixbuf from "@gtkx/gi/gdkpixbuf";
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
+import * as Graphene from "@gtkx/gi/graphene";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkPicture } from "@gtkx/jsx/gtk";
 import { isImageFile, useAttachmentUrl } from "@workspace.sh/table-ui/shared";
@@ -22,7 +24,8 @@ function localPath(url: string | undefined): string | undefined {
  * The paintable for `fileName` at `size`, or null when it isn't an image
  * the app can find. An SVG is drawn at the size it's shown (an icon
  * paintable renders it there); loaded as a file, it's rasterised at its
- * own small size and then scaled up, blurred.
+ * own small size and then scaled up, blurred. Any other is read no larger
+ * than it's drawn on a 2x display: a photo whole is tens of megabytes.
  */
 export function useAttachmentPaintable(fileName: string, size: number): Gdk.Paintable | null {
   const path = localPath(useAttachmentUrl()(fileName) ?? undefined);
@@ -33,18 +36,37 @@ export function useAttachmentPaintable(fileName: string, size: number): Gdk.Pain
     if (!file.queryExists(null)) return null;
     try {
       // Twice the size, so it stays sharp on a 2x display too.
-      return /\.svg$/i.test(fileName) ? Gtk.IconPaintable.newForFile(file, size, 2) : Gdk.Texture.newFromFile(file);
+      if (/\.svg$/i.test(fileName)) return Gtk.IconPaintable.newForFile(file, size, 2);
+      // A kind gdk-pixbuf can't read, GTK may. Smaller than that, it's read as it is.
+      const [kind, width, height] = GdkPixbuf.Pixbuf.getFileInfo(path);
+      if (!kind) return Gdk.Texture.newFromFile(file);
+      const scale = Math.min(1, (size * 2) / Math.max(width, height));
+      const read = GdkPixbuf.Pixbuf.newFromFileAtScale(path, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), true);
+      // The right way up: a phone's photo says which way it was held.
+      return Gdk.Texture.newForPixbuf(read?.applyEmbeddedOrientation() ?? read!);
     } catch {
       return null;
     }
   }, [path, fileName, size]);
 }
 
+/** `paintable` no larger than `width` × `height`: a picture asks for its paintable's own size, and would stretch its row or card to it. */
+function within(paintable: Gdk.Paintable, width: number, height: number): Gdk.Paintable {
+  const [w, h] = [paintable.getIntrinsicWidth(), paintable.getIntrinsicHeight()];
+  const scale = w > 0 && h > 0 ? Math.min(width / w, height / h) : 1;
+  if (scale >= 1) return paintable;
+  const size = { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+  const drawn = new Gtk.Snapshot();
+  paintable.snapshot(drawn, size.width, size.height);
+  return drawn.toPaintable(new Graphene.Size(size)) ?? paintable;
+}
+
 /** A picture drawn from a paintable, fitted inside `width` × `height`. */
 export function AttachmentPicture({ paintable, fileName, width, height }: { paintable: Gdk.Paintable; fileName: string; width: number; height: number }) {
+  const fitted = useMemo(() => within(paintable, width, height), [paintable, width, height]);
   return (
     <GtkPicture
-      paintable={paintable}
+      paintable={fitted}
       contentFit={Gtk.ContentFit.CONTAIN}
       canShrink
       widthRequest={width}
