@@ -38,6 +38,23 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
   const dark = useDark();
   const pictured = hasPictures(choices ?? []);
   const marked = pictured || hasDots(choices ?? []);
+  const firstTicked = options.findIndex((o) => items.includes(o.value));
+  const first = useRef<Gtk.CheckButton | null>(null);
+  const scroller = useRef<Gtk.ScrolledWindow | null>(null);
+  const list = useRef<Gtk.Box | null>(null);
+  // Opens with the first ticked one in the middle, and the keyboard on it, as the Mac's does. Placed as it's shown,
+  // before it's laid out: a place given while it's being laid out is kept but not drawn.
+  const openAtTicked = () => {
+    const down = scroller.current?.getVadjustment();
+    if (firstTicked < 0 || !list.current || !down) return;
+    first.current?.grabFocus();
+    const [, height] = list.current.measure(Gtk.Orientation.VERTICAL, -1);
+    if (height <= LIST_HEIGHT) return;
+    const top = ((firstTicked + 0.5) / options.length) * height - LIST_HEIGHT / 2;
+    down.configure(top, 0, height, down.getStepIncrement(), down.getPageIncrement(), LIST_HEIGHT);
+    // Set as well, which ends GTK's own glide to what had the keyboard: its top, as nothing in it has a place yet.
+    down.setValue(top);
+  };
   return (
     <GtkMenuButton
       hexpand
@@ -46,13 +63,20 @@ function ChoicesList({ field, value, onCommit, relatedTables, onOpenRelation, li
       accessibleLabel={`Choose ${field?.title ?? field?.name ?? ""}`.trim()}
       tooltipText="Choose"
       popover={
-        <GtkPopover>
+        <GtkPopover onShow={openAtTicked}>
           {/* As tall as its choices, up to this: a longer list scrolls, where its popover would run off the screen. */}
-          <GtkScrolledWindow hscrollbarPolicy={Gtk.PolicyType.NEVER} propagateNaturalHeight propagateNaturalWidth maxContentHeight={LIST_HEIGHT}>
-            <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={2} marginTop={4} marginBottom={4} marginStart={4} marginEnd={4}>
+          <GtkScrolledWindow
+            ref={scroller}
+            hscrollbarPolicy={Gtk.PolicyType.NEVER}
+            propagateNaturalHeight
+            propagateNaturalWidth
+            maxContentHeight={LIST_HEIGHT}
+          >
+            <GtkBox ref={list} orientation={Gtk.Orientation.VERTICAL} spacing={2} marginTop={4} marginBottom={4} marginStart={4} marginEnd={4}>
               {options.map((o, i) => (
                 <GtkCheckButton
                   key={o.value}
+                  {...(i === firstTicked ? { ref: first } : {})}
                   // A field's own choices are drawn as its cells draw them, each a pill in its colour; a relation's rows are names,
                   // each with its picture or its colour's dot before it where any has one.
                   {...(choices && !marked ? { label: o.label ?? o.value } : { accessibleLabel: o.label ?? o.value })}
