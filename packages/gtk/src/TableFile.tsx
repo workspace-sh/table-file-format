@@ -22,7 +22,7 @@ import { AttachmentsProvider } from "@workspace.sh/table-ui/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { resolve } from "node:path";
 
-import { useCellFiles } from "./cellFiles.js";
+import { useCellFiles, type ShowPicture } from "./cellFiles.js";
 import { ChooseLayout } from "./ChooseLayout.js";
 
 import { useFileChanges, useLinkedChanges, type OnChanges } from "./elsewhere.js";
@@ -74,6 +74,8 @@ export interface TableFileProps {
   onOpenLink?: (address: string) => void;
   /** Ask for a file for an attachment cell: a path, or null for none. The system's file chooser when absent. */
   chooseFile?: () => Promise<string | null>;
+  /** Shows a cell's picture, in the app's own viewer. Absent: a picture is asked about as any other file is. */
+  showPicture?: ShowPicture;
   /**
    * Where the table's own views can go Back and Forward, for an app with one pair of arrows for its window:
    * told again as that changes, and told null as the file closes.
@@ -115,6 +117,7 @@ function Opened({
   openIndex,
   onOpenLink,
   chooseFile,
+  showPicture,
   onNavigation,
   onChanges,
   remoteImages,
@@ -135,6 +138,7 @@ function Opened({
   at: TableFileProps["at"];
   onOpenLink: ((address: string) => void) | undefined;
   chooseFile: TableFileProps["chooseFile"];
+  showPicture: TableFileProps["showPicture"];
   onNavigation: TableFileProps["onNavigation"];
 }) {
   // For a form's text to be copied from.
@@ -296,6 +300,7 @@ function Opened({
     tell: (heading, body) => dispatch({ type: "tell", message: { heading, body } }),
     parent: () => (box.current?.getRoot() as Gtk.Window | null | undefined) ?? null,
     chooseFile,
+    showPicture,
   });
 
   // The view's own settings: its layout and fields for everyone who opens the file; sorts, filters and
@@ -494,7 +499,7 @@ function Opened({
   );
 }
 
-export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, onNavigation, onChanges, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
+export function TableFile({ path, readOnly = false, locale, at, store, openIndex = openWorkerIndexHost, onOpenLink, chooseFile, showPicture, onNavigation, onChanges, renderProblem, remoteImages, extraCheckName }: TableFileProps) {
   const changes = useFileChanges(path, onChanges);
   const [read, setRead] = useState<EmbedRead | null>(null);
   const [reading, setReading] = useState(0);
@@ -512,7 +517,7 @@ export function TableFile({ path, readOnly = false, locale, at, store, openIndex
   // Looked for before it was moved here (renamed while open), or read before an edit made where it was came too: read once it has.
   const shown = read?.kind === "shown";
   useEffect(() => onTableArrived((at, edited) => at === resolve(path) && (edited === true || !shown) && setReading((n) => n + 1)), [path, shown]);
-  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
+  if (read?.kind === "shown") return <Opened key={`${path}:${reading}`} path={path} onReadAgain={() => setReading((n) => n + 1)} shown={read} readOnly={readOnly} locale={locale} at={at} store={store ?? null} openIndex={openIndex} onOpenLink={onOpenLink} chooseFile={chooseFile} showPicture={showPicture} onNavigation={onNavigation} onChanges={onChanges} remoteImages={remoteImages} extraCheckName={extraCheckName} />;
   if (read?.kind === "problem") {
     if (renderProblem !== undefined) return <>{renderProblem(read.text)}</>;
     return (
